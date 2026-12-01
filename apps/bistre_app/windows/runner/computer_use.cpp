@@ -7,13 +7,66 @@
 #pragma comment(lib, "windowscodecs.lib")
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "utils.h"
 
 namespace {
+
+constexpr int kMaxScreenshotEdge = 1280;
+
+struct ScreenshotScale {
+  int phys_w = 0;
+  int phys_h = 0;
+  int scaled_w = 0;
+  int scaled_h = 0;
+};
+
+std::mutex g_scale_mutex;
+ScreenshotScale g_last_scale;
+
+std::pair<int, int> ComputeScaledDims(int sw, int sh) {
+  int dw = sw;
+  int dh = sh;
+  const int long_edge = (std::max)(sw, sh);
+  if (long_edge > kMaxScreenshotEdge) {
+    const double scale =
+        static_cast<double>(kMaxScreenshotEdge) / static_cast<double>(long_edge);
+    dw = (std::max)(1, static_cast<int>(sw * scale));
+    dh = (std::max)(1, static_cast<int>(sh * scale));
+  }
+  return {dw, dh};
+}
+
+// Rescales coordinates from screenshot space (<= 1280 long edge) back to primary display pixels.
+std::pair<int64_t, int64_t> RescaleToPhysical(int64_t x, int64_t y) {
+  ScreenshotScale s;
+  {
+    std::lock_guard<std::mutex> lock(g_scale_mutex);
+    s = g_last_scale;
+  }
+  if (s.phys_w <= 0 || s.phys_h <= 0 || s.scaled_w <= 0 || s.scaled_h <= 0) {
+    const int sw = GetSystemMetrics(SM_CXSCREEN);
+    const int sh = GetSystemMetrics(SM_CYSCREEN);
+    if (sw <= 0 || sh <= 0) return {x, y};
+    const auto [dw, dh] = ComputeScaledDims(sw, sh);
+    s = {sw, sh, dw, dh};
+  }
+  const int64_t px = static_cast<int64_t>(
+      std::llround(static_cast<double>(x) * static_cast<double>(s.phys_w) /
+                   static_cast<double>(s.scaled_w)));
+  const int64_t py = static_cast<int64_t>(
+      std::llround(static_cast<double>(y) * static_cast<double>(s.phys_h) /
+                   static_cast<double>(s.scaled_h)));
+  const int64_t clamped_x = (std::max<int64_t>)(0, (std::min<int64_t>)(px, s.phys_w - 1));
+  const int64_t clamped_y = (std::max<int64_t>)(0, (std::min<int64_t>)(py, s.phys_h - 1));
+  return {clamped_x, clamped_y};
+}
 
 int64_t GetInt64Arg(const flutter::EncodableMap& map, const char* key, int64_t fallback = 0) {
   auto it = map.find(flutter::EncodableValue(key));
@@ -142,13 +195,10 @@ flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& arg
           flutter::EncodableValue("Unable to read primary display bounds.");
       return out;
     }
-    const int max_edge = 1280;
-    int dw = sw;
-    int dh = sh;
-    if ((std::max)(sw, sh) > max_edge) {
-      const double scale = static_cast<double>(max_edge) / static_cast<double>((std::max)(sw, sh));
-      dw = (std::max)(1, static_cast<int>(sw * scale));
-      dh = (std::max)(1, static_cast<int>(sh * scale));
+    const auto [dw, dh] = ComputeScaledDims(sw, sh);
+    {
+      std::lock_guard<std::mutex> lock(g_scale_mutex);
+      g_last_scale = {sw, sh, dw, dh};
     }
     HDC screen_dc = GetDC(nullptr);
     HDC mem_dc = CreateCompatibleDC(screen_dc);
@@ -178,7 +228,8 @@ flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& arg
   if (action == "move" || action == "click" || action == "double_click" || action == "right_click") {
     const int64_t x = GetInt64Arg(args, "x", 0);
     const int64_t y = GetInt64Arg(args, "y", 0);
-    SendMouseMoveAbs(x, y);
+    const auto [px, py] = RescaleToPhysical(x, y);
+    SendMouseMoveAbs(px, py);
     if (action != "move") {
       const DWORD down = (action == "right_click") ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
       const DWORD up = (action == "right_click") ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
@@ -203,7 +254,8 @@ flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& arg
     const int64_t y = GetInt64Arg(args, "y", 0);
     const int64_t dx = GetInt64Arg(args, "delta_x", 0);
     const int64_t dy = GetInt64Arg(args, "delta_y", 0);
-    SendMouseMoveAbs(x, y);
+    const auto [px, py] = RescaleToPhysical(x, y);
+    SendMouseMoveAbs(px, py);
     if (dy != 0) {
       INPUT inp{};
       inp.type = INPUT_MOUSE;

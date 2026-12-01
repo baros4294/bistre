@@ -2,12 +2,16 @@ package dev.bistre.bistre_app
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -42,19 +46,34 @@ object VaultKeyStore {
         val kek = loadOrCreateKek()
         val file = AtomicFile(File(context.noBackupFilesDir, WRAPPED_FILE))
         val stored = if (file.baseFile.exists()) file.readFully() else null
+        var needsSetAside = false
         if (stored != null) {
-            val unwrapped = runCatching { unwrap(kek, stored) }
-            if (unwrapped.isSuccess) return unwrapped.getOrThrow()
-            // The Keystore key changed (for example after a device restore): keep the old wrapped
-            // key for manual recovery and start a new one. The Rust vault then sets its old file
-            // aside the same way instead of failing.
+            try {
+                return unwrap(kek, stored)
+            } catch (err: Exception) {
+                Log.w("Bistre", "vault key unwrap failed: ${err.javaClass.simpleName}")
+                val permanent = err is KeyPermanentlyInvalidatedException ||
+                    err is AEADBadTagException ||
+                    err is BadPaddingException ||
+                    err is IllegalArgumentException ||
+                    err is UnrecoverableKeyException
+                if (!permanent) {
+                    // Transient Keystore HAL/TEE failure: fail closed rather than rotating the vault key.
+                    throw err
+                }
+                needsSetAside = true
+            }
+        }
+        val dataKey = ByteArray(DATA_KEY_LEN).also { SecureRandom().nextBytes(it) }
+        val wrapped = wrap(kek, dataKey)
+        if (needsSetAside && file.baseFile.exists()) {
+            // The Keystore key permanently changed (e.g. device restore): preserve the old wrapped
+            // key for manual recovery only after wrapping the replacement succeeds.
             val setAside = file.baseFile.renameTo(
                 File(context.noBackupFilesDir, "$WRAPPED_FILE.unreadable-${System.currentTimeMillis()}"),
             )
             if (!setAside) file.delete()
         }
-        val dataKey = ByteArray(DATA_KEY_LEN).also { SecureRandom().nextBytes(it) }
-        val wrapped = wrap(kek, dataKey)
         val out = file.startWrite()
         try {
             out.write(wrapped)

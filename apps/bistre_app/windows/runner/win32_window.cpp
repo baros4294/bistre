@@ -220,6 +220,10 @@ Win32Window::MessageHandler(HWND hwnd,
                             LPARAM const lparam) noexcept {
   switch (message) {
     case WM_DESTROY:
+      if (!on_destroy_called_) {
+        on_destroy_called_ = true;
+        OnDestroy();
+      }
       window_handle_ = nullptr;
       Destroy();
       if (quit_on_close_) {
@@ -280,7 +284,7 @@ Win32Window::MessageHandler(HWND hwnd,
     }
 
     case WM_ACTIVATE:
-      if (child_content_ != nullptr) {
+      if (LOWORD(wparam) != WA_INACTIVE && child_content_ != nullptr) {
         SetFocus(child_content_);
       }
       return 0;
@@ -299,7 +303,10 @@ Win32Window::MessageHandler(HWND hwnd,
 }
 
 void Win32Window::Destroy() {
-  OnDestroy();
+  if (!on_destroy_called_) {
+    on_destroy_called_ = true;
+    OnDestroy();
+  }
 
   if (window_handle_) {
     DestroyWindow(window_handle_);

@@ -107,13 +107,12 @@ class BistreFontManager {
               lowerBase.contains('semib') ||
               lowerBase.endsWith('bd.ttf') ||
               lowerBase.endsWith('bi.ttf') ||
-              lowerBase.endsWith('i.ttf') ||
               lowerBase.endsWith('z.ttf')) {
             continue;
           }
-          final pretty =
-              await _readSfntFamilyName(entity) ??
-              _prettyNameFromPath(entity.path);
+          final info = await _readSfntInfo(entity);
+          if (info != null && info.isStyled) continue;
+          final pretty = info?.familyName ?? _prettyNameFromPath(entity.path);
           if (pretty.isEmpty) continue;
           final key = pretty.toLowerCase();
           seen.putIfAbsent(
@@ -139,10 +138,12 @@ class BistreFontManager {
     return list;
   }
 
-  /// Parses the OpenType/TrueType `name` table (NameID 16 Preferred Family or NameID 1 Family)
-  /// so Windows 8.3 filenames like `AGENCYB.TTF` or `BRLNSR.TTF` display their real human names
-  /// (`Agency FB`, `Berlin Sans FB`) instead of cryptic stems.
-  static Future<String?> _readSfntFamilyName(File file) async {
+  /// Parses OpenType/TrueType `name` (NameID 16/1) plus `head`/`OS/2` style flags so regular
+  /// faces like `segoeui.ttf`, `calibri.ttf`, and `amiri.ttf` are kept while true bold/italic
+  /// faces are filtered out without fragile filename suffix heuristics.
+  static Future<({String? familyName, bool isStyled})?> _readSfntInfo(
+    File file,
+  ) async {
     RandomAccessFile? raf;
     try {
       raf = await file.open();
@@ -161,24 +162,63 @@ class BistreFontManager {
 
       int? nameOffset;
       int? nameLength;
+      int? headOffset;
+      int? headLength;
+      int? os2Offset;
+      int? os2Length;
       for (var i = 0; i < numTables; i++) {
         final base = i * 16;
-        // 'name' tag = 0x6E616D65
-        if (dir.getUint32(base) == 0x6E616D65) {
+        final tag = dir.getUint32(base);
+        if (tag == 0x6E616D65) {
+          // 'name'
           nameOffset = dir.getUint32(base + 8);
           nameLength = dir.getUint32(base + 12);
-          break;
+        } else if (tag == 0x68656164) {
+          // 'head'
+          headOffset = dir.getUint32(base + 8);
+          headLength = dir.getUint32(base + 12);
+        } else if (tag == 0x4F532F32) {
+          // 'OS/2'
+          os2Offset = dir.getUint32(base + 8);
+          os2Length = dir.getUint32(base + 12);
+        }
+      }
+      var isStyled = false;
+      if (headOffset != null &&
+          headLength != null &&
+          headLength >= 46 &&
+          headOffset + 46 <= fileLen) {
+        await raf.setPosition(headOffset + 44);
+        final macBytes = await raf.read(2);
+        if (macBytes.length == 2) {
+          final macStyle = ByteData.sublistView(macBytes).getUint16(0);
+          if ((macStyle & 0x03) != 0) isStyled = true;
+        }
+      }
+      if (!isStyled &&
+          os2Offset != null &&
+          os2Length != null &&
+          os2Length >= 64 &&
+          os2Offset + 64 <= fileLen) {
+        await raf.setPosition(os2Offset + 62);
+        final selBytes = await raf.read(2);
+        if (selBytes.length == 2) {
+          final fsSel = ByteData.sublistView(selBytes).getUint16(0);
+          // Bit 0: ITALIC, Bit 5: BOLD, Bit 9: OBLIQUE.
+          if ((fsSel & 0x0221) != 0) isStyled = true;
         }
       }
       if (nameOffset == null || nameLength == null || nameLength < 6) {
-        return null;
+        return (familyName: null, isStyled: isStyled);
       }
       // Cap read to 64 KiB so huge CJK fonts never stall discovery.
       final clampedLen = nameLength > 65536 ? 65536 : nameLength;
-      if (nameOffset + clampedLen > fileLen) return null;
+      if (nameOffset + clampedLen > fileLen) {
+        return (familyName: null, isStyled: isStyled);
+      }
       await raf.setPosition(nameOffset);
       final tblBytes = await raf.read(clampedLen);
-      if (tblBytes.length < 6) return null;
+      if (tblBytes.length < 6) return (familyName: null, isStyled: isStyled);
       final tbl = ByteData.sublistView(tblBytes);
       final count = tbl.getUint16(2);
       final stringStorageOffset = tbl.getUint16(4);
@@ -220,10 +260,10 @@ class BistreFontManager {
         }
       }
       final result = (preferred ?? family)?.trim();
-      if (result == null || result.isEmpty || result.startsWith('.')) {
-        return null;
-      }
-      return result;
+      final clean = (result == null || result.isEmpty || result.startsWith('.'))
+          ? null
+          : result;
+      return (familyName: clean, isStyled: isStyled);
     } on FileSystemException {
       return null;
     } finally {

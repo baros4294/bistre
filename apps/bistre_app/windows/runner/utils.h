@@ -9,10 +9,6 @@
 // it for both the runner and the Flutter library.
 void CreateAndAttachConsole();
 
-// Takes a null-terminated wchar_t* encoded in UTF-16 and returns a std::string
-// encoded in UTF-8. Returns an empty std::string on failure.
-std::string Utf8FromUtf16(const wchar_t* utf16_string);
-
 // Gets the command line arguments passed in as a std::vector<std::string>,
 // encoded in UTF-8. Returns an empty std::vector<std::string> on failure.
 std::vector<std::string> GetCommandLineArguments();
@@ -23,5 +19,11 @@ std::string WideToUtf8(const std::wstring& wide);
 
 // Standard Base64 (with padding) of `len` bytes at `data`.
 std::string Base64EncodeBytes(const uint8_t* data, size_t len);
+
+// Mirrors Dart `blockedOpenExtensions`: true for executables, scripts, shortcuts, or installers.
+bool IsBlockedOpenExtension(const std::wstring& path);
+
+// Toggles HKCU Run auto-start entry for the current Bistre executable.
+bool SetWindowsAutoStart(bool enable);
 
 #endif  // RUNNER_UTILS_H_

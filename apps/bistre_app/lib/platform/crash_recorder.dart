@@ -15,7 +15,15 @@ class CrashRecorder {
     RegExp(r'github_pat_[A-Za-z0-9_]{20,}'),
     RegExp(r'(bearer\s+)[A-Za-z0-9._\-+/=]{8,}', caseSensitive: false),
     RegExp(
-      r'((?:api[_-]?key|x-api-key|authorization|token|key)\s*[:=]\s*)[^\s&;,]+',
+      r'(["'
+      "'"
+      r']?(?:api[_-]?key|x-api-key|authorization|token|secret|password|key)["'
+      "'"
+      r']?\s*[:=]\s*["'
+      "'"
+      r']?)[^\s&;,"'
+      "'"
+      r'\}]+',
       caseSensitive: false,
     ),
   ];

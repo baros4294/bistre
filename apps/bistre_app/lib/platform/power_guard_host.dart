@@ -122,17 +122,6 @@ class BistrePowerGuardHost {
     }
   }
 
-  static Future<void> openAndroidAppSettings() async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _powerChannel.invokeMethod<bool>('openAppSettings');
-    } on PlatformException {
-      // Ignore on unsupported devices.
-    } on MissingPluginException {
-      // Ignore in widget tests.
-    }
-  }
-
   static Future<AndroidTermuxStatus> getTermuxStatus() async {
     if (!Platform.isAndroid) return const AndroidTermuxStatus();
     try {
@@ -151,6 +140,37 @@ class BistrePowerGuardHost {
       return const AndroidTermuxStatus();
     } on MissingPluginException {
       return const AndroidTermuxStatus();
+    }
+  }
+
+  static Future<({bool ok, String outputText})> runTermuxShell({
+    required String command,
+    String? workDir,
+    int timeoutMs = 30000,
+  }) async {
+    if (!Platform.isAndroid) {
+      return (ok: false, outputText: 'Termux is only available on Android.');
+    }
+    try {
+      final raw = await _termuxChannel.invokeMethod<Map<Object?, Object?>>(
+        'runShell',
+        <String, Object?>{
+          'command': command,
+          'workDir': workDir,
+          'timeoutMs': timeoutMs,
+        },
+      );
+      if (raw == null) {
+        return (ok: false, outputText: 'Termux bridge returned no response.');
+      }
+      return (
+        ok: raw['ok'] as bool? ?? false,
+        outputText: raw['outputText'] as String? ?? '',
+      );
+    } on PlatformException catch (e) {
+      return (ok: false, outputText: e.message ?? 'Termux invocation failed.');
+    } on MissingPluginException {
+      return (ok: false, outputText: 'Termux channel unavailable.');
     }
   }
 
