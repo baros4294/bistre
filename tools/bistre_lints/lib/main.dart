@@ -1,5 +1,6 @@
 import 'package:analysis_server_plugin/plugin.dart';
 import 'package:analysis_server_plugin/registry.dart';
+import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
@@ -20,5 +21,6 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidLayoutAnimationsRule());
     registry.registerLintRule(ForbidRawColorsRule());
     registry.registerLintRule(ForbidNonDirectionalGeometryRule());
+    registry.registerLintRule(ForbidEmptyCatchRule());
   }
 }

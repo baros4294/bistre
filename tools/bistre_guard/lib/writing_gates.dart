@@ -32,7 +32,9 @@ final RegExp slopWords = RegExp(
   r'\b(seamless(ly)?|effortless(ly)?|delv(e|es|ed|ing)|world-class|cutting-edge'
   r'|state-of-the-art|best-in-class|game-?changers?|supercharg(e|es|ed|ing)'
   r'|unleash(es|ed|ing)?|leverag(e|es|ed|ing)|utiliz(e|es|ed|ing|ation)'
-  r'|robust(ly|ness)?|bullet-?proof|rock-solid|battle-tested|blazing(ly)?)\b',
+  r'|robust(ly|ness)?|bullet-?proof|rock-solid|battle-tested|blazing(ly)?'
+  r'|tapestry|streamlin(e|es|ed|ing)|empower(s|ed|ing)?|holistic(ally)?'
+  r'|synerg(y|ies|istic)|paradigm|next-gen|future-proof|meticulous(ly)?)\b',
   caseSensitive: false,
 );
 

@@ -51,7 +51,8 @@ jobs:
             echo "PR #${number} is not an untouched Dependabot PR at the tested SHA; skipping."
             exit 0
           fi
-          text="$(jq -r '(.title // "") + "\n" + (.body // "")' <<<"$pr_json")"
+          # Strip collapsible release notes/changelogs so nested version mentions cannot spoof bump checks.
+          text="$(jq -r '(.title // "") + "\n" + ((.body // "") | gsub("(?s)<details>.*?</details>"; ""))' <<<"$pr_json")"
           found=0
           while IFS= read -r bump; do
             [ -z "$bump" ] && continue

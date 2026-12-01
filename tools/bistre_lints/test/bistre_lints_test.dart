@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
@@ -14,6 +15,16 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<String> layoutAnimations = <String>[];
   final List<AstNode> rawColors = <AstNode>[];
   final List<AstNode> nonDirectionalGeometry = <AstNode>[];
+  final List<AstNode> emptyCatches = <AstNode>[];
+  final List<AstNode> designTimers = <AstNode>[];
+
+  @override
+  void visitCatchClause(CatchClause node) {
+    if (ForbidEmptyCatchRule.isEmptyCatch(node)) {
+      emptyCatches.add(node);
+    }
+    super.visitCatchClause(node);
+  }
 
   @override
   void visitImportDirective(ImportDirective node) {
@@ -26,6 +37,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
+    if (ForbidEmptyCatchRule.isEmptyCatchErrorCall(node)) {
+      emptyCatches.add(node);
+    }
     final target = node.target;
     if (target == null) {
       final name = node.methodName.name;
@@ -46,6 +60,12 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
         nonDirectionalGeometry.add(node);
       }
     } else if (target is SimpleIdentifier) {
+      if (ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
+        target.name,
+        node.methodName.name,
+      )) {
+        designTimers.add(node);
+      }
       if (ForbidRawColorsRule.isRawColorCall(target.name)) {
         rawColors.add(node);
       }
@@ -68,6 +88,12 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     );
     if (ForbidLayoutAnimationsRule.isForbiddenWidget(typeName)) {
       layoutAnimations.add(typeName);
+    }
+    if (ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
+      typeName,
+      node.constructorName.name?.name,
+    )) {
+      designTimers.add(node);
     }
     if (ForbidRawColorsRule.isRawColorCall(typeName)) {
       rawColors.add(node);
@@ -236,4 +262,52 @@ Widget f() => AnimatedCrossFade(firstChild: SizedBox(), secondChild: SizedBox())
       ]);
     },
   );
+
+  test('flags first-party design widgets, physical borders, HSL/HSV colors, design timers, and empty catches', () {
+    const source = '''
+void bad(Future<void> f, dynamic l10n) {
+  BistreIconButton(semanticsLabel: 'Close');
+  BistreSettingsSection(title: 'General', subtitle: 'Details');
+  HoverHint(message: 'Copy');
+  BistreSettingRow(label: '\${l10n.t("k")} (\${1})', description: 'v\${1}');
+  BistreSettingRow(label: 'Version \${1}');
+  final r = BorderRadius.only(topLeft: Radius.circular(4));
+  final b = Border(left: BorderSide());
+  final c1 = HSLColor.fromAHSL(1, 0, 0, 0);
+  final c2 = HSVColor.fromAHSV(1, 0, 0, 0);
+  final t = Timer.periodic(Duration.zero, (_) {});
+  try {
+    f;
+  } on Object {
+    // broad empty catch is always forbidden
+  }
+  try {
+    f;
+  } on FormatException {}
+  try {
+    f;
+  } on FormatException {
+    // narrow typed fallback with reason comment is allowed
+  }
+  try {
+    f;
+  } catch (_) {}
+  f.catchError((Object _) {});
+  try {
+    f;
+  } on FormatException catch (e) {
+    l10n(e);
+  }
+  f.catchError((Object e) => l10n(e));
+}
+''';
+    final unit = parseString(content: source).unit;
+    final collector = _TestAstCollector();
+    unit.accept(collector);
+    expect(collector.hardcodedStrings, hasLength(5));
+    expect(collector.nonDirectionalGeometry, hasLength(2));
+    expect(collector.rawColors, hasLength(2));
+    expect(collector.designTimers, hasLength(1));
+    expect(collector.emptyCatches, hasLength(4));
+  });
 }

@@ -46,12 +46,10 @@ class BucketUsage {
 class PruneReport {
   int removedEntries = 0;
   int reclaimedBytes = 0;
-  final List<String> actions = <String>[];
 
-  void record(String action, int bytes) {
+  void record(int bytes) {
     removedEntries++;
     reclaimedBytes += bytes;
-    actions.add(action);
   }
 }
 
@@ -205,7 +203,7 @@ bool pruneOrphanedFlatDeps(Directory profileDir, PruneReport report) {
   }
   final bytes = directorySize(deps);
   if (_tryDelete(deps)) {
-    report.record('removed orphaned flat ${_rel(deps)}', bytes);
+    report.record(bytes);
     return true;
   }
   return false;
@@ -293,7 +291,7 @@ void pruneVerificationLogs(Directory local, PruneReport report) {
     if (!_name(f).endsWith('.log')) continue;
     final len = f.lengthSync();
     if (len > maxVerificationLogBytes && _tryDelete(f)) {
-      report.record('removed oversized log ${_rel(f)}', len);
+      report.record(len);
     }
   }
 }
@@ -310,7 +308,7 @@ void _deleteAllButNewest(
         ? directorySize(stale)
         : (stale as File).lengthSync();
     if (_tryDelete(stale)) {
-      report.record('removed ${_rel(stale)}', bytes);
+      report.record(bytes);
     }
   }
 }
@@ -338,7 +336,7 @@ DateTime _mtime(FileSystemEntity e) {
 void _deleteRecorded(Directory dir, PruneReport report) {
   if (!dir.existsSync()) return;
   final bytes = directorySize(dir);
-  if (_tryDelete(dir)) report.record('removed ${_rel(dir)}', bytes);
+  if (_tryDelete(dir)) report.record(bytes);
 }
 
 bool _tryDelete(FileSystemEntity e) {
@@ -355,11 +353,3 @@ bool _isHashName(String name) => RegExp(r'^[0-9a-f]{16}$').hasMatch(name);
 
 String _name(FileSystemEntity e) =>
     e.uri.pathSegments.where((s) => s.isNotEmpty).last;
-
-String _rel(FileSystemEntity e) {
-  final p = e.path.replaceAll('\\', '/');
-  final idx = p.indexOf('target/');
-  if (idx != -1) return p.substring(idx);
-  final local = p.indexOf('.bistre-local/');
-  return local != -1 ? p.substring(local) : p;
-}

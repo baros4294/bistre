@@ -327,7 +327,7 @@ jobs:
       - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Flutter static analysis (includes all 5 bistre_lints rules, OS-independent)
+      - name: Flutter static analysis (includes all 6 bistre_lints rules, OS-independent)
         if: runner.os == 'Linux'
         shell: bash
         run: flutter analyze apps/bistre_app

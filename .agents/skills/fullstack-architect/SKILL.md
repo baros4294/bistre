@@ -14,11 +14,13 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` is the contract
 
 ## 2. Backend: the Rust core
 - One-way layers: FFI adapter → `EngineClient` use case → storage, provider, or tool adapters. FFI maps DTOs. Dart renders. Domain rules live only in `bistre-core`.
+- Minimal surface, zero dead code: keep items private or `pub(crate)` by default; expose `pub` only when a production caller across crate boundaries needs it. Delete unused wrappers, unread buffers, and orphaned `diag.*` keys in the same change (`just dead-code`). Never ship a half-wired feature.
 - Types over checks: make the safe path the only path that compiles. A guarantee belongs in a type only the check can construct, such as a verified manifest, an approved permit, a parsed loopback URL, or a spend reservation. A boolean field a caller can set proves nothing.
-- Fail closed: when a safety check cannot load its inputs (settings, spend totals, keys), it denies. `unwrap_or_default()`, `.ok()`, and `if let Ok(..)` on such a `Result` are bugs.
+- Fail closed: when a safety check cannot load its inputs (settings, spend totals, tool permissions, provider overrides, keys), it denies. `unwrap_or_default()`, `.ok()`, `_ = expr;`, and `if let Ok(..)` on such a `Result` are bugs.
 - Paid side effects: write the intent to the WAL before the POST. Never retry once any output has arrived. Idempotency keys go on every billed call.
-- Async hygiene: no blocking I/O on runtime threads. Every await inside a run races the cancel signal. Spawned work lives in a `JoinSet` that shutdown drains. Channels are bounded, and lag is a typed event.
-- Data: one writer and bounded short-lived readers. Batch reads (no N+1). Multi-step changes go in one `BEGIN IMMEDIATE` transaction. Check hot queries with `EXPLAIN QUERY PLAN`.
+- Async and concurrency hygiene: no blocking I/O on runtime threads. Every await inside a run races the cancel signal. Every branch inside `tokio::select!` is cancel-safe (never poll sequential `read_exact` frames inside `select!`). Never subscribe a task to the same broadcast bus its handler re-emits into. Spawned work lives in a `JoinSet` that shutdown drains; stop active runs before mutating or deleting thread state. Channels are bounded, and lag is a typed event.
+- Bounds and path normalization: cap every accumulated buffer (SSE `data_lines`, zip cumulative decompressed bytes, PCM audio, remote caches) and normalize `.`, `..`, symlinks, trailing dots, and UNC prefixes before checking path or redirect policy.
+- Data: one writer and bounded short-lived readers. Batch reads (no N+1). Multi-step changes go in one `BEGIN IMMEDIATE` transaction. Backups are atomic (`VACUUM INTO` temp file + `sync_all` + rename). Check hot queries with `EXPLAIN QUERY PLAN`.
 - Errors: return a typed `DiagnosticKey` with a `detail_code`. Never English text, and never a string prefix that retry logic parses.
 
 ## 3. Frontend: the Flutter UI
@@ -54,27 +56,29 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` is the contract
 ### 3.4 Motion (design §6)
 - Instant: typing, sending, keyboard actions, thread switching, and message arrival.
 - Animate: pointer press/hover feedback on every clickable (in the shared primitives), disclosure height plus fade, overlays and pop-in pills, colour and value transitions, smooth desktop wheel scrolling, and paced streaming text.
-- Always: animation never delays the action, fast input interrupts it cleanly, and Reduce motion (including a change mid-animation) makes all of it instant.
+- Always: every animation runs on display vsync (`AnimationController`, `Ticker`, or `SchedulerBinding`, never `Timer.periodic`), never delays the action, interrupts cleanly on fast input, and becomes instant under Reduce motion (including a change mid-animation).
 
 ### 3.5 Accessibility and input
-- Every tap target is focusable (`FocusableActionDetector`), has a semantic label, shows a hint on hover, and is at least 40 px (48 dp on touch).
+- Every tap target is focusable (`FocusableActionDetector`), has a semantic label, shows a hint on hover, and is at least 40 px (48 dp on touch). Outer wrapper `Focus` nodes around inputs set `canRequestFocus: false` and `skipTraversal: true` so Tab never lands on an invisible stop.
 - Modals trap focus and hide the background from both semantics and Tab. Toasts and errors are live regions.
-- Use directional geometry only. Test RTL and 200% text on every screen.
-- Never mutate `TextEditingController.text` while an IME is composing. Never clear text the user typed after a send started.
+- Use directional geometry only (`EdgeInsetsDirectional`, `AlignmentDirectional`, `PositionedDirectional`, `BorderDirectional`, `BorderRadiusDirectional`, `TextAlign.start`/`end`). Test RTL and 200% text on every screen.
+- Never mutate `TextEditingController.text` or `.value` inside `build()` or while an IME is composing. Sync controllers in listeners outside `build()`, and never clear text the user typed after a send started.
 
 ### 3.6 Frame budget (≤ 12 ms p99 at 60 Hz, ≤ 7.5 ms at 120 Hz)
 - Split state by domain. The root listens only to appearance and locale. Streaming deltas touch one leaf `ValueNotifier`.
-- Parse committed content once and cache it by id and content hash. Keep hover and press state inside leaf widgets.
+- Parse committed content once and cache it by id and content hash (including all style inputs such as `codeScale` and `syntaxThemeId`), with bounded cache eviction. Keep hover and press state inside leaf widgets, and key stateful list items with stable `ValueKey`s.
 - Virtualize every list that can grow (feed, sidebar, search). Page history from the core.
 - No sync I/O, JSON decoding, or O(n) joins inside `build`.
-- Async UI work carries a generation token, so a stale response can never overwrite a newer one.
+- Async UI work snapshots mutable form inputs before `await`, guards against re-entrancy, checks `mounted`, and carries a generation token so a stale response can never overwrite a newer one.
+- Value objects (`BistreThemeData`, models) include every field in `==`/`hashCode`, and `copyWith` preserves every persisted field.
 
 ## 4. Delivery loop
 1. Contracts first: types, `DiagnosticKey`s, DTOs, schema, and tokens, plus an ADR for every real architectural choice, naming the rejected alternatives.
-2. Thin vertical slices: each step goes UI → FFI → core → storage and is testable on its own.
-3. Tests: write tests alongside the code. Every regression test must fail without its fix. Never add retries.
-4. Verify: run the narrowest `just` recipe while iterating, `just check-all` before finishing, and `just ui-gallery` for any UI change.
-5. Sync docs: update `docs/specs/00-architecture.md` §6 and any affected spec/ADR/design doc in the same change.
+2. Delete and reuse first: before adding a helper, widget, or gateway stub, check whether an existing one can be reused or deleted.
+3. Thin vertical slices: each step goes UI → FFI → core → storage and is testable on its own.
+4. Tests: write tests alongside the code. Every regression test must fail without its fix. Never add retries, `#[ignore]`, unconditional `skip:`, wall-clock sleeps, or vacuous assertions.
+5. Verify: run the narrowest `just` recipe while iterating, `just check-all` and `just dead-code` before finishing, and `just ui-gallery` for any UI change.
+6. Sync docs: update `docs/specs/00-architecture.md` §6 and any affected spec/ADR/design doc in the same change.
 
 ## 5. Audit output
 Report findings as `file:line`, then severity (BAD, OK, or GOOD-to-keep), then the defect, then a concrete failure scenario, then the fix. List the most severe first. Check each finding against the code before reporting it.

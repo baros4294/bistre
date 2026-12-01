@@ -23,12 +23,16 @@ bump part="patch":
 guard:
   dart run tools/bistre_guard/bin/bistre_guard.dart
 
+# Scan for unused public Rust symbols and unused L10nKey entries (`just dead-code --strict` fails on any hit)
+dead-code *flags:
+  dart run tools/bistre_guard/bin/bistre_guard.dart dead-code {{flags}}
+
 # Run Rust Clippy, supply-chain deny, and boundary checks (single-run lock + storage budget)
 lint-rust:
   dart run tools/bistre_guard/bin/bistre_guard.dart locked cargo clippy --locked --workspace --all-targets -- -D warnings
   cargo deny --locked check
 
-# Run Dart static analysis (includes all 5 bistre_lints rules)
+# Run Dart static analysis (includes all 6 bistre_lints rules)
 lint-dart:
   flutter analyze apps/bistre_app
   dart analyze tools/bistre_lints tools/bistre_i18n tools/bistre_guard

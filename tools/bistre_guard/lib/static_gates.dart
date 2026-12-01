@@ -113,15 +113,21 @@ bool _isGenerated(String rel) =>
 String _read(Directory root, String rel) =>
     File('${root.path}/$rel').readAsStringSync();
 
-/// Rust source up to the first `#[cfg(test)]` (unit-test modules sit at the end of each file).
-String _rustRuntimePart(String content) {
-  final idx = content.indexOf('#[cfg(test)]');
-  return idx == -1 ? content : content.substring(0, idx);
+/// Rust source up to the first inline `#[cfg(test)] mod <name> {` module.
+/// A `#[cfg(test)] mod tests;` declaration near the top of a file does NOT hide
+/// the runtime code below it.
+String rustProdPart(String content) {
+  final testStart =
+      RegExp(r'#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*mod \w+ \{')
+          .firstMatch(content)
+          ?.start ??
+      -1;
+  return testStart < 0 ? content : content.substring(0, testStart);
 }
 
 /// Split-out unit tests: `src/**/tests.rs` declared by a sibling `#[cfg(test)] mod tests;`,
 /// or `src/**/<name>_tests.rs` declared by `<name>.rs` via `#[path = "<name>_tests.rs"]`.
-bool _isRustTestModule(Directory root, String rel) {
+bool isRustTestModule(Directory root, String rel) {
   if (rel.endsWith('_tests.rs')) {
     final slash = rel.lastIndexOf('/');
     final name = rel.substring(slash + 1, rel.length - '_tests.rs'.length);
@@ -138,7 +144,8 @@ bool _isRustTestModule(Directory root, String rel) {
   });
 }
 
-/// 1–2. Ban raw `Command::new(` outside the centralized helper and ban memory-mapped I/O.
+/// 1–2. Ban raw `Command::new(` outside the centralized helper, direct Dart Process/HttpClient,
+/// and memory-mapped I/O.
 void checkProcessSpawnAndMmap(
   Directory root,
   List<String> files,
@@ -147,9 +154,9 @@ void checkProcessSpawnAndMmap(
   final mmapPattern = RegExp(
     r'\bmemmap2?\b|\bMmap(?:Mut|Options|Choice)?::|\.memory_map\(',
   );
-  // The app starts no child processes itself: core runs them contained (process group,
-  // parent-death signal, whole-tree kill on timeout).
+  // The app starts no child processes or direct HTTP clients itself: core runs them contained.
   final dartSpawn = RegExp(r'\bProcess\.(run|runSync|start)\(');
+  final dartHttp = RegExp(r'\bHttpClient\s*\(');
   for (final rel in files) {
     if (rel.startsWith('apps/bistre_app/lib/') && rel.endsWith('.dart')) {
       final lines = _read(root, rel).split('\n');
@@ -158,6 +165,11 @@ void checkProcessSpawnAndMmap(
         if (dartSpawn.hasMatch(lines[i])) {
           errors.add(
             '[process-spawn] $rel:${i + 1} starts a process from Dart; add a typed core helper that uses run_bounded.',
+          );
+        }
+        if (dartHttp.hasMatch(lines[i])) {
+          errors.add(
+            '[layer-boundary] $rel:${i + 1} constructs dart:io HttpClient in Flutter UI; delegate HTTP to bistre-core.',
           );
         }
       }
@@ -317,7 +329,7 @@ void checkHardcodedModelsAndBrands(
     if (_isBinaryAsset(_ext(rel))) continue;
     var content = _read(root, rel);
     if (isRuntimeRust) {
-      content = _isRustTestModule(root, rel) ? '' : _rustRuntimePart(content);
+      content = isRustTestModule(root, rel) ? '' : rustProdPart(content);
     }
     final lines = content.split('\n');
     for (var i = 0; i < lines.length; i++) {
@@ -355,74 +367,102 @@ void checkSourceLineCap(
   }
 }
 
-/// 7b. Ban silently discarded errors: Rust `let _ =` and Dart catch blocks with no code.
+/// 7b. Ban silently discarded errors: Rust `let _ =`, `_ = expr;`, dropped storage/vault/safety
+/// results, and Dart empty `catch` / `on Type {}` / `.catchError((...) {})` handlers.
 void checkErrorSilencing(
   Directory root,
   List<String> files,
   List<String> errors,
 ) {
   final rustDiscard = RegExp(r'\blet _\s*=');
-  final dartCatch = RegExp(r'catch\s*\([^)]*\)\s*\{');
-  // Storage and vault results whose error is dropped (`.ok()` or `if let Ok(..)`) in
-  // non-test Rust: the failure mode behind empty histories and lost run states.
+  final rustAssignDiscard = RegExp(r'^_\s*=[^>]');
+  final dartCatch = RegExp(
+    r'(?:catch\s*\([^)]*\)|\bon\s+(Object|Exception|Error|dynamic)\b)\s*\{',
+  );
+  final dartNarrowEmptyOn = RegExp(
+    r'\bon\s+[A-Za-z_][A-Za-z0-9_<>,\s?]*\s*\{\s*\}',
+  );
+  final dartEmptyCatchError = RegExp(
+    r'\.catchError\s*\(\s*\([^)]*\)\s*\{\s*(?://[^\n]*\n\s*)*\}\s*\)',
+  );
+  // Storage, vault, and fail-closed policy loader results whose error is dropped in
+  // non-test Rust: the failure mode behind empty histories, bypassed policies, and lost runs.
   final silencedStore = RegExp(
-    r'((storage|vault)\s*\.\s*\w+\([^;]*?\)\s*\.ok\(\))|(if let Ok\([^)]*\)\s*=\s*(self\.)?(storage|vault)\s*\.)',
+    r'((storage|vault)\s*\.\s*\w+\([^;]*?\)\s*\.ok\(\))'
+    r'|(if let Ok\([^)]*\)\s*=\s*(self\.)?(storage|vault)\s*\.)'
+    r'|((?:load_tool_permissions|load_provider_overrides|context_exclusion::load)\([^;]*?\)\s*\.ok\(\))'
+    r'|(if let Ok\([^)]*\)\s*=\s*(?:[a-z_]+::)?(?:load_tool_permissions|load_provider_overrides|context_exclusion::load)\s*\()',
     dotAll: true,
   );
   for (final rel in files) {
     if (_isGenerated(rel)) continue;
     if (rel.startsWith('crates/') && rel.endsWith('.rs')) {
       final content = _read(root, rel);
-      // Only an inline `#[cfg(test)] mod name {` starts test code; a `mod tests;` declaration
-      // near the top of a file must not hide the runtime code after it.
-      final testStart =
-          RegExp(r'#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*mod \w+ \{')
-              .firstMatch(content)
-              ?.start ??
-          -1;
-      final prod = rel.endsWith('/tests.rs') || _isRustTestModule(root, rel)
+      final prod = rel.endsWith('/tests.rs') || isRustTestModule(root, rel)
           ? ''
-          : (testStart < 0 ? content : content.substring(0, testStart));
+          : rustProdPart(content);
       for (final m in silencedStore.allMatches(prod)) {
         final line = '\n'.allMatches(prod.substring(0, m.start)).length + 1;
         errors.add(
-          '[error-silencing] $rel:$line drops a storage/vault error (`.ok()` or `if let Ok`); propagate it or log it with its key.',
+          '[error-silencing] $rel:$line drops a storage/vault/policy error (`.ok()` or `if let Ok`); propagate it or log it with its key.',
         );
       }
       final lines = content.split('\n');
       for (var i = 0; i < lines.length; i++) {
         final line = lines[i].trimLeft();
-        if (!line.startsWith('//') && rustDiscard.hasMatch(line)) {
+        if (line.startsWith('//')) continue;
+        if (rustDiscard.hasMatch(line) ||
+            (rustAssignDiscard.hasMatch(line) && !line.contains('=>'))) {
           errors.add(
-            '[error-silencing] $rel:${i + 1} discards a value with `let _ =`; handle, propagate, or log it.',
+            '[error-silencing] $rel:${i + 1} discards a value with `let _ =` or `_ =`; handle, propagate, or log it.',
           );
         }
       }
     } else if (rel.endsWith('.dart') &&
         (rel.startsWith('apps/') || rel.startsWith('tools/')) &&
-        // The guard's own tests embed offending snippets as fixtures.
-        !rel.startsWith('tools/bistre_guard/test/')) {
+        // Guard/lint tests embed offending snippets as fixtures.
+        !rel.startsWith('tools/bistre_guard/test/') &&
+        !rel.startsWith('tools/bistre_lints/test/')) {
       final content = _read(root, rel);
-      for (final m in dartCatch.allMatches(content)) {
+      // Replace single-line comments with spaces so line numbers stay exact while
+      // doc comments describing banned patterns never trigger false positives.
+      final codeOnly = content.replaceAllMapped(
+        RegExp(r'//[^\n]*'),
+        (m) => ' ' * m.group(0)!.length,
+      );
+      for (final m in dartCatch.allMatches(codeOnly)) {
         var depth = 1;
         var k = m.end;
-        while (depth > 0 && k < content.length) {
-          final c = content[k];
+        while (depth > 0 && k < codeOnly.length) {
+          final c = codeOnly[k];
           if (c == '{') depth++;
           if (c == '}') depth--;
           k++;
         }
-        final body = content
-            .substring(m.end, k - 1)
-            .replaceAll(RegExp(r'//[^\n]*'), '')
-            .trim();
+        final body = codeOnly.substring(m.end, k - 1).trim();
         if (body.isEmpty) {
           final line =
-              '\n'.allMatches(content.substring(0, m.start)).length + 1;
+              '\n'.allMatches(codeOnly.substring(0, m.start)).length + 1;
           errors.add(
             '[error-silencing] $rel:$line has an empty catch; handle or log the error.',
           );
         }
+      }
+      for (final m in dartNarrowEmptyOn.allMatches(content)) {
+        final lineStart = content.lastIndexOf('\n', m.start) + 1;
+        if (content.substring(lineStart, m.start).trimLeft().startsWith('//')) {
+          continue;
+        }
+        final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
+        errors.add(
+          '[error-silencing] $rel:$line has an empty uncommented `on` clause; handle, log, or document the narrow fallback.',
+        );
+      }
+      for (final m in dartEmptyCatchError.allMatches(codeOnly)) {
+        final line = '\n'.allMatches(codeOnly.substring(0, m.start)).length + 1;
+        errors.add(
+          '[error-silencing] $rel:$line has an empty catchError callback; handle or log the error.',
+        );
       }
     }
   }
@@ -647,24 +687,60 @@ bool _isBinaryAsset(String ext) => const <String>{
   '.woff2', '.vec', '.zip', '.gz', '.wav', '.mp3', '.mp4',
 }.contains(ext);
 
-/// 7c. Never retry flaky tests (retries hide real crashes and nondeterminism). Rejects Dart
-/// `retry:` test arguments and nextest `retries` settings.
+/// 7c. Never weaken test verification: reject Dart `retry:` / unconditional `skip: true|'...'`,
+/// nextest `retries`, Rust `#[ignore]`, and vacuous self-equality assertions (`x == x`).
 void checkNoTestRetries(
   Directory root,
   List<String> files,
   List<String> errors,
 ) {
   final dartRetry = RegExp(r'\bretry:\s*\d');
+  final dartUnconditionalSkip = RegExp(r'''\bskip\s*:\s*(?:true|['"])''');
+  final dartSelfExpect = RegExp(
+    r'\bexpect\s*\(\s*([A-Za-z_][A-Za-z0-9_]*|\d+)\s*,\s*\1\s*[,)]',
+  );
   final nextestRetry = RegExp(r'^\s*retries\s*=', multiLine: true);
+  final rustIgnore = RegExp(r'#\[\s*ignore\b');
+  final rustSelfAssert = RegExp(
+    r'\bassert_eq!\s*\(\s*([A-Za-z_][A-Za-z0-9_]*|\d+)\s*,\s*\1\s*[,)]',
+  );
   for (final rel in files) {
     final isDartTest =
         rel.endsWith('_test.dart') &&
         // The guard's own tests embed offending snippets as fixtures.
         !rel.startsWith('tools/bistre_guard/test/');
-    if (isDartTest && dartRetry.hasMatch(_read(root, rel))) {
-      errors.add(
-        '[test-retry] $rel retries a test; find and fix the root cause instead.',
-      );
+    if (isDartTest) {
+      final text = _read(root, rel);
+      if (dartRetry.hasMatch(text)) {
+        errors.add(
+          '[test-retry] $rel retries a test; find and fix the root cause instead.',
+        );
+      }
+      if (dartUnconditionalSkip.hasMatch(text)) {
+        errors.add(
+          '[test-skip] $rel unconditionally skips a test; fix or remove it instead.',
+        );
+      }
+      for (final m in dartSelfExpect.allMatches(text)) {
+        final line = '\n'.allMatches(text.substring(0, m.start)).length + 1;
+        errors.add(
+          '[vacuous-test] $rel:$line compares `${m.group(1)}` to itself.',
+        );
+      }
+    }
+    if (rel.endsWith('.rs') && rel.startsWith('crates/')) {
+      final text = _read(root, rel);
+      if (rustIgnore.hasMatch(text)) {
+        errors.add(
+          '[test-skip] $rel uses #[ignore]; tests must run unconditionally.',
+        );
+      }
+      for (final m in rustSelfAssert.allMatches(text)) {
+        final line = '\n'.allMatches(text.substring(0, m.start)).length + 1;
+        errors.add(
+          '[vacuous-test] $rel:$line compares `${m.group(1)}` to itself.',
+        );
+      }
     }
     if (rel.endsWith('nextest.toml') &&
         nextestRetry.hasMatch(_read(root, rel))) {

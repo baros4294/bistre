@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 /// Spec 11 budgets checked by `just perf` (`budget`, `hard fail`).
@@ -173,47 +174,52 @@ Future<List<PerfMetric>> runDesktopColdStart(
           'BISTRE_PERF_PROBE': probeFile.path,
         },
       );
+      unawaited(proc.stdout.drain<void>());
+      unawaited(proc.stderr.drain<void>());
       final waitFor = run == 0 ? 'idle_rss_bytes' : 'chat_ready_ms';
       final deadline = DateTime.now().add(const Duration(seconds: 40));
       Map<String, String> probe = const <String, String>{};
-      while (DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        if (probeFile.existsSync()) {
-          probe = parseProbe(probeFile.readAsStringSync());
-          if (probe.containsKey(waitFor)) {
-            if (run == 0) {
-              // Give trailing frame-timing lines written right after idle_rss_bytes a beat to flush.
-              await Future<void>.delayed(const Duration(milliseconds: 100));
-              probe = parseProbe(probeFile.readAsStringSync());
+      try {
+        while (DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          if (probeFile.existsSync()) {
+            probe = parseProbe(probeFile.readAsStringSync());
+            if (probe.containsKey(waitFor)) {
+              if (run == 0) {
+                // Give trailing frame-timing lines written right after idle_rss_bytes a beat to flush.
+                await Future<void>.delayed(const Duration(milliseconds: 100));
+                probe = parseProbe(probeFile.readAsStringSync());
+              }
+              break;
             }
-            break;
           }
         }
-      }
-      if (run == 0) {
-        stdout.writeln(
-          'rss at first frame: ${probe['first_frame_rss_bytes']} bytes; after 10 s idle: ${probe['idle_rss_bytes']} bytes',
-        );
-        stdout.writeln('frames while idle: ${probe['idle_frames']}');
-        if (probe.containsKey('vsync_overhead_p95_ms') ||
-            probe.containsKey('build_p95_ms') ||
-            probe.containsKey('raster_p95_ms')) {
+        if (run == 0) {
           stdout.writeln(
-            'startup frame timings: build_p95=${probe['build_p95_ms']}ms '
-            'raster_p95=${probe['raster_p95_ms']}ms '
-            'vsync_overhead_p95=${probe['vsync_overhead_p95_ms']}ms',
+            'rss at first frame: ${probe['first_frame_rss_bytes']} bytes; after 10 s idle: ${probe['idle_rss_bytes']} bytes',
+          );
+          stdout.writeln('frames while idle: ${probe['idle_frames']}');
+          if (probe.containsKey('vsync_overhead_p95_ms') ||
+              probe.containsKey('build_p95_ms') ||
+              probe.containsKey('raster_p95_ms')) {
+            stdout.writeln(
+              'startup frame timings: build_p95=${probe['build_p95_ms']}ms '
+              'raster_p95=${probe['raster_p95_ms']}ms '
+              'vsync_overhead_p95=${probe['vsync_overhead_p95_ms']}ms',
+            );
+          }
+          if (Platform.isLinux) printRssByMapping(proc.pid);
+          stdout.writeln(
+            'data dir: ${dataDir.listSync().map((e) => '${e.uri.pathSegments.where((s) => s.isNotEmpty).last}=${e.statSync().size}').join(', ')}',
           );
         }
-        if (Platform.isLinux) printRssByMapping(proc.pid);
-        stdout.writeln(
-          'data dir: ${dataDir.listSync().map((e) => '${e.uri.pathSegments.where((s) => s.isNotEmpty).last}=${e.statSync().size}').join(', ')}',
+      } finally {
+        proc.kill();
+        await proc.exitCode.timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => -1,
         );
       }
-      proc.kill();
-      await proc.exitCode.timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => -1,
-      );
       final ff = int.tryParse(probe['first_frame_ms'] ?? '');
       final cr = int.tryParse(probe['chat_ready_ms'] ?? '');
       if (ff == null || cr == null) {
