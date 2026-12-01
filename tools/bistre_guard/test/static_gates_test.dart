@@ -41,15 +41,19 @@ void main() {
     expect(errors.single, contains('tools.rs:1'));
   });
 
-  test('process-spawn gate rejects Process.run/start in the app', () {
-    final errors = _run(checkProcessSpawnAndMmap, <String, Object>{
-      'apps/bistre_app/lib/platform/host.dart': "await Process.start('notify-send', args);\n// Process.run( in a comment\n",
-      'apps/bistre_app/test/x_test.dart': "await Process.run('git', args);\n",
-      'apps/bistre_app/lib/ok.dart': 'final p = ProcessInfo.currentRss;\n',
-    });
-    expect(errors, hasLength(1));
-    expect(errors.single, contains('host.dart:1'));
-  });
+  test(
+    'process-spawn gate rejects Process.run/start and HttpClient in the app',
+    () {
+      final errors = _run(checkProcessSpawnAndMmap, <String, Object>{
+        'apps/bistre_app/lib/platform/host.dart': "await Process.start('notify-send', args);\nfinal c = HttpClient();\n// Process.run( in a comment\n",
+        'apps/bistre_app/test/x_test.dart': "await Process.run('git', args);\n",
+        'apps/bistre_app/lib/ok.dart': 'final p = ProcessInfo.currentRss;\n',
+      });
+      expect(errors, hasLength(2));
+      expect(errors.join('\n'), contains('host.dart:1'));
+      expect(errors.join('\n'), contains('host.dart:2'));
+    },
+  );
 
   test('mmap gate rejects memmap deps and memory-mapped search', () {
     final errors = _run(checkProcessSpawnAndMmap, <String, Object>{
@@ -115,7 +119,8 @@ void main() {
             "const workaround = '$brand';\n",
         'apps/bistre_app/lib/features/settings/provider_presets.dart':
             "const m = 'gpt-4o-mini';\n",
-        'crates/bistre-core/src/lib.rs': '#[cfg(test)]\nmod tests;\n',
+        'crates/bistre-core/src/lib.rs':
+            '#[cfg(test)]\nmod tests;\nconst LEAK: &str = "gpt-4.1";\n',
         'crates/bistre-core/src/tests.rs': 'const T: &str = "gpt-4.1";\n',
         'crates/bistre-storage/src/tests.rs': 'const T: &str = "gpt-4.1";\n',
         'README.md': 'Works with any model your provider lists.\n',
@@ -125,8 +130,9 @@ void main() {
       expect(joined, contains('providers.rs:1 hardcodes a model ID'));
       expect(joined, contains('view.dart:1 names OEM brand'));
       expect(joined, contains('provider_presets.dart:1 hardcodes a model ID'));
+      expect(joined, contains('bistre-core/src/lib.rs:3 hardcodes a model ID'));
       expect(joined, contains('bistre-storage/src/tests.rs:1 hardcodes'));
-      expect(errors, hasLength(4));
+      expect(errors, hasLength(5));
     },
   );
 
@@ -146,30 +152,38 @@ void main() {
 
   test('error silencing is rejected in Rust and Dart', () {
     final errors = _run(checkErrorSilencing, <String, Object>{
-      'crates/a/src/lib.rs': 'fn f() {\n    let _ = g();\n    // let _ = in a comment is fine\n    let _guard = h();\n}\n',
-      'apps/bistre_app/lib/a.dart': 'void f() {\n  try {\n    g();\n  } catch (_) {\n    // ignored\n  }\n  try {\n    g();\n  } catch (e) {\n    log(e);\n  }\n}\n',
+      'crates/a/src/lib.rs': 'fn f() {\n    let _ = g();\n    _ = h();\n    // let _ = in a comment is fine\n    let _guard = h();\n}\n',
+      'apps/bistre_app/lib/a.dart': 'void f(Future<void> p) {\n  try {\n    g();\n  } catch (_) {\n    // ignored\n  }\n  try {\n    g();\n  } on Object {\n    // broad ignored\n  }\n  try {\n    g();\n  } on FormatException {}\n  try {\n    g();\n  } on FormatException {\n    // documented narrow fallback\n  }\n  p.catchError((_) {});\n  try {\n    g();\n  } catch (e) {\n    log(e);\n  }\n}\n',
       'apps/bistre_app/lib/bridge/frb_generated.dart':
           'void f() { try { g(); } catch (_) {} }\n',
     });
     final joined = errors.join('\n');
     expect(joined, contains('lib.rs:2 discards a value'));
+    expect(joined, contains('lib.rs:3 discards a value'));
     expect(joined, contains('a.dart:4 has an empty catch'));
-    expect(errors, hasLength(2));
+    expect(joined, contains('a.dart:9 has an empty catch'));
+    expect(joined, contains('a.dart:14 has an empty uncommented `on` clause'));
+    expect(joined, contains('a.dart:20 has an empty catchError callback'));
+    expect(errors, hasLength(6), reason: joined);
   });
 
-  test('dropped storage and vault errors are rejected outside tests', () {
-    final errors = _run(checkErrorSilencing, <String, Object>{
-      'crates/a/src/run.rs': 'fn f() {\n    let x = storage\n        .list_nodes(id)\n        .ok();\n    if let Ok(n) = storage.append_node(a) {}\n    let y = storage.list_nodes(id)?;\n}\n#[cfg(test)]\nmod tests { fn t() { let z = storage.list_nodes(id).ok(); } }\n',
-      'crates/a/src/tests.rs':
-          'fn t() { let z = storage.list_nodes(id).ok(); }\n',
-      'crates/a/src/lib.rs': '#[cfg(test)]\nmod tests;\nfn g() {\n    if let Ok(s) = storage.load_settings() {}\n}\n',
-    });
-    final joined = errors.join('\n');
-    expect(joined, contains('run.rs:2 drops a storage/vault error'));
-    expect(joined, contains('run.rs:5 drops a storage/vault error'));
-    expect(joined, contains('lib.rs:4 drops a storage/vault error'));
-    expect(errors, hasLength(3), reason: joined);
-  });
+  test(
+    'dropped storage, vault, and policy errors are rejected outside tests',
+    () {
+      final errors = _run(checkErrorSilencing, <String, Object>{
+        'crates/a/src/run.rs': 'fn f() {\n    let x = storage\n        .list_nodes(id)\n        .ok();\n    if let Ok(n) = storage.append_node(a) {}\n    let p = load_tool_permissions(s).ok();\n    let y = storage.list_nodes(id)?;\n}\n#[cfg(test)]\nmod tests { fn t() { let z = storage.list_nodes(id).ok(); } }\n',
+        'crates/a/src/tests.rs':
+            'fn t() { let z = storage.list_nodes(id).ok(); }\n',
+        'crates/a/src/lib.rs': '#[cfg(test)]\nmod tests;\nfn g() {\n    if let Ok(s) = storage.load_settings() {}\n}\n',
+      });
+      final joined = errors.join('\n');
+      expect(joined, contains('run.rs:2 drops a storage/vault/policy error'));
+      expect(joined, contains('run.rs:5 drops a storage/vault/policy error'));
+      expect(joined, contains('run.rs:6 drops a storage/vault/policy error'));
+      expect(joined, contains('lib.rs:4 drops a storage/vault/policy error'));
+      expect(errors, hasLength(4), reason: joined);
+    },
+  );
 
   test('markdown anchors resolve to real headings', () {
     final (root, rels) = _repo(<String, Object>{
@@ -222,16 +236,22 @@ void main() {
     );
   });
 
-  test('test retries are rejected', () {
+  test('test retries, unconditional skips, and vacuous self-comparisons are rejected', () {
     final errors = _run(checkNoTestRetries, <String, Object>{
-      'apps/bistre_app/test/a_test.dart': "test('x', () {}, retry: 3);\n",
-      'apps/bistre_app/test/b_test.dart': "test('y', () {});\n",
+      'apps/bistre_app/test/a_test.dart': "test('x', () { expect(foo, foo); }, retry: 3);\ntest('s', () {}, skip: true);\n",
+      'apps/bistre_app/test/b_test.dart':
+          "test('y', () {}, skip: !Platform.isWindows);\n",
+      'crates/a/src/tests.rs': '#[ignore]\nfn t() { assert_eq!(0, 0); }\n',
       '.config/nextest.toml': '[profile.default]\nretries = 2\n',
     });
     final joined = errors.join('\n');
     expect(joined, contains('a_test.dart retries a test'));
+    expect(joined, contains('a_test.dart unconditionally skips a test'));
+    expect(joined, contains('a_test.dart:1 compares `foo` to itself'));
+    expect(joined, contains('tests.rs uses #[ignore]'));
+    expect(joined, contains('tests.rs:2 compares `0` to itself'));
     expect(joined, contains('nextest.toml configures nextest retries'));
-    expect(errors, hasLength(2), reason: joined);
+    expect(errors, hasLength(6), reason: joined);
   });
 
   test('Rust errors dropped into a silent early return are rejected', () {

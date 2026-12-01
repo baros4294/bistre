@@ -36,6 +36,8 @@ Future<List<PerfMetric>> runAppOwnedMemory(Directory repoRoot) async {
   }
   final scratch = Directory.systemTemp.createTempSync('bistre_app_mem_');
   Process? proc;
+  StreamSubscription<String>? stdoutSub;
+  StreamSubscription<String>? stderrSub;
   try {
     final dataDir = Directory('${scratch.path}/data')..createSync();
     final seed = await Process.run(daemon.path, <String>[
@@ -60,8 +62,8 @@ Future<List<PerfMetric>> runAppOwnedMemory(Directory repoRoot) async {
       if (m != null && !uri.isCompleted) uri.complete(m.group(1));
     }
 
-    proc.stdout.transform(utf8.decoder).listen(scan);
-    proc.stderr.transform(utf8.decoder).listen(scan);
+    stdoutSub = proc.stdout.transform(utf8.decoder).listen(scan);
+    stderrSub = proc.stderr.transform(utf8.decoder).listen(scan);
     final httpUri = await uri.future.timeout(
       const Duration(seconds: 40),
       onTimeout: () =>
@@ -82,6 +84,8 @@ Future<List<PerfMetric>> runAppOwnedMemory(Directory repoRoot) async {
       ),
     ];
   } finally {
+    await stdoutSub?.cancel();
+    await stderrSub?.cancel();
     proc?.kill();
     await proc?.exitCode.timeout(
       const Duration(seconds: 10),

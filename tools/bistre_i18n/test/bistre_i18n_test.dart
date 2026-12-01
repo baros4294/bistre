@@ -107,4 +107,27 @@ void main() {
     expect(joined, contains('[en][demo.b] uses "endpoint"'));
     expect(joined, isNot(contains('demo.c')));
   });
+
+  test('orphaned diag.* keys with no Rust DiagnosticKey are rejected', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_i18n_orphan_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/en.bistre-l10n.json').writeAsStringSync('''
+{
+  "locale": "en",
+  "direction": "ltr",
+  "entries": {
+    "diag.ok": { "message": "OK", "context": "Status", "tone": "diagnostic", "max_chars": 20, "placeholders": {} },
+    "diag.orphan.dead": { "message": "Dead key", "context": "Status", "tone": "diagnostic", "max_chars": 20, "placeholders": {} }
+  }
+}
+''');
+    final fakeRust = File('${tmp.path}/protocol.rs')
+      ..writeAsStringSync('#[serde(rename = "diag.ok")]');
+    final res = validateCatalogDirectory(tmp, rustProtocolFile: fakeRust);
+    expect(res.isValid, isFalse);
+    expect(
+      res.errors.join('\n'),
+      contains('Orphaned diagnostic key "diag.orphan.dead"'),
+    );
+  });
 }

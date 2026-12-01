@@ -5,6 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:bistre_lints/src/target_path.dart';
 
 /// Mechanically enforces Spec 09 / ADR-0007: zero hardcoded UI strings in Bistre widgets.
 /// Recursively inspects conditional (`?:`) and binary (`+`, `??`) expressions so ternary or
@@ -33,11 +34,23 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
     'RawTooltip': <String>{'message'},
     'Tooltip': <String>{'message'},
     'WidgetsApp': <String>{'title'},
-    'EngravedButton': <String>{'label'},
+    'EngravedButton': <String>{'label', 'semanticsLabel'},
     'WaxSealBadge': <String>{'label'},
     'InkChip': <String>{'label', 'semanticsLabel'},
-    'QuillInput': <String>{'placeholder'},
+    'QuillInput': <String>{'placeholder', 'semanticsLabel'},
     'EngravedIcon': <String>{'semanticsLabel'},
+    'BistreSlider': <String>{'semanticsLabel'},
+    'BistreSwitch': <String>{'semanticsLabel'},
+    'BistreSegmentedOption': <String>{'label'},
+    'BistreSettingsSection': <String>{'title', 'subtitle'},
+    'BistreSettingRow': <String>{'label', 'description'},
+    'BistreIcon': <String>{'semanticsLabel'},
+    'BistreIconButton': <String>{'semanticsLabel'},
+    'FolioToastBanner': <String>{'message', 'actionLabel'},
+    'FolioTopBanner': <String>{'message', 'actionLabel'},
+    'ContextMenuItem': <String>{'label'},
+    'HoverHint': <String>{'message'},
+    'PressableArea': <String>{'label'},
   };
 
   ForbidHardcodedUiStringsRule()
@@ -54,7 +67,8 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    final visitor = _HardcodedStringVisitor(this, context);
+    if (!isBistreAppLib(context)) return;
+    final visitor = _HardcodedStringVisitor(this);
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
   }
@@ -89,6 +103,29 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
     Expression expr,
     List<AstNode> violations,
   ) {
+    if (expr is StringInterpolation) {
+      final isVersionPrefix =
+          expr.elements.length == 3 &&
+          expr.elements[0] is InterpolationString &&
+          (expr.elements[0] as InterpolationString).value == 'v' &&
+          expr.elements[1] is InterpolationExpression &&
+          expr.elements[2] is InterpolationString &&
+          (expr.elements[2] as InterpolationString).value.isEmpty;
+      var hasBadText = false;
+      for (final el in expr.elements) {
+        if (el is InterpolationExpression) {
+          _collectStringViolations(el.expression, violations);
+        } else if (el is InterpolationString &&
+            !isVersionPrefix &&
+            !_isPunctuationOrWhitespace(el.value)) {
+          hasBadText = true;
+        }
+      }
+      if (hasBadText) {
+        violations.add(expr);
+      }
+      return;
+    }
     if (expr is StringLiteral) {
       if (!_isExemptLiteral(expr)) {
         violations.add(expr);
@@ -113,25 +150,26 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
     }
   }
 
+  static bool _isPunctuationOrWhitespace(String value) {
+    final trimmed = value.trim();
+    return trimmed.isEmpty ||
+        RegExp(r'^[\s·•\u2014–\-:/|()\[\],]+$').hasMatch(trimmed);
+  }
+
   static bool _isExemptLiteral(StringLiteral literal) {
     final val = literal.stringValue;
     if (val == null) return false;
-    final trimmed = val.trim();
-    // Allow empty/punctuation/whitespace-only separators (e.g. '', ' · ').
-    return trimmed.isEmpty ||
-        RegExp(r'^[\s·•\u2014–\-:/|()\[\]]+$').hasMatch(trimmed);
+    return _isPunctuationOrWhitespace(val);
   }
 }
 
 class _HardcodedStringVisitor extends SimpleAstVisitor<void> {
-  _HardcodedStringVisitor(this.rule, this.context);
+  _HardcodedStringVisitor(this.rule);
 
   final AnalysisRule rule;
-  final RuleContext context;
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (!_shouldCheck()) return;
     final name = node.constructorName.type.name.lexeme;
     for (final v in ForbidHardcodedUiStringsRule.findViolations(
       name,
@@ -143,7 +181,6 @@ class _HardcodedStringVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (!_shouldCheck()) return;
     if (node.target != null) return;
     final name = node.methodName.name;
     for (final v in ForbidHardcodedUiStringsRule.findViolations(
@@ -152,13 +189,5 @@ class _HardcodedStringVisitor extends SimpleAstVisitor<void> {
     )) {
       rule.reportAtNode(v);
     }
-  }
-
-  bool _shouldCheck() {
-    if (!context.isInLibDir) return false;
-    final path = context.definingUnit.file.path.replaceAll('\\', '/');
-    if (!path.contains('/apps/bistre_app/lib/')) return false;
-    if (path.endsWith('.g.dart')) return false;
-    return true;
   }
 }

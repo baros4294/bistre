@@ -189,13 +189,22 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
     );
   }
 
-  // Verify concrete backticked repo paths inside high-authority docs actually exist on disk.
-  const checkedDocs = <String>[
+  // Verify concrete backticked repo paths inside high-authority docs and skills exist on disk.
+  final checkedDocs = <String>[
     'AGENTS.md',
     'README.md',
     'CONTRIBUTING.md',
     'docs/design/design.md',
   ];
+  final skillsRoot = Directory('${repoRoot.path}/.agents/skills');
+  if (skillsRoot.existsSync()) {
+    for (final entry in skillsRoot.listSync().whereType<Directory>()) {
+      final sf = File('${entry.path}/SKILL.md');
+      if (sf.existsSync()) {
+        checkedDocs.add(_relativePath(repoRoot, sf));
+      }
+    }
+  }
   final pathSpanPattern = RegExp(
     r'`((?:docs|crates|apps|tools|l10n|\.github|\.agents|assets)/[A-Za-z0-9_./\-]+)`',
   );
@@ -257,7 +266,39 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
       }
     }
   }
+
+  // Verify every registered bistre_lints rule is explicitly enabled in root analysis_options.yaml.
+  final lintsDir = Directory('${repoRoot.path}/tools/bistre_lints/lib/src');
+  final analysisOpts = File('${repoRoot.path}/analysis_options.yaml');
+  if (lintsDir.existsSync() && analysisOpts.existsSync()) {
+    final optsText = analysisOpts.readAsStringSync();
+    final ruleNamePattern = RegExp(r"'(bistre_[a-z0-9_]+)'");
+    for (final entity in lintsDir.listSync().whereType<File>()) {
+      if (!entity.path.endsWith('.dart')) continue;
+      final m = ruleNamePattern.firstMatch(entity.readAsStringSync());
+      if (m == null) continue;
+      final ruleName = m.group(1)!;
+      if (!RegExp(
+        '^\\s+$ruleName:\\s*true\\b',
+        multiLine: true,
+      ).hasMatch(optsText)) {
+        errors.add(
+          '[lint-config] analysis_options.yaml does not enable registered rule `$ruleName`.',
+        );
+      }
+    }
+  }
 }
+
+/// Audited Rust files permitted to use `#[expect(unsafe_code, reason = ...)]` with `// SAFETY:` shims.
+const Set<String> auditedUnsafeFiles = <String>{
+  'crates/bistre-crypto/src/lib.rs',
+  'crates/bistre-crypto/src/containment.rs',
+  'crates/bistre-crypto/src/pipe_identity.rs',
+  'crates/bistre-daemon/src/main.rs',
+  'crates/bistre-daemon/src/power_win32.rs',
+  'crates/bistre-ffi/src/lib.rs',
+};
 
 /// 3. Verify anti-slop code hygiene, lint-bypass prevention, 10 Ink Primitives budget, and manifest hygiene.
 void checkCodeHygiene(Directory repoRoot, List<String> errors) {
@@ -271,77 +312,107 @@ void checkCodeHygiene(Directory repoRoot, List<String> errors) {
     r'X)\b',
   );
   final dartBypassPattern = RegExp(
-    r'//\s*ignore(?:_for_file)?:[^\n]*\bbistre_',
+    r'//\s*ignore(?:_for_file)?:[^\n]*(?:\bbistre_|\bdead_code\b|\bunused_element\b'
+    r'|\bunused_field\b|\bunused_import\b|\bunused_local_variable\b'
+    r'|\bunawaited_futures\b|\bdiscarded_futures\b|\bcancel_subscriptions\b'
+    r'|\bclose_sinks\b|\bavoid_dynamic_calls\b|\bavoid_print\b'
+    r'|\bdocument_ignores\b|\bunnecessary_ignore\b|\bunreachable_from_main\b'
+    r'|\bliteral_only_boolean_expressions\b|\bno_duplicate_case_values\b'
+    r'|\buse_build_context_synchronously\b)',
   );
   final rustBypassPattern = RegExp(
-    r'#\[\s*allow\s*\([^)]*(?:unsafe_code|clippy::unwrap_used|clippy::expect_used|clippy::panic|clippy::todo|clippy::unimplemented)',
+    r'#!?\[\s*(?:allow|expect)\s*\([^)]*(?:clippy::unwrap_used|clippy::expect_used'
+    r'|clippy::panic|clippy::todo|clippy::unimplemented|clippy::exit'
+    r'|clippy::mem_forget|\bdead_code\b|\bunused_imports\b|\bunused_variables\b'
+    r'|\bunused_mut\b|\bunused_must_use\b|\bunused_assignments\b'
+    r'|\bunreachable_code\b|\bunreachable_patterns\b|\bunreachable_pub\b)',
+  );
+  final rustUnsafeAllowPattern = RegExp(
+    r'#!?\[\s*allow\s*\([^)]*\bunsafe_code\b',
+  );
+  final rustUnsafeExpectPattern = RegExp(
+    r'#!?\[\s*expect\s*\([^)]*\bunsafe_code\b',
   );
 
-  for (final rootName in const <String>[
-    'crates',
-    'apps/bistre_app/lib',
-    'apps/bistre_app/hook',
-    'apps/bistre_app/test',
-    'tools',
-  ]) {
-    final dir = Directory('${repoRoot.path}/$rootName');
-    if (!dir.existsSync()) continue;
-    for (final entity in dir.listSync(recursive: true)) {
-      if (entity is! File) continue;
-      final rel = _relativePath(repoRoot, entity);
-      if (_isIgnoredBuildPath(rel) ||
-          rel.endsWith('.g.dart') ||
-          rel.endsWith('frb_generated.rs') ||
-          rel.contains('frb_generated.')) {
-        continue;
-      }
-      if (!rel.endsWith('.rs') && !rel.endsWith('.dart')) continue;
+  const slopExts = <String>{
+    '.rs', '.dart', '.kt', '.kts', '.cpp', '.cc', '.h', //
+    '.sh', '.ps1', '.py', '.yml', '.yaml', '.iss', '.cmake',
+  };
 
-      final content = entity.readAsStringSync();
-      final lines = content.split('\n');
-      final isTestFile = rel.contains('/test/') || rel.endsWith('_test.dart');
+  for (final rel in workspaceFiles(repoRoot)) {
+    if (_isIgnoredBuildPath(rel) ||
+        rel.endsWith('.g.dart') ||
+        rel.endsWith('frb_generated.rs') ||
+        rel.contains('frb_generated.') ||
+        rel == 'apps/bistre_app/lib/bridge/api.dart' ||
+        rel.startsWith('apps/bistre_app/lib/bridge/api/')) {
+      continue;
+    }
+    final dot = rel.lastIndexOf('.');
+    final ext = dot < 0 ? '' : rel.substring(dot).toLowerCase();
+    if (!slopExts.contains(ext)) continue;
 
-      if (!isTestFile) {
-        for (var i = 0; i < lines.length; i++) {
-          if (slopCommentPattern.hasMatch(lines[i])) {
-            errors.add(
-              '[code-slop] $rel:${i + 1} contains unresolved marker comment (resolve or track in spec/issue).',
-            );
-          }
+    final entity = File('${repoRoot.path}/$rel');
+    if (!entity.existsSync()) continue;
+    final content = entity.readAsStringSync();
+    final lines = content.split('\n');
+
+    if (rel != 'tools/bistre_guard/lib/bistre_guard.dart' &&
+        !rel.startsWith('tools/bistre_guard/test/')) {
+      for (var i = 0; i < lines.length; i++) {
+        if (slopCommentPattern.hasMatch(lines[i])) {
+          errors.add(
+            '[code-slop] $rel:${i + 1} contains unresolved marker comment (resolve or track in tasks.md).',
+          );
         }
       }
+    }
 
-      if (rel.startsWith('apps/bistre_app/') &&
-          dartBypassPattern.hasMatch(content)) {
+    if (ext == '.dart' &&
+        (rel.startsWith('apps/bistre_app/') || rel.startsWith('tools/')) &&
+        !rel.startsWith('tools/bistre_guard/test/') &&
+        !rel.startsWith('tools/bistre_lints/test/') &&
+        dartBypassPattern.hasMatch(content)) {
+      errors.add(
+        '[lint-bypass] $rel suppresses a mandatory bistre_* or safety/dead-code Dart analyzer rule.',
+      );
+    }
+
+    if (ext == '.rs' && rel != 'crates/bistre-ffi/src/lib.rs') {
+      if (rustBypassPattern.hasMatch(content)) {
         errors.add(
-          '[lint-bypass] $rel suppresses a mandatory bistre_* analyzer rule.',
+          '[lint-bypass] $rel suppresses a forbidden Rust safety or dead-code lint.',
         );
       }
-
-      if (rel.endsWith('.rs') &&
-          rel != 'crates/bistre-ffi/src/lib.rs' &&
-          rustBypassPattern.hasMatch(content)) {
+      if (rustUnsafeAllowPattern.hasMatch(content)) {
         errors.add(
-          '[lint-bypass] $rel suppresses a forbidden Rust safety lint via #[allow(...)].',
+          '[lint-bypass] $rel uses #[allow(unsafe_code)]; only audited shims may use #[expect(unsafe_code, reason = ...)].',
         );
       }
+      if (rustUnsafeExpectPattern.hasMatch(content) &&
+          !auditedUnsafeFiles.contains(rel)) {
+        errors.add(
+          '[lint-bypass] $rel uses #[expect(unsafe_code)] outside the audited unsafe shim allowlist.',
+        );
+      }
+    }
 
-      // Enforce zero hardcoded external icon catalog / CDN references in runtime code (docs/ only).
-      if (rel.startsWith('crates/') || rel.startsWith('apps/')) {
-        final lower = content.toLowerCase();
-        final forbiddenExternalIconRefs = <String>[
-          const <String>['lobe', 'hub'].join(),
-          const <String>['lobe-', 'icons'].join(),
-          const <String>['unpkg.', 'com'].join(),
-          const <String>['jsdel', 'ivr.net'].join(),
-          const <String>['svgl.', 'app'].join(),
-        ];
-        for (final token in forbiddenExternalIconRefs) {
-          if (lower.contains(token)) {
-            errors.add(
-              '[external-ref] $rel contains hardcoded external icon reference "$token" (keep strictly in docs/).',
-            );
-          }
+    // Enforce zero hardcoded external icon catalog / CDN references in runtime code (docs/ only).
+    if ((ext == '.rs' || ext == '.dart') &&
+        (rel.startsWith('crates/') || rel.startsWith('apps/'))) {
+      final lower = content.toLowerCase();
+      final forbiddenExternalIconRefs = <String>[
+        const <String>['lobe', 'hub'].join(),
+        const <String>['lobe-', 'icons'].join(),
+        const <String>['unpkg.', 'com'].join(),
+        const <String>['jsdel', 'ivr.net'].join(),
+        const <String>['svgl.', 'app'].join(),
+      ];
+      for (final token in forbiddenExternalIconRefs) {
+        if (lower.contains(token)) {
+          errors.add(
+            '[external-ref] $rel contains hardcoded external icon reference "$token" (keep strictly in docs/).',
+          );
         }
       }
     }
@@ -446,6 +517,14 @@ void checkLineEndings(Directory repoRoot, List<String> errors) {
     '.kt',
     '.xml',
     '.properties',
+    '.cpp',
+    '.cc',
+    '.h',
+    '.sh',
+    '.cmake',
+    '.gradle',
+    '.ps1',
+    '.py',
   };
   const exactNames = <String>{
     'justfile',
@@ -454,15 +533,15 @@ void checkLineEndings(Directory repoRoot, List<String> errors) {
     'LICENSE',
   };
 
-  for (final entity in repoRoot.listSync(recursive: true)) {
-    if (entity is! File) continue;
-    final rel = _relativePath(repoRoot, entity);
+  for (final rel in workspaceFiles(repoRoot)) {
     if (_isIgnoredBuildPath(rel)) continue;
     if (rel == 'Cargo.lock' || rel == 'pubspec.lock') continue;
-    final name = entity.uri.pathSegments.last;
+    final name = rel.split('/').last;
     final hasTextExt = textExts.any(name.endsWith);
     if (!hasTextExt && !exactNames.contains(name)) continue;
 
+    final entity = File('${repoRoot.path}/$rel');
+    if (!entity.existsSync()) continue;
     final bytes = entity.readAsBytesSync();
     for (var i = 0; i + 1 < bytes.length; i++) {
       if (bytes[i] == 13 && bytes[i + 1] == 10) {
@@ -607,13 +686,18 @@ void checkWorkflowSecurity(Directory repoRoot, List<String> errors) {
       errors.add('[ci-security] $rel missing top-level `concurrency:` block.');
     }
 
-    // Check top-level permissions block has no write grants.
+    // Check top-level permissions block has no write grants (multi-line or single-line).
     final topPermsMatch = RegExp(
       r'^permissions:\s*\n((?:[ \t]+[^\n]+\n)*)',
       multiLine: true,
     ).firstMatch(text);
-    if (topPermsMatch != null &&
-        RegExp(r':\s*write\b').hasMatch(topPermsMatch.group(1)!)) {
+    final singleLineWrite = RegExp(
+      r'^permissions:\s*(?:write-all\b|\{[^}\n]*:\s*write\b)',
+      multiLine: true,
+    ).hasMatch(text);
+    if (singleLineWrite ||
+        (topPermsMatch != null &&
+            RegExp(r':\s*write\b').hasMatch(topPermsMatch.group(1)!))) {
       errors.add(
         '[ci-security] $rel grants write permissions at workflow root (move write scopes to individual jobs).',
       );

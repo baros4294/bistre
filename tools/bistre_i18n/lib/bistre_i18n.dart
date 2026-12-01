@@ -119,6 +119,13 @@ void _validateRustDiagnosticParity(
       );
     }
   }
+  for (final key in masterEntries.keys) {
+    if (key.startsWith('diag.') && !rustKeys.contains(key)) {
+      errors.add(
+        '[rust-parity] Orphaned diagnostic key "$key" in en.bistre-l10n.json has no Rust DiagnosticKey',
+      );
+    }
+  }
 }
 
 void _validateGeneratedSync({
@@ -437,7 +444,7 @@ String _toCamelCase(String dotKey) {
   return out.toString();
 }
 
-/// Internal or literary words that must never appear in UI copy, in any locale (AGENTS.md §7).
+/// Internal or literary words that must never appear in UI copy, in any locale (AGENTS.md §4).
 const List<String> bannedUiWords = <String>[
   'Inscribe',
   'Folio',

@@ -4,14 +4,16 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:bistre_lints/src/target_path.dart';
 
-/// Mechanically enforces design.md Section 7 / AGENTS.md Section 4:
-/// All directional padding and alignment must use RTL-safe `EdgeInsetsDirectional` and `AlignmentDirectional`.
+/// Mechanically enforces design.md Section 7 / AGENTS.md Section 8:
+/// All directional geometry must use RTL-safe `EdgeInsetsDirectional`, `AlignmentDirectional`,
+/// `PositionedDirectional`, `BorderDirectional`, `BorderRadiusDirectional`, and `TextAlign.start`/`end`.
 class ForbidNonDirectionalGeometryRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_non_directional_geometry',
-    'Non-directional EdgeInsets/Alignment breaks RTL locales (Arabic).',
-    correctionMessage: 'Use EdgeInsetsDirectional (start/end) and AlignmentDirectional instead of left/right.',
+    'Non-directional EdgeInsets/Alignment/Border/BorderRadius breaks RTL locales (Arabic).',
+    correctionMessage: 'Use directional variants (start/end) instead of physical left/right geometry.',
     severity: DiagnosticSeverity.ERROR,
   );
 
@@ -27,7 +29,8 @@ class ForbidNonDirectionalGeometryRule extends AnalysisRule {
   ForbidNonDirectionalGeometryRule()
     : super(
         name: 'bistre_forbid_non_directional_geometry',
-        description: 'Forbids physical left/right EdgeInsets and Alignment constants in apps/bistre_app/lib.',
+        description:
+            'Forbids physical left/right geometry in apps/bistre_app/lib.',
       );
 
   @override
@@ -38,41 +41,46 @@ class ForbidNonDirectionalGeometryRule extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    final visitor = _DirectionalGeometryVisitor(this, context);
+    if (!isBistreAppLib(context)) return;
+    final visitor = _DirectionalGeometryVisitor(this);
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
     registry.addPrefixedIdentifier(this, visitor);
     registry.addPropertyAccess(this, visitor);
   }
 
-  /// Pure helper for checking `EdgeInsets` calls in both plugin and unit tests.
+  /// Pure helper for checking physical geometry calls in both plugin and unit tests.
   static bool isForbiddenEdgeInsetsCall(
     String typeName,
     String? constructorName,
     ArgumentList args,
   ) {
-    // `Positioned(left:/right:)` pins physical sides; use `PositionedDirectional`.
-    if (typeName == 'Positioned' && constructorName == null) {
-      return args.arguments.any(
-        (arg) =>
-            arg is NamedArgument &&
-            (arg.name.lexeme == 'left' || arg.name.lexeme == 'right'),
-      );
+    bool hasNamed(Set<String> names) => args.arguments.any(
+      (arg) => arg is NamedArgument && names.contains(arg.name.lexeme),
+    );
+    // `Positioned(left:/right:)` and `Border(left:/right:)` pin physical sides.
+    if ((typeName == 'Positioned' || typeName == 'Border') &&
+        constructorName == null) {
+      return hasNamed(const <String>{'left', 'right'});
+    }
+    // `BorderRadius.only(topLeft:/topRight:/bottomLeft:/bottomRight:)` pins physical corners.
+    if (typeName == 'BorderRadius' && constructorName == 'only') {
+      return hasNamed(const <String>{
+        'topLeft',
+        'topRight',
+        'bottomLeft',
+        'bottomRight',
+      });
     }
     if (typeName != 'EdgeInsets') return false;
     if (constructorName == 'fromLTRB') return true;
     if (constructorName == 'only') {
-      for (final arg in args.arguments) {
-        if (arg is NamedArgument &&
-            (arg.name.lexeme == 'left' || arg.name.lexeme == 'right')) {
-          return true;
-        }
-      }
+      return hasNamed(const <String>{'left', 'right'});
     }
     return false;
   }
 
-  /// Pure helper for checking `Alignment.<constant>` in both plugin and unit tests.
+  /// Pure helper for checking `Alignment.<constant>` / `TextAlign.<left|right>`.
   static bool isForbiddenAlignmentMember(String targetName, String memberName) {
     if (targetName == 'TextAlign') {
       // `start`/`end` follow the text direction; `left`/`right` do not.
@@ -84,14 +92,12 @@ class ForbidNonDirectionalGeometryRule extends AnalysisRule {
 }
 
 class _DirectionalGeometryVisitor extends SimpleAstVisitor<void> {
-  _DirectionalGeometryVisitor(this.rule, this.context);
+  _DirectionalGeometryVisitor(this.rule);
 
   final AnalysisRule rule;
-  final RuleContext context;
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (!_shouldCheck()) return;
     final typeName = node.constructorName.type.name.lexeme;
     final ctorName = node.constructorName.name?.name;
     if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
@@ -105,9 +111,8 @@ class _DirectionalGeometryVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (!_shouldCheck()) return;
     final target = node.target;
-    // `Positioned(left: …)` parses as a method call when the type is not resolved yet.
+    // `Positioned(left: ...)` parses as a method call when the type is not resolved yet.
     final forbidden = target == null
         ? ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
             node.methodName.name,
@@ -127,7 +132,6 @@ class _DirectionalGeometryVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (!_shouldCheck()) return;
     if (ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
       node.prefix.name,
       node.identifier.name,
@@ -138,7 +142,6 @@ class _DirectionalGeometryVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitPropertyAccess(PropertyAccess node) {
-    if (!_shouldCheck()) return;
     final target = node.target;
     if (target is SimpleIdentifier &&
         ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
@@ -147,11 +150,5 @@ class _DirectionalGeometryVisitor extends SimpleAstVisitor<void> {
         )) {
       rule.reportAtNode(node);
     }
-  }
-
-  bool _shouldCheck() {
-    if (!context.isInLibDir) return false;
-    final path = context.definingUnit.file.path.replaceAll('\\', '/');
-    return path.contains('/apps/bistre_app/lib/') && !path.endsWith('.g.dart');
   }
 }

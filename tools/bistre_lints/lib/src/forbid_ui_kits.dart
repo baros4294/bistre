@@ -4,8 +4,9 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:bistre_lints/src/target_path.dart';
 
-/// Mechanically enforces ADR-0001 and AGENTS.md Section 3:
+/// Mechanically enforces ADR-0001 and AGENTS.md Section 8:
 /// - Zero Material/Cupertino UI libraries or `flutter_localizations` / `google_fonts`
 /// - Zero third-party state management frameworks (built-in ChangeNotifier/ValueNotifier only)
 /// - Zero direct HTTP/SQL packages in the thin Flutter presentation shell
@@ -57,7 +58,8 @@ class ForbidUiKitsRule extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    final visitor = _UiKitVisitor(this, context);
+    if (!isBistreAppFile(context)) return;
+    final visitor = _UiKitVisitor(this);
     registry.addImportDirective(this, visitor);
     registry.addExportDirective(this, visitor);
   }
@@ -77,10 +79,9 @@ class ForbidUiKitsRule extends AnalysisRule {
 }
 
 class _UiKitVisitor extends SimpleAstVisitor<void> {
-  _UiKitVisitor(this.rule, this.context);
+  _UiKitVisitor(this.rule);
 
   final AnalysisRule rule;
-  final RuleContext context;
 
   @override
   void visitImportDirective(ImportDirective node) {
@@ -93,8 +94,6 @@ class _UiKitVisitor extends SimpleAstVisitor<void> {
   }
 
   void _checkUri(UriBasedDirective node, String? uri) {
-    final path = context.definingUnit.file.path.replaceAll('\\', '/');
-    if (!path.contains('/apps/bistre_app/')) return;
     if (ForbidUiKitsRule.isForbiddenUri(uri)) {
       rule.reportAtNode(node);
     }

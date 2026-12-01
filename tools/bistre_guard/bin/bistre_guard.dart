@@ -4,6 +4,7 @@ import 'package:bistre_guard/app_memory.dart';
 import 'package:bistre_guard/binary_smoke.dart';
 import 'package:bistre_guard/bistre_guard.dart';
 import 'package:bistre_guard/check_all.dart';
+import 'package:bistre_guard/dead_code_audit.dart';
 import 'package:bistre_guard/elf_verify.dart';
 import 'package:bistre_guard/ledger.dart';
 import 'package:bistre_guard/perf_runner.dart';
@@ -15,6 +16,7 @@ Usage: dart run tools/bistre_guard/bin/bistre_guard.dart [command]
 Commands:
   (none)               Run all repository guards
   check-all            Run fast gates in parallel, then locked Rust/Flutter tests, then record ledger
+  dead-code [--strict] Scan for unused public Rust items and unused L10nKey entries (--strict fails on any hit)
   disk                 Report workspace build-cache usage against Spec 11 budgets
   prune                Non-destructively prune stale Cargo/Flutter caches and oversized logs
   status               Show storage warnings and files not yet verified by a green run
@@ -40,6 +42,8 @@ Future<void> main(List<String> args) async {
       _runGuards(repoRoot);
     case 'check-all':
       exitCode = await runFastCheckAll(repoRoot);
+    case 'dead-code':
+      exitCode = _runDeadCodeAudit(repoRoot, strict: args.contains('--strict'));
     case 'clean-gallery':
       final galleryDir = Directory(
         '${repoRoot.path}/apps/bistre_app/build/ui_gallery',
@@ -173,6 +177,19 @@ void _runGuards(Directory repoRoot) {
   stdout.writeln(
     'OK: all Bistre code hygiene, documentation integrity, version parity, and CI security guards passed.',
   );
+}
+
+int _runDeadCodeAudit(Directory repoRoot, {required bool strict}) {
+  final dead = scanDeadPublicSymbols(repoRoot);
+  for (final d in dead) {
+    stdout.writeln(d.describe());
+  }
+  stdout.writeln(
+    dead.isEmpty
+        ? 'OK: zero unused public Rust items or L10nKey entries found.'
+        : 'Found ${dead.length} unused public symbol(s) / L10nKey entry(ies).',
+  );
+  return strict && dead.isNotEmpty ? 1 : 0;
 }
 
 void _status(Directory repoRoot) {
