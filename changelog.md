@@ -2,6 +2,27 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.2.0
+
+### Engine, storage, and wire protocol
+
+- Added schema migration v13 (`wallet_ledger.purpose` repair) with atomic `VACUUM INTO` pre-migration backups so databases upgraded past v5 no longer fail paid requests with a spending-check error.
+- Fixed the daemon power-event feedback loop, exited the daemon cleanly on unrecoverable IPC errors so `daemon.lock` is never orphaned, and added `ResilientDesktopEngine` transient retry and automatic in-process failover.
+- Hardened Live Voice with cancel-safe WebSocket framing, fragmented frame reassembly, and connect/handshake timeouts, and fixed `SseFramer` data-line capping, path/UNC/redirect/zip guards, history-exclusion recall, and billable token accounting.
+- Expanded Gemini Interactions downgrade to HTTP 400, 404, 405, 422, and 501, added OpenAI Responses `/chat/completions` fallback on non-official hosts for HTTP 404, 405, and 501, clamped Gemini `generateContent` `ExtraHigh`/`Max` to `HIGH`, and taught `StepDownReasoningEffort` camelCase Gemini fields.
+- Wired `computer_use` transient screenshots with physical-pixel coordinate rescaling on Windows and Android, wired `RunFinished` and `RunFailed` workspace hooks, connected Android `TermuxBridge` shell execution, replaced `StderrRing` with a 4 KiB drain loop, and shipped `.charx` character card export plus active thread to-dos in Studio Runs.
+
+### Desktop, Android, and UI ergonomics
+
+- Fixed Windows Clipboard History (`Win+V`) click-to-paste, tray icon cleanup on exit (`WM_DESTROY`), and dictation restart generation tracking; hardened Android Keystore unwrap error handling, background service stop, TTS utterance completion, and Accessibility gesture/bitmap guards.
+- Replaced stepped desktop mouse-wheel scrolling with continuous vsync-driven `SmoothScrollController` integration, switched `SidebarDock` to smooth monotonic width interpolation (`size.width - shown`) on an isolated `sidebarOpenNotifier` with debounced persistence, and fixed pre-boot settings/bounds races that left `Starting local engine...` visible.
+- Fixed `ModelPickerField` dropdown clicks, added custom `emoji:` assistant icons (`AssistantIcon`) and aligned the assistant icon picker row, added Regenerate under user messages and immediate Stop visibility on send, surfaced `Import share code` with one-tap Paste, wired automatic model fetching on key save/create/import, persisted fetched models across restarts with permanent model deletion and direct per-model settings access, and merged stray pin SVGs into the main compiled icon set.
+- Hardened LaTeX recursion depth and symbol-boundary substitution, fixed closed empty code fences and plain currency handling in Markdown, preserved all Lorebook V3 fields when toggling World Book switches, and removed dead FFI, Rust, Dart, and localization code.
+
+### QA and tooling
+
+- Expanded `bistre_guard` and `bistre_lints` with strict dead-code scanning (`just dead-code --strict`), empty-catch enforcement, `#[expect]`/`#![allow]` guardrails, and fail-closed CI checks.
+
 ## v1.1.0
 
 ### Android
