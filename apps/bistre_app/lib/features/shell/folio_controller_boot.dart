@@ -89,6 +89,7 @@ extension FolioBootActions on FolioController {
       }
       _settings = loadedSettings;
       _sidebarOpen = _settings.sidebarOpen;
+      sidebarOpenNotifier.value = _sidebarOpen;
       _onLocaleSynced?.call(_settings.locale);
       _providers = loadedProviders;
       _assistants = loadedAssistants;
@@ -120,8 +121,9 @@ extension FolioBootActions on FolioController {
       }
       await _activateThread(_threads.first);
 
-      // Mark ready immediately so the active chat paints without waiting for non-Frame-1
-      // Settings/Studio/Storage metadata.
+      // Clear any transient pre-boot diagnostic before painting ready state.
+      _lastDiagnosticKey = null;
+      _lastDiagnosticReason = null;
       _bootState = BootState.ready;
       notifyListeners();
 
@@ -159,6 +161,7 @@ extension FolioBootActions on FolioController {
       _agentRuns = runs;
       _powerStatus = power;
       await _restoreUnreadDone();
+      await _loadCachedModelsForProviders();
       await _loadAgentWorkspaceConfig();
       await _loadExtendedKvPrefs();
       unawaited(refreshLibrary());
@@ -209,6 +212,30 @@ extension FolioBootActions on FolioController {
       _loadedMonoFontFamily = _settings.monoFontFamily;
     } else {
       _loadedMonoFontFamily = BistreTypography.fontMono;
+    }
+  }
+
+  /// Flushes pending work (deleted chats, window bounds, quiet settings) and shuts the engine
+  /// down, which checkpoints the WAL and lets cancelled runs record their final state.
+  /// Called once on app exit; later calls do nothing.
+  Future<void> shutdownEngine() async {
+    if (_engineShutDown) return;
+    _engineShutDown = true;
+    _settingsSaveTimer?.cancel();
+    final unsaved = _pendingQuietSettings;
+    _pendingQuietSettings = null;
+    try {
+      await flushPendingDraft();
+      await flushPendingDeletes();
+      await persistCurrentWindowBounds();
+      if (unsaved != null) await _gateway.saveSettings(unsaved);
+    } catch (e) {
+      _noteNonFatal('shutdown_flush', e);
+    }
+    try {
+      await _gateway.shutdown();
+    } catch (e) {
+      _noteNonFatal('engine_shutdown', e);
     }
   }
 }

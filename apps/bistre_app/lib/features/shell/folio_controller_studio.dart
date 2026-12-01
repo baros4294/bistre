@@ -213,7 +213,7 @@ extension FolioStudioActions on FolioController {
     }
     addAttachment(
       ComposerAttachment(
-        id: 'att_${DateTime.now().millisecondsSinceEpoch}',
+        id: 'att_${DateTime.now().millisecondsSinceEpoch}_${++_attachmentSeq}',
         name: name,
         mimeType: mime,
         path: clean,

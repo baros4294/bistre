@@ -79,6 +79,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
 
   /// The app is going to the background or closing: the bounds are saved at once.
   Future<void> persistCurrentWindowBounds() async {
+    if (_bootState != BootState.ready) return;
     final bounds = await BistreDesktopHost.readWindowBounds();
     if (bounds == null) return;
     await persistWindowBounds(bounds, immediate: true);
@@ -91,6 +92,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
     DesktopWindowBounds bounds, {
     bool immediate = false,
   }) async {
+    if (_bootState != BootState.ready) return;
     final encoded = bounds.toJsonString();
     if (encoded == _settings.windowBoundsJson && _pendingQuietSettings == null)
       return;
@@ -225,25 +227,21 @@ extension FolioNavigationAndSettingsActions on FolioController {
     _notify();
   }
 
-  void toggleTabSwitcher() {
-    if (_tabSwitcherOpen) {
-      closeTabSwitcher();
-    } else {
-      openTabSwitcher();
-    }
-  }
-
   // --- Navigation & Layout Controls ---
 
   void toggleSidebar() {
     _sidebarOpen = !_sidebarOpen;
-    unawaited(
-      updateSettings(
-        _settings.copyWith(sidebarOpen: _sidebarOpen),
-        quiet: true,
-      ),
-    );
-    _notify();
+    sidebarOpenNotifier.value = _sidebarOpen;
+    if (_bootState != BootState.ready) return;
+    final seq = ++_settingsSeq;
+    final next = _settings.copyWith(sidebarOpen: _sidebarOpen);
+    _settings = next;
+    _settingsSaveTimer?.cancel();
+    _pendingQuietSettings = next;
+    _settingsSaveTimer = Timer(FolioController.settingsSaveDebounce, () {
+      _pendingQuietSettings = null;
+      unawaited(_persistSettings(seq, next, quiet: true, notify: false));
+    });
   }
 
   void toggleInspector() {
@@ -427,9 +425,11 @@ extension FolioNavigationAndSettingsActions on FolioController {
   /// [FolioController.settingsSaveDebounce] so a drag writes once; other changes
   /// save immediately.
   Future<void> updateSettings(EngineSettings next, {bool quiet = false}) async {
+    if (_bootState != BootState.ready) return;
     final seq = ++_settingsSeq;
     _settings = next;
     _sidebarOpen = next.sidebarOpen;
+    sidebarOpenNotifier.value = _sidebarOpen;
     _onLocaleSynced?.call(next.locale);
     _notify();
     _settingsSaveTimer?.cancel();
@@ -449,6 +449,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
     int seq,
     EngineSettings next, {
     required bool quiet,
+    bool notify = true,
   }) async {
     try {
       final saved = await _gateway.saveSettings(next);
@@ -458,7 +459,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
       if (!quiet) {
         showToast(L10nKey.toastSettingsSaved);
       }
-      _notify();
+      if (notify) _notify();
     } catch (e) {
       _fail(e);
     }

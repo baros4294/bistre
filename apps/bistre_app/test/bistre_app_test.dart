@@ -206,7 +206,7 @@ void main() {
       expect(find.text('fn main() {}'), findsOneWidget);
 
       // Regenerate assistant reply -> 2 / 2 switcher -> navigate back to 1 / 2.
-      await tester.tap(find.bySemanticsLabel('Try again'));
+      await tester.tap(find.bySemanticsLabel('Try again').last);
       await tester.pumpAndSettle();
       expect(find.text('Reply draft #2'), findsOneWidget);
       expect(find.text('2 / 2'), findsOneWidget);

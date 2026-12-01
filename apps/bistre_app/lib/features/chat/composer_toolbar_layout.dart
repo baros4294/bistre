@@ -12,14 +12,10 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
     required Widget leading,
     required Widget gauge,
     required Widget trailing,
-    this.forceTwoRows = false,
     this.onMeasured,
     this.gap = 8,
     this.rowGap = 8,
   }) : super(children: <Widget>[leading, gauge, trailing]);
-
-  /// Two rows regardless of width (phones while a reply streams: Stop / Queue / Steer).
-  final bool forceTwoRows;
 
   /// Reports the width one row needs and the width it had, after each layout (never during
   /// a dry layout).
@@ -31,7 +27,6 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
   RenderComposerToolbarLayout createRenderObject(BuildContext context) =>
       RenderComposerToolbarLayout(
         textDirection: Directionality.of(context),
-        forceTwoRows: forceTwoRows,
         onMeasured: onMeasured,
         gap: gap,
         rowGap: rowGap,
@@ -44,7 +39,6 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
   ) {
     renderObject
       ..textDirection = Directionality.of(context)
-      ..forceTwoRows = forceTwoRows
       ..onMeasured = onMeasured
       ..gap = gap
       ..rowGap = rowGap;
@@ -53,19 +47,17 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
 
 class _ToolbarParentData extends ContainerBoxParentData<RenderBox> {}
 
-/// Render object for [ComposerToolbarLayout]; [isOneRow] reports the last layout.
+/// Render object for [ComposerToolbarLayout].
 class RenderComposerToolbarLayout extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _ToolbarParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _ToolbarParentData> {
   RenderComposerToolbarLayout({
     required TextDirection textDirection,
-    required bool forceTwoRows,
     this.onMeasured,
     required double gap,
     required double rowGap,
   }) : _textDirection = textDirection,
-       _forceTwoRows = forceTwoRows,
        _gap = gap,
        _rowGap = rowGap;
 
@@ -73,13 +65,6 @@ class RenderComposerToolbarLayout extends RenderBox
   set textDirection(TextDirection v) {
     if (v == _textDirection) return;
     _textDirection = v;
-    markNeedsLayout();
-  }
-
-  bool _forceTwoRows;
-  set forceTwoRows(bool v) {
-    if (v == _forceTwoRows) return;
-    _forceTwoRows = v;
     markNeedsLayout();
   }
 
@@ -98,11 +83,6 @@ class RenderComposerToolbarLayout extends RenderBox
   }
 
   void Function(double need, double width)? onMeasured;
-
-  bool _oneRow = true;
-
-  /// Whether the last layout fit everything in one row.
-  bool get isOneRow => _oneRow;
 
   @override
   void setupParentData(RenderBox child) {
@@ -133,7 +113,7 @@ class RenderComposerToolbarLayout extends RenderBox
         gauge.getMaxIntrinsicWidth(double.infinity) +
         _gap +
         trailing.getMaxIntrinsicWidth(double.infinity);
-    final oneRow = !_forceTwoRows && need <= maxW;
+    final oneRow = need <= maxW;
     final loose = BoxConstraints(maxWidth: maxW);
 
     Size measure(RenderBox child, BoxConstraints c) => dry
@@ -202,7 +182,6 @@ class RenderComposerToolbarLayout extends RenderBox
       }
     }
     if (!dry) {
-      _oneRow = oneRow;
       onMeasured?.call(need, maxW);
     }
     return constraints.constrain(Size(maxW, height));

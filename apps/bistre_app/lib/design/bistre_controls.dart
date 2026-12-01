@@ -121,13 +121,13 @@ class _BistreSliderState extends State<BistreSlider>
     return (widget.min + steps * widget.step).clamp(widget.min, widget.max);
   }
 
-  void _updateFromLocalOffset(
+  double _updateFromLocalOffset(
     double dx,
     double width,
     bool isRtl, {
     required bool dragging,
   }) {
-    if (width <= 0) return;
+    if (width <= 0) return widget.value;
     final rawFrac = (dx / width).clamp(0.0, 1.0);
     final frac = isRtl ? (1.0 - rawFrac) : rawFrac;
     if (dragging) {
@@ -138,10 +138,13 @@ class _BistreSliderState extends State<BistreSlider>
     if (!dragging) {
       _animateTo(_fractionFor(next));
     }
-    if ((next - widget.value).abs() > 1e-6) {
+    if (widget.unset || (next - widget.value).abs() > 1e-6) {
       widget.onChanged(next);
     }
+    return next;
   }
+
+  double? _lastDraggedValue;
 
   @override
   Widget build(BuildContext context) {
@@ -158,15 +161,23 @@ class _BistreSliderState extends State<BistreSlider>
         onShowFocusHighlight: (v) => setState(() => _focused = v),
         onShowHoverHighlight: (v) => setState(() => _hovered = v),
         shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.arrowRight): _SliderStepIntent(1),
-          SingleActivator(LogicalKeyboardKey.arrowLeft): _SliderStepIntent(-1),
+          SingleActivator(LogicalKeyboardKey.arrowRight): _SliderStepIntent(
+            1,
+            horizontal: true,
+          ),
+          SingleActivator(LogicalKeyboardKey.arrowLeft): _SliderStepIntent(
+            -1,
+            horizontal: true,
+          ),
           SingleActivator(LogicalKeyboardKey.arrowUp): _SliderStepIntent(1),
           SingleActivator(LogicalKeyboardKey.arrowDown): _SliderStepIntent(-1),
         },
         actions: <Type, Action<Intent>>{
           _SliderStepIntent: CallbackAction<_SliderStepIntent>(
             onInvoke: (intent) {
-              final dir = isRtl ? -intent.delta : intent.delta;
+              final dir = (intent.horizontal && isRtl)
+                  ? -intent.delta
+                  : intent.delta;
               final next = _snap(widget.value + dir * widget.step);
               _animateTo(_fractionFor(next));
               widget.onChanged(next);
@@ -186,38 +197,43 @@ class _BistreSliderState extends State<BistreSlider>
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapDown: (d) {
-                  _updateFromLocalOffset(
+                  final next = _updateFromLocalOffset(
                     d.localPosition.dx,
                     trackW,
                     isRtl,
                     dragging: false,
                   );
-                  widget.onChangeEnd?.call(widget.value);
+                  widget.onChangeEnd?.call(next);
                 },
                 onHorizontalDragStart: (d) {
                   setState(() => _dragging = true);
-                  _updateFromLocalOffset(
+                  _lastDraggedValue = _updateFromLocalOffset(
                     d.localPosition.dx,
                     trackW,
                     isRtl,
                     dragging: true,
                   );
                 },
-                onHorizontalDragUpdate: (d) => _updateFromLocalOffset(
-                  d.localPosition.dx,
-                  trackW,
-                  isRtl,
-                  dragging: true,
-                ),
+                onHorizontalDragUpdate: (d) {
+                  _lastDraggedValue = _updateFromLocalOffset(
+                    d.localPosition.dx,
+                    trackW,
+                    isRtl,
+                    dragging: true,
+                  );
+                },
                 onHorizontalDragEnd: (_) {
+                  final committed = _lastDraggedValue ?? widget.value;
+                  _lastDraggedValue = null;
                   setState(() {
                     _dragging = false;
                     _dragFraction = null;
                   });
-                  _animateTo(_fractionFor(widget.value));
-                  widget.onChangeEnd?.call(widget.value);
+                  _animateTo(_fractionFor(committed));
+                  widget.onChangeEnd?.call(committed);
                 },
                 onHorizontalDragCancel: () {
+                  _lastDraggedValue = null;
                   setState(() {
                     _dragging = false;
                     _dragFraction = null;
@@ -317,8 +333,9 @@ class _BistreSliderState extends State<BistreSlider>
 }
 
 class _SliderStepIntent extends Intent {
-  const _SliderStepIntent(this.delta);
+  const _SliderStepIntent(this.delta, {this.horizontal = false});
   final int delta;
+  final bool horizontal;
 }
 
 /// Pure-Widgets tactile toggle switch using GPU `Transform.translate` (zero layout animations).
@@ -642,40 +659,42 @@ class BistreSettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (title.isNotEmpty) ...[
-          InkText(title, role: InkTextRole.titleMedium),
-          if (subtitle != null && subtitle!.isNotEmpty) ...[
-            const SizedBox(height: 3),
-            InkText(
-              subtitle!,
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+    return RepaintBoundary(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title.isNotEmpty) ...[
+            InkText(title, role: InkTextRole.titleMedium),
+            if (subtitle != null && subtitle!.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              InkText(
+                subtitle!,
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+              ),
+            ],
+            const SizedBox(height: BistreSpacing.s12),
           ],
-          const SizedBox(height: BistreSpacing.s12),
-        ],
-        FolioSurface(
-          tone: FolioTone.elevated,
-          padding: EdgeInsetsDirectional.zero,
-          borderRadius: 12,
-          boxShadow: theme.cardShadow,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(11),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < children.length; i++) ...[
-                  if (i > 0) const FolioDivider(),
-                  children[i],
+          FolioSurface(
+            tone: FolioTone.elevated,
+            padding: EdgeInsetsDirectional.zero,
+            borderRadius: 12,
+            boxShadow: theme.cardShadow,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(11),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0) const FolioDivider(),
+                    children[i],
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

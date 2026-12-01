@@ -212,14 +212,29 @@ class _FolioShellScreenState extends State<FolioShellScreen>
   }
 
   void _handleEscape() {
+    final ctrl = widget.controller;
+    if (ctrl.previewingAttachment != null ||
+        ctrl.inspectingTurnNode != null ||
+        ctrl.pinnedPanelOpen ||
+        ctrl.tabSwitcherOpen ||
+        ctrl.sessionTreeOpen ||
+        ctrl.commandPaletteOpen ||
+        ctrl.settingsOpen) {
+      ctrl.handleEscape();
+      return;
+    }
+    if (_providerPopoverCtrl.isShowing) {
+      _providerPopoverCtrl.hide();
+      return;
+    }
     if (_narrowDrawerOpen) {
       setState(() => _narrowDrawerOpen = false);
       return;
     }
-    if (widget.controller.searchPanelOpen) {
+    if (ctrl.searchPanelOpen) {
       _searchController.clear();
     }
-    widget.controller.handleEscape();
+    ctrl.handleEscape();
   }
 
   static Map<ShortcutActivator, Intent> _buildShortcutMap(
@@ -379,8 +394,6 @@ class _FolioShellScreenState extends State<FolioShellScreen>
                       ctrl.replyToPassage(content);
                       _composerFocus.requestFocus();
                     },
-                    onSubmitStarterPrompt: (prompt) =>
-                        unawaited(ctrl.submitPassage(prompt)),
                     onSelectSearchHit: (hit) {
                       _searchController.clear();
                       if (ctrl.searchPanelOpen) {
@@ -501,25 +514,30 @@ class _FolioShellScreenState extends State<FolioShellScreen>
                     body: panes,
                     footer: const SizedBox.shrink(),
                   );
-                  // The docked sidebar slides without re-laying out the chat.
+                  // The docked sidebar listens to its own leaf ValueNotifier so desktop toggling
+                  // slides smoothly with 0 shell rebuilds.
                   final baseLayout = ColoredBox(
                     color: theme.bgCanvas,
                     child: isWide
-                        ? SidebarDock(
-                            open: ctrl.sidebarOpen,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            sidebar: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                FolioSidebar(
-                                  controller: ctrl,
-                                  onSelectThreadComplete: () {},
-                                ),
-                                const FolioDivider(vertical: true),
-                              ],
-                            ),
+                        ? ValueListenableBuilder<bool>(
+                            valueListenable: ctrl.sidebarOpenNotifier,
                             child: mainArea,
+                            builder: (context, open, child) => SidebarDock(
+                              open: open,
+                              reduceMotionOverride: ctrl.reduceMotionOverride,
+                              sidebar: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  FolioSidebar(
+                                    controller: ctrl,
+                                    onSelectThreadComplete: () {},
+                                  ),
+                                  const FolioDivider(vertical: true),
+                                ],
+                              ),
+                              child: child!,
+                            ),
                           )
                         : mainArea,
                   );
@@ -710,11 +728,14 @@ class _FolioShellScreenState extends State<FolioShellScreen>
               // search, and the palette live in the composer, Ctrl+K, and shortcuts.
               final leading = <Widget>[
                 // The one sidebar toggle, always first in the header, open or closed.
-                BistreIconButton(
-                  icon: BistreUiIcon.sidebar,
-                  active: isWide && ctrl.sidebarOpen,
-                  semanticsLabel: l10n.t(L10nKey.sidebarToggle),
-                  onPressed: _toggleSidebarAdaptive,
+                ValueListenableBuilder<bool>(
+                  valueListenable: ctrl.sidebarOpenNotifier,
+                  builder: (_, open, _) => BistreIconButton(
+                    icon: BistreUiIcon.sidebar,
+                    active: isWide && open,
+                    semanticsLabel: l10n.t(L10nKey.sidebarToggle),
+                    onPressed: _toggleSidebarAdaptive,
+                  ),
                 ),
                 const SizedBox(width: BistreSpacing.s8),
                 Expanded(

@@ -45,7 +45,32 @@ class _RoleplayControlsBarState extends State<RoleplayControlsBar> {
   String _syncedThreadId = '';
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _syncSamplers(widget.controller);
+  }
+
+  @override
+  void didUpdateWidget(covariant RoleplayControlsBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    _syncSamplers(widget.controller);
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (_syncSamplers(widget.controller)) {
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _minPCtrl.dispose();
     _minPFocus.dispose();
     _topKCtrl.dispose();
@@ -61,9 +86,17 @@ class _RoleplayControlsBarState extends State<RoleplayControlsBar> {
     super.dispose();
   }
 
-  void _syncSamplers(FolioController ctrl) {
+  bool _syncSamplers(FolioController ctrl) {
     final tid = ctrl.activeThread?.id ?? '';
-    if (tid == _syncedThreadId) return;
+    if (tid == _syncedThreadId) return false;
+    if (_minPCtrl.value.composing.isValid ||
+        _topKCtrl.value.composing.isValid ||
+        _repCtrl.value.composing.isValid ||
+        _dryCtrl.value.composing.isValid ||
+        _xtcCtrl.value.composing.isValid ||
+        _bannedCtrl.value.composing.isValid) {
+      return false;
+    }
     _syncedThreadId = tid;
     final s = ctrl.storyState.samplers;
     _minPCtrl.text = s.minPMilli != null
@@ -80,12 +113,13 @@ class _RoleplayControlsBarState extends State<RoleplayControlsBar> {
         ? (s.xtcProbabilityMilli! / 1000).toString()
         : '';
     _bannedCtrl.text = s.bannedPhrases.join(', ');
+    return true;
   }
 
-  int? _parseMilli(String raw) {
+  int? _parseMilli(String raw, {int max = 10000}) {
     final parsed = double.tryParse(raw.trim());
     if (parsed == null) return null;
-    return (parsed * 1000).round().clamp(0, 10000);
+    return (parsed * 1000).round().clamp(0, max);
   }
 
   @override
@@ -93,7 +127,6 @@ class _RoleplayControlsBarState extends State<RoleplayControlsBar> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    _syncSamplers(ctrl);
 
     final state = ctrl.storyState;
     final primaryChar = ctrl.activeThreadCharacters.firstOrNull;
@@ -320,12 +353,20 @@ class _RoleplayControlsBarState extends State<RoleplayControlsBar> {
                                 .map((s) => s.trim())
                                 .where((s) => s.isNotEmpty)
                                 .toList(growable: false);
+                            final parsedTopK = int.tryParse(
+                              _topKCtrl.text.trim(),
+                            );
                             unawaited(
                               ctrl.saveStoryThreadState(
                                 state.copyWith(
                                   samplers: EngineCreativeSamplers(
-                                    minPMilli: _parseMilli(_minPCtrl.text),
-                                    topK: int.tryParse(_topKCtrl.text.trim()),
+                                    minPMilli: _parseMilli(
+                                      _minPCtrl.text,
+                                      max: 1000,
+                                    ),
+                                    topK: parsedTopK != null && parsedTopK > 0
+                                        ? parsedTopK
+                                        : null,
                                     repetitionPenaltyMilli: _parseMilli(
                                       _repCtrl.text,
                                     ),
@@ -334,6 +375,7 @@ class _RoleplayControlsBarState extends State<RoleplayControlsBar> {
                                     ),
                                     xtcProbabilityMilli: _parseMilli(
                                       _xtcCtrl.text,
+                                      max: 1000,
                                     ),
                                     bannedPhrases: banned,
                                   ),

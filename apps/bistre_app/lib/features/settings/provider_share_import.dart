@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -17,10 +18,12 @@ class ProviderShareImportCard extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onImported,
+    this.autofocus = false,
   });
 
   final FolioController controller;
   final ValueChanged<EngineProvider> onImported;
+  final bool autofocus;
 
   @override
   State<ProviderShareImportCard> createState() =>
@@ -33,10 +36,31 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
   bool _failed = false;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.autofocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _code.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final pasted = data?.text?.trim() ?? '';
+    if (!mounted || pasted.isEmpty) return;
+    _code.value = TextEditingValue(
+      text: pasted,
+      selection: TextSelection.collapsed(offset: pasted.length),
+    );
+    if (_failed) setState(() => _failed = false);
   }
 
   Future<void> _import() async {
@@ -79,9 +103,17 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                       onSubmitted: () => unawaited(_import()),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
+                  EngravedButton(
+                    label: l10n.t(L10nKey.shellSelectionPaste),
+                    compact: true,
+                    onPressed: () => unawaited(_pasteFromClipboard()),
+                  ),
+                  const SizedBox(width: 8),
                   EngravedButton(
                     label: l10n.t(L10nKey.providerImportAction),
+                    primary: true,
+                    compact: true,
                     onPressed: () => unawaited(_import()),
                   ),
                 ],

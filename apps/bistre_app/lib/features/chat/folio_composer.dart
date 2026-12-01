@@ -238,11 +238,15 @@ class _FolioComposerState extends State<FolioComposer> {
 
   /// Sends the typed text into the reply in progress right away.
   Future<void> _steerNow() async {
+    if (_textController.value.composing.isValid) return;
     final ctrl = widget.controller;
-    final text = _textController.text.trim();
+    final raw = _textController.text;
+    final text = raw.trim();
     if (text.isEmpty) return;
-    _textController.clear();
-    await ctrl.steerActiveRunNow(text);
+    final ok = await ctrl.steerActiveRunNow(text);
+    if (ok && mounted) {
+      _clearSentText(raw);
+    }
   }
 
   Future<void> _submit() async {
@@ -916,7 +920,9 @@ class _FolioComposerState extends State<FolioComposer> {
                                   builder: (context, value, _) =>
                                       ComposerSendActions(
                                         streaming: ctrl.isStreaming,
-                                        hasText: value.text.trim().isNotEmpty,
+                                        hasText:
+                                            value.text.trim().isNotEmpty ||
+                                            ctrl.attachments.isNotEmpty,
                                         dictating: ctrl.dictatingActive,
                                         onSend: () => unawaited(_submit()),
                                         onStop: () =>
@@ -965,7 +971,6 @@ class _FolioComposerState extends State<FolioComposer> {
                               ),
                             )
                           : _ComposerToolbar(
-                              twoRows: false,
                               // The model decides which chips show (Thinking, Format).
                               measureKey: (
                                 scale,

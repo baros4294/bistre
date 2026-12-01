@@ -33,7 +33,9 @@ extension FolioThreadActions on FolioController {
     try {
       await _gateway.saveDraft(threadId, text);
       if (_disposed) return;
-      draftSavedState.value = text.isNotEmpty;
+      if (_activeThread?.id == threadId) {
+        draftSavedState.value = text.isNotEmpty;
+      }
     } catch (e) {
       _fail(e);
     }
@@ -70,8 +72,10 @@ extension FolioThreadActions on FolioController {
         ? '$refPrefix> $_quotedExcerpt\n\n$body'
         : '$refPrefix$body';
 
+    _startingRuns.add(active.id);
+    _lastDiagnosticKey = null;
+    _notify();
     try {
-      _lastDiagnosticKey = null;
       final visible = visibleBranchNodes;
       final parentId = visible.isEmpty ? null : visible.last.id;
       final committed = fileAttachments.isNotEmpty
@@ -88,14 +92,19 @@ extension FolioThreadActions on FolioController {
             );
 
       if (visible.isEmpty && isDefaultThreadTitle(active.title)) {
-        _autoTitledThreads.add(active.id);
-        final derived = body.replaceAll(RegExp(r'\s+'), ' ');
-        final shortTitle = clipText(derived, 44);
-        final renamed = await _gateway.updateThread(
-          threadId: active.id,
-          title: shortTitle,
-        );
-        if (_isStillOn(active.id, generation)) _activeThread = renamed;
+        final rawTitleSource = body.isNotEmpty
+            ? body
+            : (fileAttachments.isNotEmpty ? fileAttachments.first.name : '');
+        final derived = rawTitleSource.replaceAll(RegExp(r'\s+'), ' ').trim();
+        final shortTitle = clipText(derived, 44).trim();
+        if (shortTitle.isNotEmpty) {
+          _autoTitledThreads.add(active.id);
+          final renamed = await _gateway.updateThread(
+            threadId: active.id,
+            title: shortTitle,
+          );
+          if (_isStillOn(active.id, generation)) _activeThread = renamed;
+        }
       }
 
       // The user may have switched chats while this send was in flight.
@@ -112,6 +121,7 @@ extension FolioThreadActions on FolioController {
       _notify();
       return true;
     } catch (e) {
+      _startingRuns.remove(active.id);
       _fail(e);
       return false;
     }
@@ -121,8 +131,10 @@ extension FolioThreadActions on FolioController {
     final active = _activeThread;
     final clean = newText.trim();
     if (active == null || clean.isEmpty) return false;
+    _startingRuns.add(active.id);
+    _lastDiagnosticKey = null;
+    _notify();
     try {
-      _lastDiagnosticKey = null;
       final committed = await _gateway.editUserNodeAndStream(
         threadId: active.id,
         nodeId: nodeId,
@@ -137,6 +149,7 @@ extension FolioThreadActions on FolioController {
       _notify();
       return true;
     } catch (e) {
+      _startingRuns.remove(active.id);
       _fail(e);
       return false;
     }
@@ -274,8 +287,10 @@ extension FolioThreadActions on FolioController {
     final parentUserId = assistantNode.parentId;
     if (tid == null || parentUserId == null) return;
     final previousNodeId = assistantNode.id;
+    _startingRuns.add(tid);
+    _lastDiagnosticKey = null;
+    _notify();
     try {
-      _lastDiagnosticKey = null;
       if (guidance.isEmpty) {
         await _gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
       } else {
@@ -299,6 +314,22 @@ extension FolioThreadActions on FolioController {
         },
       );
     } catch (e) {
+      _startingRuns.remove(tid);
+      _fail(e);
+    }
+  }
+
+  /// Generates a fresh reply branch directly from a user message (useful after a failed send).
+  Future<void> regenerateFromUserNode(EngineNode userNode) async {
+    final tid = _activeThread?.id;
+    if (tid == null || isStreaming) return;
+    _startingRuns.add(tid);
+    _lastDiagnosticKey = null;
+    _notify();
+    try {
+      await _gateway.regenerateReply(threadId: tid, userNodeId: userNode.id);
+    } catch (e) {
+      _startingRuns.remove(tid);
       _fail(e);
     }
   }
@@ -311,12 +342,14 @@ extension FolioThreadActions on FolioController {
         .where((n) => n.role == 'user')
         .firstOrNull;
     if (tid == null || lastUser == null) return;
+    _startingRuns.add(tid);
+    _lastDiagnosticKey = null;
+    _notify();
     try {
-      _lastDiagnosticKey = null;
-      _notify();
       await _gateway.allowUnpricedOnce(tid);
       await _gateway.regenerateReply(threadId: tid, userNodeId: lastUser.id);
     } catch (e) {
+      _startingRuns.remove(tid);
       _fail(e);
     }
   }
@@ -324,6 +357,8 @@ extension FolioThreadActions on FolioController {
   Future<void> cancelStreaming() async {
     final tid = _activeThread?.id;
     if (tid == null) return;
+    _startingRuns.remove(tid);
+    _notify();
     try {
       await _gateway.cancelActiveRun(tid);
     } catch (e) {

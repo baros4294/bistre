@@ -32,8 +32,6 @@ class AgentToolsSettingsView extends StatefulWidget {
 }
 
 class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
-  final TextEditingController _workspaceCtrl = TextEditingController();
-  final FocusNode _workspaceFocus = FocusNode();
   final TextEditingController _mcpNameCtrl = TextEditingController();
   final FocusNode _mcpNameFocus = FocusNode();
   final TextEditingController _mcpUrlCtrl = TextEditingController();
@@ -51,7 +49,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   @override
   void initState() {
     super.initState();
-    _workspaceCtrl.text = widget.controller.appWorkspaceRootPath;
     _webSearchCtrl.text = widget.controller.webSearchEndpoint;
     unawaited(_probeTermux());
     // After the first frame: a refresh can notify the controller, which must never happen
@@ -63,8 +60,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
 
   @override
   void dispose() {
-    _workspaceCtrl.dispose();
-    _workspaceFocus.dispose();
     _mcpNameCtrl.dispose();
     _mcpNameFocus.dispose();
     _mcpUrlCtrl.dispose();
@@ -86,11 +81,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     final endpoint = _mcpUrlCtrl.text.trim();
     if (name.isEmpty || endpoint.isEmpty) return;
     final id = 'mcp_${DateTime.now().millisecondsSinceEpoch}';
+    final tokens = _mcpTransport == 'stdio'
+        ? endpoint.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList()
+        : const <String>[];
     final cfg = EngineMcpServerConfig(
       id: id,
       name: name,
       transport: _mcpTransport,
-      command: _mcpTransport == 'stdio' ? endpoint : '',
+      command: tokens.isNotEmpty ? tokens.first : '',
+      args: tokens.length > 1 ? tokens.sublist(1) : const <String>[],
       url: _mcpTransport == 'http' ? endpoint : '',
     );
     await widget.controller.addMcpServer(cfg);
@@ -238,9 +237,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                                   );
                               if (picked != null && picked.isNotEmpty) {
                                 await ctrl.addWorkspaceFolder(picked);
-                                if (mounted) {
-                                  _workspaceCtrl.text = picked;
-                                }
                               }
                             },
                           ),

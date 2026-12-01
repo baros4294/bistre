@@ -305,7 +305,12 @@ class _MathExprWidget extends StatelessWidget {
   }
 }
 
-List<_MathNode> _parseMathNodes(String input) {
+const int _kMaxMathDepth = 16;
+
+List<_MathNode> _parseMathNodes(String input, {int depth = 0}) {
+  if (depth >= _kMaxMathDepth) {
+    return <_MathNode>[_MathText(_substituteSymbols(input))];
+  }
   final nodes = <_MathNode>[];
   var i = 0;
   final buf = StringBuffer();
@@ -330,13 +335,13 @@ List<_MathNode> _parseMathNodes(String input) {
       }
       return (input[pos], pos + 1);
     }
-    var depth = 0;
+    var braceDepth = 0;
     final bodyStart = pos + 1;
     while (pos < input.length) {
-      if (input[pos] == '{') depth++;
+      if (input[pos] == '{') braceDepth++;
       if (input[pos] == '}') {
-        depth--;
-        if (depth == 0) {
+        braceDepth--;
+        if (braceDepth == 0) {
           return (input.substring(bodyStart, pos), pos + 1);
         }
       }
@@ -362,7 +367,7 @@ List<_MathNode> _parseMathNodes(String input) {
             .map(
               (row) => row
                   .split('&')
-                  .map((cell) => _parseMathNodes(cell.trim()))
+                  .map((cell) => _parseMathNodes(cell.trim(), depth: depth + 1))
                   .toList(growable: false),
             )
             .toList(growable: false);
@@ -376,7 +381,12 @@ List<_MathNode> _parseMathNodes(String input) {
       flushText();
       final (numStr, p1) = readGroup(i + 5);
       final (denStr, p2) = readGroup(p1);
-      nodes.add(_MathFrac(_parseMathNodes(numStr), _parseMathNodes(denStr)));
+      nodes.add(
+        _MathFrac(
+          _parseMathNodes(numStr, depth: depth + 1),
+          _parseMathNodes(denStr, depth: depth + 1),
+        ),
+      );
       i = p2;
       continue;
     }
@@ -384,7 +394,7 @@ List<_MathNode> _parseMathNodes(String input) {
     if (input.startsWith(r'\sqrt', i)) {
       flushText();
       final (radStr, p1) = readGroup(i + 5);
-      nodes.add(_MathSqrt(_parseMathNodes(radStr)));
+      nodes.add(_MathSqrt(_parseMathNodes(radStr, depth: depth + 1)));
       i = p1;
       continue;
     }
@@ -414,9 +424,9 @@ List<_MathNode> _parseMathNodes(String input) {
         final isSup = input[i] == '^';
         final (grp, nextPos) = readGroup(i + 1);
         if (isSup) {
-          sup = _parseMathNodes(grp);
+          sup = _parseMathNodes(grp, depth: depth + 1);
         } else {
-          sub = _parseMathNodes(grp);
+          sub = _parseMathNodes(grp, depth: depth + 1);
         }
         i = nextPos;
       }
@@ -463,16 +473,22 @@ int _readCommandEnd(String s, int start) {
   return pos == start + 1 && pos < s.length ? pos + 1 : pos;
 }
 
+final RegExp _kTexCommandPattern = RegExp(
+  r'\\(?:mathbb\{[RNZC]\}|[A-Za-z]+|[,;])',
+);
+
 String _substituteSymbols(String input) {
   var out = input.replaceAllMapped(
     RegExp(r'\\(?:text|mathrm)\{([^}]*)\}'),
     (m) => ' ${m.group(1) ?? ''}',
   );
-  for (final entry in _mathSymbols.entries) {
-    if (out.contains(entry.key)) {
-      out = out.replaceAll(entry.key, entry.value);
-    }
-  }
+  // Match whole TeX command names so shorter prefixes (`\le`, `\subset`) never
+  // corrupt longer commands (`\leftarrow`, `\subseteq`, `\left`).
+  out = out.replaceAllMapped(_kTexCommandPattern, (m) {
+    final cmd = m.group(0)!;
+    if (cmd == r'\left' || cmd == r'\right') return '';
+    return _mathSymbols[cmd] ?? cmd;
+  });
   return out.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 

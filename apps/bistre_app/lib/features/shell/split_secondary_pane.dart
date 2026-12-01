@@ -39,15 +39,23 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
   }
 
   void _syncNodes() {
-    final tid = widget.controller.splitSecondaryThreadId;
-    if (tid == null || tid == _loadedThreadId) return;
-    _loadedThreadId = tid;
-    if (tid == widget.controller.activeThread?.id) {
-      _nodes = widget.controller.visibleBranchNodes;
+    final ctrl = widget.controller;
+    final tid = ctrl.splitSecondaryThreadId;
+    if (tid == null || !ctrl.threads.any((t) => t.id == tid)) {
+      _loadedThreadId = null;
+      _nodes = const <EngineNode>[];
       return;
     }
+    if (tid == ctrl.activeThread?.id) {
+      _loadedThreadId = tid;
+      _nodes = ctrl.visibleBranchNodes;
+      return;
+    }
+    if (tid == _loadedThreadId) return;
+    _loadedThreadId = tid;
+    _nodes = const <EngineNode>[];
     unawaited(
-      widget.controller.loadThreadPreviewNodes(tid).then((list) {
+      ctrl.loadThreadPreviewNodes(tid).then((list) {
         if (mounted && _loadedThreadId == tid) {
           setState(() => _nodes = list);
         }

@@ -444,6 +444,7 @@ class QuillInput extends StatefulWidget {
     this.frameless = false,
     this.compact = false,
     this.onTapOutside,
+    this.tapRegionGroupId = EditableText,
     this.semanticsLabel,
   });
 
@@ -458,11 +459,8 @@ class QuillInput extends StatefulWidget {
   final bool obscureText;
   final bool frameless;
   final bool compact;
-
-  /// A pointer down outside the field while it has focus (commit-on-click-away editors).
   final TapRegionCallback? onTapOutside;
-
-  /// The field's accessible name; the placeholder when omitted.
+  final Object tapRegionGroupId;
   final String? semanticsLabel;
 
   @override
@@ -608,6 +606,7 @@ class _QuillInputState extends State<QuillInput>
             onChanged: widget.onChanged,
             onSubmitted: singleLine ? (_) => widget.onSubmitted() : null,
             onTapOutside: widget.onTapOutside,
+            groupId: widget.tapRegionGroupId,
           ),
         ),
       ],
@@ -634,6 +633,8 @@ class _QuillInputState extends State<QuillInput>
           );
 
     return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
       onKeyEvent: _handleKeyEvent,
       child: MouseRegion(
         cursor: SystemMouseCursors.text,
@@ -792,7 +793,9 @@ class FolioOverlayController extends OverlayPortalController {
     });
   }
 
-  /// Removes the overlay without the exit fade.
+  @override
+  void toggle() => (isShowing && !(_fade?._closing ?? false)) ? hide() : show();
+
   void hideNow() => super.hide();
 }
 

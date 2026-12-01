@@ -26,7 +26,8 @@ String scheduleInWords(BistreLocalizationController l10n, String expr) {
   if (f.length != 5 || f[2] != '*' || f[3] != '*' || f[4] != '*') return raw;
   final everyMinutes = RegExp(r'^\*/(\d+)$').firstMatch(f[0]);
   if (f[1] == '*' && (f[0] == '*' || everyMinutes != null)) {
-    final n = f[0] == '*' ? 1 : int.parse(everyMinutes!.group(1)!);
+    final n = f[0] == '*' ? 1 : int.tryParse(everyMinutes!.group(1)!);
+    if (n == null || n <= 0) return raw;
     return l10n.t(L10nKey.automationsEveryMinutes, <String, Object?>{
       'count': n,
     });

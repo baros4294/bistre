@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -40,11 +41,26 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   final FocusNode _greetingFocus = FocusNode();
   final TextEditingController _modelCtrl = TextEditingController();
   final TextEditingController _maxTokensCtrl = TextEditingController();
+  final TextEditingController _emojiCtrl = TextEditingController();
   final FocusNode _nameFocus = FocusNode();
   final FocusNode _subtitleFocus = FocusNode();
   final FocusNode _promptFocus = FocusNode();
   final FocusNode _modelFocus = FocusNode();
   final FocusNode _maxTokensFocus = FocusNode();
+  final FocusNode _emojiFocus = FocusNode();
+
+  static const List<String> _kQuickEmojis = <String>[
+    '\u{2728}',
+    '\u{1F4DD}',
+    '\u{1F4BB}',
+    '\u{1F4DA}',
+    '\u{1F52C}',
+    '\u{1F3A8}',
+    '\u{1F9ED}',
+    '\u{1F989}',
+    '\u{1F33F}',
+    '\u{26A1}',
+  ];
 
   String _iconSlug = '';
   String _defaultProviderId = '';
@@ -54,6 +70,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
     final targetId = widget.controller.editingAssistantId;
     if (targetId != null && targetId.isNotEmpty) {
       final target = widget.controller.assistants
@@ -72,7 +89,25 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   }
 
   @override
+  void didUpdateWidget(covariant AssistantsSettingsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+  }
+
+  void _onControllerChanged() {
+    if (!mounted || _creating || _selectedId == null) return;
+    final list = widget.controller.assistants;
+    if (!list.any((a) => a.id == _selectedId) && list.isNotEmpty) {
+      setState(() => _loadAssistant(list.first));
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _nameCtrl.dispose();
     _subtitleCtrl.dispose();
     _promptCtrl.dispose();
@@ -80,11 +115,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _greetingFocus.dispose();
     _modelCtrl.dispose();
     _maxTokensCtrl.dispose();
+    _emojiCtrl.dispose();
     _nameFocus.dispose();
     _subtitleFocus.dispose();
     _promptFocus.dispose();
     _modelFocus.dispose();
     _maxTokensFocus.dispose();
+    _emojiFocus.dispose();
     super.dispose();
   }
 
@@ -99,6 +136,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _greetingCtrl.clear();
     unawaited(_loadGreeting(a.id));
     _iconSlug = a.iconSlug;
+    _emojiCtrl.text = AssistantIcon.emojiFromSlug(a.iconSlug) ?? '';
     _defaultProviderId = a.defaultProviderId;
     _modelCtrl.text = a.defaultModelId;
     _temperatureMilli = a.temperatureMilli;
@@ -115,6 +153,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _subtitleCtrl.clear();
     _promptCtrl.clear();
     _greetingCtrl.clear();
+    _emojiCtrl.clear();
     _iconSlug = '';
     _defaultProviderId = '';
     _modelCtrl.clear();
@@ -126,17 +165,38 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     });
   }
 
+  void _setEmojiIcon(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _iconSlug = '');
+      return;
+    }
+    final first = trimmed.characters.first;
+    final nextSlug = 'emoji:$first';
+    setState(() => _iconSlug = nextSlug);
+    if (!_emojiCtrl.value.composing.isValid && _emojiCtrl.text != first) {
+      _emojiCtrl.value = TextEditingValue(
+        text: first,
+        selection: TextSelection.collapsed(offset: first.length),
+      );
+    }
+  }
+
   /// Fills the opening message field when [assistantId] is still the one shown.
   Future<void> _loadGreeting(String assistantId) async {
     final text = await widget.controller.assistantGreeting(assistantId);
-    if (mounted && _selectedId == assistantId && _greetingCtrl.text.isEmpty) {
+    if (mounted &&
+        _selectedId == assistantId &&
+        _greetingCtrl.text.isEmpty &&
+        !_greetingCtrl.value.composing.isValid) {
       _greetingCtrl.text = text;
     }
   }
 
   Future<void> _save() async {
     final ctrl = widget.controller;
-    if (_nameCtrl.text.trim().isEmpty) {
+    final name = _nameCtrl.text;
+    if (name.trim().isEmpty) {
       setState(() => _nameRequiredError = true);
       _nameFocus.requestFocus();
       return;
@@ -144,42 +204,55 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     if (_nameRequiredError) {
       setState(() => _nameRequiredError = false);
     }
-    final parsedMaxTokens = int.tryParse(_maxTokensCtrl.text.trim());
-    if (_creating || _selectedId == null) {
+    // Snapshot form values before any await so rapid switching never mixes two assistants.
+    final selectedId = _selectedId;
+    final creating = _creating || selectedId == null;
+    final subtitle = _subtitleCtrl.text;
+    final prompt = _promptCtrl.text;
+    final greeting = _greetingCtrl.text;
+    final iconSlug = _iconSlug;
+    final defaultProviderId = _defaultProviderId;
+    final defaultModelId = _modelCtrl.text.trim();
+    final temperatureMilli = _temperatureMilli;
+    final topPMilli = _topPMilli;
+    final rawMaxTokens = int.tryParse(_maxTokensCtrl.text.trim());
+    final parsedMaxTokens = rawMaxTokens != null && rawMaxTokens > 0
+        ? rawMaxTokens
+        : null;
+    if (creating) {
       final ok = await ctrl.createCustomAssistant(
-        name: _nameCtrl.text,
-        roleSubtitle: _subtitleCtrl.text,
-        systemPrompt: _promptCtrl.text,
-        iconSlug: _iconSlug,
-        defaultProviderId: _defaultProviderId,
-        defaultModelId: _modelCtrl.text.trim(),
-        temperatureMilli: _temperatureMilli,
+        name: name,
+        roleSubtitle: subtitle,
+        systemPrompt: prompt,
+        iconSlug: iconSlug,
+        defaultProviderId: defaultProviderId,
+        defaultModelId: defaultModelId,
+        temperatureMilli: temperatureMilli,
         maxOutputTokens: parsedMaxTokens,
-        topPMilli: _topPMilli,
+        topPMilli: topPMilli,
       );
       if (ok && mounted && ctrl.assistants.isNotEmpty) {
         final created = ctrl.assistants.last;
-        await ctrl.setAssistantGreeting(created.id, _greetingCtrl.text);
+        await ctrl.setAssistantGreeting(created.id, greeting);
         if (mounted) setState(() => _loadAssistant(created));
       }
       return;
     }
-    await ctrl.setAssistantGreeting(_selectedId!, _greetingCtrl.text);
-
+    await ctrl.setAssistantGreeting(selectedId, greeting);
     await ctrl.updateAssistant(
-      assistantId: _selectedId!,
-      name: _nameCtrl.text,
-      roleSubtitle: _subtitleCtrl.text,
-      systemPrompt: _promptCtrl.text,
-      iconSlug: _iconSlug,
-      defaultProviderId: _defaultProviderId,
-      defaultModelId: _modelCtrl.text.trim(),
-      temperatureMilli: _temperatureMilli,
-      clearTemperature: _temperatureMilli == null,
+      assistantId: selectedId,
+      name: name,
+      roleSubtitle: subtitle,
+      systemPrompt: prompt,
+      iconSlug: iconSlug,
+      defaultProviderId: defaultProviderId,
+      defaultModelId: defaultModelId,
+      temperatureMilli: temperatureMilli,
+      clearTemperature: temperatureMilli == null,
       maxOutputTokens: parsedMaxTokens,
       clearMaxOutputTokens: parsedMaxTokens == null,
-      topPMilli: _topPMilli,
-      clearTopP: _topPMilli == null,
+      topPMilli: topPMilli,
+      clearTopP: topPMilli == null,
     );
   }
 
@@ -188,13 +261,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-
-    if (!_creating &&
-        _selectedId != null &&
-        !ctrl.assistants.any((a) => a.id == _selectedId) &&
-        ctrl.assistants.isNotEmpty) {
-      _loadAssistant(ctrl.assistants.first);
-    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -352,14 +418,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_iconSlug.isNotEmpty)
-                    LabIcon(iconSlug: _iconSlug, size: 18)
-                  else
-                    BistreIcon(
-                      BistreUiIcon.assistant,
-                      size: 16,
-                      color: theme.accentBrass,
-                    ),
+                  AssistantIcon(
+                    iconSlug: _iconSlug,
+                    size: 18,
+                    color: theme.accentBrass,
+                  ),
                   const SizedBox(width: 8),
                   BistreIconButton(
                     icon: _iconPickerOpen
@@ -372,46 +435,83 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                 ],
               ),
               bottom: _iconPickerOpen
-                  ? Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        InkChip(
-                          label: l10n.t(
-                            L10nKey.settingsAssistantsParamsDefault,
-                          ),
-                          selected: _iconSlug.isEmpty,
-                          onSelected: () => setState(() => _iconSlug = ''),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            InkChip(
+                              label: l10n.t(
+                                L10nKey.settingsAssistantsParamsDefault,
+                              ),
+                              selected: _iconSlug.isEmpty,
+                              onSelected: () => setState(() {
+                                _iconSlug = '';
+                                _emojiCtrl.clear();
+                              }),
+                            ),
+                            for (final entry in LabIconCatalog.all.take(18))
+                              _AssistantIconTile(
+                                semanticsLabel: entry.displayName,
+                                selected: _iconSlug == entry.slug,
+                                onTap: () => setState(() {
+                                  _iconSlug = entry.slug;
+                                  _emojiCtrl.clear();
+                                }),
+                                child: LabIcon(iconSlug: entry.slug, size: 18),
+                              ),
+                          ],
                         ),
-                        for (final entry in LabIconCatalog.all.take(18))
-                          PressFeedback(
-                            pressScale: kRowPressScale,
-                            hoverScale: 1,
-                            child: GestureDetector(
-                              onTap: () =>
-                                  setState(() => _iconSlug = entry.slug),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: _iconSlug == entry.slug
-                                      ? theme.bgSurface
-                                      : theme.bgCanvas,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: _iconSlug == entry.slug
-                                        ? theme.accentBrass
-                                        : theme.borderHairline,
-                                  ),
+                        const SizedBox(height: BistreSpacing.s12),
+                        InkText(
+                          l10n.t(L10nKey.settingsAssistantCustomEmoji),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 180,
+                              child: QuillInput(
+                                controller: _emojiCtrl,
+                                focusNode: _emojiFocus,
+                                placeholder: l10n.t(
+                                  L10nKey
+                                      .settingsAssistantCustomEmojiPlaceholder,
                                 ),
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.all(6),
-                                  child: LabIcon(
-                                    iconSlug: entry.slug,
-                                    size: 16,
+                                semanticsLabel: l10n.t(
+                                  L10nKey.settingsAssistantCustomEmoji,
+                                ),
+                                maxLines: 1,
+                                compact: true,
+                                submitOnEnter: false,
+                                onChanged: _setEmojiIcon,
+                                onSubmitted: () {},
+                              ),
+                            ),
+                            for (final glyph in _kQuickEmojis)
+                              _AssistantIconTile(
+                                semanticsLabel: glyph,
+                                selected: _iconSlug == 'emoji:$glyph',
+                                onTap: () => _setEmojiIcon(glyph),
+                                child: Text(
+                                  glyph,
+                                  textScaler: TextScaler.noScaling,
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    height: 1.0,
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
+                          ],
+                        ),
                       ],
                     )
                   : null,
@@ -618,6 +718,84 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   }
 }
 
+class _AssistantIconTile extends StatefulWidget {
+  const _AssistantIconTile({
+    required this.semanticsLabel,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String semanticsLabel;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_AssistantIconTile> createState() => _AssistantIconTileState();
+}
+
+class _AssistantIconTileState extends State<_AssistantIconTile> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.semanticsLabel,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hovered = v),
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        child: TapTargetExpander(
+          minSize: minTapTarget,
+          child: PressFeedback(
+            pressScale: kRowPressScale,
+            hoverScale: 1,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              child: SizedBox.square(
+                dimension: 36,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: widget.selected
+                        ? theme.bgSurface
+                        : (_hovered ? theme.hoverTint : theme.bgCanvas),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: _focused || widget.selected
+                          ? theme.accentBrass
+                          : theme.borderHairline,
+                      width: _focused ? 2.0 : (widget.selected ? 1.5 : 1.0),
+                    ),
+                  ),
+                  child: Center(child: widget.child),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AssistantListTile extends StatefulWidget {
   const _AssistantListTile({
     required this.assistant,
@@ -640,69 +818,68 @@ class _AssistantListTileState extends State<_AssistantListTile> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final a = widget.assistant;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: widget.selected
-                  ? theme.bgElevated
-                  : (_hovered ? theme.hoverTint : null),
-              borderRadius: BorderRadius.circular(10),
-              border: widget.selected
-                  ? Border.all(color: theme.borderHairline)
-                  : null,
-              boxShadow: widget.selected ? theme.cardShadow : null,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 10,
-                vertical: 9,
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: PressFeedback(
+          pressScale: kRowPressScale,
+          hoverScale: 1,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: widget.selected
+                    ? theme.bgElevated
+                    : (_hovered ? theme.hoverTint : null),
+                borderRadius: BorderRadius.circular(10),
+                border: widget.selected
+                    ? Border.all(color: theme.borderHairline)
+                    : null,
+                boxShadow: widget.selected ? theme.cardShadow : null,
               ),
-              child: Row(
-                children: [
-                  if (a.iconSlug.isNotEmpty)
-                    LabIcon(iconSlug: a.iconSlug, size: 17)
-                  else
-                    BistreIcon(
-                      BistreUiIcon.assistant,
-                      size: 16,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
+                child: Row(
+                  children: [
+                    AssistantIcon(
+                      iconSlug: a.iconSlug,
+                      size: 17,
                       color: widget.selected
                           ? theme.accentBrass
                           : theme.inkSecondary,
                     ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        InkText(
-                          a.name,
-                          role: widget.selected
-                              ? InkTextRole.labelStrong
-                              : InkTextRole.bodyCompact,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (a.roleSubtitle.isNotEmpty)
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           InkText(
-                            a.roleSubtitle,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkMuted,
+                            a.name,
+                            role: widget.selected
+                                ? InkTextRole.labelStrong
+                                : InkTextRole.bodyCompact,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                      ],
+                          if (a.roleSubtitle.isNotEmpty)
+                            InkText(
+                              a.roleSubtitle,
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

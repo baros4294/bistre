@@ -4,6 +4,7 @@ part of 'fake_engine_gateway.dart';
 /// message, a guided Regenerate, the chats zip, a PNG card, and erasing the data.
 mixin _FakeLibrary implements BistreEngineGateway {
   Future<void> _record(String method, Map<String, Object?> args);
+  String _emitSimulatedAssistantReply(String threadId, String parentUserId);
 
   /// The files [listChatFiles] returns per chat; tests seed them.
   final Map<String, List<EngineChatFile>> chatFiles =
@@ -150,7 +151,7 @@ mixin _FakeLibrary implements BistreEngineGateway {
       'userNodeId': userNodeId,
       'guidance': guidance,
     });
-    return 'run-guided';
+    return _emitSimulatedAssistantReply(threadId, userNodeId);
   }
 
   @override
@@ -170,6 +171,15 @@ mixin _FakeLibrary implements BistreEngineGateway {
     required String cardId,
     required String destPath,
   }) => _record('exportCharacterCardPng', <String, Object?>{
+    'cardId': cardId,
+    'destPath': destPath,
+  });
+
+  @override
+  Future<void> exportCharacterCardCharx({
+    required String cardId,
+    required String destPath,
+  }) => _record('exportCharacterCardCharx', <String, Object?>{
     'cardId': cardId,
     'destPath': destPath,
   });

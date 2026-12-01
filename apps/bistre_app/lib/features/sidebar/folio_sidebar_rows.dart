@@ -34,9 +34,6 @@ class _AssistantListTileState extends State<_AssistantListTile> {
     final preview = widget.assistant.roleSubtitle.isNotEmpty
         ? widget.assistant.roleSubtitle
         : widget.assistant.systemPrompt;
-    final hasLabIcon =
-        widget.assistant.iconSlug.isNotEmpty &&
-        LabIconCatalog.resolve(iconSlug: widget.assistant.iconSlug) != null;
 
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 3),
@@ -87,18 +84,13 @@ class _AssistantListTileState extends State<_AssistantListTile> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Center(
-                            child: hasLabIcon
-                                ? LabIcon(
-                                    iconSlug: widget.assistant.iconSlug,
-                                    size: 16,
-                                  )
-                                : BistreIcon(
-                                    BistreUiIcon.assistant,
-                                    size: 14,
-                                    color: widget.isSelected
-                                        ? theme.accentBrass
-                                        : theme.inkSecondary,
-                                  ),
+                            child: AssistantIcon(
+                              iconSlug: widget.assistant.iconSlug,
+                              size: 16,
+                              color: widget.isSelected
+                                  ? theme.accentBrass
+                                  : theme.inkSecondary,
+                            ),
                           ),
                         ),
                       ),

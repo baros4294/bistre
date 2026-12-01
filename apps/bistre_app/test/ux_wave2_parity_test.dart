@@ -348,11 +348,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('deepseek-ai/deepseek-r1'), findsOneWidget);
 
-      // Selecting a model switches active provider and model in settings.
+      // Selecting a model in the chat header switches this chat's active provider and model
+      // without mutating the global default provider in settings.
       await tester.tap(find.text('deepseek-ai/deepseek-r1'));
       await tester.pumpAndSettle();
-      expect(ctrl.settings.activeProviderId, local.id);
-      expect(ctrl.settings.activeModelId, 'deepseek-ai/deepseek-r1');
+      expect(ctrl.activeProvider?.id, local.id);
+      expect(ctrl.activeModelId, 'deepseek-ai/deepseek-r1');
+      expect(ctrl.settings.activeProviderId, openAi.id);
 
       ctrl.dispose();
       await gw.shutdown();
@@ -764,13 +766,20 @@ void main() {
       expect(ctrl.openTabs.length, lessThan(beforeCount));
 
       // Pin reply, save chat notes, set per-chat spend cap, and update per-tool permission.
-      final assistantNode = ctrl.visibleBranchNodes
-          .where((n) => n.role == 'assistant')
-          .firstOrNull;
-      if (assistantNode != null) {
-        await ctrl.togglePinNode(assistantNode.id);
-        expect(ctrl.isNodePinned(assistantNode.id), isTrue);
-      }
+      final activeThread = ctrl.activeThread!;
+      final assistantNode =
+          ctrl.visibleBranchNodes
+              .where((n) => n.role == 'assistant')
+              .firstOrNull ??
+          gw.seedNode(
+            threadId: activeThread.id,
+            parentId: ctrl.visibleBranchNodes.lastOrNull?.id,
+            role: 'assistant',
+            content: 'Pinned assistant reply',
+          );
+      await ctrl.selectThread(activeThread.id);
+      await ctrl.togglePinNode(assistantNode.id);
+      expect(ctrl.isNodePinned(assistantNode.id), isTrue);
       await ctrl.setActiveChatSpendLimitMicros(2500000);
       expect(ctrl.activeChatSpendLimitMicros, 2500000);
       // Opt-in tools show Off until turned on, matching what the engine offers the model.

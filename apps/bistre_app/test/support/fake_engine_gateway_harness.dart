@@ -10,12 +10,14 @@ mixin _FakeHarnessAndStory implements BistreEngineGateway {
   Map<String, String> get _contextPins;
   Future<void> _record(String method, Map<String, Object?> args);
 
+  final Map<String, List<EngineThreadTodoItem>> threadTodos =
+      <String, List<EngineThreadTodoItem>>{};
+
   @override
-  Future<String> approveToolCall({
-    required String threadId,
-    required String toolName,
-    required Map<String, Object?> arguments,
-  }) async => 'permit-$toolName';
+  Future<List<EngineThreadTodoItem>> loadThreadTodos(String threadId) async =>
+      List<EngineThreadTodoItem>.unmodifiable(
+        threadTodos[threadId] ?? const <EngineThreadTodoItem>[],
+      );
 
   @override
   Future<void> allowUnpricedOnce(String threadId) =>
@@ -109,21 +111,6 @@ mixin _FakeHarnessAndStory implements BistreEngineGateway {
     });
     return true;
   }
-
-  @override
-  Future<EngineToolOutput> executeWorkspaceTool({
-    required String workspaceRoot,
-    required String threadId,
-    required String toolName,
-    required Map<String, Object?> arguments,
-    String? permitId,
-  }) async => EngineToolOutput(
-    toolName: toolName,
-    riskTier: 'tier0_read_only',
-    ok: true,
-    summary: '$toolName ok',
-    outputText: 'ok',
-  );
 
   @override
   Future<String> rewindCheckpoint({
@@ -306,16 +293,10 @@ mixin _FakeHarnessAndStory implements BistreEngineGateway {
 
   @override
   Future<EngineStoryEntry> upsertStoryEntry(EngineStoryEntry entry) async {
-    final saved = EngineStoryEntry(
-      id: entry.id.isEmpty ? 'entry-${++_clock}' : entry.id,
-      bookId: entry.bookId,
-      category: entry.category,
-      name: entry.name,
-      keys: entry.keys,
-      content: entry.content,
-      constant: entry.constant,
-      updatedAtMs: _clock,
-    );
+    final json = entry.toJson();
+    if (entry.id.isEmpty) json['id'] = 'entry-${++_clock}';
+    json['updated_at_ms'] = _clock;
+    final saved = EngineStoryEntry.fromJson(json);
     _storyEntries.removeWhere((e) => e.id == saved.id);
     _storyEntries.add(saved);
     return saved;
@@ -624,12 +605,6 @@ mixin _FakeHarnessAndStory implements BistreEngineGateway {
   Future<void> sendLiveVoicePcmChunk({
     required String sessionId,
     required String pcmBase64,
-  }) async {}
-
-  @override
-  Future<void> sendLiveVoiceText({
-    required String sessionId,
-    required String text,
   }) async {}
 
   @override

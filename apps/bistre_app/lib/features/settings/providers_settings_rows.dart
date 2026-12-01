@@ -25,83 +25,85 @@ class _ProviderListRowState extends State<_ProviderListRow> {
     final theme = BistreTheme.of(context);
     final p = widget.provider;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: widget.selected
-                  ? theme.bgElevated
-                  : (_hovered ? theme.hoverTint : null),
-              borderRadius: BorderRadius.circular(10),
-              border: widget.selected
-                  ? Border.all(color: theme.borderHairline)
-                  : null,
-              boxShadow: widget.selected ? theme.cardShadow : null,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 10,
-                vertical: 9,
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: PressFeedback(
+          pressScale: kRowPressScale,
+          hoverScale: 1,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: widget.selected
+                    ? theme.bgElevated
+                    : (_hovered ? theme.hoverTint : null),
+                borderRadius: BorderRadius.circular(10),
+                border: widget.selected
+                    ? Border.all(color: theme.borderHairline)
+                    : null,
+                boxShadow: widget.selected ? theme.cardShadow : null,
               ),
-              child: Row(
-                children: [
-                  LabIcon(
-                    iconSlug: p.iconSlug,
-                    customIconPath: p.customIconPath,
-                    dialect: p.dialect,
-                    providerName: p.name,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        InkText(
-                          p.name,
-                          role: widget.selected
-                              ? InkTextRole.labelStrong
-                              : InkTextRole.bodyCompact,
-                          color: p.isEnabled
-                              ? theme.inkPrimary
-                              : theme.inkMuted,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (p.defaultModel.isNotEmpty)
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
+                child: Row(
+                  children: [
+                    LabIcon(
+                      iconSlug: p.iconSlug,
+                      customIconPath: p.customIconPath,
+                      dialect: p.dialect,
+                      providerName: p.name,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           InkText(
-                            p.defaultModel,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkMuted,
+                            p.name,
+                            role: widget.selected
+                                ? InkTextRole.labelStrong
+                                : InkTextRole.bodyCompact,
+                            color: p.isEnabled
+                                ? theme.inkPrimary
+                                : theme.inkMuted,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox.square(
-                    dimension: 7,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: widget.isActiveGlobal
-                            ? theme.accentWax
-                            : (p.isReady
-                                  ? theme.statusOk
-                                  : theme.borderHairline),
-                        shape: BoxShape.circle,
+                          if (p.defaultModel.isNotEmpty)
+                            InkText(
+                              p.defaultModel,
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    SizedBox.square(
+                      dimension: 7,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: widget.isActiveGlobal
+                              ? theme.accentWax
+                              : (p.isReady
+                                    ? theme.statusOk
+                                    : theme.borderHairline),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -283,62 +285,64 @@ class _SelectableModelRowState extends State<_SelectableModelRow> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: widget.selected || _hovered ? theme.hoverTint : null,
-              borderRadius: BorderRadius.circular(7),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 10,
-                vertical: 6,
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: PressFeedback(
+          pressScale: kRowPressScale,
+          hoverScale: 1,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: widget.selected || _hovered ? theme.hoverTint : null,
+                borderRadius: BorderRadius.circular(7),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: InkText(
-                      widget.model.id,
-                      role: InkTextRole.captionMeta,
-                      color: widget.selected
-                          ? theme.inkPrimary
-                          : theme.inkSecondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: InkText(
+                        widget.model.id,
+                        role: InkTextRole.captionMeta,
+                        color: widget.selected
+                            ? theme.inkPrimary
+                            : theme.inkSecondary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  if (widget.selected) ...[
-                    BistreIcon(
-                      BistreUiIcon.check,
-                      size: 13,
-                      color: theme.accentBrass,
+                    if (widget.selected) ...[
+                      BistreIcon(
+                        BistreUiIcon.check,
+                        size: 13,
+                        color: theme.accentBrass,
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    BistreIconButton(
+                      icon: BistreUiIcon.settings,
+                      size: 12,
+                      dimension: 24,
+                      semanticsLabel: l10n.t(L10nKey.providerModelSettings),
+                      onPressed: widget.onConfigure,
                     ),
-                    const SizedBox(width: 4),
+                    BistreIconButton(
+                      icon: BistreUiIcon.trash,
+                      size: 12,
+                      dimension: 24,
+                      semanticsLabel: l10n.t(L10nKey.threadDelete),
+                      onPressed: widget.onHide,
+                    ),
                   ],
-                  BistreIconButton(
-                    icon: BistreUiIcon.settings,
-                    size: 12,
-                    dimension: 24,
-                    semanticsLabel: l10n.t(L10nKey.settingsTitle),
-                    onPressed: widget.onConfigure,
-                  ),
-                  BistreIconButton(
-                    icon: BistreUiIcon.trash,
-                    size: 12,
-                    dimension: 24,
-                    semanticsLabel: l10n.t(L10nKey.threadDelete),
-                    onPressed: widget.onHide,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -373,15 +377,30 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
             color: theme.inkSecondary,
           ),
           const SizedBox(height: BistreSpacing.s16),
-          EngravedButton(
-            label: l10n.t(L10nKey.providerAddButton),
-            primary: true,
-            leading: BistreIcon(
-              BistreUiIcon.plus,
-              size: 14,
-              color: theme.onAccentWax,
-            ),
-            onPressed: () => _openCreateFlow(kProviderPresets.first),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              EngravedButton(
+                label: l10n.t(L10nKey.providerAddButton),
+                primary: true,
+                leading: BistreIcon(
+                  BistreUiIcon.plus,
+                  size: 14,
+                  color: theme.onAccentWax,
+                ),
+                onPressed: () => _openCreateFlow(kProviderPresets.first),
+              ),
+              EngravedButton(
+                label: l10n.t(L10nKey.providerImportShareCode),
+                leading: BistreIcon(
+                  BistreUiIcon.download,
+                  size: 13,
+                  color: theme.inkSecondary,
+                ),
+                onPressed: _openImportFlow,
+              ),
+            ],
           ),
         ],
       ),
@@ -526,5 +545,94 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
         ),
       ],
     );
+  }
+
+  List<Widget> _buildProviderFooterActions(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    EngineProvider p,
+  ) {
+    return <Widget>[
+      if (p.hasApiKey)
+        BistreSettingRow(
+          label: l10n.t(L10nKey.providerShareWithKey),
+          description: l10n.t(L10nKey.providerShareWithKeyHint),
+          trailing: BistreSwitch(
+            value: _shareWithKey,
+            semanticsLabel: l10n.t(L10nKey.providerShareWithKey),
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onChanged: (v) => _rebuild(() => _shareWithKey = v),
+          ),
+        ),
+      Padding(
+        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            EngravedButton(
+              label: l10n.t(L10nKey.providerActionSaveConfig),
+              primary: true,
+              onPressed: () async {
+                await ctrl.saveProviderConfig(
+                  providerId: p.id,
+                  name: _nameCtrl.text.trim(),
+                  baseUrl: _baseUrlCtrl.text.trim(),
+                  defaultModel: _modelCtrl.text.trim(),
+                );
+              },
+            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.providerShareConfig),
+              leading: BistreIcon(
+                BistreUiIcon.copy,
+                size: 13,
+                color: theme.inkSecondary,
+              ),
+              onPressed: () => unawaited(
+                ctrl.copyProviderShareCode(
+                  p,
+                  includeApiKey: _shareWithKey && p.hasApiKey,
+                ),
+              ),
+            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.providerImportShareCode),
+              leading: BistreIcon(
+                BistreUiIcon.download,
+                size: 13,
+                color: theme.inkSecondary,
+              ),
+              onPressed: _openImportFlow,
+            ),
+            EngravedButton(
+              label: _confirmDelete
+                  ? l10n.t(L10nKey.providerDeleteConfirm)
+                  : l10n.t(L10nKey.providerDeleteButton),
+              leading: BistreIcon(
+                BistreUiIcon.trash,
+                size: 13,
+                color: theme.statusErr,
+              ),
+              onPressed: () async {
+                if (!_confirmDelete) {
+                  _rebuild(() => _confirmDelete = true);
+                  return;
+                }
+                await ctrl.deleteProvider(p.id);
+                if (mounted) {
+                  _rebuild(() {
+                    _confirmDelete = false;
+                    _selectedId = null;
+                    _syncSelection();
+                  });
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    ];
   }
 }

@@ -57,6 +57,7 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
     final ctrl = widget.controller;
     final visibleIds = ctrl.visibleBranchNodes.map((n) => n.id).toSet();
     final allNodes = ctrl.allThreadNodes;
+    final byId = <String, EngineNode>{for (final n in allNodes) n.id: n};
 
     final filtered = allNodes
         .where((n) {
@@ -142,9 +143,8 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
                                 final onActivePath = visibleIds.contains(
                                   node.id,
                                 );
-                                final depth = _depthOf(node, allNodes);
+                                final depth = _depthOf(node, byId);
                                 return _TreeNodeRow(
-                                  node: node,
                                   depth: depth,
                                   onActivePath: onActivePath,
                                   summary: plainPreview(node.content),
@@ -177,8 +177,7 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
     );
   }
 
-  static int _depthOf(EngineNode node, List<EngineNode> all) {
-    final byId = <String, EngineNode>{for (final n in all) n.id: n};
+  static int _depthOf(EngineNode node, Map<String, EngineNode> byId) {
     var depth = 0;
     var cursor = node.parentId;
     while (cursor != null && depth < 12) {
@@ -191,7 +190,6 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
 
 class _TreeNodeRow extends StatefulWidget {
   const _TreeNodeRow({
-    required this.node,
     required this.depth,
     required this.onActivePath,
     required this.summary,
@@ -199,7 +197,6 @@ class _TreeNodeRow extends StatefulWidget {
     required this.onSelect,
   });
 
-  final EngineNode node;
   final int depth;
   final bool onActivePath;
   final String summary;

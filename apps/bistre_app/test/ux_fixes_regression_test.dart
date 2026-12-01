@@ -116,7 +116,11 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(find.byKey(panel)).dx, 560);
-      expect(chatWidths.toSet(), <double>{560});
+      // Width glides monotonically back to 560 without snapping backwards.
+      expect(chatWidths.last, closeTo(560, 0.01));
+      for (var i = 1; i < chatWidths.length; i++) {
+        expect(chatWidths[i], lessThanOrEqualTo(chatWidths[i - 1] + 0.01));
+      }
     },
   );
 

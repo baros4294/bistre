@@ -37,6 +37,17 @@ class _McpTokenRowState extends State<McpTokenRow> {
   }
 
   @override
+  void didUpdateWidget(covariant McpTokenRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.serverId != widget.serverId) {
+      _field.clear();
+      _editing = false;
+      _saved = false;
+      unawaited(_load());
+    }
+  }
+
+  @override
   void dispose() {
     _field.dispose();
     _focus.dispose();
@@ -44,13 +55,17 @@ class _McpTokenRowState extends State<McpTokenRow> {
   }
 
   Future<void> _load() async {
-    final saved = await widget.controller.hasMcpToken(widget.serverId);
-    if (mounted) setState(() => _saved = saved);
+    final serverId = widget.serverId;
+    final saved = await widget.controller.hasMcpToken(serverId);
+    if (mounted && widget.serverId == serverId) {
+      setState(() => _saved = saved);
+    }
   }
 
   Future<void> _save(String token) async {
-    final ok = await widget.controller.setMcpToken(widget.serverId, token);
-    if (!mounted || !ok) return;
+    final serverId = widget.serverId;
+    final ok = await widget.controller.setMcpToken(serverId, token);
+    if (!mounted || !ok || widget.serverId != serverId) return;
     _field.clear();
     setState(() {
       _saved = token.trim().isNotEmpty;
@@ -83,7 +98,9 @@ class _McpTokenRowState extends State<McpTokenRow> {
             compact: true,
             onPressed: () {
               setState(() => _editing = true);
-              _focus.requestFocus();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _focus.requestFocus();
+              });
             },
           ),
         ],

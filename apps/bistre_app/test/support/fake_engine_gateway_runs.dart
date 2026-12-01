@@ -171,23 +171,21 @@ mixin _FakeRunsAndPower implements BistreEngineGateway {
   );
 
   @override
-  Future<String> stageUpdate(EngineUpdateCheck check) async {
-    await _record('stageUpdate', <String, Object?>{
-      'version': check.latestVersion,
-    });
+  Future<String> stageUpdate(String expectedVersion) async {
+    await _record('stageUpdate', <String, Object?>{'version': expectedVersion});
     final failure = stageUpdateFailure;
     if (failure != null) throw Exception(failure);
-    return '.bistre-dev/updates/bistre-${check.latestVersion}.zip';
+    return '.bistre-dev/updates/bistre-$expectedVersion.zip';
   }
 
   @override
-  Future<String> reinstallUpdate(EngineUpdateCheck check) async {
+  Future<String> reinstallUpdate(String expectedVersion) async {
     await _record('reinstallUpdate', <String, Object?>{
-      'version': check.latestVersion,
+      'version': expectedVersion,
     });
     final failure = stageUpdateFailure;
     if (failure != null) throw Exception(failure);
-    return '.bistre-dev/updates/bistre-${check.latestVersion}.zip';
+    return '.bistre-dev/updates/bistre-$expectedVersion.zip';
   }
 
   String? pendingUpdate;

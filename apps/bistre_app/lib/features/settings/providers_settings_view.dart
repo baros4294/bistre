@@ -78,11 +78,30 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
     _syncSelection();
   }
 
   @override
+  void didUpdateWidget(covariant ProvidersSettingsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    _syncSelection();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (_syncSelection()) {
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _nameCtrl.dispose();
     _apiKeyCtrl.dispose();
     _baseUrlCtrl.dispose();
@@ -111,17 +130,26 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   /// `setState` for the page's parts in `providers_settings_rows.dart`.
   void _rebuild(VoidCallback fn) => setState(fn);
 
-  void _syncSelection() {
+  bool _isComposingAny() =>
+      _nameCtrl.value.composing.isValid ||
+      _baseUrlCtrl.value.composing.isValid ||
+      _modelCtrl.value.composing.isValid ||
+      _apiKeyCtrl.value.composing.isValid;
+
+  bool _syncSelection() {
     final providers = widget.controller.providers;
     if (providers.isEmpty) {
+      if (_selectedId == null) return false;
       _selectedId = null;
-      return;
+      return true;
     }
     if (_selectedId != null && providers.any((p) => p.id == _selectedId)) {
-      return;
+      return false;
     }
+    if (_isComposingAny()) return false;
     final active = widget.controller.activeProvider ?? providers.first;
     _loadProviderIntoForm(active);
+    return true;
   }
 
   void _loadProviderIntoForm(EngineProvider p) {
@@ -133,6 +161,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     _showKey = false;
     _subpage = 'main';
     _editingModelId = null;
+    _advConfig = const ProviderAdvancedConfig();
     _nameCtrl.text = p.name;
     _baseUrlCtrl.text = p.baseUrl;
     _modelCtrl.text = p.defaultModel;
@@ -143,7 +172,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     _bodyCtrl.clear();
     _storedKeys = const <String>[];
     _revealedKeyIndices.clear();
-    unawaited(widget.controller.ensureHiddenModelsLoaded(p.id));
+    unawaited(widget.controller.ensureCachedModelsLoaded(p.id));
     unawaited(_reloadStoredKeys(p.id));
     unawaited(
       widget.controller.loadProviderAdvanced(p.id).then((cfg) {
@@ -155,9 +184,34 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     unawaited(
       widget.controller.loadProviderOverrides(p.id).then((pair) {
         if (!mounted || _selectedId != p.id) return;
-        _headersCtrl.text = pair.$1;
-        _bodyCtrl.text = pair.$2;
+        if (!_headersCtrl.value.composing.isValid) _headersCtrl.text = pair.$1;
+        if (!_bodyCtrl.value.composing.isValid) _bodyCtrl.text = pair.$2;
       }),
+    );
+  }
+
+  void _openImportFlow() {
+    setState(() {
+      _creating = false;
+      _confirmDelete = false;
+      _subpage = 'import';
+    });
+  }
+
+  Future<void> _flushUnsavedConfig(EngineProvider p) async {
+    final nextName = _nameCtrl.text.trim();
+    final nextUrl = _baseUrlCtrl.text.trim();
+    final nextModel = _modelCtrl.text.trim();
+    if (nextName == p.name &&
+        nextUrl == p.baseUrl &&
+        nextModel == p.defaultModel) {
+      return;
+    }
+    await widget.controller.saveProviderConfig(
+      providerId: p.id,
+      name: nextName.isNotEmpty ? nextName : null,
+      baseUrl: nextUrl.isNotEmpty ? nextUrl : null,
+      defaultModel: nextModel,
     );
   }
 
@@ -189,7 +243,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       _newNameCtrl.text = tpl?.name ?? '';
       _newDialect = tpl?.dialect ?? 'custom_openai';
       _newUrlCtrl.text = _defaultBaseUrl(_newDialect);
-      _newModelCtrl.text = tpl?.defaultModel ?? '';
+      _newModelCtrl.clear();
       _newIconSlug = tpl?.iconSlug ?? 'server';
       _newKeyCtrl.clear();
     });
@@ -214,13 +268,40 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    _syncSelection();
 
     final selected = ctrl.providers
         .where((p) => p.id == _selectedId)
         .firstOrNull;
 
     Widget buildRightPane() {
+      if (_subpage == 'import') {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                EngravedButton(
+                  label: l10n.t(L10nKey.settingsBack),
+                  compact: true,
+                  leading: BistreIcon(
+                    BistreUiIcon.arrowBack,
+                    size: 13,
+                    color: theme.inkPrimary,
+                  ),
+                  onPressed: () => setState(() => _subpage = 'main'),
+                ),
+              ],
+            ),
+            const SizedBox(height: BistreSpacing.s16),
+            ProviderShareImportCard(
+              controller: ctrl,
+              autofocus: true,
+              onImported: (created) =>
+                  setState(() => _loadProviderIntoForm(created)),
+            ),
+          ],
+        );
+      }
       if (_creating) return _buildCreatePanel(theme, l10n, ctrl);
       if (selected == null) return _buildEmptyState(theme, l10n);
       if (_subpage == 'advanced') {
@@ -336,11 +417,22 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
           ),
           onPressed: () => _openCreateFlow(kProviderPresets.first),
         ),
+        const SizedBox(height: BistreSpacing.s8),
+        EngravedButton(
+          label: l10n.t(L10nKey.providerImportShareCode),
+          compact: true,
+          leading: BistreIcon(
+            BistreUiIcon.download,
+            size: 13,
+            color: theme.inkSecondary,
+          ),
+          onPressed: _openImportFlow,
+        ),
         const SizedBox(height: BistreSpacing.s12),
         for (final p in ctrl.providers) ...[
           _ProviderListRow(
             provider: p,
-            selected: !_creating && _selectedId == p.id,
+            selected: !_creating && _subpage != 'import' && _selectedId == p.id,
             isActiveGlobal: activeId == p.id && p.isReady,
             onTap: () => setState(() => _loadProviderIntoForm(p)),
           ),
@@ -357,11 +449,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     EngineProvider p,
   ) {
     final isActiveGlobal = ctrl.activeProvider?.id == p.id && p.isReady;
-    final hiddenModels = ctrl.hiddenModelIdsFor(p.id);
-    final loadedModels = ctrl
-        .modelsForProvider(p.id)
-        .where((m) => !hiddenModels.contains(m.id))
-        .toList(growable: false);
+    final loadedModels = ctrl.modelsForProvider(p.id);
     final loadingModels = ctrl.loadingModelsProviderId == p.id;
     final filteredModels = _modelFilter.isEmpty
         ? loadedModels
@@ -445,13 +533,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                // Testing needs a key: without one it could only fail.
+                // Local keyless endpoints can be tested without an API key; keyed providers need a key first.
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsProviderTestAction),
                   compact: true,
-                  onPressed: loadingModels || !p.hasApiKey
+                  onPressed: loadingModels || (p.requiresApiKey && !p.hasApiKey)
                       ? null
-                      : () => unawaited(ctrl.testProviderConnection(p.id)),
+                      : () async {
+                          await _flushUnsavedConfig(p);
+                          await ctrl.testProviderConnection(p.id);
+                        },
                 ),
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsProviderAdvancedTitle),
@@ -535,6 +626,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                                 label: l10n.t(L10nKey.providerKeyMakePrimary),
                                 compact: true,
                                 onPressed: () async {
+                                  _revealedKeyIndices.clear();
                                   await ctrl.promoteProviderApiKey(p.id, i);
                                   await _reloadStoredKeys(p.id);
                                 },
@@ -545,6 +637,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                               dimension: 28,
                               semanticsLabel: l10n.t(L10nKey.threadDelete),
                               onPressed: () async {
+                                _revealedKeyIndices.clear();
                                 await ctrl.removeProviderApiKeyAt(p.id, i);
                                 await _reloadStoredKeys(p.id);
                               },
@@ -596,6 +689,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                         primary: _storedKeys.isEmpty,
                         compact: true,
                         onPressed: () async {
+                          await _flushUnsavedConfig(p);
                           final ok = _storedKeys.isEmpty
                               ? await ctrl.saveProviderApiKey(
                                   p.id,
@@ -609,7 +703,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                             _apiKeyCtrl.clear();
                             await _reloadStoredKeys(p.id);
                             if (_advConfig.autoFetchModels) {
-                              unawaited(ctrl.fetchModelsForProvider(p.id));
+                              unawaited(
+                                ctrl.fetchModelsForProvider(
+                                  p.id,
+                                  showErrorToast: true,
+                                ),
+                              );
                             }
                           }
                         },
@@ -619,6 +718,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           label: l10n.t(L10nKey.providerActionClearKey),
                           compact: true,
                           onPressed: () async {
+                            _revealedKeyIndices.clear();
                             await ctrl.clearProviderApiKey(p.id);
                             await _reloadStoredKeys(p.id);
                           },
@@ -749,42 +849,58 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.providerFieldModel),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (hiddenModels.isNotEmpty) ...[
-                    EngravedButton(
-                      label: l10n.t(
-                        L10nKey.settingsProviderRestoreHidden,
-                        <String, Object?>{'count': hiddenModels.length},
-                      ),
-                      compact: true,
-                      onPressed: () =>
-                          unawaited(ctrl.restoreHiddenModelsForProvider(p.id)),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  EngravedButton(
-                    label: loadingModels
-                        ? l10n.t(L10nKey.providerActionLoadingModels)
-                        : l10n.t(L10nKey.providerActionLoadModels),
-                    compact: true,
-                    onPressed: loadingModels
-                        ? null
-                        : () => unawaited(ctrl.fetchModelsForProvider(p.id)),
-                  ),
-                ],
+              trailing: EngravedButton(
+                label: loadingModels
+                    ? l10n.t(L10nKey.providerActionLoadingModels)
+                    : l10n.t(L10nKey.providerActionLoadModels),
+                compact: true,
+                onPressed: loadingModels
+                    ? null
+                    : () async {
+                        await _flushUnsavedConfig(p);
+                        await ctrl.fetchModelsForProvider(
+                          p.id,
+                          showErrorToast: true,
+                        );
+                      },
               ),
               bottom: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  QuillInput(
-                    controller: _modelCtrl,
-                    focusNode: _modelFocus,
-                    placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
-                    maxLines: 1,
-                    submitOnEnter: false,
-                    onSubmitted: () {},
+                  Row(
+                    children: [
+                      Expanded(
+                        child: QuillInput(
+                          controller: _modelCtrl,
+                          focusNode: _modelFocus,
+                          placeholder: l10n.t(
+                            L10nKey.providerFieldModelPlaceholder,
+                          ),
+                          maxLines: 1,
+                          submitOnEnter: false,
+                          onSubmitted: () {},
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _modelCtrl,
+                        builder: (context, value, _) {
+                          final activeModel = value.text.trim();
+                          return BistreIconButton(
+                            icon: BistreUiIcon.settings,
+                            semanticsLabel: l10n.t(
+                              L10nKey.providerModelSettings,
+                            ),
+                            onPressed: activeModel.isEmpty
+                                ? null
+                                : () => setState(() {
+                                    _editingModelId = activeModel;
+                                    _subpage = 'model';
+                                  }),
+                          );
+                        },
+                      ),
+                    ],
                   ),
                   if (loadedModels.isNotEmpty) ...[
                     const SizedBox(height: 10),
@@ -823,7 +939,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                                 _subpage = 'model';
                               }),
                               onHide: () => unawaited(
-                                ctrl.hideModelForProvider(p.id, m.id),
+                                ctrl.removeModelForProvider(p.id, m.id),
                               ),
                             );
                           },
@@ -834,76 +950,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                 ],
               ),
             ),
-            if (p.hasApiKey)
-              BistreSettingRow(
-                label: l10n.t(L10nKey.providerShareWithKey),
-                description: l10n.t(L10nKey.providerShareWithKeyHint),
-                trailing: BistreSwitch(
-                  value: _shareWithKey,
-                  semanticsLabel: l10n.t(L10nKey.providerShareWithKey),
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onChanged: (v) => setState(() => _shareWithKey = v),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  EngravedButton(
-                    label: l10n.t(L10nKey.providerActionSaveConfig),
-                    primary: true,
-                    onPressed: () async {
-                      await ctrl.saveProviderConfig(
-                        providerId: p.id,
-                        name: _nameCtrl.text.trim(),
-                        baseUrl: _baseUrlCtrl.text.trim(),
-                        defaultModel: _modelCtrl.text.trim(),
-                      );
-                    },
-                  ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.providerShareConfig),
-                    leading: BistreIcon(
-                      BistreUiIcon.copy,
-                      size: 13,
-                      color: theme.inkSecondary,
-                    ),
-                    onPressed: () => unawaited(
-                      ctrl.copyProviderShareCode(
-                        p,
-                        includeApiKey: _shareWithKey && p.hasApiKey,
-                      ),
-                    ),
-                  ),
-                  EngravedButton(
-                    label: _confirmDelete
-                        ? l10n.t(L10nKey.providerDeleteConfirm)
-                        : l10n.t(L10nKey.providerDeleteButton),
-                    leading: BistreIcon(
-                      BistreUiIcon.trash,
-                      size: 13,
-                      color: theme.statusErr,
-                    ),
-                    onPressed: () async {
-                      if (!_confirmDelete) {
-                        setState(() => _confirmDelete = true);
-                        return;
-                      }
-                      await ctrl.deleteProvider(p.id);
-                      if (mounted) {
-                        setState(() {
-                          _confirmDelete = false;
-                          _selectedId = null;
-                          _syncSelection();
-                        });
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
+            ..._buildProviderFooterActions(theme, l10n, ctrl, p),
           ],
         ),
       ],

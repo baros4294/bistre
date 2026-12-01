@@ -33,13 +33,11 @@ const double kMaxIconScale = 1.5;
 
 /// Icon size factor for the user's text size (1.0 at `100%`, at most [kMaxIconScale]).
 double iconScaleOf(BuildContext context) =>
-    textScaleOf(context).clamp(1.0, kMaxIconScale).toDouble();
+    textScaleOf(context).clamp(1.0, kMaxIconScale);
 
 /// Scales a fixed column width with the user's text size, capped at `1.6x`, so labels in
 /// sidebars and settings navigation never break mid-word at `200%` text.
 double textScaledWidth(BuildContext context, double base) {
-  final factor = textScaleOf(context)
-      .clamp(1.0, kMaxTextScaledWidthFactor)
-      .toDouble();
+  final factor = textScaleOf(context).clamp(1.0, kMaxTextScaledWidthFactor);
   return base * factor;
 }

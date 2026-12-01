@@ -5,10 +5,12 @@ void main() {
   test('a streaming reply leaves one cached copy, not one per frame', () {
     MarkdownFolioView.debugClearParseCache();
     final paragraph = 'A sentence that keeps the reply going. ' * 20;
-    var text = '';
+    final buf = StringBuffer();
     for (var i = 0; i < 300; i++) {
-      text = '$text$paragraph\n\n';
-      MarkdownFolioView.debugParse(text);
+      buf
+        ..write(paragraph)
+        ..write('\n\n');
+      MarkdownFolioView.debugParse(buf.toString());
     }
     expect(MarkdownFolioView.debugParseCacheEntries, lessThanOrEqualTo(2));
     expect(

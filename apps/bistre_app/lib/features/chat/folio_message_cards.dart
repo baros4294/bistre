@@ -59,6 +59,7 @@ class _CompactionSummaryCardState extends State<_CompactionSummaryCard>
   final TextEditingController _text = TextEditingController();
   final FocusNode _focus = FocusNode();
   bool _editing = false;
+  bool _saving = false;
 
   /// An open edit survives scrolling the card out of view.
   @override
@@ -93,11 +94,17 @@ class _CompactionSummaryCardState extends State<_CompactionSummaryCard>
   }
 
   Future<void> _save() async {
-    final ok = await widget.ctrl.rewriteCompactionSummary(
-      widget.node.id,
-      _text.text,
-    );
-    if (ok && mounted) _setEditing(false);
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final ok = await widget.ctrl.rewriteCompactionSummary(
+        widget.node.id,
+        _text.text,
+      );
+      if (ok && mounted) _setEditing(false);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -107,7 +114,7 @@ class _CompactionSummaryCardState extends State<_CompactionSummaryCard>
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.ctrl;
     final idle = !ctrl.isStreaming;
-    final canSave = idle && _text.text.trim().isNotEmpty;
+    final canSave = idle && !_saving && _text.text.trim().isNotEmpty;
     final actions = _editing
         ? <Widget>[
             EngravedButton(
