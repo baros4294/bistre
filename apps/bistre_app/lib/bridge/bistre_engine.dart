@@ -130,21 +130,6 @@ class FrbBistreEngineGateway
       _mapProvider(await frb.clearProviderApiKey(providerId: providerId));
 
   @override
-  Future<EngineProvider> createCustomProvider({
-    required String name,
-    required String baseUrl,
-    required String defaultModel,
-    String? apiKey,
-  }) async => _mapProvider(
-    await frb.createCustomProvider(
-      name: name,
-      baseUrl: baseUrl,
-      defaultModel: defaultModel,
-      apiKey: apiKey,
-    ),
-  );
-
-  @override
   Future<void> deleteProvider(String providerId) =>
       frb.deleteProvider(providerId: providerId);
 
@@ -396,12 +381,10 @@ class FrbBistreEngineGateway
       _mapSettings(await frb.saveSettings(settings: _toFfiSettings(settings)));
 
   @override
-  Future<int> getWalletSpendMicros() async =>
-      (await frb.getWalletSpendMicros()).toInt();
+  Future<int> getWalletSpendMicros() => frb.getWalletSpendMicros();
 
   @override
-  Future<int> getWalletDailySpendMicros() async =>
-      (await frb.getWalletDailySpendMicros()).toInt();
+  Future<int> getWalletDailySpendMicros() => frb.getWalletDailySpendMicros();
 
   @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) async =>
@@ -410,22 +393,8 @@ class FrbBistreEngineGateway
       );
 
   @override
-  Future<String> stageUpdate(EngineUpdateCheck check) => frb.stageUpdate(
-    check: frb.FfiUpdateCheckResult(
-      currentVersion: check.currentVersion,
-      latestVersion: check.latestVersion,
-      updateAvailable: check.updateAvailable,
-      track: check.track,
-      ownershipMode: check.ownershipMode,
-      signatureVerified: check.signatureVerified,
-      activeRunsBlocking: check.activeRunsBlocking,
-      releaseNotes: check.releaseNotes,
-      downloadUrl: check.downloadUrl,
-      sha256Hex: check.sha256Hex,
-      downloadSizeBytes: BigInt.from(check.downloadSizeBytes),
-      checkedAtMs: check.checkedAtMs,
-    ),
-  );
+  Future<String> stageUpdate(String expectedVersion) =>
+      frb.stageUpdate(expectedVersion: expectedVersion);
 
   @override
   Future<List<EngineSearchHit>> searchNodes(
@@ -533,15 +502,18 @@ class FrbBistreEngineGateway
   );
 
   @override
-  Future<String> approveToolCall({
-    required String threadId,
-    required String toolName,
-    required Map<String, Object?> arguments,
-  }) => frb.approveToolCall(
-    threadId: threadId,
-    toolName: toolName,
-    argumentsJson: jsonEncode(arguments),
-  );
+  Future<List<EngineThreadTodoItem>> loadThreadTodos(String threadId) async {
+    final items = await frb.loadThreadTodos(threadId: threadId);
+    return items
+        .map(
+          (i) => EngineThreadTodoItem(
+            id: i.id,
+            content: i.content,
+            status: i.status,
+          ),
+        )
+        .toList(growable: false);
+  }
 
   @override
   Future<void> allowUnpricedOnce(String threadId) =>
@@ -622,25 +594,6 @@ class FrbBistreEngineGateway
     callId: callId,
     decision: decision,
   );
-
-  @override
-  Future<EngineToolOutput> executeWorkspaceTool({
-    required String workspaceRoot,
-    required String threadId,
-    required String toolName,
-    required Map<String, Object?> arguments,
-    String? permitId,
-  }) async {
-    final raw = await frb.executeWorkspaceToolJson(
-      workspaceRoot: workspaceRoot,
-      threadId: threadId,
-      toolName: toolName,
-      argumentsJson: jsonEncode(arguments),
-      permitId: permitId,
-    );
-    final decoded = jsonDecode(raw) as Map<String, Object?>;
-    return EngineToolOutput.fromJson(decoded);
-  }
 
   @override
   Future<String> rewindCheckpoint({
@@ -732,17 +685,10 @@ class FrbBistreEngineGateway
   @override
   Future<List<EngineSkillIndex>> discoverWorkspaceSkills(
     String workspaceRoot,
-  ) async {
-    final raw = await frb.discoverWorkspaceSkillsJson(
-      workspaceRoot: workspaceRoot,
-    );
-    final decoded = jsonDecode(raw);
-    if (decoded is! List<Object?>) return const <EngineSkillIndex>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineSkillIndex.fromJson)
-        .toList(growable: false);
-  }
+  ) async => _decodeJsonList(
+    await frb.discoverWorkspaceSkillsJson(workspaceRoot: workspaceRoot),
+    EngineSkillIndex.fromJson,
+  );
 
   @override
   Future<String> loadSkillBody(String workspaceRoot, String skillPath) =>

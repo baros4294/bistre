@@ -310,8 +310,14 @@ fn cost_bills_cached_input_at_cached_rate() {
         ..ModelRates::default()
     };
     // 1M fresh input = $3, 1M cached = $0.30, 100k output = $1.50.
-    let cost = rates.cost(2_000_000, 1_000_000, 100_000);
-    assert_eq!(cost.as_micros(), 4_800_000);
+    let usage = bistre_protocol::UsageMetrics {
+        input_tokens: 2_000_000,
+        cached_input_tokens: 1_000_000,
+        output_tokens: 100_000,
+        ..bistre_protocol::UsageMetrics::default()
+    };
+    let cost = rates.cost_for_dialect(ProviderDialect::OpenAi, &usage);
+    assert_eq!(cost.map(MoneyMicros::as_micros), Some(4_800_000));
 }
 
 #[tokio::test(start_paused = true)]
@@ -359,8 +365,10 @@ fn price_cache_round_trips_and_ignores_other_formats() -> Result<(), Box<dyn std
     assert_eq!(reloaded.snapshot().voice("vendor/model-a"), Some("v"));
     assert!(!reloaded.sync_due());
 
-    // A cache written by another format version is ignored and rebuilt.
-    std::fs::write(&path, r#"{"format":999,"fetched_at_ms":0,"rates":{}}"#)?;
+    // Mutate only `format` on the populated valid cache so the format guard is genuinely tested.
+    let mut cached: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    cached["format"] = json!(999);
+    std::fs::write(&path, serde_json::to_vec(&cached)?)?;
     let other = PricingRegistry::with_cache(path);
     assert!(other.snapshot().lookup(ANY, "model-a").is_none());
     assert!(other.sync_due());

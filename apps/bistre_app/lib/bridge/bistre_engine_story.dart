@@ -3,14 +3,11 @@ part of 'bistre_engine.dart';
 /// Story Studio calls of [FrbBistreEngineGateway]: character cards, personas, the story
 /// bible, chapters, scenes, regex rules, snapshots, and the prompt report.
 mixin _FrbStoryMixin {
-  Future<List<EngineCharacterCard>> listCharacterCards() async {
-    final decoded = jsonDecode(await frb.listCharacterCardsJson());
-    if (decoded is! List<Object?>) return const <EngineCharacterCard>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineCharacterCard.fromJson)
-        .toList(growable: false);
-  }
+  Future<List<EngineCharacterCard>> listCharacterCards() async =>
+      _decodeJsonList(
+        await frb.listCharacterCardsJson(),
+        EngineCharacterCard.fromJson,
+      );
 
   Future<EngineCharacterCard> upsertCharacterCard(
     EngineCharacterCard card,
@@ -36,14 +33,10 @@ mixin _FrbStoryMixin {
   Future<String> exportCharacterCardCcv3(String cardId) =>
       frb.exportCharacterCardCcv3(cardId: cardId);
 
-  Future<List<EngineUserPersona>> listUserPersonas() async {
-    final decoded = jsonDecode(await frb.listUserPersonasJson());
-    if (decoded is! List<Object?>) return const <EngineUserPersona>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineUserPersona.fromJson)
-        .toList(growable: false);
-  }
+  Future<List<EngineUserPersona>> listUserPersonas() async => _decodeJsonList(
+    await frb.listUserPersonasJson(),
+    EngineUserPersona.fromJson,
+  );
 
   Future<EngineUserPersona> upsertUserPersona(EngineUserPersona persona) async {
     final raw = await frb.upsertUserPersonaJson(
@@ -52,14 +45,11 @@ mixin _FrbStoryMixin {
     return EngineUserPersona.fromJson(jsonDecode(raw) as Map<String, Object?>);
   }
 
-  Future<List<EngineStoryEntry>> listStoryEntries({String? bookId}) async {
-    final decoded = jsonDecode(await frb.listStoryEntriesJson(bookId: bookId));
-    if (decoded is! List<Object?>) return const <EngineStoryEntry>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineStoryEntry.fromJson)
-        .toList(growable: false);
-  }
+  Future<List<EngineStoryEntry>> listStoryEntries({String? bookId}) async =>
+      _decodeJsonList(
+        await frb.listStoryEntriesJson(bookId: bookId),
+        EngineStoryEntry.fromJson,
+      );
 
   Future<EngineStoryEntry> upsertStoryEntry(EngineStoryEntry entry) async {
     final raw = await frb.upsertStoryEntryJson(
@@ -73,16 +63,10 @@ mixin _FrbStoryMixin {
 
   Future<List<EngineStoryProgression>> listStoryProgressions({
     String? entryId,
-  }) async {
-    final decoded = jsonDecode(
-      await frb.listStoryProgressionsJson(entryId: entryId),
-    );
-    if (decoded is! List<Object?>) return const <EngineStoryProgression>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineStoryProgression.fromJson)
-        .toList(growable: false);
-  }
+  }) async => _decodeJsonList(
+    await frb.listStoryProgressionsJson(entryId: entryId),
+    EngineStoryProgression.fromJson,
+  );
 
   Future<EngineStoryProgression> addStoryProgression(
     EngineStoryProgression progression,
@@ -95,16 +79,11 @@ mixin _FrbStoryMixin {
     );
   }
 
-  Future<List<EngineStoryChapter>> listStoryChapters(String threadId) async {
-    final decoded = jsonDecode(
-      await frb.listStoryChaptersJson(threadId: threadId),
-    );
-    if (decoded is! List<Object?>) return const <EngineStoryChapter>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineStoryChapter.fromJson)
-        .toList(growable: false);
-  }
+  Future<List<EngineStoryChapter>> listStoryChapters(String threadId) async =>
+      _decodeJsonList(
+        await frb.listStoryChaptersJson(threadId: threadId),
+        EngineStoryChapter.fromJson,
+      );
 
   Future<EngineStoryChapter> upsertStoryChapter(
     EngineStoryChapter chapter,
@@ -115,16 +94,11 @@ mixin _FrbStoryMixin {
     return EngineStoryChapter.fromJson(jsonDecode(raw) as Map<String, Object?>);
   }
 
-  Future<List<EngineStoryScene>> listStoryScenes(String chapterId) async {
-    final decoded = jsonDecode(
-      await frb.listStoryScenesJson(chapterId: chapterId),
-    );
-    if (decoded is! List<Object?>) return const <EngineStoryScene>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineStoryScene.fromJson)
-        .toList(growable: false);
-  }
+  Future<List<EngineStoryScene>> listStoryScenes(String chapterId) async =>
+      _decodeJsonList(
+        await frb.listStoryScenesJson(chapterId: chapterId),
+        EngineStoryScene.fromJson,
+      );
 
   Future<EngineStoryScene> upsertStoryScene(EngineStoryScene scene) async {
     final raw = await frb.upsertStorySceneJson(
@@ -151,14 +125,8 @@ mixin _FrbStoryMixin {
     );
   }
 
-  Future<List<EngineRegexRule>> listRegexRules() async {
-    final decoded = jsonDecode(await frb.listRegexRulesJson());
-    if (decoded is! List<Object?>) return const <EngineRegexRule>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineRegexRule.fromJson)
-        .toList(growable: false);
-  }
+  Future<List<EngineRegexRule>> listRegexRules() async =>
+      _decodeJsonList(await frb.listRegexRulesJson(), EngineRegexRule.fromJson);
 
   Future<EngineRegexRule> upsertRegexRule(EngineRegexRule rule) async {
     final raw = await frb.upsertRegexRuleJson(
@@ -171,20 +139,14 @@ mixin _FrbStoryMixin {
     required String entityType,
     required String entityId,
     int limit = 10,
-  }) async {
-    final decoded = jsonDecode(
-      await frb.listStorySnapshotsJson(
-        entityType: entityType,
-        entityId: entityId,
-        limit: limit,
-      ),
-    );
-    if (decoded is! List<Object?>) return const <EngineStorySnapshot>[];
-    return decoded
-        .whereType<Map<String, Object?>>()
-        .map(EngineStorySnapshot.fromJson)
-        .toList(growable: false);
-  }
+  }) async => _decodeJsonList(
+    await frb.listStorySnapshotsJson(
+      entityType: entityType,
+      entityId: entityId,
+      limit: limit,
+    ),
+    EngineStorySnapshot.fromJson,
+  );
 
   Future<EnginePromptReport> inspectStoryPrompt({
     required String threadId,

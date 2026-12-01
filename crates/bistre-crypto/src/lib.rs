@@ -11,9 +11,9 @@ pub mod pipe_identity;
 pub mod sealed;
 
 use bistre_protocol::lock_or_recover;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, RwLock};
+use std::sync::Mutex;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SignedPackManifest};
 use minisign_verify::{PublicKey, Signature};
@@ -132,46 +132,6 @@ pub trait SecretVault: Send + Sync {
     }
 }
 
-/// Deterministic in-memory vault for unit tests and ephemeral sandbox runs.
-#[derive(Debug, Default)]
-pub struct EphemeralVault {
-    entries: RwLock<HashMap<String, Zeroizing<Vec<u8>>>>,
-}
-
-impl EphemeralVault {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl SecretVault for EphemeralVault {
-    fn put(&self, key: &str, secret: &[u8]) -> BistreResult<()> {
-        let mut guard = self
-            .entries
-            .write()
-            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-        guard.insert(key.to_owned(), Zeroizing::new(secret.to_vec()));
-        Ok(())
-    }
-
-    fn get(&self, key: &str) -> BistreResult<Option<Zeroizing<Vec<u8>>>> {
-        let guard = self
-            .entries
-            .read()
-            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-        Ok(guard.get(key).cloned())
-    }
-
-    fn delete(&self, key: &str) -> BistreResult<()> {
-        let mut guard = self
-            .entries
-            .write()
-            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-        guard.remove(key);
-        Ok(())
-    }
-}
-
 /// Reserved entry holding a sealed constant, used to detect that the vault key changed.
 const KEY_CHECK_ENTRY: &str = "__bistre_vault_check__";
 const KEY_CHECK_PLAIN: &[u8] = b"bistre-vault-check-v1";
@@ -235,11 +195,6 @@ impl LocalSecretVault {
             vault.migrate_and_check(key)?;
         }
         Ok(vault)
-    }
-
-    /// `true` when new secrets are encrypted at rest.
-    pub fn is_encrypted(&self) -> bool {
-        !matches!(self.protection, VaultProtection::Unavailable)
     }
 
     fn migrate_and_check(&self, key: &VaultKey) -> BistreResult<()> {
@@ -405,8 +360,22 @@ pub(crate) fn write_atomic_restricted(path: &Path, bytes: &[u8]) -> BistreResult
         options.mode(0o600);
     }
     let mut file = options.open(&tmp).map_err(|_| vault_err())?;
-    file.write_all(bytes).map_err(|_| vault_err())?;
-    file.sync_all().map_err(|_| vault_err())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).is_err() {
+            drop(file);
+            return std::fs::remove_file(&tmp)
+                .map_err(|_| vault_err())
+                .and_then(|()| Err(vault_err()));
+        }
+    }
+    if file.write_all(bytes).is_err() || file.sync_all().is_err() {
+        drop(file);
+        return std::fs::remove_file(&tmp)
+            .map_err(|_| vault_err())
+            .and_then(|()| Err(vault_err()));
+    }
     drop(file);
     std::fs::rename(&tmp, path).map_err(|_| vault_err())
 }
@@ -561,20 +530,6 @@ wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJA
         );
     }
 
-    #[test]
-    fn ephemeral_vault_round_trips_and_deletes() -> TestResult {
-        let vault = EphemeralVault::new();
-        assert!(vault.put("openai_key", b"dummy-secret-value").is_ok());
-        let fetched = vault.get("openai_key")?;
-        assert_eq!(
-            fetched.as_deref().map(Vec::as_slice),
-            Some(b"dummy-secret-value".as_slice())
-        );
-        assert!(vault.delete("openai_key").is_ok());
-        assert_eq!(vault.get("openai_key")?, None);
-        Ok(())
-    }
-
     #[cfg(windows)]
     #[test]
     fn local_secret_vault_persists_and_encrypts_on_windows() -> TestResult {
@@ -614,7 +569,6 @@ wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJA
         let dir = tempdir()?;
         let secret = b"sk-test-sealed-secret-112233";
         let vault = sealed_vault(dir.path(), &[7_u8; 32])?;
-        assert!(vault.is_encrypted());
         vault.put("provider:openai", secret)?;
 
         let raw = std::fs::read_to_string(dir.path().join("bistre_vault.local.json"));
@@ -667,7 +621,6 @@ wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJA
         let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(b"sk-legacy"));
         assert!(std::fs::write(dir.path().join("bistre_vault.local.json"), legacy).is_ok());
         let vault = LocalSecretVault::with_protection(dir.path(), VaultProtection::Unavailable)?;
-        assert!(!vault.is_encrypted());
         let got = vault.get("provider:openai")?;
         assert_eq!(
             got.as_deref().map(Vec::as_slice),

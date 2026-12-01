@@ -707,14 +707,16 @@ impl StorageHandle {
     }
 
     /// Replays persisted engine events strictly newer than `after_cursor` (`resume_after_cursor`).
+    /// Corrupt JSON rows are logged and skipped while continuing to scan so replay never stalls.
     pub fn read_engine_events_after(
         &self,
         after_cursor: u64,
         limit: u32,
     ) -> BistreResult<Vec<CursorEventRecord>> {
         let conn = self.open_reader()?;
-        let cursor_i64 = i64::try_from(after_cursor).unwrap_or(i64::MAX);
-        let capped = i64::from(limit.clamp(1, 500));
+        let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
+        let batch_size = i64::try_from(capped).unwrap_or(500);
+        let mut scan_after = i64::try_from(after_cursor).unwrap_or(i64::MAX);
         let mut stmt = conn
             .prepare(
                 "SELECT cursor, thread_id, event_json, created_at_ms
@@ -724,27 +726,48 @@ impl StorageHandle {
                  LIMIT ?2",
             )
             .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![cursor_i64, capped], |row| {
-                let cursor_raw: i64 = row.get(0)?;
-                let thread_id: Option<String> = row.get(1)?;
-                let event_json: String = row.get(2)?;
-                let created_at_ms: i64 = row.get(3)?;
-                Ok((cursor_raw, thread_id, event_json, created_at_ms))
-            })
-            .map_err(map_sqlite_err)?;
 
-        let mut out = Vec::new();
-        for item in rows {
-            let (cursor_raw, thread_id, event_json, created_at_ms) =
-                item.map_err(map_sqlite_err)?;
-            if let Ok(event) = serde_json::from_str::<EngineEvent>(&event_json) {
-                out.push(CursorEventRecord {
-                    cursor: u64::try_from(cursor_raw).unwrap_or(0),
-                    thread_id,
-                    event,
-                    created_at_ms,
-                });
+        let mut out = Vec::with_capacity(capped);
+        while out.len() < capped {
+            let rows = stmt
+                .query_map(params![scan_after, batch_size], |row| {
+                    let cursor_raw: i64 = row.get(0)?;
+                    let thread_id: Option<String> = row.get(1)?;
+                    let event_json: String = row.get(2)?;
+                    let created_at_ms: i64 = row.get(3)?;
+                    Ok((cursor_raw, thread_id, event_json, created_at_ms))
+                })
+                .map_err(map_sqlite_err)?;
+
+            let mut scanned = 0_usize;
+            for item in rows {
+                let (cursor_raw, thread_id, event_json, created_at_ms) =
+                    item.map_err(map_sqlite_err)?;
+                scanned += 1;
+                scan_after = cursor_raw;
+                match serde_json::from_str::<EngineEvent>(&event_json) {
+                    Ok(event) => {
+                        out.push(CursorEventRecord {
+                            cursor: u64::try_from(cursor_raw).unwrap_or(0),
+                            thread_id,
+                            event,
+                            created_at_ms,
+                        });
+                        if out.len() >= capped {
+                            break;
+                        }
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            cursor = cursor_raw,
+                            error = %err,
+                            "skipping corrupt engine_events_log row"
+                        );
+                    }
+                }
+            }
+            if scanned < capped {
+                break;
             }
         }
         Ok(out)

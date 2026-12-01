@@ -82,19 +82,6 @@ Future<FfiProviderProfile> createProvider({
   apiKey: apiKey,
 );
 
-/// Adds a user-defined Custom OpenAI-Compatible provider profile.
-Future<FfiProviderProfile> createCustomProvider({
-  required String name,
-  required String baseUrl,
-  required String defaultModel,
-  String? apiKey,
-}) => BistreRustLib.instance.api.crateApiProvidersCreateCustomProvider(
-  name: name,
-  baseUrl: baseUrl,
-  defaultModel: defaultModel,
-  apiKey: apiKey,
-);
-
 /// Removes any provider profile and deletes its key from `SecretVault`.
 Future<void> deleteProvider({required String providerId}) => BistreRustLib
     .instance

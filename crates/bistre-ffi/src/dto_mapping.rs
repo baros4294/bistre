@@ -86,6 +86,7 @@ pub(crate) fn map_assistant(a: AssistantRecord) -> FfiAssistantRecord {
 
 pub(crate) fn map_provider(p: ProviderProfile) -> FfiProviderProfile {
     let is_local = bistre_core::net::is_loopback_url(&p.base_url);
+    let requires_api_key = p.requires_api_key();
     FfiProviderProfile {
         id: p.id,
         name: p.name,
@@ -102,6 +103,7 @@ pub(crate) fn map_provider(p: ProviderProfile) -> FfiProviderProfile {
         created_at_ms: p.created_at_ms,
         updated_at_ms: p.updated_at_ms,
         is_local,
+        requires_api_key,
     }
 }
 
@@ -335,11 +337,6 @@ pub(crate) fn map_event(e: EngineEvent) -> FfiEngineEvent {
             let mut evt = FfiEngineEvent::blank("run_state_changed");
             evt.thread_id = Some(run.thread_id.clone());
             evt.payload_json = logged_payload("run_state_changed", serde_json::to_string(&run));
-            evt
-        }
-        EngineEvent::RunStepUpdated { step } => {
-            let mut evt = FfiEngineEvent::blank("run_step_updated");
-            evt.payload_json = logged_payload("run_step_updated", serde_json::to_string(&step));
             evt
         }
         EngineEvent::ToolApprovalRequested {

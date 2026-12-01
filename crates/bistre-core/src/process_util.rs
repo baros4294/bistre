@@ -72,17 +72,18 @@ pub fn contain_with_parent(cmd: &mut std::process::Command) {
 pub fn contain_with_parent(_cmd: &mut std::process::Command) {}
 
 /// Lifetime guard returned with every contained child. On Windows it owns the child's
-/// kill-on-close Job Object: [`ChildContainment::kill_tree`] kills the child and every descendant,
-/// and dropping the guard does the same for anything still running. Elsewhere it is empty
-/// (Unix trees are killed through the child's process group).
+/// kill-on-close Job Object; on Unix it holds the child's process group (`process_group(0)`).
+/// [`ChildContainment::kill_tree`] and `Drop` terminate the child and every descendant.
 #[derive(Debug, Default)]
 pub struct ChildContainment {
     #[cfg(windows)]
     job: Option<bistre_crypto::containment::KillOnCloseJob>,
+    #[cfg(unix)]
+    pgid: Option<u32>,
 }
 
 impl ChildContainment {
-    /// Kills every process still in the job; returns `false` when no job is held.
+    /// Kills every process still in the job or process group; returns `false` when none is held.
     pub fn kill_tree(&self) -> bool {
         #[cfg(windows)]
         {
@@ -90,7 +91,12 @@ impl ChildContainment {
                 .as_ref()
                 .is_some_and(bistre_crypto::containment::KillOnCloseJob::terminate)
         }
-        #[cfg(not(windows))]
+        #[cfg(unix)]
+        {
+            self.pgid
+                .is_some_and(bistre_crypto::containment::kill_process_group)
+        }
+        #[cfg(not(any(windows, unix)))]
         {
             false
         }
@@ -102,6 +108,15 @@ impl ChildContainment {
         match (self.job.as_ref(), child.raw_handle()) {
             (Some(job), Some(handle)) => job.contains(handle),
             _ => false,
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ChildContainment {
+    fn drop(&mut self) {
+        if let Some(pgid) = self.pgid.take() {
+            let _killed = bistre_crypto::containment::kill_process_group(pgid);
         }
     }
 }
@@ -124,7 +139,12 @@ pub fn spawn_contained(cmd: &mut Command) -> std::io::Result<(Child, ChildContai
         }
         Ok((child, ChildContainment { job }))
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        let pgid = child.id();
+        Ok((child, ChildContainment { pgid }))
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         Ok((child, ChildContainment::default()))
     }

@@ -2,13 +2,30 @@
 //! reservation, and the run loop bookkeeping: auto compaction, queued follow-ups, final state.
 
 use super::{
-    AgentRunUpdate, Arc, BistreError, DiagnosticKey, EngineEvent, HashMap, MoneyMicros, NodeRecord,
+    AgentRunUpdate, Arc, BistreError, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
     NodeRole, ProviderProfile, RunStatus, RunStepKind, StorageHandle, StreamChunk, SystemTime,
     ThreadMode, ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers, story,
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::wallet;
 use bistre_protocol::{AppSettings, BistreResult, UsageMetrics};
+
+/// Rate limits, transient server failures (including transient HTTP 400), and streams that died
+/// before any output retry automatically; auth, quota/billing, spend caps, and bad requests never do.
+pub(crate) fn is_auto_retryable(err: &BistreError) -> bool {
+    match err.key {
+        DiagnosticKey::ProviderRateLimited | DiagnosticKey::ProviderStreamInterrupted => true,
+        DiagnosticKey::ProviderRequestFailed => err.detail_code.as_deref().is_some_and(|d| {
+            d == "connect"
+                || d.contains("transient")
+                || d.starts_with("http_5")
+                || d.starts_with("http_408")
+                || d.starts_with("http_409")
+                || d.starts_with("http_425")
+        }),
+        _ => false,
+    }
+}
 
 /// Shared network and tool-execution services for one streaming run.
 pub(crate) struct StreamServices {
@@ -248,6 +265,10 @@ pub(crate) async fn reserve_paid_request(
     purpose: bistre_protocol::SpendPurpose,
 ) -> BistreResult<(wallet::SpendReservation, u64)> {
     let settings = storage.load_settings().map_err(|err| {
+        tracing::error!(
+            key = err.key.as_key(),
+            "wallet reservation denied: settings could not be loaded"
+        );
         BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
     })?;
     // Per-chat cap: fails closed on a storage error or a malformed value; checked in the
@@ -348,26 +369,6 @@ pub(crate) fn spending_capped(storage: &StorageHandle, thread_id: &str) -> bool 
 pub(crate) fn unpriced_allowed(services: &StreamServices, thread_id: &str) -> bool {
     bistre_protocol::lock_or_recover(&services.unpriced_allowed, "unpriced_allowed")
         .contains(thread_id)
-}
-
-pub(crate) fn collect_branch_ancestry(nodes: &[NodeRecord], leaf_id: &str) -> Vec<NodeRecord> {
-    let by_id: HashMap<&str, &NodeRecord> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let mut chain = Vec::new();
-    let mut cursor = Some(leaf_id);
-    let mut guard = 0_usize;
-    while let Some(id) = cursor {
-        if guard > nodes.len() {
-            break;
-        }
-        guard += 1;
-        let Some(node) = by_id.get(id) else {
-            break;
-        };
-        chain.push((*node).clone());
-        cursor = node.parent_id.as_deref();
-    }
-    chain.reverse();
-    chain
 }
 
 /// Whether `tokens` reach the auto-compaction point (Settings > Default models) of a window of
@@ -646,6 +647,47 @@ pub(crate) fn finish_run(
             );
         }
     }
+}
+
+/// Runs the single-turn media generation route when `model_rates` indicates a non-text output model.
+/// Returns `Some(cancelled)` if handled, or `None` to proceed with normal chat streaming.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Forwards the active run context directly into `media_gen::run`."
+)]
+pub(crate) async fn try_run_media_route(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    cancel_flag: &Arc<std::sync::atomic::AtomicBool>,
+    thread_id: &str,
+    run_id: &str,
+    parent_id: &str,
+    provider: &ProviderProfile,
+    keys: &crate::KeyRing,
+    model: &str,
+    model_rates: Option<crate::registry::ModelRates>,
+) -> Option<bool> {
+    let rates = model_rates?;
+    let route = crate::media_gen::MediaRoute::of(provider.dialect, Some(&rates))?;
+    let turn = crate::media_gen::MediaTurn {
+        storage,
+        services,
+        events_tx,
+        cancel_flag,
+        thread_id,
+        run_id,
+        parent_id,
+        provider,
+        keys,
+        model,
+        rates,
+    };
+    let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
+    finish_run(
+        storage, events_tx, thread_id, run_id, cancelled, failed_key, 0, cost,
+    );
+    Some(cancelled)
 }
 
 #[cfg(test)]

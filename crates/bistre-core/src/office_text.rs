@@ -27,7 +27,7 @@ pub fn extract_office_text(bytes: &[u8], ext: &str) -> Option<String> {
                 .map_err(|err| tracing::warn!(%err, name, "office document part not read"))
                 .ok()?;
             total_read = total_read.saturating_add(buf.len());
-            String::from_utf8(buf).ok()
+            Some(String::from_utf8_lossy(&buf).into_owned())
         };
 
     let mut out = String::new();
@@ -117,11 +117,11 @@ pub fn extract_office_text(bytes: &[u8], ext: &str) -> Option<String> {
 
 pub(crate) fn decode_xml_entities(input: &str) -> String {
     input
-        .replace("&amp;", "&")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 pub(crate) fn strip_xml_text(xml: &str, break_tags: &[&str]) -> String {
@@ -175,6 +175,14 @@ pub(crate) fn parse_xlsx_sheet(xml: &str, shared: &[String]) -> String {
         let mut cell_rest = row_chunk;
         while let Some(c_start) = find_xml_open_tag(cell_rest, "c") {
             let after_c = &cell_rest[c_start..];
+            let Some(open_end) = after_c.find('>') else {
+                break;
+            };
+            if after_c[..open_end].ends_with('/') {
+                cells.push(String::new());
+                cell_rest = &after_c[open_end + 1..];
+                continue;
+            }
             let Some(c_end) = after_c.find("</c>") else {
                 break;
             };

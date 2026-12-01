@@ -104,6 +104,9 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
                     )?;
                 }
                 Some("huge") => {
+                    // Record that the server started handling `huge` before flooding stdout so
+                    // the caller can verify the heartbeat file was created and then stopped.
+                    note("beat")?;
                     // An endless line with no newline, then stay alive until killed.
                     let chunk = "a".repeat(64 * 1024);
                     for _ in 0..40 {
@@ -327,6 +330,7 @@ async fn a_broken_session_is_killed_and_replaced() -> Result<(), Box<dyn std::er
     assert!(started.elapsed() < Duration::from_secs(20));
     tokio::time::sleep(Duration::from_millis(600)).await;
     let len_a = std::fs::metadata(&beat).map_or(0, |m| m.len());
+    assert!(len_a > 0, "the mock server must have written its heartbeat");
     tokio::time::sleep(Duration::from_millis(600)).await;
     let len_b = std::fs::metadata(&beat).map_or(0, |m| m.len());
     assert_eq!(len_a, len_b, "the broken child is gone");

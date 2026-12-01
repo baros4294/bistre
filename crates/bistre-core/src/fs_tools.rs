@@ -444,6 +444,15 @@ fn move_file(
     from: &str,
     to: &str,
 ) -> BistreResult<ToolExecutionOutput> {
+    let from_meta = dir
+        .symlink_metadata(from)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "move_not_a_file"))?;
+    if from_meta.is_symlink() || !from_meta.is_file() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "move_not_a_file",
+        ));
+    }
     within_read_cap(dir, from)?;
     let bytes = dir
         .read(from)

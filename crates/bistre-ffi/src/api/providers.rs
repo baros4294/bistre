@@ -144,22 +144,6 @@ pub async fn create_provider(
     Ok(map_provider(created))
 }
 
-/// Adds a user-defined Custom OpenAI-Compatible provider profile.
-#[frb]
-pub async fn create_custom_provider(
-    name: String,
-    base_url: String,
-    default_model: String,
-    api_key: Option<String>,
-) -> Result<FfiProviderProfile, String> {
-    let engine = current_engine()?;
-    let created = engine
-        .create_custom_provider(name, base_url, default_model, api_key)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_provider(created))
-}
-
 /// Removes any provider profile and deletes its key from `SecretVault`.
 #[frb]
 pub async fn delete_provider(provider_id: String) -> Result<(), String> {

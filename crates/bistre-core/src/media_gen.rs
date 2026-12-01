@@ -509,7 +509,7 @@ async fn generate(
             crate::media_wire::image_reply_media(&reply)
         }
     };
-    let media = download_all(turn, key, refs).await?;
+    let media = download_all(turn, &base, key, refs).await?;
     Ok((media, None))
 }
 
@@ -636,7 +636,7 @@ async fn await_video_job(
                     mime_type: None,
                 });
             }
-            let files = download_all(turn, key, media).await?;
+            let files = download_all(turn, base, key, media).await?;
             Ok((files, cost_micros.map(MoneyMicros::from_micros)))
         }
         JobState::Failed(reason) => Err(fail(
@@ -650,10 +650,10 @@ async fn await_video_job(
     }
 }
 
-fn provider_headers(turn: &MediaTurn<'_>, key: &str) -> reqwest::header::HeaderMap {
+fn provider_headers(turn: &MediaTurn<'_>, key: &str) -> BistreResult<reqwest::header::HeaderMap> {
     let mut headers = reqwest::header::HeaderMap::new();
-    apply_auth_header(turn.provider.dialect, key, &mut headers);
-    headers
+    apply_auth_header(turn.provider.dialect, key, &mut headers)?;
+    Ok(headers)
 }
 
 /// One JSON request to the provider (POST with a body, else GET); a non-2xx status is an
@@ -671,7 +671,7 @@ async fn send_json(
         None => http.get(url),
     };
     let resp = builder
-        .headers(provider_headers(turn, key))
+        .headers(provider_headers(turn, key)?)
         .timeout(timeout)
         .send()
         .await
@@ -714,17 +714,19 @@ async fn read_bounded(resp: reqwest::Response) -> BistreResult<Vec<u8>> {
     .await
 }
 
-fn same_host(a: &str, b: &str) -> bool {
-    let host = |u: &str| {
-        reqwest::Url::parse(u)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+fn same_origin(a: &str, b: &str) -> bool {
+    let origin = |u: &str| {
+        let parsed = reqwest::Url::parse(u).ok()?;
+        let host = parsed.host_str()?.to_ascii_lowercase();
+        let port = parsed.port_or_known_default()?;
+        Some((parsed.scheme().to_ascii_lowercase(), host, port))
     };
-    host(a).is_some_and(|h| Some(h) == host(b))
+    origin(a).is_some_and(|o| Some(o) == origin(b))
 }
 
 async fn download_all(
     turn: &MediaTurn<'_>,
+    base: &str,
     key: &str,
     refs: Vec<MediaRef>,
 ) -> BistreResult<Vec<GeneratedMedia>> {
@@ -734,12 +736,12 @@ async fn download_all(
         let file = match r {
             MediaRef::Inline(media) => media,
             MediaRef::Url { url, mime_type } => {
-                let (bytes, served_type) = if same_host(&url, &turn.provider.base_url) {
+                let (bytes, served_type) = if same_origin(&url, base) {
                     let resp = turn
                         .services
                         .http
                         .get(&url)
-                        .headers(provider_headers(turn, key))
+                        .headers(provider_headers(turn, key)?)
                         .timeout(MEDIA_REQUEST_TIMEOUT)
                         .send()
                         .await

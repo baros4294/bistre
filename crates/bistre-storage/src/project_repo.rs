@@ -61,24 +61,20 @@ impl StorageHandle {
         }
         self.write(move |conn| {
             let folder = (!project.folder_path.trim().is_empty()).then(|| project.folder_path.clone());
-            let changed = conn
-                .execute(
-                    "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
-                     VALUES (?1, ?2, ?3, ?4, ?5)
-                     ON CONFLICT(id) DO UPDATE SET name = excluded.name,
-                         root_path = excluded.root_path, instructions = excluded.instructions",
-                    params![
-                        project.id,
-                        project.name,
-                        folder,
-                        project.instructions,
-                        project.created_at_ms
-                    ],
-                )
-                .map_err(map_sqlite_err)?;
-            if changed == 0 {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
+            conn.execute(
+                "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+                     root_path = excluded.root_path, instructions = excluded.instructions",
+                params![
+                    project.id,
+                    project.name,
+                    folder,
+                    project.instructions,
+                    project.created_at_ms
+                ],
+            )
+            .map_err(map_sqlite_err)?;
             conn.query_row(
                 "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces WHERE id = ?1",
                 params![project.id],

@@ -84,7 +84,7 @@ impl InProcessEngine {
         Ok((adv.speaking(&provider), keys, model, adv))
     }
 
-    /// The history the chat's next reply reads, from its active head.
+    /// The history the chat's next reply reads, from its active head (including the latest reply).
     pub(crate) fn active_history(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
         let head = self
             .storage
@@ -92,7 +92,7 @@ impl InProcessEngine {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
             .active_head_node_id
             .ok_or_else(|| invalid("empty_chat"))?;
-        crate::turn_context::project_turn_history(&self.storage, thread_id, &head, false)
+        crate::turn_context::project_turn_history(&self.storage, thread_id, &head, true)
     }
 
     /// Leaves `node_id` out of the chat's context, or brings it back; returns the new list.
@@ -131,7 +131,7 @@ impl InProcessEngine {
             if text.is_empty() || text.chars().count() > MAX_EDITED_REPLY_CHARS {
                 return Err(invalid("edited_reply_length"));
             }
-            self.cancel_active_run(thread_id.clone()).await?;
+            self.stop_previous_run(&thread_id).await;
             let source = self
                 .storage
                 .list_branch(&thread_id, &node_id)?

@@ -436,7 +436,7 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
     let fallback = gemini.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
     assert_eq!(
         fallback["generationConfig"]["thinkingConfig"]["thinkingLevel"],
-        "XHIGH"
+        "HIGH"
     );
 
     // The model default sends no effort field in any dialect.
@@ -747,7 +747,7 @@ async fn a_plain_json_error_body_fails_with_the_providers_reason() -> TestResult
     let detail = err.detail_code.unwrap_or_default();
     assert!(detail.contains("stream_error:model_not_found"), "{detail}");
     assert!(detail.contains("reason=model 'm' not found"), "{detail}");
-    assert!(!crate::engine_runs::is_auto_retryable(
+    assert!(!crate::turn_context::is_auto_retryable(
         &BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
     ));
     assert_eq!(requests, 1);
@@ -918,7 +918,7 @@ async fn a_not_found_endpoint_is_never_retried() -> TestResult {
     use crate::test_support::Scripted;
     let (res, requests) = stream_once(vec![Scripted::json(404, &json!({}))]).await?;
     let err = res.err().ok_or("must fail")?;
-    assert!(!crate::engine_runs::is_auto_retryable(&err), "{err:?}");
+    assert!(!crate::turn_context::is_auto_retryable(&err), "{err:?}");
     assert_eq!(requests, 1);
     Ok(())
 }

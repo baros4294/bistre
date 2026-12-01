@@ -201,21 +201,23 @@ fn spawn_idle_and_cron_task(
                 Ok(due) if !due.is_empty() => {
                     tracing::info!(count = due.len(), "daemon triggered scheduled cron jobs");
                     // Each due job starts its real run (it was only marked "triggered").
-                    for mut job in due {
-                        match engine.start_scheduled_run(job.clone()).await {
-                            Ok(thread_id) => {
-                                job.last_run_id = Some(thread_id);
-                                "started".clone_into(&mut job.last_status);
-                            }
-                            Err(err) => {
-                                tracing::warn!(
-                                    key = err.key.as_key(),
-                                    "scheduled run did not start"
-                                );
-                                err.key.as_key().clone_into(&mut job.last_status);
-                            }
-                        }
-                        if let Err(err) = engine.storage().upsert_cron_job(job) {
+                    for job in due {
+                        let (last_run_id, last_status) =
+                            match engine.start_scheduled_run(job.clone()).await {
+                                Ok(thread_id) => (Some(thread_id), "started".to_owned()),
+                                Err(err) => {
+                                    tracing::warn!(
+                                        key = err.key.as_key(),
+                                        "scheduled run did not start"
+                                    );
+                                    (job.last_run_id.clone(), err.key.as_key().to_owned())
+                                }
+                            };
+                        if let Err(err) = engine.storage().update_cron_job_run_state(
+                            job.id,
+                            last_run_id,
+                            last_status,
+                        ) {
                             tracing::warn!(
                                 key = err.key.as_key(),
                                 "saving the job's last run failed"
@@ -346,7 +348,7 @@ async fn main() -> ExitCode {
         return outcome;
     }
 
-    if let Err(err) = engine.notify_power_event(SystemPowerEvent::DidResume).await {
+    if let Err(err) = engine.reconcile_power_event(SystemPowerEvent::DidResume) {
         tracing::warn!(
             key = err.key.as_key(),
             "startup resume reconciliation failed"
@@ -358,9 +360,17 @@ async fn main() -> ExitCode {
     let power_engine = Arc::clone(&engine);
     let mut power_rx = engine.power_coordinator().subscribe();
     let power_task = tokio::spawn(async move {
-        while let Ok(evt) = power_rx.recv().await {
-            if let Err(err) = power_engine.notify_power_event(evt).await {
-                tracing::warn!(key = err.key.as_key(), "power event handling failed");
+        loop {
+            match power_rx.recv().await {
+                Ok(evt) => {
+                    if let Err(err) = power_engine.reconcile_power_event(evt) {
+                        tracing::warn!(key = err.key.as_key(), "power event handling failed");
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "power event listener lagged");
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
     });
@@ -377,9 +387,11 @@ async fn main() -> ExitCode {
 
     let ipc_engine = Arc::clone(&engine);
     let ipc_endpoint = endpoint.clone();
+    let ipc_shutdown = Arc::clone(&shutdown_notify);
     let ipc_task = tokio::spawn(async move {
         if let Err(err) = serve_local_ipc(ipc_engine, &ipc_endpoint, apps).await {
             tracing::error!(diagnostic = %err, "local IPC server terminated");
+            ipc_shutdown.notify_one();
         }
     });
 
@@ -464,13 +476,21 @@ async fn serve_local_ipc(
         loop {
             if server.connect().await.is_err() {
                 backoff.wait().await;
-                server = create_owner_only_pipe(&options, endpoint, &mut security)?;
+                server = create_owner_only_pipe_with_retry(
+                    &options,
+                    endpoint,
+                    &mut security,
+                    &mut backoff,
+                )
+                .await?;
                 continue;
             }
             backoff.reset();
             // The next instance exists before this client is served, so the pipe never
             // disappears while every slot is busy (a client would take that for no daemon).
-            let next = create_owner_only_pipe(&options, endpoint, &mut security)?;
+            let next =
+                create_owner_only_pipe_with_retry(&options, endpoint, &mut security, &mut backoff)
+                    .await?;
             let connected = std::mem::replace(&mut server, next);
             let Ok(slot) = Arc::clone(&slots).acquire_owned().await else {
                 return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
@@ -494,6 +514,7 @@ async fn serve_local_ipc(
         // Fail closed: a socket other local users could open must never serve RPCs.
         std::fs::set_permissions(endpoint, std::fs::Permissions::from_mode(0o600))
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+        let expected_uid = bistre_crypto::pipe_identity::current_uid();
         let slots = Arc::new(tokio::sync::Semaphore::new(MAX_IPC_CONNECTIONS));
         let mut backoff = AcceptBackoff::default();
         loop {
@@ -502,6 +523,13 @@ async fn serve_local_ipc(
                 continue;
             };
             backoff.reset();
+            let peer_ok = stream
+                .peer_cred()
+                .is_ok_and(|cred| cred.uid() == expected_uid);
+            if !peer_ok {
+                tracing::warn!("rejected Unix IPC connection from unexpected UID");
+                continue;
+            }
             let Ok(slot) = Arc::clone(&slots).acquire_owned().await else {
                 return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
             };
@@ -576,7 +604,34 @@ fn create_owner_only_pipe(
     // SAFETY: `as_raw_attributes` returns a valid SECURITY_ATTRIBUTES pointer whose descriptor
     // lives as long as `security`, which outlives this call; the kernel copies it.
     unsafe { options.create_with_security_attributes_raw(endpoint, security.as_raw_attributes()) }
-        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))
+        .map_err(|err| {
+            tracing::warn!(
+                raw_os_error = err.raw_os_error(),
+                error = %err,
+                "named pipe instance creation failed"
+            );
+            BistreError::new(DiagnosticKey::DaemonUnavailable)
+        })
+}
+
+/// Retries transient named-pipe instance creation failures with exponential backoff before
+/// surfacing `DaemonUnavailable`.
+#[cfg(windows)]
+async fn create_owner_only_pipe_with_retry(
+    options: &tokio::net::windows::named_pipe::ServerOptions,
+    endpoint: &str,
+    security: &mut bistre_crypto::pipe_identity::OwnerOnlyPipeSecurity,
+    backoff: &mut AcceptBackoff,
+) -> BistreResult<tokio::net::windows::named_pipe::NamedPipeServer> {
+    const MAX_PIPE_RETRIES: u32 = 5;
+    for attempt in 0..=MAX_PIPE_RETRIES {
+        match create_owner_only_pipe(options, endpoint, security) {
+            Ok(pipe) => return Ok(pipe),
+            Err(err) if attempt == MAX_PIPE_RETRIES => return Err(err),
+            Err(_) => backoff.wait().await,
+        }
+    }
+    Err(BistreError::new(DiagnosticKey::DaemonUnavailable))
 }
 
 #[cfg(test)]
@@ -645,5 +700,26 @@ mod housekeeping_tests {
             cancelled: false,
         };
         assert!(wakes_housekeeping(&finished));
+    }
+
+    /// Reconciling a power event must never re-publish onto `PowerCoordinator::subscribe()`,
+    /// otherwise `power_task` loops infinitely on the first suspend/resume notification.
+    #[tokio::test]
+    async fn power_reconcile_does_not_loop_back_into_coordinator()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+        let mut rx = engine.power_coordinator().subscribe();
+        engine
+            .power_coordinator()
+            .notify_system_event(SystemPowerEvent::DidResume);
+        let first = rx.try_recv()?;
+        assert_eq!(first, SystemPowerEvent::DidResume);
+        engine.reconcile_power_event(first)?;
+        assert!(
+            rx.try_recv().is_err(),
+            "reconcile_power_event must not re-broadcast onto power_coordinator"
+        );
+        Ok(())
     }
 }

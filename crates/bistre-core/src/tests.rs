@@ -89,10 +89,13 @@ async fn unconfigured_provider_returns_diagnostic_and_local_sse_streams_real_htt
     let server = spawn_mock_sse_server(listener);
 
     let custom = engine
-        .create_custom_provider(
+        .create_provider(
             "Loopback Custom".to_owned(),
+            ProviderDialect::CustomOpenAi,
             format!("http://{addr}/v1"),
             "local-test-model".to_owned(),
+            String::new(),
+            String::new(),
             None,
         )
         .await?;
@@ -236,11 +239,9 @@ async fn wallet_shield_enforces_daily_cap_and_unlimited_bypasses_and_ota_checks_
         Some("99.0.0")
     );
 
-    // A UI-forged check (version the core never verified, attacker URL) cannot be staged.
-    if let Some(mut forged) = check {
-        forged.latest_version = "9.9.9".to_owned();
-        forged.download_url = "https://evil.invalid/payload.bin".to_owned();
-        let staged = engine.stage_update(forged).await;
+    // A UI-forged version the core never verified cannot be staged.
+    if check.is_some() {
+        let staged = engine.stage_update("9.9.9".to_owned()).await;
         assert_eq!(
             staged.err().and_then(|e| e.detail_code),
             Some("ota_manifest_unverified".to_owned())
@@ -382,8 +383,13 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
 
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
+    let (turn0_entered_tx, turn0_entered_rx) = tokio::sync::oneshot::channel::<()>();
+    let (steering_queued_tx, steering_queued_rx) = tokio::sync::oneshot::channel::<()>();
+    let mut turn0_entered_tx = Some(turn0_entered_tx);
+    let mut steering_queued_rx = Some(steering_queued_rx);
 
-    // Serve 2 consecutive SSE turns (initial turn + steered continuation).
+    // Serve 2 consecutive SSE turns (initial turn + steered continuation) with a deterministic
+    // handshake so steering is guaranteed to queue while turn 0 is in flight.
     let server = tokio::spawn(async move {
         for turn in 0..2 {
             let Ok((mut socket, _)) = listener.accept().await else {
@@ -392,7 +398,16 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
             let mut req_buf = [0_u8; 4096];
             assert!(socket.read(&mut req_buf).await.is_ok());
             if turn == 0 {
-                tokio::time::sleep(Duration::from_millis(80)).await;
+                if let Some(tx) = turn0_entered_tx.take() {
+                    assert!(tx.send(()).is_ok());
+                }
+                if let Some(rx) = steering_queued_rx.take() {
+                    assert!(
+                        tokio::time::timeout(Duration::from_secs(5), rx)
+                            .await
+                            .is_ok()
+                    );
+                }
             }
             let body = format!(
                 "data: {{\"choices\":[{{\"delta\":{{\"content\":\"Turn {turn} complete\"}}}}]}}\n\n\
@@ -407,10 +422,13 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
     });
 
     let custom = engine
-        .create_custom_provider(
+        .create_provider(
             "Steer Loopback".to_owned(),
+            ProviderDialect::CustomOpenAi,
             format!("http://{addr}/v1"),
             "local-model".to_owned(),
+            String::new(),
+            String::new(),
             None,
         )
         .await?;
@@ -436,6 +454,12 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
             .await
             .is_ok()
     );
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), turn0_entered_rx)
+            .await
+            .is_ok(),
+        "turn 0 request must reach the server"
+    );
     // Queue a steering message WHILE turn 0 is streaming!
     assert!(
         engine
@@ -443,6 +467,7 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
             .await
             .is_ok()
     );
+    assert!(steering_queued_tx.send(()).is_ok());
 
     let mut finished = false;
     for _ in 0..80 {
@@ -473,115 +498,40 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
 }
 
 #[tokio::test]
-async fn non_read_only_tools_require_an_exact_user_approval() -> BistreResult<()> {
+async fn tool_approval_permits_bind_arguments_and_trust_preset_off_hides_tools() -> BistreResult<()>
+{
     let dir = tempdir().map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
-    let ws = dir.path().join("ws");
-    std::fs::create_dir_all(&ws).map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-    std::fs::write(ws.join("a.txt"), "one\n")
-        .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-    let root = ws.to_string_lossy().into_owned();
-    let args = r#"{"path":"a.txt","content":"two\n"}"#.to_owned();
+    let broker = approval::ToolApprovalBroker::new();
 
-    // Without approval the write is refused before touching the file.
-    let denied = engine
-        .execute_workspace_tool(root.clone(), "t".into(), "edit".into(), args.clone(), None)
-        .await;
-    assert_eq!(
-        denied.err().map(|e| e.key),
-        Some(DiagnosticKey::ToolApprovalRequired)
-    );
-
-    // An approval for different arguments cannot be reused.
-    let other = engine
-        .approve_tool_call(
-            "t".into(),
-            "edit".into(),
-            r#"{"path":"b.txt","start_line":1,"end_line":1,"replacement":"x"}"#.into(),
-        )
-        .await?;
-    let mismatched = engine
-        .execute_workspace_tool(
-            root.clone(),
-            "t".into(),
-            "edit".into(),
-            args.clone(),
-            Some(other),
-        )
-        .await;
+    // An approval permit for different arguments cannot be claimed.
+    let edit_args = serde_json::json!({"path": "a.txt", "content": "two\n"});
+    let other_args =
+        serde_json::json!({"path": "b.txt", "start_line": 1, "end_line": 1, "replacement": "x"});
+    let permit = broker.issue("t", "edit", &other_args);
+    let mismatched = broker.claim(&permit, "t", "edit", &edit_args);
     assert_eq!(
         mismatched.err().map(|e| e.key),
         Some(DiagnosticKey::ToolApprovalRequired)
     );
-    assert_eq!(
-        std::fs::read_to_string(ws.join("a.txt"))
-            .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?,
-        "one\n"
-    );
-    engine.shutdown().await
-}
 
-#[tokio::test]
-async fn trust_preset_off_denies_all_tools_and_strict_requires_permit_for_reads() -> BistreResult<()>
-{
-    let tmp = tempdir().map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-    let ws = tmp.path().join("ws");
-    std::fs::create_dir_all(&ws).map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-    std::fs::write(ws.join("note.txt"), "hello\n")
-        .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-
-    let engine = InProcessEngine::open_for_test(tmp.path(), http_clients::provider_client()?)?;
-    let root = ws.to_string_lossy().into_owned();
-    let read_args = r#"{"path":"note.txt"}"#.to_owned();
-
-    // Off preset fails closed on both approval and execution.
-    let mut settings = engine.load_settings().await?;
-    settings.trust_preset = bistre_protocol::TrustPreset::Off;
-    engine.save_settings(settings.clone()).await?;
-    let blocked_approve = engine
-        .approve_tool_call("t".into(), "read".into(), read_args.clone())
-        .await;
+    // A matching permit succeeds once and rejects replay.
+    let ok_permit = broker.issue("t", "edit", &edit_args);
+    assert!(broker.claim(&ok_permit, "t", "edit", &edit_args).is_ok());
     assert_eq!(
-        blocked_approve.err().map(|e| e.key),
-        Some(DiagnosticKey::ToolTierBlocked)
-    );
-    let blocked_exec = engine
-        .execute_workspace_tool(
-            root.clone(),
-            "t".into(),
-            "read".into(),
-            read_args.clone(),
-            None,
-        )
-        .await;
-    assert_eq!(
-        blocked_exec.err().map(|e| e.key),
-        Some(DiagnosticKey::ToolTierBlocked)
-    );
-
-    // Strict preset requires explicit permit even for Tier-0 read.
-    settings.trust_preset = bistre_protocol::TrustPreset::Strict;
-    engine.save_settings(settings).await?;
-    let needs_permit = engine
-        .execute_workspace_tool(
-            root.clone(),
-            "t".into(),
-            "read".into(),
-            read_args.clone(),
-            None,
-        )
-        .await;
-    assert_eq!(
-        needs_permit.err().map(|e| e.key),
+        broker
+            .claim(&ok_permit, "t", "edit", &edit_args)
+            .err()
+            .map(|e| e.key),
         Some(DiagnosticKey::ToolApprovalRequired)
     );
-    let permit = engine
-        .approve_tool_call("t".into(), "read".into(), read_args.clone())
-        .await?;
-    let allowed = engine
-        .execute_workspace_tool(root, "t".into(), "read".into(), read_args, Some(permit))
-        .await?;
-    assert!(allowed.output_text.contains("hello"));
+
+    // Off preset yields an empty tool catalog.
+    let mut settings = engine.load_settings().await?;
+    settings.trust_preset = bistre_protocol::TrustPreset::Off;
+    engine.save_settings(settings).await?;
+    let cat = agent_tools::resolve_active_tool_catalog(&engine.storage(), None, ThreadMode::Code)?;
+    assert_eq!(cat.canonical_schemas.len(), 0);
     engine.shutdown().await
 }
 
@@ -613,10 +563,13 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
         }
     });
     let custom = engine
-        .create_custom_provider(
+        .create_provider(
             "Goal Loopback".to_owned(),
+            ProviderDialect::CustomOpenAi,
             format!("http://{addr}/v1"),
             "local-model".to_owned(),
+            String::new(),
+            String::new(),
             None,
         )
         .await?;

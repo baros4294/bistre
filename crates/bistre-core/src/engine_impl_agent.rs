@@ -6,7 +6,7 @@ use super::{
     CursorEventRecord, DiagnosticKey, EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord,
     Path, PowerGuardStatus, ProviderProfile, RegexRuleRecord, RunStepRecord, SteeringMessage,
     StoryChapterRecord, StoryEntryRecord, StoryProgressionRecord, StorySceneRecord,
-    StorySnapshotRecord, StoryThreadStateRecord, SystemPowerEvent, ThreadSummary, ToolRiskTier,
+    StorySnapshotRecord, StoryThreadStateRecord, SystemPowerEvent, ThreadSummary,
     UserPersonaRecord, WorkspaceCheckpointRecord, agent, broadcast, compaction, cron, hooks, mcp,
     skills, story, tools,
 };
@@ -14,8 +14,6 @@ use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
 use crate::events::{emit, emit_logged};
 use crate::off_worker::{in_place, off_worker};
 use bistre_protocol::lock_or_recover;
-
-use crate::engine_impl::parse_tool_args;
 
 impl InProcessEngine {
     pub fn list_agent_runs(
@@ -82,23 +80,28 @@ impl InProcessEngine {
         Box::pin(async move { Ok(self.power.status()) })
     }
 
+    /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
+    /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
+    pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
+        self.power.record_system_event(event);
+        let settings = self.storage.load_settings()?;
+        let spent = self
+            .storage
+            .sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
+        let actions =
+            agent::handle_power_event(&self.storage, &settings, &self.events_tx, event, spent)?;
+        emit(
+            &self.events_tx,
+            EngineEvent::PowerStatusChanged {
+                status: self.power.status(),
+            },
+        );
+        Ok(u32::try_from(actions.len()).unwrap_or(u32::MAX))
+    }
+
     pub fn notify_power_event(&self, event: SystemPowerEvent) -> BoxFuture<'_, BistreResult<u32>> {
-        Box::pin(async move {
-            self.power.notify_system_event(event);
-            let settings = self.storage.load_settings()?;
-            let spent = self
-                .storage
-                .sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
-            let actions =
-                agent::handle_power_event(&self.storage, &settings, &self.events_tx, event, spent)?;
-            emit(
-                &self.events_tx,
-                EngineEvent::PowerStatusChanged {
-                    status: self.power.status(),
-                },
-            );
-            Ok(u32::try_from(actions.len()).unwrap_or(u32::MAX))
-        })
+        let res = self.reconcile_power_event(event);
+        Box::pin(async move { res })
     }
 
     pub fn set_android_power_state(
@@ -196,29 +199,11 @@ impl InProcessEngine {
         })
     }
 
-    pub fn approve_tool_call(
+    pub fn load_thread_todos(
         &self,
         thread_id: String,
-        tool_name: String,
-        arguments_json: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let settings = self.storage.load_settings()?;
-            if settings.trust_preset == bistre_protocol::TrustPreset::Off {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "tools_disabled",
-                ));
-            }
-            let args = parse_tool_args(&arguments_json)?;
-            if tools::classify_tool_risk(&tool_name, &args) == ToolRiskTier::Tier3Blocked {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "tier3_blocked",
-                ));
-            }
-            self.broker.approve(&thread_id, &tool_name, &args)
-        })
+    ) -> BoxFuture<'_, BistreResult<Vec<crate::utility_tools::ThreadTodoItem>>> {
+        Box::pin(async move { crate::utility_tools::load_thread_todos(&self.storage, &thread_id) })
     }
 
     pub fn allow_unpriced_once(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
@@ -290,31 +275,6 @@ impl InProcessEngine {
                     image_base64,
                 },
             ))
-        })
-    }
-
-    pub fn execute_workspace_tool(
-        &self,
-        workspace_root: String,
-        thread_id: String,
-        tool_name: String,
-        arguments_json: String,
-        permit_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<tools::ToolExecutionOutput>> {
-        Box::pin(async move {
-            let args = parse_tool_args(&arguments_json)?;
-            crate::agent_tools::execute_workspace_tool_direct(
-                &self.storage,
-                &self.web,
-                &self.read_ledger,
-                &self.broker,
-                &workspace_root,
-                &thread_id,
-                &tool_name,
-                &args,
-                permit_id,
-            )
-            .await
         })
     }
 
@@ -464,29 +424,6 @@ impl InProcessEngine {
         }))
     }
 
-    pub fn call_mcp_tool(
-        &self,
-        server: mcp::McpServerConfig,
-        tool_name: String,
-        arguments_json: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let args: serde_json::Value = serde_json::from_str(&arguments_json)
-                .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_args"))?;
-            let bearer = self.load_mcp_bearer(&server.id);
-            let out = mcp::call_mcp_tool_rich(
-                &self.mcp_http,
-                &server,
-                bearer.as_deref(),
-                &tool_name,
-                &args,
-                Some(&self.data_dir),
-            )
-            .await?;
-            Ok(out.text)
-        })
-    }
-
     pub fn get_kv_meta(&self, key: String) -> BoxFuture<'_, BistreResult<Option<String>>> {
         Box::pin(async move { self.storage.get_kv_meta(&key) })
     }
@@ -504,17 +441,33 @@ impl InProcessEngine {
         })
     }
 
-    /// Before the MCP server list becomes `next`: removes the tokens of servers it no longer
-    /// has. A list that does not parse removes none (its servers may still be there).
+    /// Before the MCP server list becomes `next`: removes the tokens of servers that were removed
+    /// or whose URL origin changed. A list that does not parse removes none.
     fn forget_dropped_tokens(&self, next: &str) {
         let parse = |raw: &str| serde_json::from_str::<Vec<mcp::McpServerConfig>>(raw);
-        let kept: std::collections::HashSet<String> = match parse(next) {
-            Ok(servers) => servers.into_iter().map(|s| s.id).collect(),
-            Err(err) => {
-                tracing::warn!(%err, "new mcp server list unreadable; tokens kept");
-                return;
-            }
+        let origin_of = |s: &mcp::McpServerConfig| -> Option<(String, String, Option<u16>)> {
+            let parsed = reqwest::Url::parse(s.url.trim()).ok()?;
+            let host = parsed.host_str()?.to_ascii_lowercase();
+            Some((
+                parsed.scheme().to_ascii_lowercase(),
+                host,
+                parsed.port_or_known_default(),
+            ))
         };
+        let kept: std::collections::HashMap<String, Option<(String, String, Option<u16>)>> =
+            match parse(next) {
+                Ok(servers) => servers
+                    .into_iter()
+                    .map(|s| {
+                        let origin = origin_of(&s);
+                        (s.id, origin)
+                    })
+                    .collect(),
+                Err(err) => {
+                    tracing::warn!(%err, "new mcp server list unreadable; tokens kept");
+                    return;
+                }
+            };
         let previous = match self.storage.get_kv_meta("agent.mcp_servers") {
             Ok(Some(raw)) => match parse(&raw) {
                 Ok(servers) => servers,
@@ -529,8 +482,11 @@ impl InProcessEngine {
                 return;
             }
         };
-        for server in previous.iter().filter(|s| !kept.contains(&s.id)) {
-            if let Err(err) = self.vault.delete(&mcp::bearer_vault_key(&server.id)) {
+        for server in &previous {
+            let keep_token = kept
+                .get(&server.id)
+                .is_some_and(|next_origin| *next_origin == origin_of(server));
+            if !keep_token && let Err(err) = self.vault.delete(&mcp::bearer_vault_key(&server.id)) {
                 tracing::warn!(key = err.key.as_key(), server = %server.id, "mcp token not removed");
             }
         }

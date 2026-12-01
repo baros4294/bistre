@@ -40,16 +40,7 @@ pub async fn tool_web_fetch(
 }
 
 /// Searches the public web through `PublicWebTransport` (SSRF-safe, public-IP pinned, zero API
-/// keys required) and returns structured title/URL/snippet results.
-pub async fn tool_web_search(
-    web: &crate::ssrf::PublicWebTransport,
-    query: &str,
-    max_results: usize,
-) -> BistreResult<ToolExecutionOutput> {
-    tool_web_search_with_endpoint(web, query, max_results, "duckduckgo").await
-}
-
-/// [`tool_web_search`] against a configured search endpoint (`"duckduckgo"` or custom HTTP(S) URL).
+/// keys required) against a configured search endpoint (`"duckduckgo"` or custom HTTP(S) URL).
 pub async fn tool_web_search_with_endpoint(
     web: &crate::ssrf::PublicWebTransport,
     query: &str,

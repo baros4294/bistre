@@ -162,6 +162,7 @@ pub(crate) fn import_chats_zip(
     data_dir: &Path,
     src: &Path,
 ) -> BistreResult<u32> {
+    const MAX_CHATS_JSON_BYTES: u64 = 32 * 1024 * 1024;
     let len = std::fs::metadata(src).map_err(io_err("zip_open"))?.len();
     if len > MAX_CHATS_ZIP_BYTES {
         return Err(invalid("import_too_large"));
@@ -172,6 +173,7 @@ pub(crate) fn import_chats_zip(
         return Err(invalid("import_too_large"));
     }
     let mut chats: Option<String> = None;
+    let mut total_extracted_bytes = 0_u64;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|_| invalid("zip_unreadable"))?;
         let Some(name) = entry.enclosed_name() else {
@@ -182,9 +184,17 @@ pub(crate) fn import_chats_zip(
             let mut text = String::new();
             entry
                 .by_ref()
-                .take(32 * 1024 * 1024 + 1)
+                .take(MAX_CHATS_JSON_BYTES + 1)
                 .read_to_string(&mut text)
                 .map_err(|_| invalid("zip_unreadable"))?;
+            let read_len = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            if read_len > MAX_CHATS_JSON_BYTES {
+                return Err(invalid("import_too_large"));
+            }
+            total_extracted_bytes = total_extracted_bytes.saturating_add(read_len);
+            if total_extracted_bytes > MAX_CHATS_ZIP_BYTES {
+                return Err(invalid("import_too_large"));
+            }
             chats = Some(text);
             continue;
         }
@@ -203,6 +213,14 @@ pub(crate) fn import_chats_zip(
             .take(MAX_ATTACHMENT_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| invalid("zip_unreadable"))?;
+        let read_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if read_len > MAX_ATTACHMENT_BYTES {
+            return Err(invalid("attachment_too_large"));
+        }
+        total_extracted_bytes = total_extracted_bytes.saturating_add(read_len);
+        if total_extracted_bytes > MAX_CHATS_ZIP_BYTES {
+            return Err(invalid("import_too_large"));
+        }
         if blake3::hash(&bytes).to_hex().as_str() != hash {
             return Err(invalid("zip_file_changed"));
         }
@@ -389,6 +407,31 @@ impl InProcessEngine {
                 return Err(invalid("card_destination"));
             };
             crate::tool_spill::write_blob_atomically(dir, name, &png).map_err(io_err("card_write"))
+        }))
+    }
+
+    /// Saves a character card with its lore as a `.charx` ZIP archive at `dest_path`.
+    pub fn export_character_card_charx(
+        &self,
+        card_id: String,
+        dest_path: String,
+    ) -> BoxFuture<'_, BistreResult<()>> {
+        Box::pin(off_worker(&self.storage, move |s| {
+            let card = s
+                .list_character_cards()?
+                .into_iter()
+                .find(|c| c.id == card_id)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let entries = s.list_story_entries(None)?;
+            let charx = story::card_io::export_card_charx(&card, &entries)?;
+            let dest = Path::new(&dest_path);
+            let (Some(dir), Some(name)) =
+                (dest.parent(), dest.file_name().and_then(|n| n.to_str()))
+            else {
+                return Err(invalid("card_destination"));
+            };
+            crate::tool_spill::write_blob_atomically(dir, name, &charx)
+                .map_err(io_err("card_write"))
         }))
     }
 }

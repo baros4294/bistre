@@ -252,6 +252,7 @@ class EngineProvider {
     required this.createdAtMs,
     required this.updatedAtMs,
     this.isLocal = false,
+    this.requiresApiKey = true,
   });
 
   final String id;
@@ -261,6 +262,9 @@ class EngineProvider {
 
   /// The model runs on this device (core decides by parsed host); the picker badges it.
   final bool isLocal;
+
+  /// Core decides whether requests to this provider require a configured API key.
+  final bool requiresApiKey;
   final String defaultModel;
   final String keyHint;
   final bool hasApiKey;
@@ -272,7 +276,7 @@ class EngineProvider {
   final int createdAtMs;
   final int updatedAtMs;
 
-  bool get isReady => isEnabled && (dialect == 'custom_openai' || hasApiKey);
+  bool get isReady => isEnabled && (!requiresApiKey || hasApiKey);
 }
 
 /// Live model discovered from a provider's `/models` endpoint.
@@ -819,11 +823,6 @@ final class RunStateChangedEvent extends BistreEvent {
     required this.payloadJson,
   });
   final String threadId;
-  final String payloadJson;
-}
-
-final class RunStepUpdatedEvent extends BistreEvent {
-  const RunStepUpdatedEvent({required this.payloadJson});
   final String payloadJson;
 }
 

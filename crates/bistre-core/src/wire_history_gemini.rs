@@ -107,6 +107,9 @@ pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
                         }));
                     }
                 }
+                if parts.is_empty() {
+                    parts.push(json!({ "type": "text", "text": "" }));
+                }
                 out.push(json!({ "role": "model", "content": parts }));
             }
             NodeRole::Tool => {
@@ -365,34 +368,66 @@ pub fn build_gemini_generate_contents_with_ctx<S: std::hash::BuildHasher>(
                 if let Some(sig) = text_sig {
                     parts.push(json!({ "text": "", "thoughtSignature": sig }));
                 }
+                if parts.is_empty() {
+                    parts.push(json!({ "text": "" }));
+                }
                 out.push(json!({ "role": "model", "parts": parts }));
             }
             NodeRole::Tool => {
-                let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
-                if let Some(res) = meta.tool_result
-                    && let Some(wire_id) = ids.result(idx)
-                {
-                    let mut parts = vec![json!({
-                        "functionResponse": {
-                            "id": wire_id,
-                            "name": res.name,
-                            "response": {
-                                "output": node.content,
-                                "is_error": res.is_error,
-                            }
-                        }
-                    })];
-                    parts.extend(encode_gemini_generate_atts(
-                        data_dir,
-                        gemini_uris,
-                        &res.media_attachments,
-                    ));
-                    out.push(json!({ "role": "user", "parts": parts }));
-                }
+                append_gemini_tool_response(&mut out, node, &ids, idx, data_dir, gemini_uris);
             }
         }
     }
     out
+}
+
+fn append_gemini_tool_response<S: std::hash::BuildHasher>(
+    out: &mut Vec<Value>,
+    node: &NodeRecord,
+    ids: &ToolIdPlan,
+    idx: usize,
+    data_dir: Option<&Path>,
+    gemini_uris: &HashMap<String, String, S>,
+) {
+    let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
+    let (Some(res), Some(wire_id)) = (meta.tool_result, ids.result(idx)) else {
+        return;
+    };
+    let mut parts = vec![json!({
+        "functionResponse": {
+            "id": wire_id,
+            "name": res.name,
+            "response": {
+                "output": node.content,
+                "is_error": res.is_error,
+            }
+        }
+    })];
+    parts.extend(encode_gemini_generate_atts(
+        data_dir,
+        gemini_uris,
+        &res.media_attachments,
+    ));
+    // Gemini generateContent requires parallel functionResponse parts inside one
+    // `user` turn rather than adjacent `user` turns.
+    let merged = out.last_mut().is_some_and(|prev| {
+        let is_tool_user = prev.get("role").and_then(Value::as_str) == Some("user")
+            && prev
+                .get("parts")
+                .and_then(Value::as_array)
+                .is_some_and(|p| p.iter().any(|x| x.get("functionResponse").is_some()));
+        if is_tool_user
+            && let Some(prev_parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
+        {
+            prev_parts.extend(parts.iter().cloned());
+            true
+        } else {
+            false
+        }
+    });
+    if !merged {
+        out.push(json!({ "role": "user", "parts": parts }));
+    }
 }
 
 fn encode_gemini_generate_atts<S: std::hash::BuildHasher>(

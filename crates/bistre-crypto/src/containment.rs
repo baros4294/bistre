@@ -178,6 +178,24 @@ pub fn kill_with_parent(cmd: &mut std::process::Command) {
     }
 }
 
+/// Sends `SIGKILL` to the Unix process group `pgid` (created via `process_group(0)`).
+/// Returns `true` when the kernel delivered the signal.
+#[cfg(unix)]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX kill(-pgid, SIGKILL) for process-group containment (ADR-0010)."
+)]
+pub fn kill_process_group(pgid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pgid) else {
+        return false;
+    };
+    if pid <= 1 {
+        return false;
+    }
+    // SAFETY: `pid > 1`, so `-pid` targets only the child's own process group (`process_group(0)`).
+    unsafe { libc::kill(-pid, libc::SIGKILL) == 0 }
+}
+
 #[cfg(test)]
 mod tests {
     /// A child that crashes must not show the Windows fault dialog and hang

@@ -3,7 +3,7 @@
 //! - Spawns every child exclusively via `process_util::no_window_command` + `spawn_contained`
 //!   (Windows `CREATE_NO_WINDOW` + `KILL_ON_JOB_CLOSE`; Unix process group + `PR_SET_PDEATHSIG`).
 //! - Quarantines noisy non-JSON stdout banner lines (bounded at 64 lines).
-//! - Drains `stderr` into a bounded 64 KiB ring buffer so children never deadlock on pipe pressure.
+//! - Drains `stderr` in a 4 KiB read-and-discard loop so children never deadlock on pipe pressure.
 //! - Keeps ONE long-lived session (process) per server (MCP 2026-07-28 stdio: clients
 //!   "SHOULD NOT use an individual task, thread, or conversation as the lifetime boundary").
 //!   A broken session (crash, timeout, endless line) is dropped, killing its tree, and the next
@@ -45,8 +45,6 @@ use crate::process_util::{ChildContainment, no_window_command, spawn_contained};
 
 /// Maximum quarantined non-JSON stdout banner lines collected per stdio session.
 const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
-/// Bounded `stderr` ring buffer size (`64 KiB`, AGENTS.md §7).
-pub const STDERR_RING_CAP_BYTES: usize = 64 * 1024;
 /// Restart budget: at most 3 starts within a 10-minute sliding window.
 pub const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
 pub const STDIO_RESTART_WINDOW: Duration = Duration::from_secs(600);
@@ -88,28 +86,6 @@ pub fn check_and_record_stdio_start(server_id: &str, now: Instant) -> BistreResu
 /// Clears restart budget state for a server (e.g. after explicit user edit or in unit tests).
 pub fn reset_stdio_restart_budget(server_id: &str) {
     lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget").remove(server_id);
-}
-
-/// Bounded `64 KiB` ring buffer for child `stderr`.
-#[derive(Debug, Default)]
-pub struct StderrRing {
-    buf: VecDeque<u8>,
-}
-
-impl StderrRing {
-    pub fn push(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            if self.buf.len() >= STDERR_RING_CAP_BYTES {
-                self.buf.pop_front();
-            }
-            self.buf.push_back(b);
-        }
-    }
-
-    pub fn text(&self) -> String {
-        let bytes: Vec<u8> = self.buf.iter().copied().collect();
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
 }
 
 /// Parsed rich outcome of an MCP `tools/call` invocation (`content[]` + `isError`).
@@ -234,7 +210,6 @@ struct StdioMcpProcess {
     child: Option<tokio::process::Child>,
     stdin: tokio::process::ChildStdin,
     stdout: BufReader<tokio::process::ChildStdout>,
-    _stderr_ring: Arc<Mutex<StderrRing>>,
     containment: Option<ChildContainment>,
     quarantined_stdout: Vec<String>,
     next_id: u64,
@@ -291,16 +266,14 @@ impl StdioMcpProcess {
         let stdout = child.stdout.take().ok_or_else(|| {
             BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdout")
         })?;
-        let stderr_ring = Arc::new(Mutex::new(StderrRing::default()));
+        // Drain stderr in a small fixed buffer so the child never deadlocks on pipe pressure.
         if let Some(mut stderr) = child.stderr.take() {
-            let ring_clone = Arc::clone(&stderr_ring);
             tokio::spawn(async move {
                 let mut chunk = [0_u8; 4096];
                 while let Ok(n) = stderr.read(&mut chunk).await {
                     if n == 0 {
                         break;
                     }
-                    lock_or_recover(&ring_clone, "mcp_stderr_ring").push(&chunk[..n]);
                 }
             });
         }
@@ -308,7 +281,6 @@ impl StdioMcpProcess {
             child: Some(child),
             stdin,
             stdout: BufReader::new(stdout),
-            _stderr_ring: stderr_ring,
             containment: Some(containment),
             quarantined_stdout: Vec::new(),
             next_id: 1,
@@ -594,7 +566,8 @@ fn close_slot(slot: &SessionSlot) {
 
 /// Closes the live session of `server_id`, if any: stdin closes, then the tree is killed
 /// after [`STDIO_SHUTDOWN_GRACE`].
-pub fn close_stdio_session(server_id: &str) {
+#[cfg(test)]
+pub(crate) fn close_stdio_session(server_id: &str) {
     let slot = lock_or_recover(&SESSIONS, "mcp_stdio_sessions").remove(server_id);
     if let Some(slot) = slot {
         close_slot(&slot);
@@ -783,13 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn stderr_ring_bounds_to_64_kib_and_rich_content_persists_image()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut ring = StderrRing::default();
-        let big = vec![b'x'; STDERR_RING_CAP_BYTES + 1024];
-        ring.push(&big);
-        assert_eq!(ring.buf.len(), STDERR_RING_CAP_BYTES);
-
+    fn rich_content_persists_image_attachment() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempdir()?;
         let png_b64 =
             base64::engine::general_purpose::STANDARD.encode([137_u8, 80, 78, 71, 13, 10, 26, 10]);

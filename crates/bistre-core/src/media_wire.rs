@@ -521,6 +521,9 @@ pub(crate) fn job_id(reply: &Value) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|id| {
             !id.is_empty()
+                && *id != "."
+                && *id != ".."
+                && !id.contains("..")
                 && id
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))

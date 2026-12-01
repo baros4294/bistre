@@ -85,6 +85,8 @@ pub(crate) struct StreamState {
     /// Responses `response.completed` after `output_item.done`) is dropped before its id is
     /// sanitized, so it can never come back renamed and run twice.
     raw_tool_call_ids: std::collections::HashSet<String>,
+    openai_streamed_calls: bool,
+    gemini_streamed_calls: bool,
     grounding: crate::grounding::GroundingCollector,
 }
 
@@ -321,17 +323,21 @@ impl StreamState {
             }
             "response.output_item.done" => {
                 if let Some(item) = val.get("item") {
-                    if item.get("type").and_then(Value::as_str) == Some("function_call") {
-                        self.openai_calls_by_item
-                            .remove(&openai_call_key(val, Some(item)));
-                    }
-                    self.capture_openai_output_item(item);
+                    let removed =
+                        if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                            self.openai_streamed_calls = true;
+                            self.openai_calls_by_item
+                                .remove(&openai_call_key(val, Some(item)))
+                        } else {
+                            None
+                        };
+                    self.capture_openai_output_item(item, removed.as_ref(), false);
                 }
             }
             "response.completed" => {
                 if let Some(outputs) = val.pointer("/response/output").and_then(Value::as_array) {
                     for item in outputs {
-                        self.capture_openai_output_item(item);
+                        self.capture_openai_output_item(item, None, true);
                     }
                 }
             }
@@ -339,7 +345,7 @@ impl StreamState {
                 // Plain-JSON non-streaming OpenAI Responses or Chat fallback.
                 if let Some(outputs) = val.get("output").and_then(Value::as_array) {
                     for item in outputs {
-                        self.capture_openai_output_item(item);
+                        self.capture_openai_output_item(item, None, false);
                     }
                 }
                 self.capture_chat_tool_deltas(val);
@@ -347,7 +353,12 @@ impl StreamState {
         }
     }
 
-    fn capture_openai_output_item(&mut self, item: &Value) {
+    fn capture_openai_output_item(
+        &mut self,
+        item: &Value,
+        streamed_acc: Option<&OpenAiToolAcc>,
+        from_completed: bool,
+    ) {
         match item.get("type").and_then(Value::as_str) {
             Some("reasoning") => {
                 let enc = item
@@ -387,18 +398,39 @@ impl StreamState {
                     .get("call_id")
                     .or_else(|| item.get("id"))
                     .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .or_else(|| {
+                        streamed_acc
+                            .map(|a| a.call_id.clone())
+                            .filter(|s| !s.is_empty())
+                    })
+                    .unwrap_or_default();
+                if from_completed && call_id.is_empty() && self.openai_streamed_calls {
+                    return;
+                }
                 let name = item
                     .get("name")
                     .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .or_else(|| {
+                        streamed_acc
+                            .map(|a| a.name.clone())
+                            .filter(|s| !s.is_empty())
+                    })
+                    .unwrap_or_default();
                 let arguments = item
                     .get("arguments")
                     .and_then(Value::as_str)
-                    .unwrap_or("{}")
-                    .to_owned();
+                    .filter(|s| !s.trim().is_empty())
+                    .map(ToOwned::to_owned)
+                    .or_else(|| {
+                        streamed_acc
+                            .map(|a| a.arguments.clone())
+                            .filter(|s| !s.trim().is_empty())
+                    })
+                    .unwrap_or_else(|| "{}".to_owned());
                 // The finished item replaces any partial copy of the same call.
                 if !call_id.is_empty() {
                     self.openai_calls_by_item
@@ -626,6 +658,7 @@ impl StreamState {
                 self.gemini_thought_buf.push_str(t);
             }
             if delta.get("type").and_then(Value::as_str) == Some("function_call") {
+                self.gemini_streamed_calls = true;
                 let cid = delta
                     .get("id")
                     .and_then(Value::as_str)
@@ -684,6 +717,9 @@ impl StreamState {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_owned();
+                    if cid.is_empty() && self.gemini_streamed_calls {
+                        continue;
+                    }
                     let name = out_item
                         .get("name")
                         .and_then(Value::as_str)

@@ -107,22 +107,30 @@ pub fn install_staged_update(
         pending_staged_update(data_dir, running)?.ok_or_else(|| integrity("ota_nothing_staged"))?;
     let payload = PathBuf::from(&receipt.payload_path);
     let dir = staging_dir(data_dir);
-    if !payload.starts_with(&dir) {
+    let meta = std::fs::symlink_metadata(&payload).map_err(|_| integrity("ota_payload_missing"))?;
+    if meta.is_symlink() || !meta.is_file() {
+        return Err(integrity("ota_payload_outside_staging"));
+    }
+    let canon_dir =
+        std::fs::canonicalize(&dir).map_err(|_| integrity("ota_payload_outside_staging"))?;
+    let canon_payload =
+        std::fs::canonicalize(&payload).map_err(|_| integrity("ota_payload_missing"))?;
+    if !canon_payload.starts_with(&canon_dir) {
         return Err(integrity("ota_payload_outside_staging"));
     }
     let expected =
         normalize_sha256(&receipt.sha256).ok_or_else(|| integrity("ota_sha256_missing"))?;
-    if sha256_file(&payload)? != expected {
+    if sha256_file(&canon_payload)? != expected {
         return Err(integrity("ota_payload_changed"));
     }
-    let installer = payload.with_file_name(installer_name());
-    std::fs::rename(&payload, &installer).map_err(|_| io_error("ota_installer_rename"))?;
+    let installer = canon_payload.with_file_name(installer_name());
+    std::fs::rename(&canon_payload, &installer).map_err(|_| io_error("ota_installer_rename"))?;
     // On Android the app opens the system installer with the APK and Android asks the user
     // to confirm, so core has nothing to start.
     #[cfg(not(target_os = "android"))]
     if let Err(err) = hand_over(&installer) {
         // Put it back so a later Install update finds it again.
-        return match std::fs::rename(&installer, &payload) {
+        return match std::fs::rename(&installer, &canon_payload) {
             Ok(()) => Err(err),
             Err(_) => Err(io_error("ota_installer_restore")),
         };

@@ -42,103 +42,59 @@ pub(crate) fn configure_connection(conn: &Connection, is_writer: bool) -> Bistre
     Ok(())
 }
 
+fn run_step(
+    conn: &mut Connection,
+    db_path: &Path,
+    version: u32,
+    target: u32,
+    apply: impl FnOnce(&mut Connection) -> BistreResult<()>,
+) -> BistreResult<()> {
+    if version >= target {
+        return Ok(());
+    }
+    if target > 1 && version == target - 1 {
+        backup_before_migration(conn, db_path, version)?;
+    }
+    apply(conn)?;
+    verify_db_integrity(conn)
+}
+
 pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreResult<()> {
-    let version: u32 = conn
+    let v: u32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(map_sqlite_err)?;
 
-    if version < 1 {
-        apply_sql_migration(conn, SCHEMA_V1_SQL, 1, "v0_to_v1")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 2 {
-        if version == 1 {
-            backup_before_migration(conn, db_path, 1)?;
-        }
-        apply_v2_expand_migration(conn)?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 3 {
-        if version == 2 {
-            backup_before_migration(conn, db_path, 2)?;
-        }
-        apply_sql_migration(conn, SCHEMA_V3_EXPAND_SQL, 3, "v2_to_v3")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 4 {
-        if version == 3 {
-            backup_before_migration(conn, db_path, 3)?;
-        }
-        apply_sql_migration(conn, SCHEMA_V4_CLEANUP_SQL, 4, "v3_to_v4")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 5 {
-        if version == 4 {
-            backup_before_migration(conn, db_path, 4)?;
-        }
-        apply_v5_expand_migration(conn)?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 6 {
-        if version == 5 {
-            backup_before_migration(conn, db_path, 5)?;
-        }
-        apply_sql_migration(conn, harness::SCHEMA_V6_EXPAND_SQL, 6, "v5_to_v6")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 7 {
-        if version == 6 {
-            backup_before_migration(conn, db_path, 6)?;
-        }
-        apply_sql_migration(conn, story::SCHEMA_V7_EXPAND_SQL, 7, "v6_to_v7")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 8 {
-        if version == 7 {
-            backup_before_migration(conn, db_path, 7)?;
-        }
-        apply_sql_migration(conn, harness::SCHEMA_V8_EXPAND_SQL, 8, "v7_to_v8")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 9 {
-        if version == 8 {
-            backup_before_migration(conn, db_path, 8)?;
-        }
-        apply_sql_migration(conn, SCHEMA_V9_PERF_INDEXES_SQL, 9, "v8_to_v9")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 10 {
-        if version == 9 {
-            backup_before_migration(conn, db_path, 9)?;
-        }
-        apply_sql_migration(conn, SCHEMA_V10_PRIVACY_AND_PARENT_SQL, 10, "v9_to_v10")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 11 {
-        if version == 10 {
-            backup_before_migration(conn, db_path, 10)?;
-        }
-        apply_sql_migration(conn, SCHEMA_V11_TRIGRAM_SQL, 11, "v10_to_v11")?;
-        verify_db_integrity(conn)?;
-    }
-
-    if version < 12 {
-        if version == 11 {
-            backup_before_migration(conn, db_path, 11)?;
-        }
-        apply_v12_project_instructions(conn)?;
-        verify_db_integrity(conn)?;
-    }
+    run_step(conn, db_path, v, 1, |c| {
+        apply_sql_migration(c, SCHEMA_V1_SQL, 1, "v0_to_v1")
+    })?;
+    run_step(conn, db_path, v, 2, apply_v2_expand_migration)?;
+    run_step(conn, db_path, v, 3, |c| {
+        apply_sql_migration(c, SCHEMA_V3_EXPAND_SQL, 3, "v2_to_v3")
+    })?;
+    run_step(conn, db_path, v, 4, |c| {
+        apply_sql_migration(c, SCHEMA_V4_CLEANUP_SQL, 4, "v3_to_v4")
+    })?;
+    run_step(conn, db_path, v, 5, apply_v5_expand_migration)?;
+    run_step(conn, db_path, v, 6, |c| {
+        apply_sql_migration(c, harness::SCHEMA_V6_EXPAND_SQL, 6, "v5_to_v6")
+    })?;
+    run_step(conn, db_path, v, 7, |c| {
+        apply_sql_migration(c, story::SCHEMA_V7_EXPAND_SQL, 7, "v6_to_v7")
+    })?;
+    run_step(conn, db_path, v, 8, |c| {
+        apply_sql_migration(c, harness::SCHEMA_V8_EXPAND_SQL, 8, "v7_to_v8")
+    })?;
+    run_step(conn, db_path, v, 9, |c| {
+        apply_sql_migration(c, SCHEMA_V9_PERF_INDEXES_SQL, 9, "v8_to_v9")
+    })?;
+    run_step(conn, db_path, v, 10, |c| {
+        apply_sql_migration(c, SCHEMA_V10_PRIVACY_AND_PARENT_SQL, 10, "v9_to_v10")
+    })?;
+    run_step(conn, db_path, v, 11, |c| {
+        apply_sql_migration(c, SCHEMA_V11_TRIGRAM_SQL, 11, "v10_to_v11")
+    })?;
+    run_step(conn, db_path, v, 12, apply_v12_project_instructions)?;
+    run_step(conn, db_path, v, 13, apply_v13_wallet_purpose_repair)?;
 
     Ok(())
 }
@@ -334,6 +290,42 @@ fn apply_v12_project_instructions(conn: &mut Connection) -> BistreResult<()> {
     tx.commit().map_err(map_sqlite_err)
 }
 
+/// v12 -> v13 (additive, N-1 readable): repairs databases upgraded past v5 before
+/// `wallet_ledger.purpose` was introduced in `apply_v5_expand_migration`, ensuring every
+/// additive wallet and project column exists.
+fn apply_v13_wallet_purpose_repair(conn: &mut Connection) -> BistreResult<()> {
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(map_sqlite_err)?;
+    for (table, column, sql) in [
+        (
+            "wallet_ledger",
+            "input_tokens",
+            "ALTER TABLE wallet_ledger ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "wallet_ledger",
+            "output_tokens",
+            "ALTER TABLE wallet_ledger ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "wallet_ledger",
+            "purpose",
+            "ALTER TABLE wallet_ledger ADD COLUMN purpose TEXT NOT NULL DEFAULT 'chat'",
+        ),
+        (
+            "workspaces",
+            "instructions",
+            "ALTER TABLE workspaces ADD COLUMN instructions TEXT NOT NULL DEFAULT ''",
+        ),
+    ] {
+        add_column_if_missing(&tx, table, column, sql)?;
+    }
+    tx.pragma_update(None, "user_version", 13_u32)
+        .map_err(map_sqlite_err)?;
+    tx.commit().map_err(map_sqlite_err)
+}
+
 pub(crate) fn table_has_column(conn: &Connection, table: &str, column: &str) -> BistreResult<bool> {
     let sql = format!("PRAGMA table_info({table})");
     let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
@@ -487,21 +479,52 @@ pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointS
     Ok(stats)
 }
 
-/// Before migrating an existing file from `from`, checkpoints the WAL and keeps a one-time
-/// `.pre-v{from+1}.bak` copy. Without a backup the migration does not run.
+/// Before migrating an existing file from `from`, writes a consistent one-time
+/// `.pre-v{from+1}.bak` snapshot atomically via `VACUUM INTO` + `sync_all` + rename.
+/// Without a backup the migration does not run.
 fn backup_before_migration(conn: &Connection, db_path: &Path, from: u32) -> BistreResult<()> {
     if !db_path.exists() {
         return Ok(());
     }
-    run_checkpoint_truncate(conn)?;
     let backup_path = PathBuf::from(format!("{}.pre-v{}.bak", db_path.display(), from + 1));
-    if !backup_path.exists() {
-        std::fs::copy(db_path, &backup_path).map_err(|_| {
-            BistreError::with_detail(
-                DiagnosticKey::StorageMigrationFailed,
-                format!("backup_v{from}"),
-            )
-        })?;
+    if backup_path.exists() {
+        return Ok(());
+    }
+    let fail = || {
+        BistreError::with_detail(
+            DiagnosticKey::StorageMigrationFailed,
+            format!("backup_v{from}"),
+        )
+    };
+    let tmp_path = PathBuf::from(format!("{}.tmp", backup_path.display()));
+    if tmp_path.exists()
+        && let Err(err) = std::fs::remove_file(&tmp_path)
+    {
+        tracing::warn!(error = %err, "failed removing stale pre-migration backup temp file");
+        return Err(fail());
+    }
+    let tmp_str = tmp_path.to_str().ok_or_else(fail)?;
+    if let Err(err) = conn.execute("VACUUM INTO ?1", [tmp_str]) {
+        tracing::error!(error = %err, from, "VACUUM INTO pre-migration backup failed");
+        if tmp_path.exists()
+            && let Err(rm_err) = std::fs::remove_file(&tmp_path)
+        {
+            tracing::debug!(error = %rm_err, "failed cleaning up partial backup temp file");
+        }
+        return Err(fail());
+    }
+    let sync_ok = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp_path)
+        .and_then(|f| f.sync_all())
+        .is_ok();
+    if !sync_ok || std::fs::rename(&tmp_path, &backup_path).is_err() {
+        if tmp_path.exists()
+            && let Err(rm_err) = std::fs::remove_file(&tmp_path)
+        {
+            tracing::debug!(error = %rm_err, "failed cleaning up unsynced backup temp file");
+        }
+        return Err(fail());
     }
     Ok(())
 }

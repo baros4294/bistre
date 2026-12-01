@@ -59,59 +59,9 @@ impl StorageHandle {
         })
     }
 
-    /// Records an exact `MoneyMicros` chat ledger entry in `wallet_ledger`.
-    pub fn record_wallet_entry(
-        &self,
-        thread_id: Option<String>,
-        provider_id: String,
-        model_id: String,
-        cost: MoneyMicros,
-        status: String,
-    ) -> BistreResult<()> {
-        self.record_wallet_entry_with_usage(
-            thread_id,
-            provider_id,
-            model_id,
-            cost,
-            0,
-            0,
-            status,
-            SpendPurpose::Chat,
-        )
-    }
-
-    /// Atomically checks the daily ceiling and reserves `estimate` before a paid request.
-    ///
-    /// Runs on the single writer, so concurrent runs serialize: each sees every settled entry
-    /// *and* every outstanding reservation. Returns the reservation id, or
-    /// `WalletCeilingExceeded` when today's settled + reserved spend already meets `ceiling` or
-    /// adding `estimate` would pass it (checked addition: an overflow is refused too). A negative
-    /// estimate is never a reservation. Books the reservation as chat spend.
-    pub fn reserve_wallet_spend(
-        &self,
-        thread_id: Option<String>,
-        provider_id: String,
-        model_id: String,
-        estimate: MoneyMicros,
-        ceiling: Option<MoneyMicros>,
-        since_unix_ms: i64,
-    ) -> BistreResult<String> {
-        self.reserve_wallet_spend_with_chat_cap(
-            thread_id,
-            provider_id,
-            model_id,
-            estimate,
-            ceiling,
-            since_unix_ms,
-            None,
-            SpendPurpose::Chat,
-        )
-    }
-
-    /// [`Self::reserve_wallet_spend`] plus the per-chat cap: in the same writer transaction,
-    /// the chat's whole ledger spend (settled + reserved, all time) plus `estimate` must fit
-    /// `chat_cap`, else `WalletCeilingExceeded` with detail `thread_spend_limit`. The row keeps
-    /// `purpose` through settlement.
+    /// Atomically checks the daily ceiling and optional per-chat cap, then reserves `estimate`
+    /// before a paid request. Runs on the single writer so concurrent runs serialize. The row
+    /// keeps `purpose` through settlement.
     #[expect(
         clippy::too_many_arguments,
         reason = "one reservation needs every ledger dimension at once"
@@ -188,25 +138,6 @@ impl StorageHandle {
             tx.commit().map_err(map_sqlite_err)?;
             Ok(id)
         })
-    }
-
-    /// Replaces a reservation with the exact settled cost and token counts.
-    pub fn settle_wallet_reservation(
-        &self,
-        reservation_id: String,
-        cost: MoneyMicros,
-        input_tokens: u64,
-        output_tokens: u64,
-        status: String,
-    ) -> BistreResult<()> {
-        self.settle_wallet_reservation_for_request(
-            reservation_id,
-            None,
-            cost,
-            input_tokens,
-            output_tokens,
-            status,
-        )
     }
 
     /// Replaces a reservation with the exact settled cost and deduplicates by `request_id`

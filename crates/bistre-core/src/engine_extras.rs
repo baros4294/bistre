@@ -194,7 +194,7 @@ impl InProcessEngine {
         Ok(user_node)
     }
 
-    pub(crate) fn steer_active_run_now_inner(
+    pub(crate) async fn steer_active_run_now_inner(
         &self,
         thread_id: String,
         content: &str,
@@ -206,11 +206,8 @@ impl InProcessEngine {
                 "empty_steer",
             ));
         }
-        // Cancel the current in-flight run immediately and wake any backoff timer.
-        if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(&thread_id) {
-            flag.store(true, Ordering::SeqCst);
-        }
-        self.wake_run(&thread_id);
+        // Cancel and await the current in-flight run so it commits before we read active_head.
+        self.stop_previous_run(&thread_id).await;
 
         // Attach the steering prompt directly at the thread's active head and start streaming now.
         let thread = self

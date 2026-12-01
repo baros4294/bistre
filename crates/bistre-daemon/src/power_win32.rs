@@ -35,6 +35,30 @@ struct ActiveHandle {
     display_held: bool,
 }
 
+impl Drop for ActiveHandle {
+    #[expect(
+        unsafe_code,
+        reason = "Audited Win32 PowerClearRequest/CloseHandle FFI cleanup isolated to bistre-daemon."
+    )]
+    fn drop(&mut self) {
+        let handle = self.raw as HANDLE;
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return;
+        }
+        // SAFETY: `handle` is a valid non-null power request handle owned exclusively by `self`.
+        unsafe {
+            clear_if_set(handle, PowerRequestSystemRequired);
+            clear_if_set(handle, PowerRequestExecutionRequired);
+            if self.display_held {
+                clear_if_set(handle, PowerRequestDisplayRequired);
+            }
+            if CloseHandle(handle) == 0 {
+                tracing::debug!("power request handle close failed");
+            }
+        }
+    }
+}
+
 /// Win32 power-request inhibitor registered into `bistre-core`'s `PowerCoordinator`.
 #[derive(Debug, Default)]
 pub(crate) struct Win32PowerGuard {
@@ -117,26 +141,9 @@ impl PowerGuardBackend for Win32PowerGuard {
         Ok(true)
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "Audited Win32 PowerClearRequest/CloseHandle FFI cleanup isolated to bistre-daemon."
-    )]
     fn release(&self) {
         let taken = lock_or_recover(&self.active, "active").take();
-        if let Some(active) = taken {
-            let handle = active.raw as HANDLE;
-            // SAFETY: `handle` is a valid non-null power request handle owned exclusively by `active`.
-            unsafe {
-                clear_if_set(handle, PowerRequestSystemRequired);
-                clear_if_set(handle, PowerRequestExecutionRequired);
-                if active.display_held {
-                    clear_if_set(handle, PowerRequestDisplayRequired);
-                }
-                if CloseHandle(handle) == 0 {
-                    tracing::debug!("power request handle close failed");
-                }
-            }
-        }
+        drop(taken);
     }
 
     #[expect(

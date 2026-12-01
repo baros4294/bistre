@@ -18,28 +18,22 @@ pub fn estimate_tokens_for_text(text: &str) -> u64 {
     crate::tokenizer::count_tokens(text)
 }
 
-/// Exact offline BPE token count matched to `model_id` (`o200k_base` / `cl100k_base` / Qwen / GLM).
-pub fn estimate_tokens_for_model(text: &str, model_id: Option<&str>) -> u64 {
-    crate::tokenizer::count_tokens_for_model(text, model_id)
+/// Exact offline BPE token count (`o200k_base` universal tokenizer).
+pub fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
+    crate::tokenizer::count_tokens(text)
 }
 
-/// Counts total context tokens across system prompt and active branch history.
-pub fn estimate_branch_tokens(system_prompt: &str, history: &[NodeRecord]) -> u64 {
-    estimate_branch_tokens_for_model(system_prompt, history, None)
-}
-
-/// Counts total context tokens across system prompt and active branch history using the best
-/// embedded BPE tokenizer for `model_id`.
+/// Counts total context tokens across system prompt and active branch history using the
+/// universal embedded BPE tokenizer.
 pub fn estimate_branch_tokens_for_model(
     system_prompt: &str,
     history: &[NodeRecord],
-    model_id: Option<&str>,
+    _model_id: Option<&str>,
 ) -> u64 {
-    let encoding = crate::tokenizer::encoding_for_model(model_id);
-    let mut total = crate::tokenizer::count_tokens_with(system_prompt, encoding);
+    let mut total = crate::tokenizer::count_tokens(system_prompt);
     for node in history {
-        total = total.saturating_add(crate::tokenizer::count_tokens_with(&node.content, encoding));
-        total = total.saturating_add(replayed_meta_tokens(node, encoding));
+        total = total.saturating_add(crate::tokenizer::count_tokens(&node.content));
+        total = total.saturating_add(replayed_meta_tokens(node));
         total = total.saturating_add(6); // role/frame overhead
     }
     total
@@ -48,9 +42,9 @@ pub fn estimate_branch_tokens_for_model(
 /// What replay sends besides the text: tool calls (name + arguments), a tool result's
 /// output, and reasoning blocks (their text, or their opaque payload, which the provider counts
 /// too). Over-counting an opaque payload only makes compaction start a little early.
-fn replayed_meta_tokens(node: &NodeRecord, encoding: crate::tokenizer::BpeEncoding) -> u64 {
+fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
     let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
-    let count = |text: &str| crate::tokenizer::count_tokens_with(text, encoding);
+    let count = crate::tokenizer::count_tokens;
     let mut total = 0_u64;
     for call in &meta.tool_calls {
         total = total
@@ -303,6 +297,13 @@ pub fn enforce_role_alternation(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
     enforce_role_alternation_with(history, false)
 }
 
+fn assistant_has_tool_calls(node: &NodeRecord) -> bool {
+    node.role == NodeRole::Assistant
+        && !crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref())
+            .tool_calls
+            .is_empty()
+}
+
 /// [`enforce_role_alternation`], optionally keeping a trailing assistant turn: resuming a
 /// paused turn (Anthropic `pause_turn`) sends that turn back as-is so the model continues it.
 pub fn enforce_role_alternation_with(
@@ -317,6 +318,7 @@ pub fn enforce_role_alternation_with(
         };
         if let Some(prev) = out.last_mut()
             && replay_role(prev.role) == Some(side)
+            && !(!side && (assistant_has_tool_calls(prev) || assistant_has_tool_calls(&node)))
         {
             if prev.role == NodeRole::CompactionSummary && node.role == NodeRole::User {
                 prev.content = format!(
@@ -507,7 +509,7 @@ mod tests {
             provider_meta_json: Some(meta),
             created_at_ms: 0,
         };
-        let total = estimate_branch_tokens("", std::slice::from_ref(&node));
+        let total = estimate_branch_tokens_for_model("", std::slice::from_ref(&node), None);
         assert!(
             total > 5000,
             "tool arguments and thinking are sent and counted: {total}"

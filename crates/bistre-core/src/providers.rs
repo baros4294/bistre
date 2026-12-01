@@ -19,7 +19,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, GenerationParams, MoneyMicros, NodeRecord,
     ProviderDialect, ProviderModelInfo, ProviderProfile, UsageMetrics,
 };
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
 use crate::credentials::{KeyRing, is_key_failover_status};
@@ -76,6 +76,9 @@ pub struct StreamRequestOptions<'a> {
     pub paid_tools: crate::paid_tools::PaidTools,
     /// A chat request's `request_id`: its body and response are kept in `raw_exchange`.
     pub raw_request_id: Option<&'a str>,
+    /// Transient `computer_use` PNG screenshots (base64, never stored to SQLite or disk) attached
+    /// to this turn only.
+    pub transient_images_b64: &'a [String],
 }
 
 /// Exact integer micro-USD cost from live registry rates (zero floats, zero hardcoded rates).
@@ -85,12 +88,7 @@ pub fn estimate_cost_micros(
     rates: Option<ModelRates>,
     usage: &UsageMetrics,
 ) -> Option<MoneyMicros> {
-    if crate::net::is_loopback_url(&provider.base_url)
-        || (usage.input_tokens == 0
-            && usage.output_tokens == 0
-            && usage.cached_input_tokens == 0
-            && usage.cache_creation_input_tokens == 0)
-    {
+    if crate::net::is_loopback_url(&provider.base_url) || usage.is_zero() {
         return Some(MoneyMicros::ZERO);
     }
     rates.and_then(|r| r.cost_for_dialect(provider.dialect, usage))
@@ -141,26 +139,20 @@ pub struct WireRequest {
     pub fallback: Option<Box<WireRequest>>,
 }
 
-fn attach_key(headers: &mut HeaderMap, dialect: ProviderDialect, key: &str) -> BistreResult<()> {
-    let invalid = |_| BistreError::with_detail(DiagnosticKey::InvalidInput, "api_key_header");
-    match dialect {
-        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
-            headers.insert(
-                AUTHORIZATION,
-                HeaderValue::from_str(&format!("Bearer {key}")).map_err(invalid)?,
-            );
-        }
-        ProviderDialect::GoogleGemini => {
-            headers.insert(
-                "x-goog-api-key",
-                HeaderValue::from_str(key).map_err(invalid)?,
-            );
-        }
-        ProviderDialect::Anthropic => {
-            headers.insert("x-api-key", HeaderValue::from_str(key).map_err(invalid)?);
-        }
+fn strip_anthropic_context_management_beta(headers: &mut HeaderMap) {
+    let Some(raw) = headers.get("anthropic-beta").and_then(|v| v.to_str().ok()) else {
+        return;
+    };
+    let kept: Vec<&str> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|tok| !tok.is_empty() && !tok.starts_with("context-management"))
+        .collect();
+    if kept.is_empty() {
+        headers.remove("anthropic-beta");
+    } else if let Ok(val) = HeaderValue::from_str(&kept.join(",")) {
+        headers.insert("anthropic-beta", val);
     }
-    Ok(())
 }
 
 async fn read_error_body(mut resp: reqwest::Response) -> String {
@@ -191,9 +183,15 @@ pub async fn dispatch(
         let mut headers = wire.headers.clone();
         let key = order.get(key_idx).copied();
         match (wire.auth, key) {
-            (AuthMode::Native, Some(key)) => attach_key(&mut headers, wire.dialect, key)?,
+            (AuthMode::Native, Some(key)) => {
+                crate::credentials::apply_auth_header(wire.dialect, key, &mut headers)?;
+            }
             (AuthMode::Bearer, Some(key)) => {
-                attach_key(&mut headers, ProviderDialect::CustomOpenAi, key)?;
+                crate::credentials::apply_auth_header(
+                    ProviderDialect::CustomOpenAi,
+                    key,
+                    &mut headers,
+                )?;
             }
             (AuthMode::Query, _) | (_, None) => {}
         }
@@ -238,7 +236,7 @@ pub async fn dispatch(
             )
         {
             if heal == crate::error_policy::Http400Heal::StripContextManagement {
-                wire.headers.remove("anthropic-beta");
+                strip_anthropic_context_management_beta(&mut wire.headers);
             }
             heals += 1;
             // Dropping reasoning for one request only marks the model "no reasoning"
@@ -253,12 +251,17 @@ pub async fn dispatch(
             notices.push((DiagnosticKey::ProviderRequestHealed, code));
             continue;
         }
-        // Only downgrade Gemini Interactions -> streamGenerateContent on 404 or once 400 heals are exhausted.
-        if matches!(status, 400 | 404)
-            && let Some(fallback) = wire.fallback.take()
-        {
+        // Downgrade Gemini Interactions -> streamGenerateContent (400/404/405/422/501) or
+        // non-official OpenAI Responses -> Chat Completions (404/405/501).
+        let allow_fallback = match wire.dialect {
+            ProviderDialect::GoogleGemini => matches!(status, 400 | 404 | 405 | 422 | 501),
+            ProviderDialect::OpenAi => matches!(status, 404 | 405 | 501),
+            _ => false,
+        };
+        if allow_fallback && let Some(fallback) = wire.fallback.take() {
             wire = *fallback;
             heal_cursor = 0;
+            heals = 0;
             continue;
         }
         return Err(failure_error(
@@ -281,16 +284,7 @@ fn models_path(provider: &ProviderProfile, keys: &KeyRing) -> &'static str {
 }
 
 /// Fetches live models directly from the configured provider endpoint (zero hardcoded model tables),
-/// rotating keys with instant failover exactly like chat requests.
-pub async fn fetch_models(
-    client: &reqwest::Client,
-    provider: &ProviderProfile,
-    keys: &KeyRing,
-) -> BistreResult<Vec<ProviderModelInfo>> {
-    fetch_models_with_auth(client, provider, keys, AuthMode::Native).await
-}
-
-/// [`fetch_models`] using the provider's chosen [`AuthMode`] (Advanced > Authentication).
+/// rotating keys with instant failover and using the provider's chosen [`AuthMode`].
 pub async fn fetch_models_with_auth(
     client: &reqwest::Client,
     provider: &ProviderProfile,
@@ -329,11 +323,12 @@ pub async fn fetch_models_with_auth(
 
 /// Streams a real completion from one of the Big 3 + Custom dialects, invoking `on_delta`
 /// for each text chunk, applying `GenerationParams`, and capturing exact token usage.
+#[cfg(test)]
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
 )]
-pub async fn stream_completion<F>(
+pub(crate) async fn stream_completion<F>(
     client: &reqwest::Client,
     provider: &ProviderProfile,
     keys: &KeyRing,
@@ -347,47 +342,6 @@ pub async fn stream_completion<F>(
 ) -> BistreResult<StreamOutcome>
 where
     F: FnMut(&str) + Send,
-{
-    stream_completion_with_thinking(
-        client,
-        provider,
-        keys,
-        model,
-        system_prompt,
-        history,
-        gen_params,
-        stateless_default,
-        cancel_flag,
-        on_delta,
-        |_| {},
-    )
-    .await
-}
-
-/// Streams a real completion across all Big 3 + Custom dialects with separate `on_delta` and
-/// `on_thinking` callbacks. A stream that ends without the dialect's terminal event is
-/// `ProviderStreamInterrupted` (an error when nothing arrived, `interrupted` otherwise): never
-/// a silently "complete" truncation.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
-)]
-pub async fn stream_completion_with_thinking<F, T>(
-    client: &reqwest::Client,
-    provider: &ProviderProfile,
-    keys: &KeyRing,
-    model: &str,
-    system_prompt: &str,
-    history: &[NodeRecord],
-    gen_params: GenerationParams,
-    stateless_default: bool,
-    cancel_flag: &AtomicBool,
-    on_delta: F,
-    on_thinking: T,
-) -> BistreResult<StreamOutcome>
-where
-    F: FnMut(&str) + Send,
-    T: FnMut(&str) + Send,
 {
     stream_completion_with_attachments(
         client,
@@ -401,7 +355,7 @@ where
         None,
         cancel_flag,
         on_delta,
-        on_thinking,
+        |_| {},
     )
     .await
 }
@@ -573,11 +527,51 @@ where
         state.started_at = Some(std::time::Instant::now());
         // Stop must take effect while connecting and while waiting for the first token, not only
         // between chunks (the first-token budget is 300 s).
-        let dispatched = tokio::select! {
+        let mut dispatched = tokio::select! {
             biased;
             () = until_cancelled(cancel_flag) => None,
             r = dispatch(client, wire, request_keys, &mut state.out.notices) => Some(r),
         };
+        // If a chained request (`previous_response_id` / `previous_interaction_id`) was rejected
+        // with 400/404, rebuild the full unchained history once instead of stripping the ID from a
+        // delta-sliced body.
+        if store_server_state
+            && effective_opts.previous_server_id.is_some()
+            && let Some(Err(ref err)) = dispatched
+            && err
+                .detail_code
+                .as_deref()
+                .is_some_and(|d| d.starts_with("http_400") || d.starts_with("http_404"))
+        {
+            effective_opts.previous_server_id = None;
+            effective_opts.chain_first_new_index = 0;
+            state.out.notices.push((
+                DiagnosticKey::ProviderRequestHealed,
+                "heal_drop_server_chain".to_owned(),
+            ));
+            let unchained = crate::off_worker::in_place(|| {
+                build_stream_request_full(
+                    provider.dialect,
+                    base,
+                    clean_model,
+                    system_prompt,
+                    history,
+                    gen_params,
+                    store_server_state,
+                    data_dir,
+                    &uploaded.refs,
+                    &effective_opts,
+                )
+            });
+            if let (Some(id), Some(body)) = (options.raw_request_id, &unchained.body) {
+                crate::raw_exchange::record_request(id, &unchained.url, body);
+            }
+            dispatched = tokio::select! {
+                biased;
+                () = until_cancelled(cancel_flag) => None,
+                r = dispatch(client, unchained, request_keys, &mut state.out.notices) => Some(r),
+            };
+        }
         let Some(dispatched) = dispatched else {
             state.out.cancelled = true;
             return Ok(state.out);
@@ -604,7 +598,7 @@ where
 
         let mut sse = SseFramer::new();
         let mut received_any = false;
-        let epoch = RESUME_EPOCH.load(Ordering::SeqCst);
+        let mut epoch = RESUME_EPOCH.load(Ordering::SeqCst);
         let mut last_byte = std::time::Instant::now();
         loop {
             if cancel_flag.load(Ordering::SeqCst) {
@@ -654,6 +648,7 @@ where
                 break;
             };
             last_byte = std::time::Instant::now();
+            epoch = RESUME_EPOCH.load(Ordering::SeqCst);
             received_any = true;
             if let Some(id) = options.raw_request_id {
                 crate::raw_exchange::append_response(id, &bytes);
@@ -805,9 +800,7 @@ fn check_captive_portal(resp: &reqwest::Response) -> BistreResult<()> {
     Ok(())
 }
 
-pub use crate::request_body::{
-    build_stream_request, build_stream_request_full, build_stream_request_with_attachments,
-};
+pub use crate::request_body::{build_stream_request, build_stream_request_full};
 pub use crate::wire_parse::{
     extract_sse_delta, extract_sse_thinking_delta, is_terminal_event, merge_sse_usage,
     parse_models_payload,

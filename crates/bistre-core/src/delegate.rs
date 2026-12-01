@@ -253,6 +253,7 @@ impl Helper<'_> {
     async fn run(&self, task: &str) -> BistreResult<String> {
         let (provider, model) = (self.ctx.provider, self.ctx.model);
         let adv = crate::provider_prefs::load_provider_advanced(self.storage, &provider.id);
+        let overrides = crate::provider_prefs::load_provider_overrides(self.storage, &provider.id)?;
         let is_local = crate::net::is_loopback_url(&provider.base_url);
         let tools_wire = self.tools.wire_tools_for_dialect(provider.dialect);
         let tools_canonical = self.tools.canonical_json();
@@ -301,8 +302,8 @@ impl Helper<'_> {
                 disable_legacy_fallback: !adv.use_legacy_fallback,
                 reply_prefill: None,
                 anthropic_beta_headers: Vec::new(),
-                extra_headers: Vec::new(),
-                extra_body_fields: None,
+                extra_headers: overrides.headers.clone(),
+                extra_body_fields: overrides.body_fields.clone(),
                 media_out: crate::registry::ModalitySet::default(),
                 reads: None,
                 voice: None,
@@ -310,6 +311,7 @@ impl Helper<'_> {
                 provider_tools: false,
                 paid_tools: crate::paid_tools::PaidTools::default(),
                 raw_request_id: None,
+                transient_images_b64: &[],
             };
             let res = crate::providers::stream_completion_with_options(
                 &self.services.http,

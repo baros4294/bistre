@@ -244,22 +244,6 @@ impl ModelRates {
         ))
     }
 
-    /// Exact cost; cached input tokens are billed at the cached rate when known.
-    pub fn cost(
-        &self,
-        input_tokens: u64,
-        cached_input_tokens: u64,
-        output_tokens: u64,
-    ) -> MoneyMicros {
-        let cached = cached_input_tokens.min(input_tokens);
-        let fresh = input_tokens - cached;
-        let rate = |r: i64| u128::try_from(r).unwrap_or(0);
-        let total = u128::from(fresh) * rate(self.input_per_mtok)
-            + u128::from(cached) * rate(self.cached_input_per_mtok.unwrap_or(self.input_per_mtok))
-            + u128::from(output_tokens) * rate(self.output_per_mtok);
-        MoneyMicros::from_micros(i64::try_from(total / 1_000_000).unwrap_or(i64::MAX))
-    }
-
     /// `tokens` of a reply at the output rate, except its picture and sound tokens, which use
     /// their own rates when the catalog lists them (else the output rate, as before).
     fn output_cost(&self, tokens: u64, usage: &bistre_protocol::UsageMetrics) -> u128 {
@@ -818,6 +802,9 @@ impl PricingRegistry {
                 registry.save_cache();
             }
             registry.syncing.store(false, Ordering::Release);
+            // Wake any `rates_for` waiters so unknown models return immediately instead of
+            // sitting until `REGISTRY_MODEL_WAIT` expires.
+            registry.table_tx.send_modify(|_| {});
         });
         *lock_or_recover(&self.sync_task, "sync_task") = Some(task);
     }
@@ -835,18 +822,19 @@ impl PricingRegistry {
             }
         }
         self.syncing.store(false, Ordering::Release);
+        self.table_tx.send_modify(|_| {});
     }
 
     /// Rate for `model` as `scope`'s provider serves it, waiting up to
     /// [`REGISTRY_MODEL_WAIT`] for an in-flight sync to publish it.
     pub async fn rates_for(&self, scope: &CatalogScope, model: &str) -> Option<ModelRates> {
-        if let Some(r) = self.snapshot().lookup(scope, model) {
+        let mut rx = self.table_tx.subscribe();
+        if let Some(r) = rx.borrow().lookup(scope, model) {
             return Some(r);
         }
         if !self.syncing.load(Ordering::Acquire) {
             return None;
         }
-        let mut rx = self.table_tx.subscribe();
         let wait = async {
             loop {
                 if rx.changed().await.is_err() {
@@ -854,6 +842,9 @@ impl PricingRegistry {
                 }
                 if let Some(r) = rx.borrow().lookup(scope, model) {
                     return Some(r);
+                }
+                if !self.syncing.load(Ordering::Acquire) {
+                    return None;
                 }
             }
         };

@@ -361,6 +361,40 @@ fn merge_openai_paid_calls(output: &[Value], usage: &mut UsageMetrics) {
     usage.code_sessions = u64::try_from(containers.len()).unwrap_or(u64::MAX);
 }
 
+fn merge_openai_usage_block(u: &Value, usage: &mut UsageMetrics) {
+    merge_media_output_tokens(u, usage);
+    if let Some(v) = u
+        .get("input_tokens")
+        .or_else(|| u.get("prompt_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.input_tokens = v;
+    }
+    if let Some(v) = u
+        .get("output_tokens")
+        .or_else(|| u.get("completion_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.output_tokens = v;
+    }
+    if let Some(v) = u
+        .get("input_tokens_details")
+        .or_else(|| u.get("prompt_tokens_details"))
+        .and_then(|d| d.get("cached_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.cached_input_tokens = v;
+    }
+    if let Some(v) = u
+        .get("output_tokens_details")
+        .or_else(|| u.get("completion_tokens_details"))
+        .and_then(|d| d.get("reasoning_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.reasoning_tokens = v;
+    }
+}
+
 /// Extracts exact integer token counts from SSE lifecycle frames across all 4 supported dialects.
 pub fn merge_sse_usage(dialect: ProviderDialect, json_str: &str, usage: &mut UsageMetrics) {
     if let Ok(val) = serde_json::from_str::<Value>(json_str) {
@@ -380,36 +414,7 @@ pub fn merge_usage_of_frame(dialect: ProviderDialect, val: &Value, usage: &mut U
                 .and_then(|r| r.get("usage"))
                 .or_else(|| val.get("usage"));
             if let Some(u) = u {
-                merge_media_output_tokens(u, usage);
-                if let Some(v) = u
-                    .get("input_tokens")
-                    .or_else(|| u.get("prompt_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.input_tokens = v;
-                }
-                if let Some(v) = u
-                    .get("output_tokens")
-                    .or_else(|| u.get("completion_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.output_tokens = v;
-                }
-                if let Some(v) = u
-                    .get("input_tokens_details")
-                    .and_then(|d| d.get("cached_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.cached_input_tokens = v;
-                }
-                if let Some(v) = u
-                    .get("output_tokens_details")
-                    .or_else(|| u.get("completion_tokens_details"))
-                    .and_then(|d| d.get("reasoning_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.reasoning_tokens = v;
-                }
+                merge_openai_usage_block(u, usage);
             }
         }
         ProviderDialect::Anthropic => {
@@ -462,21 +467,7 @@ pub fn merge_usage_of_frame(dialect: ProviderDialect, val: &Value, usage: &mut U
         }
         ProviderDialect::CustomOpenAi => {
             if let Some(u) = val.get("usage") {
-                merge_media_output_tokens(u, usage);
-                if let Some(v) = u
-                    .get("prompt_tokens")
-                    .or_else(|| u.get("input_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.input_tokens = v;
-                }
-                if let Some(v) = u
-                    .get("completion_tokens")
-                    .or_else(|| u.get("output_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.output_tokens = v;
-                }
+                merge_openai_usage_block(u, usage);
             }
         }
     }

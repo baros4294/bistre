@@ -44,6 +44,9 @@ pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
         if found.len() >= MAX_INDEXED_SKILLS {
             break;
         }
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
         let candidate = entry.path().join("SKILL.md");
         if !candidate
             .metadata()
@@ -90,16 +93,6 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
         text.push_str("\n...[truncated]");
     }
     Ok(text)
-}
-
-/// Discovers a workspace-level `AGENTS.md` contract file if present.
-pub fn discover_agents_md(workspace_root: &Path) -> Option<(PathBuf, String)> {
-    let candidate = workspace_root.join("AGENTS.md");
-    if !candidate.is_file() {
-        return None;
-    }
-    let text = std::fs::read_to_string(&candidate).ok()?;
-    Some((candidate, text))
 }
 
 /// Discovers workspace-level instruction files (`AGENTS.md` and `CLAUDE.md`) in order.
@@ -193,8 +186,8 @@ mod tests {
                 .is_some_and(|b| b.contains("Check every edge case"))
         );
 
-        let agents = discover_agents_md(dir.path());
-        assert!(agents.is_some());
+        let agents = discover_workspace_instructions(dir.path());
+        assert!(!agents.is_empty(), "expected AGENTS.md");
         Ok(())
     }
 }

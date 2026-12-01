@@ -277,15 +277,6 @@ pub async fn send_live_voice_pcm_chunk(
         .map_err(ffi_err)
 }
 
-/// Sends a text prompt into an active Live Voice session.
-#[frb]
-pub async fn send_live_voice_text(session_id: String, text: String) -> Result<(), String> {
-    current_engine()?
-        .send_live_voice_text(session_id, text)
-        .await
-        .map_err(ffi_err)
-}
-
 /// Closes an active Live Voice session cleanly.
 #[frb]
 pub async fn stop_live_voice_session(session_id: String) -> Result<(), String> {

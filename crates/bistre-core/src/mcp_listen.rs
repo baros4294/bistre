@@ -237,11 +237,15 @@ pub(crate) async fn listen_once(
         .and_then(|v| v.to_str().ok())
         .is_some_and(|ct| ct.starts_with("application/json"));
     let mut json_body = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|_| listen_err("mcp_listen_read"))?
-    {
+    loop {
+        let chunk = match resp.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            // Hourly `LISTEN_STREAM_MAX` request timeout on an acknowledged stream is a normal
+            // rollover, not a server failure.
+            Err(err) if acked && err.is_timeout() => return Ok(StreamEnd::Ended),
+            Err(_) => return Err(listen_err("mcp_listen_read")),
+        };
         read_bytes = read_bytes.saturating_add(chunk.len());
         if read_bytes > MAX_LISTEN_STREAM_BYTES {
             return Ok(StreamEnd::Ended);

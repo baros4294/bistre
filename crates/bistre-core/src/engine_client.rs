@@ -9,7 +9,7 @@ use super::{
     SteeringMessage, StorageFileEntry, StorageStats, StoryChapterRecord, StoryEntryRecord,
     StoryProgressionRecord, StorySceneRecord, StorySnapshotRecord, StoryThreadStateRecord,
     SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, UpdateCheckResult, UserPersonaRecord,
-    WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills, story, tools,
+    WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills, story,
 };
 
 /// Unified engine boundary implemented by:
@@ -65,13 +65,6 @@ pub trait EngineClient: Send + Sync {
         default_model: String,
         icon_slug: String,
         custom_icon_path: String,
-        api_key: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>>;
-    fn create_custom_provider(
-        &self,
-        name: String,
-        base_url: String,
-        default_model: String,
         api_key: Option<String>,
     ) -> BoxFuture<'_, BistreResult<ProviderProfile>>;
     fn delete_provider(&self, provider_id: String) -> BoxFuture<'_, BistreResult<()>>;
@@ -169,11 +162,6 @@ pub trait EngineClient: Send + Sync {
         &self,
         session_id: String,
         pcm_base64: String,
-    ) -> BoxFuture<'_, BistreResult<()>>;
-    fn send_live_voice_text(
-        &self,
-        session_id: String,
-        text: String,
     ) -> BoxFuture<'_, BistreResult<()>>;
     fn stop_live_voice_session(&self, session_id: String) -> BoxFuture<'_, BistreResult<()>>;
     fn regenerate_reply(
@@ -306,6 +294,12 @@ pub trait EngineClient: Send + Sync {
         card_id: String,
         dest_path: String,
     ) -> BoxFuture<'_, BistreResult<()>>;
+    /// Saves a character card with its lore as a `.charx` ZIP archive.
+    fn export_character_card_charx(
+        &self,
+        card_id: String,
+        dest_path: String,
+    ) -> BoxFuture<'_, BistreResult<()>>;
     fn export_thread(
         &self,
         thread_id: String,
@@ -331,8 +325,8 @@ pub trait EngineClient: Send + Sync {
         &self,
         feed_url_override: Option<String>,
     ) -> BoxFuture<'_, BistreResult<UpdateCheckResult>>;
-    fn stage_update(&self, check: UpdateCheckResult) -> BoxFuture<'_, BistreResult<String>>;
-    fn reinstall_update(&self, check: UpdateCheckResult) -> BoxFuture<'_, BistreResult<String>>;
+    fn stage_update(&self, expected_version: String) -> BoxFuture<'_, BistreResult<String>>;
+    fn reinstall_update(&self, expected_version: String) -> BoxFuture<'_, BistreResult<String>>;
     /// The staged update a restart would install, if any.
     fn pending_update_version(&self) -> BoxFuture<'_, BistreResult<Option<String>>>;
     /// Hands the staged update to the platform installer; desktop apps quit after it.
@@ -415,13 +409,11 @@ pub trait EngineClient: Send + Sync {
     ) -> BoxFuture<'_, BistreResult<crate::context_breakdown::ContextBreakdown>>;
     /// Starts a public price-list refresh now (the user's "Update prices now").
     fn refresh_prices(&self) -> BoxFuture<'_, BistreResult<()>>;
-    /// Records the user's approval of one exact tool call; returns a one-use permit id.
-    fn approve_tool_call(
+    /// Loads the structured checklist saved by `todo_write` for `thread_id`.
+    fn load_thread_todos(
         &self,
         thread_id: String,
-        tool_name: String,
-        arguments_json: String,
-    ) -> BoxFuture<'_, BistreResult<String>>;
+    ) -> BoxFuture<'_, BistreResult<Vec<crate::utility_tools::ThreadTodoItem>>>;
     /// Lets the chat's next run send requests whose price is unknown while a spending cap is
     /// active ("Allow once"); the allowance ends with that run.
     fn allow_unpriced_once(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>>;
@@ -455,16 +447,6 @@ pub trait EngineClient: Send + Sync {
         output_text: String,
         image_base64: Option<String>,
     ) -> BoxFuture<'_, BistreResult<bool>>;
-    /// Runs a tool. Tier 0 is auto-approved by core policy; every other tier needs the
-    /// `permit_id` from `approve_tool_call` for exactly these arguments.
-    fn execute_workspace_tool(
-        &self,
-        workspace_root: String,
-        thread_id: String,
-        tool_name: String,
-        arguments_json: String,
-        permit_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<tools::ToolExecutionOutput>>;
     fn rewind_checkpoint(
         &self,
         workspace_root: String,
@@ -513,12 +495,6 @@ pub trait EngineClient: Send + Sync {
     fn set_mcp_token(&self, server_id: String, token: String) -> BoxFuture<'_, BistreResult<()>>;
     /// Whether the server has a token saved.
     fn has_mcp_token(&self, server_id: String) -> BoxFuture<'_, BistreResult<bool>>;
-    fn call_mcp_tool(
-        &self,
-        server: mcp::McpServerConfig,
-        tool_name: String,
-        arguments_json: String,
-    ) -> BoxFuture<'_, BistreResult<String>>;
     fn get_kv_meta(&self, key: String) -> BoxFuture<'_, BistreResult<Option<String>>>;
     fn set_kv_meta(&self, key: String, value: String) -> BoxFuture<'_, BistreResult<()>>;
     fn list_memory_entries(

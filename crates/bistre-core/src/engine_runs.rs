@@ -1,43 +1,26 @@
 //! Durable streaming run loop, retry/backoff, and write-mode prompt assembly for `InProcessEngine`.
 
 use super::{
-    AgentRunUpdate, Arc, AtomicBool, BistreError, DiagnosticKey, EngineEvent, GenerationParams,
-    KeyRing, MoneyMicros, NodeRole, Ordering, ProviderProfile, RunStepKind, StorageHandle,
-    ThreadMode, ToolRiskTier, Uuid, agent, approval, broadcast, compaction, error_policy,
-    providers, registry, story,
+    AgentRunUpdate, Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing,
+    MoneyMicros, NodeRole, Ordering, ProviderProfile, RunStepKind, StorageHandle, ThreadMode,
+    ToolRiskTier, Uuid, agent, approval, broadcast, compaction, error_policy, providers, registry,
+    story,
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::turn_context::{
     CHECKPOINT_INTERVAL, CHECKPOINT_MIN_BYTES, DELTA_FRAME, Steering, compact_before_send,
-    emit_delta, finish_run, near_context_limit, take_steering,
+    emit_delta, finish_run, is_auto_retryable, near_context_limit, take_steering,
 };
 pub(crate) use crate::turn_context::{
-    MAX_RUN_STEPS, StreamServices, UnpricedAllowances, collect_branch_ancestry, load_turn_context,
-    load_turn_context_with, reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms,
-    with_user_name,
+    MAX_RUN_STEPS, StreamServices, UnpricedAllowances, load_turn_context, load_turn_context_with,
+    reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
 };
 use crate::wallet;
-
-/// Rate limits, transient server failures (including transient HTTP 400), and streams that died
-/// before any output retry automatically; auth, quota/billing, spend caps, and bad requests never do.
-pub(crate) fn is_auto_retryable(err: &BistreError) -> bool {
-    match err.key {
-        DiagnosticKey::ProviderRateLimited | DiagnosticKey::ProviderStreamInterrupted => true,
-        DiagnosticKey::ProviderRequestFailed => err.detail_code.as_deref().is_some_and(|d| {
-            d == "connect"
-                || d.contains("transient")
-                || d.starts_with("http_5")
-                || d.starts_with("http_408")
-                || d.starts_with("http_409")
-                || d.starts_with("http_425")
-        }),
-        _ => false,
-    }
-}
 
 #[expect(
     clippy::too_many_arguments,
     clippy::too_many_lines,
+    clippy::cognitive_complexity,
     reason = "One linear state loop: stream commit, Wallet Shield re-check, and steering."
 )]
 pub(crate) async fn execute_durable_stream_loop(
@@ -74,27 +57,22 @@ pub(crate) async fn execute_durable_stream_loop(
     let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
     let provider = &wired;
     // A model that writes no text answers through its media API instead of chat.
-    if let Some(rates) = model_rates
-        && let Some(route) = crate::media_gen::MediaRoute::of(provider.dialect, Some(&rates))
+    if let Some(media_cancelled) = crate::turn_context::try_run_media_route(
+        storage,
+        services,
+        events_tx,
+        cancel_flag,
+        thread_id,
+        run_id,
+        &current_parent_id,
+        provider,
+        keys,
+        model,
+        model_rates,
+    )
+    .await
     {
-        let turn = crate::media_gen::MediaTurn {
-            storage,
-            services,
-            events_tx,
-            cancel_flag,
-            thread_id,
-            run_id,
-            parent_id: &current_parent_id,
-            provider,
-            keys,
-            model,
-            rates,
-        };
-        let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
-        finish_run(
-            storage, events_tx, thread_id, run_id, cancelled, failed_key, 0, cost,
-        );
-        return (current_stream_node_id, cancelled);
+        return (current_stream_node_id, media_cancelled);
     }
     let media_out = model_rates
         .and_then(|r| r.output_modalities)
@@ -111,6 +89,7 @@ pub(crate) async fn execute_durable_stream_loop(
     let run_policy = agent::RunApprovalPolicy::load(storage, run_id);
     // Set when the next step resumes a paused turn (its reply is sent back as-is).
     let mut resume_paused = false;
+    let mut last_workspace_root: Option<std::path::PathBuf> = None;
     loop {
         let prov_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
         let ctx_window = prov_adv
@@ -161,6 +140,9 @@ pub(crate) async fn execute_durable_stream_loop(
             tool_catalog.workspace_root = Some(root.clone());
             tool_catalog.workspace_roots = vec![root.clone()];
         }
+        if tool_catalog.workspace_root.is_some() {
+            last_workspace_root.clone_from(&tool_catalog.workspace_root);
+        }
         crate::agent_tools::offer_turn_tools(
             &mut tool_catalog,
             storage,
@@ -186,6 +168,45 @@ pub(crate) async fn execute_durable_stream_loop(
                     break;
                 }
             };
+        // Proactive auto-compaction before reserving spend or recording the LLM step.
+        if !overflow_compacted && let Some(ctx_limit) = ctx_window {
+            // The tool schemas are part of every request too.
+            let est_tokens = compaction::estimate_branch_tokens_for_model(
+                &effective_system_prompt,
+                &history,
+                Some(model),
+            )
+            .saturating_add(tool_catalog.schema_tokens(Some(model)));
+            if near_context_limit(storage, est_tokens, ctx_limit) {
+                overflow_compacted = true;
+                if let Some(summary_id) =
+                    compact_before_send(storage, events_tx, thread_id, &current_parent_id)
+                {
+                    current_parent_id = summary_id;
+                    continue;
+                }
+            }
+        }
+        // A wait another run was told about for this provider holds this run too (before
+        // reserving spend or recording an active LLM step); `Retry now` sends at once, whereas
+        // cancelling this run leaves the shared provider backoff intact for other runs.
+        if let Some(wait) = services
+            .provider_backoff
+            .remaining(&provider.id, std::time::Instant::now())
+        {
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = services.wake.notified() => {
+                    if !cancel_flag.load(Ordering::SeqCst) {
+                        services.provider_backoff.clear(&provider.id);
+                    }
+                }
+            }
+            if cancel_flag.load(Ordering::SeqCst) {
+                cancelled = true;
+                break;
+            }
+        }
         // Wallet Shield: reserve spend for this paid request before it is sent (fail closed).
         let mut estimated_input_tokens = 0_u64;
         let mut reservation = if is_local {
@@ -277,41 +298,8 @@ pub(crate) async fn execute_durable_stream_loop(
         } else {
             None
         };
-        // Proactive auto-compaction before sending when context approaches the model's window.
-        if !overflow_compacted && let Some(ctx_limit) = ctx_window {
-            // The tool schemas are part of every request too.
-            let est_tokens = compaction::estimate_branch_tokens_for_model(
-                &effective_system_prompt,
-                &history,
-                Some(model),
-            )
-            .saturating_add(tool_catalog.schema_tokens(Some(model)));
-            if near_context_limit(storage, est_tokens, ctx_limit) {
-                overflow_compacted = true;
-                if let Some(summary_id) =
-                    compact_before_send(storage, events_tx, thread_id, &current_parent_id)
-                {
-                    current_parent_id = summary_id;
-                    continue;
-                }
-            }
-        }
-        // A wait another run was told about for this provider holds this run too; `Retry now`
-        // (the wake) sends at once.
-        if let Some(wait) = services
-            .provider_backoff
-            .remaining(&provider.id, std::time::Instant::now())
-        {
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                () = services.wake.notified() => services.provider_backoff.clear(&provider.id),
-            }
-            if cancel_flag.load(Ordering::SeqCst) {
-                cancelled = true;
-                break;
-            }
-        }
         let request_id = format!("{run_id}:llm:{step_index}");
+        let transient_shots = services.host_actions.take_transient_screenshots(run_id);
         let stream_opts = providers::StreamRequestOptions {
             replay_ctx: Some(&replay_ctx),
             tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
@@ -344,6 +332,7 @@ pub(crate) async fn execute_durable_stream_loop(
                 !tools_wire.is_empty(),
             ),
             raw_request_id: Some(&request_id),
+            transient_images_b64: &transient_shots,
         };
         let flush_frame = || {
             let text = core::mem::take(&mut *bistre_protocol::lock_or_recover(
@@ -815,10 +804,15 @@ pub(crate) async fn execute_durable_stream_loop(
                     std::time::Instant::now(),
                     std::time::Duration::from_millis(wait_ms),
                 );
-                // `Retry now` and cancel both notify `wake`, ending the wait immediately.
+                // `Retry now` and cancel both notify `wake`, ending the wait immediately;
+                // cancel preserves the shared provider backoff for other runs.
                 tokio::select! {
                     () = tokio::time::sleep(std::time::Duration::from_millis(wait_ms)) => {}
-                    () = services.wake.notified() => services.provider_backoff.clear(&provider.id),
+                    () = services.wake.notified() => {
+                        if !cancel_flag.load(Ordering::SeqCst) {
+                            services.provider_backoff.clear(&provider.id);
+                        }
+                    }
                 }
                 if cancel_flag.load(Ordering::SeqCst) {
                     cancelled = true;
@@ -987,6 +981,17 @@ pub(crate) async fn execute_durable_stream_loop(
         }
     }
 
+    services.host_actions.clear_run(run_id);
+    if !cancelled {
+        crate::agent_approvals::run_end_hooks_for_thread(
+            storage,
+            events_tx,
+            thread_id,
+            last_workspace_root,
+            failed_key.is_some(),
+        )
+        .await;
+    }
     finish_run(
         storage, events_tx, thread_id, run_id, cancelled, failed_key, step_index, total_cost,
     );

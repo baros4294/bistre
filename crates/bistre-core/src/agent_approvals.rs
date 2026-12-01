@@ -268,6 +268,68 @@ pub(crate) async fn run_post_tool_hooks(
     }
 }
 
+/// Runs approved `RunFinished` or `RunFailed` workspace lifecycle hooks when a run concludes.
+pub(crate) async fn run_end_hooks_for_thread(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    last_workspace_root: Option<std::path::PathBuf>,
+    failed: bool,
+) {
+    let hook_ws = last_workspace_root.or_else(|| {
+        crate::projects::workspace_roots_for(storage, Some(thread_id))
+            .ok()
+            .and_then(|roots| roots.into_iter().next())
+    });
+    let Some(ws) = hook_ws.as_deref() else {
+        return;
+    };
+    let event = if failed {
+        HookEventKind::RunFailed
+    } else {
+        HookEventKind::RunFinished
+    };
+    let approved = match approved_hooks_digest(storage, ws) {
+        Ok(d) => d,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                ?event,
+                "run lifecycle hooks skipped: approval unreadable"
+            );
+            return;
+        }
+    };
+    match crate::hooks::run_lifecycle_hooks(ws, event, None, approved.as_deref()).await {
+        Ok(crate::hooks::HookRun::None) => {}
+        Ok(crate::hooks::HookRun::NotApproved) => {
+            emit(
+                events_tx,
+                EngineEvent::DiagnosticRaised {
+                    key: DiagnosticKey::HooksApprovalRequired,
+                    detail_code: None,
+                },
+            );
+        }
+        Ok(crate::hooks::HookRun::Ran(results)) => {
+            for r in results.iter().filter(|r| !r.ok) {
+                tracing::warn!(
+                    ?event,
+                    exit = r.exit_code,
+                    command = %r.command,
+                    "run lifecycle hook failed"
+                );
+            }
+        }
+        Err(err) => tracing::warn!(
+            ?event,
+            key = err.key.as_key(),
+            detail = err.detail_code.as_deref().unwrap_or_default(),
+            "run lifecycle hook could not run"
+        ),
+    }
+}
+
 /// Identifies one paused tool call.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ApprovalKey {

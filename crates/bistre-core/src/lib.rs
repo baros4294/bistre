@@ -784,7 +784,6 @@ impl InProcessEngine {
                 stateless_default,
             )
             .await;
-            done_tx.send_replace(true);
             lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
             lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
             services.host_actions.clear_run(&run_id);
@@ -822,6 +821,8 @@ impl InProcessEngine {
                 cancelled: final_node_id.1,
             };
             emit_logged(&storage, &events_tx, Some(thread_id), fin);
+            // Signal completion only after all cleanup and RunFinished are committed.
+            done_tx.send_replace(true);
         });
 
         Ok(pending_id)
@@ -829,13 +830,13 @@ impl InProcessEngine {
 
     pub(crate) fn stage_verified_update(
         &self,
-        check: UpdateCheckResult,
+        expected_version: String,
         allow_reinstall: bool,
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
             let verified = lock_or_recover(&self.verified_update, "verified_update")
                 .clone()
-                .filter(|m| m.latest_version() == check.latest_version)
+                .filter(|m| m.latest_version() == expected_version)
                 .ok_or_else(|| {
                     BistreError::with_detail(
                         DiagnosticKey::OtaIntegrityFailed,

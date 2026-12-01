@@ -57,7 +57,8 @@ pub fn recover_interrupted_runs(
         let full = unfinished.len() >= RECOVERY_PAGE as usize;
         for run in unfinished {
             for step in storage.list_run_steps(&run.id)? {
-                if step.status == "running"
+                if step.kind == bistre_protocol::RunStepKind::ToolCall
+                    && step.status == "running"
                     && !step.tool_name.is_empty()
                     && classify_tool_replay_safety(&step.tool_name)
                         == ToolReplaySafety::NonIdempotent

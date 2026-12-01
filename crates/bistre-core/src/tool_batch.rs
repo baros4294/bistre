@@ -46,6 +46,7 @@ pub struct ToolBatchOutcome {
 )]
 #[expect(
     clippy::too_many_lines,
+    clippy::cognitive_complexity,
     reason = "Linear approval, hook, dispatch, and paired node commit sequence for one tool batch."
 )]
 pub(crate) async fn execute_tool_batch(
@@ -308,30 +309,7 @@ pub(crate) async fn execute_tool_batch(
             );
             match decision {
                 ToolApprovalDecision::ApproveOnce => {
-                    if let Ok(p) = services
-                        .broker
-                        .approve(thread_id, &call.name, &parsed_args)
-                        .and_then(|id| services.broker.take_approved(&id))
-                    {
-                        p
-                    } else {
-                        parent_id = commit_tool_result_node(
-                            storage,
-                            events_tx,
-                            thread_id,
-                            run_id,
-                            &parent_id,
-                            call,
-                            risk,
-                            "Tool approval permit could not be issued.",
-                            true,
-                            Vec::new(),
-                            None,
-                            None,
-                            0,
-                        );
-                        continue;
-                    }
+                    services.broker.issue(thread_id, &call.name, &parsed_args)
                 }
                 ToolApprovalDecision::ApproveForThread => {
                     if call.name != "computer_use"
@@ -447,6 +425,34 @@ pub(crate) async fn execute_tool_batch(
                 verdict = pre_tool_hook_verdict(storage, events_tx, ws, &call.name) => verdict,
             };
             if let Some(msg) = blocked {
+                let hook_duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
+                if let Some(ref st) = step_rec {
+                    note_write(
+                        "run_step_tool_hook_blocked",
+                        storage.complete_run_step(
+                            st.id.clone(),
+                            "failed".to_owned(),
+                            json!({ "blocked": msg }).to_string(),
+                            hook_duration_ms,
+                        ),
+                    );
+                }
+                emit(
+                    events_tx,
+                    EngineEvent::ToolExecutionUpdated {
+                        thread_id: thread_id.to_owned(),
+                        run_id: run_id.to_owned(),
+                        call_id: call.call_id.clone(),
+                        tool_name: call.name.clone(),
+                        risk_tier: risk,
+                        status: "failed".to_owned(),
+                        summary: msg.clone(),
+                        output_text: msg.clone(),
+                        diff_text: None,
+                        checkpoint_id: None,
+                        duration_ms: hook_duration_ms,
+                    },
+                );
                 parent_id = commit_tool_result_node(
                     storage,
                     events_tx,
@@ -460,7 +466,7 @@ pub(crate) async fn execute_tool_batch(
                     Vec::new(),
                     None,
                     None,
-                    0,
+                    hook_duration_ms,
                 );
                 continue;
             }

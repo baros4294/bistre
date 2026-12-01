@@ -102,7 +102,7 @@ async fn mcp_dual_negotiation_supports_2026_discover_and_2025_fallback() -> Test
         url: format!("http://{addr}/mcp"),
         enabled: true,
     };
-    let report = Some(discover_http_mcp_server(&transport, &cfg).await?);
+    let report = Some(discover_http_mcp_server_with_auth(&transport, &cfg, None).await?);
     assert!(server_task.await.is_ok());
     assert_eq!(
         report.as_ref().map(|r| r.negotiated_protocol.as_str()),
@@ -133,7 +133,7 @@ async fn private_lan_mcp_hosts_are_refused() {
         url: "http://10.0.0.5:3000/mcp".to_owned(),
         enabled: true,
     };
-    let err = call_http_mcp_tool(&transport, &cfg, "x", &json!({}))
+    let err = call_mcp_tool_rich(&transport, &cfg, None, "x", &json!({}), None)
         .await
         .err();
     assert_eq!(
@@ -141,6 +141,11 @@ async fn private_lan_mcp_hosts_are_refused() {
         Some(DiagnosticKey::NetworkDestinationBlocked)
     );
 }
+
+/// Guards tests that read or bulk-evict the process-global `HTTP_ERAS` cache so parallel cargo
+/// test threads never race with `forget_http_eras_except`.
+static HTTP_ERAS_TEST_LOCK: std::sync::LazyLock<tokio::sync::RwLock<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::RwLock::new(()));
 
 #[tokio::test]
 async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_http() -> TestResult
@@ -277,6 +282,7 @@ async fn a_failed_tool_call_is_never_resent_and_the_session_is_closed() -> TestR
 async fn a_dropped_servers_legacy_session_is_closed_with_delete() -> TestResult {
     use crate::mcp_era::{HttpEra, forget_http_eras_except, http_era_key, remember_http_era};
     use crate::test_support::{MockServer, Scripted};
+    let _exclusive = HTTP_ERAS_TEST_LOCK.write().await;
     let server = MockServer::start(vec![Scripted::json(200, &json!({}))]).await?;
     let gone = http_server("dropped-http", server.base());
     let stays = http_server("kept-http", server.base());
@@ -316,6 +322,7 @@ async fn a_dropped_servers_legacy_session_is_closed_with_delete() -> TestResult 
 #[tokio::test]
 async fn an_http_json_rpc_error_is_an_error_not_a_result() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
+    let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let server = MockServer::start(vec![
         Scripted::json(
             200,
@@ -362,6 +369,7 @@ fn http_server(id: &str, base: &str) -> McpServerConfig {
 #[tokio::test]
 async fn a_modern_http_server_is_discovered_without_initialize() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
+    let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let server = MockServer::start(vec![
         Scripted::json(
             200,
@@ -374,7 +382,7 @@ async fn a_modern_http_server_is_discovered_without_initialize() -> TestResult {
     ])
     .await?;
     let cfg = http_server("modern-http", server.base());
-    let report = discover_http_mcp_server(&McpHttpTransport::new(), &cfg).await?;
+    let report = discover_http_mcp_server_with_auth(&McpHttpTransport::new(), &cfg, None).await?;
     assert_eq!(report.negotiated_protocol, MCP_PROTOCOL_2026);
     assert_eq!(report.tools.len(), 1);
     let seen = server.finish().await;
@@ -393,6 +401,7 @@ async fn a_modern_http_server_is_discovered_without_initialize() -> TestResult {
 #[tokio::test]
 async fn http_discovery_follows_next_cursor_and_stops_on_a_repeat() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
+    let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let page = |id: u64, name: &str, next: &str| {
         Scripted::json(
             200,
@@ -410,7 +419,7 @@ async fn http_discovery_follows_next_cursor_and_stops_on_a_repeat() -> TestResul
     ])
     .await?;
     let cfg = http_server("paged-http", server.base());
-    let report = discover_http_mcp_server(&McpHttpTransport::new(), &cfg).await?;
+    let report = discover_http_mcp_server_with_auth(&McpHttpTransport::new(), &cfg, None).await?;
     let names: Vec<&str> = report.tools.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["alpha", "beta", "gamma"]);
     let seen = server.finish().await;
@@ -427,13 +436,14 @@ async fn http_discovery_follows_next_cursor_and_stops_on_a_repeat() -> TestResul
 #[tokio::test]
 async fn a_modern_protocol_error_never_falls_back_to_initialize() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
+    let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let server = MockServer::start(vec![Scripted::json(
         400,
         &json!({"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2027-01-01"]}}}),
     )])
     .await?;
     let cfg = http_server("modern-error", server.base());
-    let err = discover_http_mcp_server(&McpHttpTransport::new(), &cfg)
+    let err = discover_http_mcp_server_with_auth(&McpHttpTransport::new(), &cfg, None)
         .await
         .err()
         .and_then(|e| e.detail_code)
@@ -452,6 +462,7 @@ async fn a_modern_protocol_error_never_falls_back_to_initialize() -> TestResult 
 #[tokio::test]
 async fn a_legacy_session_is_reused_across_calls() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
+    let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let result = json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ok"}]}});
     let server = MockServer::start(vec![
         Scripted::status(404),

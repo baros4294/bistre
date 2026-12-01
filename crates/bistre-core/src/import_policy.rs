@@ -44,23 +44,18 @@ impl ImportPolicyReport {
     }
 }
 
-/// Returns `true` for Windows UNC / device network paths in either slash style.
+/// Returns `true` for Windows UNC / device network paths in either or mixed slash styles.
 pub fn is_windows_unc_path(raw: &str) -> bool {
-    let p = raw.trim();
-    let lower = p.to_ascii_lowercase();
-    if lower.starts_with(r"\\?\unc\") || lower.starts_with("//?/unc/") {
+    let normalized = raw.trim().replace('\\', "/").to_ascii_lowercase();
+    if normalized.starts_with("//?/unc/") || normalized.starts_with("//./unc/") {
         return true;
     }
-    if lower.starts_with(r"\\?\") || lower.starts_with(r"\\.\") {
+    if normalized.starts_with("//?/") || normalized.starts_with("//./") {
         // Local device namespace (`\\?\C:\…`) is not a network share.
         return false;
     }
-    let bytes = p.as_bytes();
-    bytes.len() > 2
-        && (bytes[0] == b'\\' || bytes[0] == b'/')
-        && (bytes[1] == b'\\' || bytes[1] == b'/')
-        && bytes[2] != b'\\'
-        && bytes[2] != b'/'
+    let bytes = normalized.as_bytes();
+    bytes.len() > 2 && bytes[0] == b'/' && bytes[1] == b'/' && bytes[2] != b'/'
 }
 
 /// Accepts only empty or relative `media/<name>` paths without traversal.
@@ -159,6 +154,8 @@ mod tests {
         assert!(is_windows_unc_path(r"\\attacker\share\font.ttf"));
         assert!(is_windows_unc_path("//attacker/share/font.ttf"));
         assert!(is_windows_unc_path(r"\\?\UNC\attacker\share"));
+        assert!(is_windows_unc_path(r"\\.\UNC\attacker\share"));
+        assert!(is_windows_unc_path(r"\\?\UNC/attacker/share"));
         assert!(!is_windows_unc_path(r"\\?\C:\Users\me"));
         assert!(!is_windows_unc_path(r"C:\Users\me\font.ttf"));
         assert!(!is_windows_unc_path("media/avatar.png"));

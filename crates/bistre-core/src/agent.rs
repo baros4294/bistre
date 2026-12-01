@@ -191,9 +191,15 @@ pub fn handle_power_event(
             }
             Ok(Vec::new())
         }
-        SystemPowerEvent::DidResume | SystemPowerEvent::NetworkRestored => {
+        SystemPowerEvent::DidResume => {
             crate::providers::note_app_resumed();
             reconcile_interrupted_runs(storage, settings, events_tx, spent_today)
+        }
+        SystemPowerEvent::NetworkRestored => {
+            crate::providers::note_app_resumed();
+            // Live in-process runs keep running on their own tasks; only sleep-paused or
+            // backoff-waiting runs reconcile when connectivity returns.
+            reconcile_paused_runs(storage, settings, events_tx, spent_today)
         }
         SystemPowerEvent::AppResumed => {
             crate::providers::note_app_resumed();
@@ -203,6 +209,17 @@ pub fn handle_power_event(
             Ok(Vec::new())
         }
     }
+}
+
+/// Reconciles only runs that were explicitly paused or in backoff when connectivity returns,
+/// leaving live in-process `Running` tasks untouched.
+fn reconcile_paused_runs(
+    storage: &StorageHandle,
+    settings: &AppSettings,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    spent_today: MoneyMicros,
+) -> BistreResult<Vec<RecoveryAction>> {
+    reconcile_runs_filtered(storage, settings, events_tx, spent_today, false)
 }
 
 /// Inspects unfinished SQLite WAL runs after wake/restart and computes deterministic safe recovery actions.
@@ -218,6 +235,16 @@ pub fn reconcile_interrupted_runs(
     events_tx: &broadcast::Sender<EngineEvent>,
     spent_today: MoneyMicros,
 ) -> BistreResult<Vec<RecoveryAction>> {
+    reconcile_runs_filtered(storage, settings, events_tx, spent_today, true)
+}
+
+fn reconcile_runs_filtered(
+    storage: &StorageHandle,
+    settings: &AppSettings,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    spent_today: MoneyMicros,
+    include_running: bool,
+) -> BistreResult<Vec<RecoveryAction>> {
     let active_runs = storage.list_agent_runs(None, true, 100)?;
     let now_ms = now_unix_ms();
     let wallet_blocked = settings
@@ -229,7 +256,8 @@ pub fn reconcile_interrupted_runs(
         if matches!(
             run.status,
             RunStatus::WaitingApproval | RunStatus::IndeterminateHalt
-        ) {
+        ) || (!include_running && run.status == RunStatus::Running)
+        {
             continue;
         }
 
@@ -321,21 +349,52 @@ pub fn resolve_indeterminate_run(
     run_id: String,
     confirm_completed: bool,
 ) -> BistreResult<AgentRunRecord> {
+    let run = storage
+        .get_agent_run(&run_id)?
+        .ok_or_else(|| bistre_protocol::BistreError::new(DiagnosticKey::StorageNotFound))?;
+    if run.status != RunStatus::IndeterminateHalt {
+        return Err(bistre_protocol::BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "run_not_indeterminate",
+        ));
+    }
+    let settings = storage.load_settings().map_err(|err| {
+        bistre_protocol::BistreError::with_detail(
+            DiagnosticKey::WalletCheckUnavailable,
+            err.key.as_key(),
+        )
+    })?;
+    let spent_today = storage
+        .sum_wallet_spend_since_micros(crate::turn_context::utc_day_start_unix_ms())
+        .map_err(|err| {
+            bistre_protocol::BistreError::with_detail(
+                DiagnosticKey::WalletCheckUnavailable,
+                err.key.as_key(),
+            )
+        })?;
+    if settings
+        .wallet_daily_ceiling_micros
+        .is_some_and(|cap| spent_today >= cap)
+    {
+        return Err(bistre_protocol::BistreError::new(
+            DiagnosticKey::WalletCeilingExceeded,
+        ));
+    }
+
     let steps = storage.list_run_steps(&run_id)?;
-    if let Some(step) = find_indeterminate_tier2_step(&steps) {
-        let next_step_status = if confirm_completed {
-            "confirmed_by_user"
-        } else {
-            "retry_authorized"
-        };
+    let (next_step_status, reconciled_json) = if confirm_completed {
+        (
+            "confirmed_by_user",
+            "{\"reconciled\":\"confirmed_completed\"}",
+        )
+    } else {
+        ("retry_authorized", "{\"reconciled\":\"retry_authorized\"}")
+    };
+    for step in steps.iter().filter(|s| is_indeterminate_tier2_step(s)) {
         storage.complete_run_step(
             step.id.clone(),
             next_step_status.to_owned(),
-            if confirm_completed {
-                "{\"reconciled\":\"confirmed_completed\"}".to_owned()
-            } else {
-                "{\"reconciled\":\"retry_authorized\"}".to_owned()
-            },
+            reconciled_json.to_owned(),
             0,
         )?;
     }
@@ -352,15 +411,17 @@ pub fn resolve_indeterminate_run(
     Ok(updated)
 }
 
+fn is_indeterminate_tier2_step(step: &RunStepRecord) -> bool {
+    step.kind == RunStepKind::ToolCall
+        && step.completed_at_ms.is_none()
+        && matches!(
+            step.risk_tier,
+            ToolRiskTier::Tier2ExternalSideEffect | ToolRiskTier::Tier3Blocked
+        )
+}
+
 fn find_indeterminate_tier2_step(steps: &[RunStepRecord]) -> Option<&RunStepRecord> {
-    steps.iter().rev().find(|s| {
-        s.kind == RunStepKind::ToolCall
-            && s.completed_at_ms.is_none()
-            && matches!(
-                s.risk_tier,
-                ToolRiskTier::Tier2ExternalSideEffect | ToolRiskTier::Tier3Blocked
-            )
-    })
+    steps.iter().rev().find(|s| is_indeterminate_tier2_step(s))
 }
 
 fn emit_run_event(

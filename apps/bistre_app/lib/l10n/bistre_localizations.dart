@@ -211,6 +211,9 @@ class BistreLocalizationController extends ChangeNotifier {
        _assetBundle = assetBundle,
        _activeLocale = catalogs.containsKey(initialLocale)
            ? initialLocale
+           : 'en',
+       _desiredLocale = catalogs.containsKey(initialLocale)
+           ? initialLocale
            : 'en';
 
   final Map<String, BistreLocaleCatalog> _catalogs;
@@ -218,6 +221,8 @@ class BistreLocalizationController extends ChangeNotifier {
   final AssetBundle? _assetBundle;
   final Set<String> _loadingLocales = <String>{};
   String _activeLocale;
+  String _desiredLocale;
+  bool _disposed = false;
 
   String get activeLocale => _activeLocale;
 
@@ -226,14 +231,11 @@ class BistreLocalizationController extends ChangeNotifier {
 
   TextDirection get textDirection => currentCatalog.direction;
 
-  List<String> get availableLocales {
-    final all = <String>{..._bundledLocales, ..._catalogs.keys};
-    return all.toList()..sort();
-  }
-
   /// Switches active locale instantaneously when already cached, or lazy-loads the bundled
   /// locale catalog from Flutter assets on first switch (saving ~65% startup l10n RAM/I/O).
   void setLocale(String locale) {
+    if (_disposed) return;
+    _desiredLocale = locale;
     if (_activeLocale == locale) return;
     if (_catalogs.containsKey(locale)) {
       _activeLocale = locale;
@@ -251,12 +253,23 @@ class BistreLocalizationController extends ChangeNotifier {
       final raw = await _assetBundle!.loadString(
         'assets/l10n/$locale.bistre-l10n.json',
       );
+      if (_disposed) return;
       _catalogs[locale] = BistreLocaleCatalog.fromJsonString(raw);
-      _activeLocale = locale;
-      notifyListeners();
+      if (_desiredLocale == locale && _activeLocale != locale) {
+        _activeLocale = locale;
+        notifyListeners();
+      }
+    } on Object catch (e) {
+      debugPrint('[bistre] non-fatal l10n load ($locale): $e');
     } finally {
       _loadingLocales.remove(locale);
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   /// Hot-loads a verified Track-A JSON locale pack into memory and optionally activates it.

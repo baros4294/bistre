@@ -135,10 +135,6 @@ impl ToolApprovalBroker {
     pub fn invalidate(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
     }
-
-    pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Acquire)
-    }
 }
 
 /// Monotonic active-time accumulator that skips sleep gaps.

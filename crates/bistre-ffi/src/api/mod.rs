@@ -7,7 +7,7 @@ use bistre_core::{EngineClient, InProcessEngine, VaultKey};
 use bistre_protocol::{
     AppSettings, AssistantPatch, DiagnosticKey, EngineEvent, MoneyMicros, NodeRole,
     ProviderDialect, ProviderPatch, SystemPowerEvent, ThreadMode, ThreadPatch, TrustPreset,
-    UnattendedPolicy, UpdateCheckResult,
+    UnattendedPolicy,
 };
 use flutter_rust_bridge::frb;
 
@@ -31,22 +31,27 @@ pub mod story;
 static ENGINE: LazyLock<RwLock<Option<Arc<dyn EngineClient>>>> =
     LazyLock::new(|| RwLock::new(None));
 
+/// Serializes runtime init and shutdown so concurrent hot restarts never leave two writers alive.
+static LIFECYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
+
 /// The data folder's writer lock while the engine runs in this process on desktop; dropped
 /// only after that engine has shut down.
 static WRITER_LOCK: LazyLock<std::sync::Mutex<Option<bistre_core::daemon_launch::WriterLock>>> =
     LazyLock::new(|| std::sync::Mutex::new(None));
 
-/// Shuts down the current engine, then releases its writer lock.
+/// Shuts down the current engine, then releases its writer lock even if shutdown fails.
 async fn retire_engine() -> Result<(), String> {
     let previous = ENGINE
         .write()
         .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
         .take();
-    if let Some(old) = previous {
-        old.shutdown().await.map_err(crate::dto_mapping::ffi_err)?;
-    }
+    let shutdown_res = match previous {
+        Some(old) => old.shutdown().await.map_err(crate::dto_mapping::ffi_err),
+        None => Ok(()),
+    };
     drop(bistre_protocol::lock_or_recover(&WRITER_LOCK, "writer_lock").take());
-    Ok(())
+    shutdown_res
 }
 
 pub(crate) fn current_engine() -> Result<Arc<dyn EngineClient>, String> {
@@ -111,6 +116,8 @@ pub struct FfiProviderProfile {
     pub updated_at_ms: i64,
     /// Core's parsed-host loopback decision: the model runs on this device.
     pub is_local: bool,
+    /// Whether requests to this provider require a configured API key.
+    pub requires_api_key: bool,
 }
 
 /// Thin FFI DTO mirror of `ProviderModelInfo`.
@@ -376,6 +383,7 @@ pub async fn init_runtime(
     data_dir: String,
     vault_key: Option<Vec<u8>>,
 ) -> Result<FfiHealthSnapshot, String> {
+    let _lifecycle = LIFECYCLE_LOCK.lock().await;
     // Re-initialising (hot restart, data-dir switch) must never leave two engines, and so two
     // SQLite writers, alive: shut down the previous engine before opening the next.
     retire_engine().await?;
@@ -691,20 +699,20 @@ pub async fn check_for_updates(
 
 /// Downloads, verifies SHA-256 offline, and stages an OTA payload without interrupting active runs.
 #[frb]
-pub async fn stage_update(check: FfiUpdateCheckResult) -> Result<String, String> {
+pub async fn stage_update(expected_version: String) -> Result<String, String> {
     let engine = current_engine()?;
     engine
-        .stage_update(map_ffi_update_check(check))
+        .stage_update(expected_version)
         .await
         .map_err(crate::dto_mapping::ffi_err)
 }
 
 /// Re-downloads, verifies SHA-256 offline, and stages the currently running version for reinstall.
 #[frb]
-pub async fn reinstall_update(check: FfiUpdateCheckResult) -> Result<String, String> {
+pub async fn reinstall_update(expected_version: String) -> Result<String, String> {
     let engine = current_engine()?;
     engine
-        .reinstall_update(map_ffi_update_check(check))
+        .reinstall_update(expected_version)
         .await
         .map_err(crate::dto_mapping::ffi_err)
 }
@@ -739,23 +747,6 @@ pub async fn install_staged_update() -> Result<FfiStagedInstall, String> {
         version: done.version,
         android_apk_path: done.android_apk_path,
     })
-}
-
-fn map_ffi_update_check(check: FfiUpdateCheckResult) -> UpdateCheckResult {
-    UpdateCheckResult {
-        current_version: check.current_version,
-        latest_version: check.latest_version,
-        update_available: check.update_available,
-        track: check.track,
-        ownership_mode: check.ownership_mode,
-        signature_verified: check.signature_verified,
-        active_runs_blocking: check.active_runs_blocking,
-        release_notes: check.release_notes,
-        download_url: check.download_url,
-        sha256_hex: check.sha256_hex,
-        download_size_bytes: check.download_size_bytes,
-        checked_at_ms: check.checked_at_ms,
-    }
 }
 
 /// Cancels any active streaming reply for `thread_id`.
@@ -993,5 +984,6 @@ pub async fn refresh_prices() -> Result<(), String> {
 /// it, so it keeps live work running and exits on its own once idle).
 #[frb]
 pub async fn shutdown_runtime() -> Result<(), String> {
+    let _lifecycle = LIFECYCLE_LOCK.lock().await;
     retire_engine().await
 }

@@ -309,12 +309,6 @@ pub const TOOL_CALL_DID_NOT_RUN: &str = "This tool call did not run (the reply w
 /// existing results, so the next request is valid and the model knows the call did not run.
 #[must_use]
 pub fn answer_dangling_tool_calls(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
-    let answered: std::collections::HashSet<String> = history
-        .iter()
-        .filter(|n| n.role == NodeRole::Tool)
-        .filter_map(|n| parse_turn_wire_meta(n.provider_meta_json.as_deref()).tool_result)
-        .map(|r| r.call_id)
-        .collect();
     let mut out = Vec::with_capacity(history.len());
     let mut pending: Vec<(NodeRecord, StoredToolCall)> = Vec::new();
     let flush = |out: &mut Vec<NodeRecord>, pending: &mut Vec<(NodeRecord, StoredToolCall)>| {
@@ -337,12 +331,18 @@ pub fn answer_dangling_tool_calls(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
         }
     };
     for node in history {
-        if node.role != NodeRole::Tool {
-            flush(&mut out, &mut pending);
+        if node.role == NodeRole::Tool {
+            if let Some(res) = parse_turn_wire_meta(node.provider_meta_json.as_deref()).tool_result
+            {
+                pending.retain(|(_, call)| call.call_id != res.call_id);
+            }
+            out.push(node);
+            continue;
         }
+        flush(&mut out, &mut pending);
         if node.role == NodeRole::Assistant {
             for call in parse_turn_wire_meta(node.provider_meta_json.as_deref()).tool_calls {
-                if !call.call_id.is_empty() && !answered.contains(&call.call_id) {
+                if !call.call_id.is_empty() {
                     pending.push((node.clone(), call));
                 }
             }

@@ -57,9 +57,10 @@ pub(crate) fn with_app_skills(storage: &StorageHandle, mut roots: Vec<PathBuf>) 
 pub(crate) fn has_app_skills(storage: &StorageHandle) -> bool {
     app_skills_dir(storage).is_some_and(|dir| {
         std::fs::read_dir(dir).is_ok_and(|entries| {
-            entries
-                .flatten()
-                .any(|e| e.path().join(SKILL_FILE).is_file())
+            entries.flatten().any(|e| {
+                !e.file_name().to_string_lossy().starts_with('.')
+                    && e.path().join(SKILL_FILE).is_file()
+            })
         })
     })
 }
@@ -183,12 +184,18 @@ fn write_skill(
     let dest = root.join(&folder);
     let old = root.join(format!(".old-{}", Uuid::now_v7()));
     let had_old = dest.exists();
-    if had_old {
-        std::fs::rename(&dest, &old).map_err(io_err("skill_swap"))?;
+    if had_old && let Err(err) = std::fs::rename(&dest, &old) {
+        if let Err(clean) = std::fs::remove_dir_all(&staging) {
+            tracing::warn!(error = %clean, "staged skill not removed");
+        }
+        return Err(io_err("skill_swap")(err));
     }
     if let Err(err) = std::fs::rename(&staging, &dest) {
         if had_old && let Err(back) = std::fs::rename(&old, &dest) {
             tracing::warn!(error = %back, "old skill not restored");
+        }
+        if let Err(clean) = std::fs::remove_dir_all(&staging) {
+            tracing::warn!(error = %clean, "staged skill not removed");
         }
         return Err(io_err("skill_swap")(err));
     }
