@@ -33,39 +33,12 @@ std::vector<std::string> GetCommandLineArguments() {
 
   // Skip the first argument as it's the binary name.
   for (int i = 1; i < argc; i++) {
-    command_line_arguments.push_back(Utf8FromUtf16(argv[i]));
+    command_line_arguments.push_back(WideToUtf8(argv[i]));
   }
 
   ::LocalFree(argv);
 
   return command_line_arguments;
-}
-
-std::string Utf8FromUtf16(const wchar_t* utf16_string) {
-  if (utf16_string == nullptr) {
-    return std::string();
-  }
-  // First, find the length of the string with a safe upper bound (CWE-126).
-  // UNICODE_STRING_MAX_CHARS (32767) is the maximum length of a UNICODE_STRING.
-  int input_length = static_cast<int>(wcsnlen(utf16_string, UNICODE_STRING_MAX_CHARS));
-  // Now use that bounded length to determine the required buffer size.
-  // When an explicit length is passed, WideCharToMultiByte does not include
-  // the null terminator in its returned size.
-  int target_length = ::WideCharToMultiByte(
-      CP_UTF8, WC_ERR_INVALID_CHARS, utf16_string,
-      input_length, nullptr, 0, nullptr, nullptr);
-  std::string utf8_string;
-  if (target_length == 0 || static_cast<size_t>(target_length) > utf8_string.max_size()) {
-    return utf8_string;
-  }
-  utf8_string.resize(target_length);
-  int converted_length = ::WideCharToMultiByte(
-      CP_UTF8, WC_ERR_INVALID_CHARS, utf16_string,
-      input_length, utf8_string.data(), target_length, nullptr, nullptr);
-  if (converted_length == 0) {
-    return std::string();
-  }
-  return utf8_string;
 }
 
 std::wstring Utf8ToWide(const std::string& utf8) {
@@ -115,4 +88,64 @@ std::string Base64EncodeBytes(const uint8_t* data, size_t len) {
     out.push_back((i + 2 < len) ? kTable[triple & 0x3F] : '=');
   }
   return out;
+}
+
+bool IsBlockedOpenExtension(const std::wstring& path) {
+  size_t end = path.size();
+  while (end > 0 && (path[end - 1] == L'.' || path[end - 1] == L' ' ||
+                     path[end - 1] == L'\t')) {
+    --end;
+  }
+  const size_t sep = path.find_last_of(L"\\/", end == 0 ? 0 : end - 1);
+  const size_t name_start = (sep == std::wstring::npos) ? 0 : sep + 1;
+  if (end <= name_start) return true;
+  const size_t dot = path.rfind(L'.', end - 1);
+  if (dot == std::wstring::npos || dot < name_start) return false;
+  std::wstring ext;
+  ext.reserve(end - dot);
+  for (size_t i = dot; i < end; ++i) {
+    wchar_t c = path[i];
+    if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+    ext.push_back(c);
+  }
+  static constexpr const wchar_t* kBlocked[] = {
+      L".exe", L".bat", L".cmd", L".com", L".msi", L".msp", L".ps1",
+      L".psm1", L".vbs", L".vbe", L".js", L".jse", L".wsf", L".wsh",
+      L".scr", L".pif", L".lnk", L".url", L".reg", L".hta", L".cpl",
+      L".msc", L".jar", L".dll", L".sys", L".drv", L".inf", L".sh",
+      L".appimage", L".desktop", L".command", L".pkg", L".dmg", L".apk",
+  };
+  for (const wchar_t* blocked : kBlocked) {
+    if (ext == blocked) return true;
+  }
+  return false;
+}
+
+bool SetWindowsAutoStart(bool enable) {
+  constexpr const wchar_t kAutoStartRegKey[] =
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+  constexpr const wchar_t kAutoStartValueName[] = L"Bistre";
+  HKEY hkey = nullptr;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kAutoStartRegKey, 0, KEY_SET_VALUE,
+                    &hkey) != ERROR_SUCCESS) {
+    return false;
+  }
+  bool ok = false;
+  if (enable) {
+    wchar_t exe_path[MAX_PATH] = {};
+    DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+      std::wstring quoted = std::wstring(L"\"") + exe_path + L"\"";
+      ok = RegSetValueExW(
+               hkey, kAutoStartValueName, 0, REG_SZ,
+               reinterpret_cast<const BYTE*>(quoted.c_str()),
+               static_cast<DWORD>((quoted.size() + 1) * sizeof(wchar_t))) ==
+           ERROR_SUCCESS;
+    }
+  } else {
+    LSTATUS st = RegDeleteValueW(hkey, kAutoStartValueName);
+    ok = (st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND);
+  }
+  RegCloseKey(hkey);
+  return ok;
 }

@@ -1,7 +1,10 @@
 #include "flutter_window.h"
 
+#include <commctrl.h>
 #include <shellapi.h>
 #include <windows.h>
+
+#pragma comment(lib, "comctl32.lib")
 
 #include <algorithm>
 #include <cstring>
@@ -30,37 +33,8 @@ constexpr UINT kTrayMenuOpen = 1;
 constexpr UINT kTrayMenuQuit = 2;
 
 constexpr UINT kTrayIconId = 1001;
+constexpr UINT_PTR kChildPasteSubclassId = 4201;
 constexpr size_t kMicChunkBytes = 3200;  // 100 ms @ 16 kHz, 16-bit mono PCM
-
-constexpr const wchar_t kAutoStartRegKey[] =
-    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr const wchar_t kAutoStartValueName[] = L"Bistre";
-
-bool SetWindowsAutoStart(bool enable) {
-  HKEY hkey = nullptr;
-  if (RegOpenKeyExW(HKEY_CURRENT_USER, kAutoStartRegKey, 0, KEY_SET_VALUE,
-                    &hkey) != ERROR_SUCCESS) {
-    return false;
-  }
-  bool ok = false;
-  if (enable) {
-    wchar_t exe_path[MAX_PATH] = {};
-    DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
-    if (len > 0 && len < MAX_PATH) {
-      std::wstring quoted = std::wstring(L"\"") + exe_path + L"\"";
-      ok = RegSetValueExW(
-               hkey, kAutoStartValueName, 0, REG_SZ,
-               reinterpret_cast<const BYTE*>(quoted.c_str()),
-               static_cast<DWORD>((quoted.size() + 1) * sizeof(wchar_t))) ==
-           ERROR_SUCCESS;
-    }
-  } else {
-    LSTATUS st = RegDeleteValueW(hkey, kAutoStartValueName);
-    ok = (st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND);
-  }
-  RegCloseKey(hkey);
-  return ok;
-}
 
 COLORREF RgbIntToColorRef(int64_t rgb) {
   BYTE r = static_cast<BYTE>((rgb >> 16) & 0xFF);
@@ -115,6 +89,35 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project)
 
 FlutterWindow::~FlutterWindow() {}
 
+LRESULT CALLBACK FlutterWindow::ChildPasteSubclassProc(HWND hwnd,
+                                                       UINT message,
+                                                       WPARAM wparam,
+                                                       LPARAM lparam,
+                                                       UINT_PTR /*subclass_id*/,
+                                                       DWORD_PTR ref_data) noexcept {
+  auto* self = reinterpret_cast<FlutterWindow*>(ref_data);
+  if (self != nullptr && self->host_channel_) {
+    if (message == WM_PASTE) {
+      self->host_channel_->InvokeMethod("onHostPaste", nullptr);
+      return 0;
+    }
+    const UINT scan_code = static_cast<UINT>((lparam >> 16) & 0xFF);
+    if (message == WM_KEYDOWN && wparam == 'V' && scan_code == 0 &&
+        (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
+        (GetKeyState(VK_MENU) & 0x8000) == 0) {
+      self->swallow_synth_v_keyup_ = true;
+      self->host_channel_->InvokeMethod("onHostPaste", nullptr);
+      return 0;
+    }
+    if (message == WM_KEYUP && wparam == 'V' && scan_code == 0 &&
+        self->swallow_synth_v_keyup_) {
+      self->swallow_synth_v_keyup_ = false;
+      return 0;
+    }
+  }
+  return DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
@@ -135,6 +138,10 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   // Files dragged onto the window reach the composer as attachments.
   const HWND view = flutter_controller_->view()->GetNativeWindow();
+  if (SetWindowSubclass(view, ChildPasteSubclassProc, kChildPasteSubclassId,
+                        reinterpret_cast<DWORD_PTR>(this))) {
+    paste_subclass_hwnd_ = view;
+  }
   if (RegisterFileDrop(view, [this](std::vector<std::string> paths) {
         if (!host_channel_) return;
         flutter::EncodableList list;
@@ -174,9 +181,17 @@ void FlutterWindow::OnDestroy() {
     CloseHandle(dictation_cancel_);
     dictation_cancel_ = nullptr;
   }
+  if (pending_dictation_) {
+    pending_dictation_->Success();
+    pending_dictation_.reset();
+  }
   media_.reset();
   SetQuickEntryHotkey(GetHandle(), "");
   EnsureTrayIcon(false);
+  if (paste_subclass_hwnd_ != nullptr) {
+    RemoveWindowSubclass(paste_subclass_hwnd_, ChildPasteSubclassProc, kChildPasteSubclassId);
+    paste_subclass_hwnd_ = nullptr;
+  }
   if (file_drop_hwnd_ != nullptr) {
     RevokeFileDrop(file_drop_hwnd_);
     file_drop_hwnd_ = nullptr;
@@ -393,6 +408,10 @@ void FlutterWindow::StartDictation(
   if (dictation_thread_.joinable()) {
     dictation_thread_.join();
   }
+  if (pending_dictation_) {
+    pending_dictation_->Success();
+    pending_dictation_.reset();
+  }
   if (dictation_cancel_ == nullptr) {
     dictation_cancel_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   }
@@ -401,13 +420,15 @@ void FlutterWindow::StartDictation(
     return;
   }
   ResetEvent(dictation_cancel_);
+  const uint64_t gen = ++dictation_generation_;
   pending_dictation_ = std::move(result);
   HWND hwnd = GetHandle();
   HANDLE cancel = dictation_cancel_;
-  dictation_thread_ = std::thread([hwnd, cancel]() {
+  dictation_thread_ = std::thread([hwnd, cancel, gen]() {
     auto* heard = new std::wstring(DictateOnce(cancel));
     // The window owns the text once posted; a closed window frees it here.
-    if (!PostMessageW(hwnd, kDictationDoneMsg, 0, reinterpret_cast<LPARAM>(heard))) {
+    if (!PostMessageW(hwnd, kDictationDoneMsg, static_cast<WPARAM>(gen),
+                      reinterpret_cast<LPARAM>(heard))) {
       delete heard;
     }
   });
@@ -419,9 +440,9 @@ void FlutterWindow::StopDictation() {
   }
 }
 
-void FlutterWindow::FinishDictation(std::wstring* text) {
+void FlutterWindow::FinishDictation(WPARAM generation, std::wstring* text) {
   std::unique_ptr<std::wstring> heard(text);
-  if (!pending_dictation_) {
+  if (static_cast<uint64_t>(generation) != dictation_generation_ || !pending_dictation_) {
     return;
   }
   if (heard && !heard->empty()) {
@@ -548,12 +569,12 @@ void FlutterWindow::HandleDesktopHostCall(
 
   if (method == "openFile" && args != nullptr) {
     std::wstring path = Utf8ToWide(GetStringArg(*args, "path"));
-    // An existing local file only, never a folder or a UNC network share; Dart refuses
-    // executables, scripts, and shortcuts before asking (`blockedOpenExtensions`).
+    // An existing local file only, never a folder, UNC network share, or executable/script/shortcut.
     const bool is_unc = path.size() > 1 && (path[0] == L'\\' || path[0] == L'/') &&
                         (path[1] == L'\\' || path[1] == L'/');
+    const bool blocked = is_unc || IsBlockedOpenExtension(path);
     const DWORD attrs =
-        is_unc ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(path.c_str());
+        blocked ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(path.c_str());
     const bool opened =
         !path.empty() && attrs != INVALID_FILE_ATTRIBUTES &&
         (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0 &&
@@ -914,7 +935,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       DrainMicChunks();
       return 0;
     case kDictationDoneMsg:
-      FinishDictation(reinterpret_cast<std::wstring*>(lparam));
+      FinishDictation(wparam, reinterpret_cast<std::wstring*>(lparam));
       return 0;
     case kSpeechEventMsg:
       if (voice_ != nullptr) {

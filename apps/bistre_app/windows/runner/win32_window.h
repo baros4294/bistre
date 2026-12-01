@@ -122,6 +122,7 @@ class Win32Window {
   // Once the window is shown and Flutter owns child_content_, skip GDI background erases
   // so Win32 never overpaints ANGLE's D3D11/OpenGL swapchain.
   bool window_visible_ = false;
+  bool on_destroy_called_ = false;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

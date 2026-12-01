@@ -58,7 +58,13 @@ class FlutterWindow : public Win32Window {
   void StartDictation(
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   void StopDictation();
-  void FinishDictation(std::wstring* text);
+  void FinishDictation(WPARAM generation, std::wstring* text);
+  static LRESULT CALLBACK ChildPasteSubclassProc(HWND hwnd,
+                                                 UINT message,
+                                                 WPARAM wparam,
+                                                 LPARAM lparam,
+                                                 UINT_PTR subclass_id,
+                                                 DWORD_PTR ref_data) noexcept;
 
   flutter::DartProject project_;
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
@@ -70,6 +76,8 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter view accepts dropped files while this is set (`RegisterFileDrop`).
   HWND file_drop_hwnd_ = nullptr;
+  HWND paste_subclass_hwnd_ = nullptr;
+  bool swallow_synth_v_keyup_ = false;
   bool tray_icon_added_ = false;
   // The icon was added only to show a notification; it goes when the balloon closes.
   bool tray_for_balloon_only_ = false;
@@ -88,6 +96,7 @@ class FlutterWindow : public Win32Window {
   ISpVoice* voice_ = nullptr;  // Released in OnDestroy.
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_speech_;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_dictation_;
+  uint64_t dictation_generation_ = 0;
   std::thread dictation_thread_;
   HANDLE dictation_cancel_ = nullptr;
   HWAVEIN wave_in_ = nullptr;

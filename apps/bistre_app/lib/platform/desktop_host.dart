@@ -6,58 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/api/media.dart' as core;
+import 'desktop_window_bounds.dart';
 
-/// Persisted normal/maximized desktop window bounds.
-class DesktopWindowBounds {
-  const DesktopWindowBounds({
-    required this.x,
-    required this.y,
-    required this.width,
-    required this.height,
-    required this.maximized,
-  });
-
-  final int x;
-  final int y;
-  final int width;
-  final int height;
-  final bool maximized;
-
-  String toJsonString() => jsonEncode(<String, Object?>{
-    'x': x,
-    'y': y,
-    'width': width,
-    'height': height,
-    'maximized': maximized,
-  });
-
-  static DesktopWindowBounds? tryParseJson(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return null;
-    try {
-      final decoded = jsonDecode(trimmed);
-      if (decoded is! Map<String, Object?>) return null;
-      final x = (decoded['x'] as num?)?.toInt();
-      final y = (decoded['y'] as num?)?.toInt();
-      final width = (decoded['width'] as num?)?.toInt();
-      final height = (decoded['height'] as num?)?.toInt();
-      final maximized = decoded['maximized'] as bool? ?? false;
-      if (x == null || y == null || width == null || height == null) {
-        return null;
-      }
-      if (width < 720 || height < 520) return null;
-      return DesktopWindowBounds(
-        x: x,
-        y: y,
-        width: width,
-        height: height,
-        maximized: maximized,
-      );
-    } on FormatException {
-      return null;
-    }
-  }
-}
+export 'desktop_window_bounds.dart';
 
 /// Thin native desktop host bridge (`bistre/desktop_host`).
 ///
@@ -89,6 +40,7 @@ class BistreDesktopHost {
   static void Function(List<String> paths)? _onFilesDropped;
   static VoidCallback? _onQuickEntry;
   static VoidCallback? _onMediaPlaybackFailed;
+  static VoidCallback? _onHostPaste;
   static bool _channelHandlerAttached = false;
 
   /// True while the saved quick entry shortcut is on but Windows refused it (another app
@@ -98,7 +50,7 @@ class BistreDesktopHost {
   );
 
   static void _ensureChannelHandler() {
-    // Windows sends theme, bounds, mic, and drops; Android and Linux send drops.
+    // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
     if (_channelHandlerAttached ||
         !(Platform.isWindows || Platform.isAndroid || Platform.isLinux)) {
       return;
@@ -107,6 +59,8 @@ class BistreDesktopHost {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onSystemThemeChanged') {
         _onSystemThemeChanged?.call();
+      } else if (call.method == 'onHostPaste') {
+        _onHostPaste?.call();
       } else if (call.method == 'onMediaPlaybackFailed') {
         _onMediaPlaybackFailed?.call();
       } else if (call.method == 'onQuickEntry') {
@@ -162,6 +116,17 @@ class BistreDesktopHost {
   /// Removes [callback] if it is the registered playback-failure listener.
   static void detachMediaPlaybackFailedListener(VoidCallback callback) {
     if (_onMediaPlaybackFailed == callback) _onMediaPlaybackFailed = null;
+  }
+
+  /// Synthetic host paste (such as Windows Win+V Clipboard History click-to-paste).
+  static void attachHostPasteListener(VoidCallback callback) {
+    _onHostPaste = callback;
+    _ensureChannelHandler();
+  }
+
+  /// Removes [callback] if it is the registered host-paste listener.
+  static void detachHostPasteListener(VoidCallback callback) {
+    if (_onHostPaste == callback) _onHostPaste = null;
   }
 
   /// Plays a local sound or video file in Bistre's player: Media Foundation on Windows,
@@ -557,36 +522,58 @@ class BistreDesktopHost {
   }
 
   /// Extensions never handed to the OS "open" verb (mirrors Rust
-  /// `process_util::BLOCKED_OPEN_EXTENSIONS`).
+  /// `process_util::BLOCKED_OPEN_EXTENSIONS` and Windows runner `IsBlockedOpenExtension`).
   static const Set<String> blockedOpenExtensions = <String>{
     'exe', 'com', 'bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', //
     'wsf', 'wsh', 'msi', 'msp', 'scr', 'pif', 'cpl', 'hta', 'jar', 'lnk',
-    'reg', 'inf', 'sh', 'appimage', 'desktop',
+    'url', 'reg', 'inf', 'dll', 'sys', 'drv', 'sh', 'appimage', 'desktop',
+    'command', 'pkg', 'dmg', 'apk',
   };
 
-  /// `true` only for an existing local directory that is neither a Windows UNC network path
-  /// (probing one sends SMB credentials) nor named like an executable or shortcut.
-  static bool isSafeLocalFolder(String rawPath) {
-    final path = rawPath.trim();
-    if (path.isEmpty) return false;
+  static bool _isUncOrBlocked(String path) {
     final unix = path.replaceAll(r'\', '/');
-    if (unix.startsWith('//')) return false;
-    final name = unix.split('/').where((p) => p.isNotEmpty).lastOrNull ?? '';
+    if (unix.startsWith('//')) return true;
+    final stripped = unix.replaceFirst(RegExp(r'[\.\s]+$'), '');
+    final name =
+        stripped.split('/').where((p) => p.isNotEmpty).lastOrNull ?? '';
+    if (name.isEmpty) return true;
     final dot = name.lastIndexOf('.');
     if (dot > 0 &&
         blockedOpenExtensions.contains(name.substring(dot + 1).toLowerCase())) {
-      return false;
+      return true;
     }
-    return FileSystemEntity.isDirectorySync(path);
+    return false;
   }
+
+  static String? _resolveSafeLocalFolder(String rawPath) {
+    final path = rawPath.trim();
+    if (path.isEmpty || _isUncOrBlocked(path)) return null;
+    if (!FileSystemEntity.isDirectorySync(path)) return null;
+    try {
+      final resolved = Directory(path).resolveSymbolicLinksSync();
+      if (_isUncOrBlocked(resolved) ||
+          !FileSystemEntity.isDirectorySync(resolved)) {
+        return null;
+      }
+      return resolved;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// `true` only for an existing local directory that is neither a Windows UNC network path
+  /// (probing one sends SMB credentials) nor named like an executable or shortcut.
+  static bool isSafeLocalFolder(String rawPath) =>
+      _resolveSafeLocalFolder(rawPath) != null;
 
   /// Opens `dirPath` in the native OS file explorer (safe local folders only).
   static Future<void> openFolder(String dirPath) async {
-    if (!isSafeLocalFolder(dirPath)) return;
+    final safePath = _resolveSafeLocalFolder(dirPath);
+    if (safePath == null) return;
     if (Platform.isWindows) {
       try {
         await _channel.invokeMethod<bool>('openFolder', <String, Object?>{
-          'path': dirPath,
+          'path': safePath,
         });
         return;
       } on PlatformException {
@@ -597,27 +584,33 @@ class BistreDesktopHost {
     }
     if (Platform.isLinux) {
       try {
-        await core.linuxOpenFolder(path: dirPath);
+        await core.linuxOpenFolder(path: safePath);
       } on Object catch (e) {
         debugPrint('[bistre] non-fatal linux_open_folder: $e');
       }
     }
   }
 
-  /// `true` for an existing local file that is neither a Windows UNC network path nor named
-  /// like an executable, script, or shortcut.
-  static bool isSafeLocalFile(String rawPath) {
+  static String? _resolveSafeLocalFile(String rawPath) {
     final path = rawPath.trim();
-    if (path.isEmpty || path.replaceAll(r'\', '/').startsWith('//')) {
-      return false;
+    if (path.isEmpty || _isUncOrBlocked(path)) return null;
+    if (!FileSystemEntity.isFileSync(path)) return null;
+    try {
+      final resolved = File(path).resolveSymbolicLinksSync();
+      if (_isUncOrBlocked(resolved) || !FileSystemEntity.isFileSync(resolved)) {
+        return null;
+      }
+      return resolved;
+    } on FileSystemException {
+      return null;
     }
-    final dot = path.lastIndexOf('.');
-    if (dot > 0 &&
-        blockedOpenExtensions.contains(path.substring(dot + 1).toLowerCase())) {
-      return false;
-    }
-    return FileSystemEntity.isFileSync(path);
   }
+
+  /// `true` for an existing local file that is neither a Windows UNC network path nor named
+  /// like an executable, script, or shortcut (after stripping trailing dots/spaces and
+  /// resolving symlinks).
+  static bool isSafeLocalFile(String rawPath) =>
+      _resolveSafeLocalFile(rawPath) != null;
 
   /// Whether this platform can hand a file to its default app (on Android, the app the
   /// user picks).
@@ -684,16 +677,17 @@ class BistreDesktopHost {
   /// Opens `filePath` in its default app (safe local files only); `false` when it was not
   /// opened.
   static Future<bool> openFile(String filePath) async {
-    if (!isSafeLocalFile(filePath)) return false;
+    final safePath = _resolveSafeLocalFile(filePath);
+    if (safePath == null) return false;
     try {
       if (Platform.isWindows || Platform.isAndroid) {
         return await _channel.invokeMethod<bool>('openFile', <String, Object?>{
-              'path': filePath,
+              'path': safePath,
             }) ??
             false;
       }
       if (Platform.isLinux) {
-        await core.linuxOpenFile(path: filePath);
+        await core.linuxOpenFile(path: safePath);
         return true;
       }
     } on PlatformException catch (e) {

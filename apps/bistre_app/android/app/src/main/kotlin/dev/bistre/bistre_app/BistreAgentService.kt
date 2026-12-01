@@ -12,7 +12,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.work.ExistingWorkPolicy
@@ -36,6 +38,15 @@ class BistreAgentService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastActiveCount = 0
+    private val renewalHandler = Handler(Looper.getMainLooper())
+    private val wakeLockRenewal = object : Runnable {
+        override fun run() {
+            val wl = wakeLock
+            if (!isRunning || wl == null) return
+            runCatching { wl.acquire(WAKE_LOCK_LEASE_MS) }
+            renewalHandler.postDelayed(this, WAKE_LOCK_RENEW_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -111,9 +122,13 @@ class BistreAgentService : Service() {
                 "Bistre::ActiveAgentRunWakeLock",
             )?.apply {
                 setReferenceCounted(false)
-                // Bounded 30-minute lease renewed on heartbeat/update so crashes never leak wake locks.
-                acquire(30L * 60L * 1000L)
+                // Bounded 30-minute lease renewed every 25 minutes while active so crashes never leak wake locks.
+                acquire(WAKE_LOCK_LEASE_MS)
             }
+        }
+        renewalHandler.removeCallbacks(wakeLockRenewal)
+        if (wakeLock != null) {
+            renewalHandler.postDelayed(wakeLockRenewal, WAKE_LOCK_RENEW_MS)
         }
         if (wifiLock?.isHeld != true) {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -131,6 +146,7 @@ class BistreAgentService : Service() {
     }
 
     private fun releaseLocks() {
+        renewalHandler.removeCallbacks(wakeLockRenewal)
         runCatching {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         }
@@ -214,6 +230,8 @@ class BistreAgentService : Service() {
         const val EXTRA_ACTIVE_COUNT = "active_count"
         const val EXTRA_SUMMARY = "summary"
         const val EXTRA_HOLD_LOCKS = "hold_locks"
+        private const val WAKE_LOCK_LEASE_MS = 30L * 60L * 1000L
+        private const val WAKE_LOCK_RENEW_MS = 25L * 60L * 1000L
 
         @Volatile
         var isRunning: Boolean = false
@@ -234,10 +252,9 @@ class BistreAgentService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, BistreAgentService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
+            // stopService works safely on Android 12+ even when the app is backgrounded.
+            isRunning = false
+            context.stopService(Intent(context, BistreAgentService::class.java))
         }
 
         fun scheduleRecoveryWorker(context: Context) {
