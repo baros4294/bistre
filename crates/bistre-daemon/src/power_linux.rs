@@ -60,6 +60,10 @@ impl PowerGuardBackend for LinuxPowerGuard {
             .stderr(Stdio::null());
         // A crashed daemon must not leave the inhibitor holding sleep (`PR_SET_PDEATHSIG`).
         bistre_core::process_util::contain_with_parent(&mut cmd);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Audited Linux-only systemd-inhibit holder (guard allowlist: power_linux.rs)."
+        )]
         let child = cmd
             .spawn()
             .map_err(|_| BistreError::new(DiagnosticKey::PowerGuardDegraded))?;
