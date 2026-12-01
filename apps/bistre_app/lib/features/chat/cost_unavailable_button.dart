@@ -4,6 +4,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/popover_placement.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 
@@ -22,6 +23,7 @@ class CostUnavailableButton extends StatefulWidget {
 class _CostUnavailableButtonState extends State<CostUnavailableButton> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
+  final GlobalKey _anchorKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +33,7 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
       controller: _popover,
       overlayBuilder: (ctx) => _buildPopover(ctx, theme, l10n),
       child: CompositedTransformTarget(
+        key: _anchorKey,
         link: _link,
         child: BistreIconButton(
           icon: BistreUiIcon.info,
@@ -51,6 +54,14 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
   ) {
     final dir = Directionality.of(context);
     final usage = widget.usage;
+    final popWidth = PopoverPlacement.popoverWidthFor(context, 280);
+    final shift = _anchorKey.currentContext == null
+        ? 0.0
+        : PopoverPlacement.popoverShiftFor(
+            _anchorKey.currentContext!,
+            width: popWidth,
+            alignStart: false,
+          );
     return Stack(
       children: [
         Positioned.fill(
@@ -63,11 +74,11 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
         CompositedTransformFollower(
           link: _link,
           showWhenUnlinked: false,
-          targetAnchor: AlignmentDirectional.topStart.resolve(dir),
-          followerAnchor: AlignmentDirectional.bottomStart.resolve(dir),
-          offset: const Offset(0, -6),
+          targetAnchor: AlignmentDirectional.topEnd.resolve(dir),
+          followerAnchor: AlignmentDirectional.bottomEnd.resolve(dir),
+          offset: Offset(shift, -6),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 280),
+            constraints: BoxConstraints(maxWidth: popWidth),
             child: FolioSurface(
               tone: FolioTone.elevated,
               borderRadius: 10,

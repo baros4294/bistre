@@ -106,7 +106,32 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
   String _syncedThreadId = '';
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _syncThreadFields(widget.controller);
+  }
+
+  @override
+  void didUpdateWidget(covariant StoryBiblePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    _syncThreadFields(widget.controller);
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (_syncThreadFields(widget.controller)) {
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _charNameCtrl.dispose();
     _charNameFocus.dispose();
     _charDescCtrl.dispose();
@@ -140,9 +165,15 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
     super.dispose();
   }
 
-  void _syncThreadFields(FolioController ctrl) {
+  bool _syncThreadFields(FolioController ctrl) {
     final tid = ctrl.activeThread?.id ?? '';
-    if (tid == _syncedThreadId) return;
+    if (tid == _syncedThreadId) return false;
+    if (_storyMemoryCtrl.value.composing.isValid ||
+        _authorNoteCtrl.value.composing.isValid ||
+        _personaNameCtrl.value.composing.isValid ||
+        _personaDescCtrl.value.composing.isValid) {
+      return false;
+    }
     _syncedThreadId = tid;
     _storyMemoryCtrl.text = ctrl.storyState.storyMemory;
     _authorNoteCtrl.text = ctrl.storyState.authorNote;
@@ -153,6 +184,7 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
       _personaNameCtrl.text = activePersona.name;
       _personaDescCtrl.text = activePersona.description;
     }
+    return true;
   }
 
   @override
@@ -160,7 +192,6 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    _syncThreadFields(ctrl);
 
     final state = ctrl.storyState;
     final activePersona = ctrl.userPersonas

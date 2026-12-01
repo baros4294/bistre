@@ -122,6 +122,7 @@ extension FolioRunState on FolioController {
 
   void _onRunStarted(String threadId, String nodeId) {
     final isNewRun = !_liveRuns.containsKey(threadId);
+    _startingRuns.remove(threadId);
     _liveRuns[threadId] = nodeId;
     _unreadDone.remove(threadId);
     if (isNewRun) {
@@ -232,6 +233,7 @@ extension FolioRunState on FolioController {
   }
 
   void _endLiveRun(String threadId) {
+    _startingRuns.remove(threadId);
     _liveRuns.remove(threadId);
     _backgroundTurns.remove(threadId);
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
@@ -277,6 +279,7 @@ extension FolioRunState on FolioController {
 
   /// The app came back to the foreground.
   Future<void> onAppResumed() async {
+    if (_bootState != BootState.ready) return;
     try {
       await _gateway.notifyPowerEvent('app_resumed');
     } catch (e) {
@@ -289,6 +292,7 @@ extension FolioRunState on FolioController {
   /// Moves the live text between the leaf notifier and the background buffers when the open
   /// chat changes, so a chat opened mid-reply shows its text so far.
   void _swapLiveTurnFor(String? previousThreadId, String nextThreadId) {
+    liveTurn.flush();
     final current = liveTurn.value;
     if (previousThreadId != null &&
         current != null &&
@@ -344,21 +348,8 @@ extension FolioRunState on FolioController {
     if (_activeThread?.id != threadId) return;
     await _loadEarlierUntil(() => _nodes.any((n) => n.id == nodeId));
     if (_activeThread?.id != threadId) return;
-    final byId = <String, EngineNode>{for (final n in _nodes) n.id: n};
-    final grouped = _childrenByParent;
-    final seen = <String>{};
-    var current = byId[nodeId];
-    if (current == null) return;
-    while (current != null && seen.add(current.id)) {
-      final key = _parentKeyOf(current);
-      final idx = (grouped[key] ?? const <EngineNode>[]).indexWhere(
-        (n) => n.id == current!.id,
-      );
-      if (idx >= 0) _selectedChildIndex[key] = idx;
-      final parentId = current.parentId;
-      current = parentId == null ? null : byId[parentId];
-    }
-    _notify();
+    if (!_nodes.any((n) => n.id == nodeId)) return;
+    focusBranchNode(nodeId);
     revealRequest
       ..value = null
       ..value = nodeId;

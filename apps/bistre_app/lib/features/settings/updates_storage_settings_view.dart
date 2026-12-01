@@ -41,14 +41,34 @@ class _UpdatesStorageSettingsViewState
   @override
   void initState() {
     super.initState();
-    _feedUrlCtrl.text = widget.controller.settings.otaFeedUrl.isEmpty
-        ? _kDefaultRepoSlug
-        : widget.controller.settings.otaFeedUrl;
+    widget.controller.addListener(_syncFeedUrl);
+    _syncFeedUrl();
     unawaited(widget.controller.refreshStorageFiles());
   }
 
   @override
+  void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_syncFeedUrl);
+      widget.controller.addListener(_syncFeedUrl);
+    }
+    _syncFeedUrl();
+  }
+
+  void _syncFeedUrl() {
+    if (_feedUrlFocus.hasFocus || _feedUrlCtrl.value.composing.isValid) return;
+    final desired = widget.controller.settings.otaFeedUrl.isEmpty
+        ? _kDefaultRepoSlug
+        : widget.controller.settings.otaFeedUrl;
+    if (_feedUrlCtrl.text != desired) {
+      _feedUrlCtrl.text = desired;
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_syncFeedUrl);
     _feedUrlCtrl.dispose();
     _feedUrlFocus.dispose();
     super.dispose();
@@ -170,8 +190,10 @@ class _UpdatesStorageSettingsViewState
                   description: installedVersion == null
                       ? null
                       : 'v$installedVersion',
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  trailing: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       if (check != null && !check.updateAvailable) ...[
                         WaxSealBadge(
@@ -180,9 +202,8 @@ class _UpdatesStorageSettingsViewState
                             <String, Object?>{'version': check.currentVersion},
                           ),
                         ),
-                        const SizedBox(width: 8),
                         if (check.latestVersion == check.currentVersion &&
-                            ctrl.pendingUpdateVersion == null) ...[
+                            ctrl.pendingUpdateVersion == null)
                           EngravedButton(
                             label: ctrl.stagingUpdate
                                 ? l10n.t(L10nKey.settingsOtaStaging)
@@ -193,8 +214,6 @@ class _UpdatesStorageSettingsViewState
                                 : () =>
                                       unawaited(ctrl.reinstallCurrentVersion()),
                           ),
-                          const SizedBox(width: 8),
-                        ],
                       ],
                       // Drop to secondary when Download/Install is shown so one primary CTA leads.
                       EngravedButton(

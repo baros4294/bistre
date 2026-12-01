@@ -55,8 +55,9 @@ void main() {
     (tester) async {
       final shell = await _chatWithReplies(tester, 3);
       final regenerate = _iconButton(shell.t(L10nKey.chatActionRegenerate));
-      // Only the latest replies show their actions at rest; the first one hides them.
-      final hidden = regenerate.first;
+      // Only the latest replies show their actions at rest; Answer 0 hides them
+      // (index 0 is Prompt 0's Regenerate, index 1 is Answer 0's Regenerate).
+      final hidden = regenerate.at(1);
       await tester.ensureVisible(hidden);
       await tester.pumpAndSettle();
       await tester.tap(hidden, warnIfMissed: false);
@@ -69,7 +70,7 @@ void main() {
 
       await tester.tap(find.text('Answer 0'));
       await tester.pumpAndSettle();
-      await tester.tap(regenerate.first);
+      await tester.tap(regenerate.at(1));
       await tester.pumpAndSettle();
       expect(shell.gateway.callsTo('regenerateReply'), hasLength(1));
       // Let the Regenerated toast run out.

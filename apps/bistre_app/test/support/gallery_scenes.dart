@@ -214,7 +214,7 @@ const String kLongUrl =
 /// Seeds the stress chats into [gw] (call before the app reads its lists).
 void seedStressFixtures(GalleryGateway gw) {
   final now = galleryClock().millisecondsSinceEpoch;
-  gw.seedProvider(
+  gw.addSeedProvider(
     const EngineProvider(
       id: 'fireworks',
       name: 'Fireworks AI (self-hosted gateway, eu-central)',
@@ -232,7 +232,7 @@ void seedStressFixtures(GalleryGateway gw) {
     ),
   );
   gw
-    ..seedThread(
+    ..addSeedThread(
       EngineThread(
         id: 't-long',
         workspaceId: 'ws',
@@ -242,7 +242,7 @@ void seedStressFixtures(GalleryGateway gw) {
         updatedAtMs: now - 30000,
       ),
     )
-    ..seedThread(
+    ..addSeedThread(
       EngineThread(
         id: 't-vi',
         workspaceId: 'ws',
@@ -252,7 +252,7 @@ void seedStressFixtures(GalleryGateway gw) {
         updatedAtMs: now - 40000,
       ),
     )
-    ..seedThread(
+    ..addSeedThread(
       EngineThread(
         id: 't-ar',
         workspaceId: 'ws',
@@ -262,7 +262,7 @@ void seedStressFixtures(GalleryGateway gw) {
         updatedAtMs: now - 50000,
       ),
     )
-    ..seedNode(
+    ..addSeedNode(
       EngineNode(
         id: 'long-u',
         threadId: 't-long',
@@ -280,7 +280,7 @@ void seedStressFixtures(GalleryGateway gw) {
         ],
       ),
     )
-    ..seedNode(
+    ..addSeedNode(
       EngineNode(
         id: 'long-a',
         threadId: 't-long',
@@ -300,7 +300,7 @@ void seedStressFixtures(GalleryGateway gw) {
         ),
       ),
     )
-    ..seedNode(
+    ..addSeedNode(
       EngineNode(
         id: 'vi-u',
         threadId: 't-vi',
@@ -309,7 +309,7 @@ void seedStressFixtures(GalleryGateway gw) {
         createdAtMs: now - 190000,
       ),
     )
-    ..seedNode(
+    ..addSeedNode(
       EngineNode(
         id: 'vi-a',
         threadId: 't-vi',
@@ -323,7 +323,7 @@ void seedStressFixtures(GalleryGateway gw) {
         providerMetaJson: replyMeta(thinking: 'Đọc Điều 7.2 và Phụ lục B.'),
       ),
     )
-    ..seedNode(
+    ..addSeedNode(
       EngineNode(
         id: 'ar-u',
         threadId: 't-ar',
@@ -332,7 +332,7 @@ void seedStressFixtures(GalleryGateway gw) {
         createdAtMs: now - 290000,
       ),
     )
-    ..seedNode(
+    ..addSeedNode(
       EngineNode(
         id: 'ar-a',
         threadId: 't-ar',

@@ -17,6 +17,25 @@ mixin _DockMotion<T extends StatefulWidget>
     value: dockOpen ? 1.0 : 0.0,
   );
 
+  bool _sidebarDismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sidebarDismissed = !dockOpen;
+    progress.addStatusListener(_onProgressStatus);
+  }
+
+  void _onProgressStatus(AnimationStatus status) {
+    final settled =
+        status == AnimationStatus.dismissed ||
+        status == AnimationStatus.completed;
+    final nextDismissed = settled && !dockOpen && progress.value == 0.0;
+    if (nextDismissed != _sidebarDismissed) {
+      setState(() => _sidebarDismissed = nextDismissed);
+    }
+  }
+
   void moveDock() {
     final target = dockOpen ? 1.0 : 0.0;
     if (BistreMotion.shouldReduceMotion(
@@ -24,7 +43,14 @@ mixin _DockMotion<T extends StatefulWidget>
       reduceMotionOverride: dockReduceMotionOverride,
     )) {
       progress.value = target;
+      final nextDismissed = !dockOpen;
+      if (nextDismissed != _sidebarDismissed) {
+        setState(() => _sidebarDismissed = nextDismissed);
+      }
       return;
+    }
+    if (dockOpen && _sidebarDismissed) {
+      setState(() => _sidebarDismissed = false);
     }
     final remaining = (target - progress.value).abs();
     if (remaining == 0) return;
@@ -36,14 +62,23 @@ mixin _DockMotion<T extends StatefulWidget>
     );
   }
 
+  void syncReduceMotionIfRunning() {
+    if (!progress.isAnimating) return;
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: dockReduceMotionOverride,
+    )) {
+      moveDock();
+    }
+  }
+
   /// Hidden panels stay mounted (their state, scroll offsets, and caches survive) but are not
   /// painted, not ticking, not focusable, and not read by screen readers.
-  Widget hiddenWhenClosed(Widget child, double t) {
-    final hidden = t == 0 && !dockOpen;
+  Widget hiddenWhenClosed(Widget child) {
     return Offstage(
-      offstage: hidden,
+      offstage: _sidebarDismissed,
       child: TickerMode(
-        enabled: !hidden,
+        enabled: !_sidebarDismissed,
         child: ExcludeFocus(
           excluding: !dockOpen,
           child: ExcludeSemantics(excluding: !dockOpen, child: child),
@@ -54,16 +89,17 @@ mixin _DockMotion<T extends StatefulWidget>
 
   @override
   void dispose() {
+    progress.removeStatusListener(_onProgressStatus);
     progress.dispose();
     super.dispose();
   }
 }
 
 /// A docked panel beside the main area: the sidebar at the leading edge, or a trailing dock
-/// (inspector, Studio) with [trailing]. The main area is laid out once, at its final width,
-/// when the panel is toggled; while the panel slides in or out, both are only moved, so the
-/// chat never re-lays out (re-wraps text, shifts titles) on every frame. The panel keeps its
-/// own width and stays mounted while closed. RTL mirrors both edges.
+/// (inspector, Studio) with [trailing]. Smoothly interpolates `mainWidth = size.width - shown`
+/// so the opposite edge stays pinned and centered content glides monotonically with zero
+/// backward jump. The panel keeps its own width and stays mounted while closed. RTL mirrors
+/// both edges.
 class SidebarDock extends StatefulWidget {
   const SidebarDock({
     super.key,
@@ -94,9 +130,19 @@ class _SidebarDockState extends State<SidebarDock>
   bool get dockReduceMotionOverride => widget.reduceMotionOverride;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncReduceMotionIfRunning();
+  }
+
+  @override
   void didUpdateWidget(SidebarDock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.open != widget.open) moveDock();
+    if (oldWidget.open != widget.open) {
+      moveDock();
+    } else if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
+      syncReduceMotionIfRunning();
+    }
   }
 
   @override
@@ -106,18 +152,12 @@ class _SidebarDockState extends State<SidebarDock>
       child: CustomMultiChildLayout(
         delegate: _SidebarDockDelegate(
           progress: progress,
-          open: widget.open,
           fromRight: rtl != widget.trailing,
         ),
         children: [
           LayoutId(
             id: _DockSlot.sidebar,
-            child: AnimatedBuilder(
-              animation: progress,
-              child: RepaintBoundary(child: widget.sidebar),
-              builder: (context, child) =>
-                  hiddenWhenClosed(child!, progress.value),
-            ),
+            child: hiddenWhenClosed(RepaintBoundary(child: widget.sidebar)),
           ),
           LayoutId(
             id: _DockSlot.main,
@@ -132,14 +172,10 @@ class _SidebarDockState extends State<SidebarDock>
 enum _DockSlot { sidebar, main }
 
 class _SidebarDockDelegate extends MultiChildLayoutDelegate {
-  _SidebarDockDelegate({
-    required this.progress,
-    required this.open,
-    required this.fromRight,
-  }) : super(relayout: progress);
+  _SidebarDockDelegate({required this.progress, required this.fromRight})
+    : super(relayout: progress);
 
   final Animation<double> progress;
-  final bool open;
 
   /// The panel enters from the right edge (a leading panel in RTL, a trailing one in LTR).
   final bool fromRight;
@@ -155,17 +191,15 @@ class _SidebarDockDelegate extends MultiChildLayoutDelegate {
       ),
     );
     final width = sidebar.width;
-    // The final width from the first frame: the same constraints every frame after that, so
-    // the main area's own layout is skipped while it slides.
-    final mainWidth = open ? math.max(0.0, size.width - width) : size.width;
+    final shown = width * progress.value;
+    final mainWidth = math.max(0.0, size.width - shown);
     layoutChild(
       _DockSlot.main,
       BoxConstraints.tightFor(width: mainWidth, height: size.height),
     );
-    final shown = width * progress.value;
     if (fromRight) {
       positionChild(_DockSlot.sidebar, Offset(size.width - shown, 0));
-      positionChild(_DockSlot.main, Offset(size.width - shown - mainWidth, 0));
+      positionChild(_DockSlot.main, Offset.zero);
     } else {
       positionChild(_DockSlot.sidebar, Offset(shown - width, 0));
       positionChild(_DockSlot.main, Offset(shown, 0));
@@ -174,7 +208,5 @@ class _SidebarDockDelegate extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_SidebarDockDelegate oldDelegate) =>
-      oldDelegate.open != open ||
-      oldDelegate.fromRight != fromRight ||
-      oldDelegate.progress != progress;
+      oldDelegate.fromRight != fromRight || oldDelegate.progress != progress;
 }

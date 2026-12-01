@@ -36,7 +36,14 @@ extension FolioControllerMedia on FolioController {
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
     if (clean.isEmpty) return false;
-    final existing = await loadProviderApiKeys(providerId);
+    final List<String> existing;
+    try {
+      existing = await _gateway.getProviderApiKeys(providerId);
+    } catch (e) {
+      // Fail closed: never overwrite existing keys when the OS vault cannot be read.
+      _fail(e);
+      return false;
+    }
     final merged = <String>[
       ...existing,
       for (final part in clean.split(RegExp(r'[\s,;]+')))
@@ -48,7 +55,13 @@ extension FolioControllerMedia on FolioController {
   }
 
   Future<bool> removeProviderApiKeyAt(String providerId, int index) async {
-    final existing = List<String>.of(await loadProviderApiKeys(providerId));
+    final List<String> existing;
+    try {
+      existing = List<String>.of(await _gateway.getProviderApiKeys(providerId));
+    } catch (e) {
+      _fail(e);
+      return false;
+    }
     if (index < 0 || index >= existing.length) return false;
     existing.removeAt(index);
     if (existing.isEmpty) {
@@ -59,64 +72,90 @@ extension FolioControllerMedia on FolioController {
   }
 
   Future<bool> promoteProviderApiKey(String providerId, int index) async {
-    final existing = List<String>.of(await loadProviderApiKeys(providerId));
+    final List<String> existing;
+    try {
+      existing = List<String>.of(await _gateway.getProviderApiKeys(providerId));
+    } catch (e) {
+      _fail(e);
+      return false;
+    }
     if (index <= 0 || index >= existing.length) return false;
     final promoted = existing.removeAt(index);
     existing.insert(0, promoted);
     return saveProviderApiKey(providerId, existing.join('\n'));
   }
 
-  // --- Per-Model Hidden/Deleted Filter ---
+  // --- Persisted Fetched Models Cache (format v1, rebuilt on mismatch) ---
 
-  Set<String> hiddenModelIdsFor(String providerId) =>
-      _hiddenModelsByProvider[providerId] ?? const <String>{};
+  static const int _kCachedModelsFormatVersion = 1;
 
-  Future<void> ensureHiddenModelsLoaded(String providerId) async {
-    if (_hiddenModelsByProvider.containsKey(providerId)) return;
+  Future<void> _loadCachedModelsForProviders() async {
+    for (final p in _providers) {
+      await ensureCachedModelsLoaded(p.id);
+    }
+  }
+
+  Future<void> ensureCachedModelsLoaded(String providerId) async {
+    if (_modelsByProvider.containsKey(providerId)) return;
     try {
       final raw = await _gateway.getKvMeta(
-        'provider.hidden_models:$providerId',
+        'provider.cached_models:$providerId',
       );
-      if (raw != null && raw.trim().isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is List<Object?>) {
-          _hiddenModelsByProvider[providerId] = decoded
-              .whereType<String>()
-              .toSet();
-          _notify();
-          return;
+      if (raw == null || raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, Object?> ||
+          decoded['v'] != _kCachedModelsFormatVersion ||
+          decoded['models'] is! List<Object?>) {
+        return;
+      }
+      final list = <EngineProviderModel>[];
+      for (final item in decoded['models']! as List<Object?>) {
+        if (item is Map<String, Object?>) {
+          final id = (item['id'] as String? ?? '').trim();
+          final name = (item['displayName'] as String? ?? '').trim();
+          if (id.isNotEmpty) {
+            list.add(
+              EngineProviderModel(
+                id: id,
+                displayName: name.isEmpty ? id : name,
+              ),
+            );
+          }
         }
       }
+      if (list.isNotEmpty && !_disposed) {
+        _modelsByProvider[providerId] = list;
+        _notify();
+      }
     } catch (e) {
-      _noteNonFatal('hidden_models_load', e);
+      _noteNonFatal('cached_models_load', e);
     }
-    _hiddenModelsByProvider[providerId] = <String>{};
   }
 
-  Future<void> hideModelForProvider(String providerId, String modelId) async {
-    await ensureHiddenModelsLoaded(providerId);
-    final next = Set<String>.of(
-      _hiddenModelsByProvider[providerId] ?? const <String>{},
-    )..add(modelId);
-    _hiddenModelsByProvider[providerId] = next;
+  Future<void> _saveCachedModels(
+    String providerId,
+    List<EngineProviderModel> models,
+  ) async {
     try {
-      await _gateway.setKvMeta(
-        'provider.hidden_models:$providerId',
-        jsonEncode(next.toList()),
-      );
+      final payload = jsonEncode(<String, Object?>{
+        'v': _kCachedModelsFormatVersion,
+        'models': <Map<String, String>>[
+          for (final m in models)
+            <String, String>{'id': m.id, 'displayName': m.displayName},
+        ],
+      });
+      await _gateway.setKvMeta('provider.cached_models:$providerId', payload);
     } catch (e) {
-      _noteNonFatal('hidden_models_save', e);
+      _noteNonFatal('cached_models_save', e);
     }
-    _notify();
   }
 
-  Future<void> restoreHiddenModelsForProvider(String providerId) async {
-    _hiddenModelsByProvider[providerId] = <String>{};
-    try {
-      await _gateway.setKvMeta('provider.hidden_models:$providerId', '[]');
-    } catch (e) {
-      _noteNonFatal('hidden_models_restore', e);
-    }
+  Future<void> removeModelForProvider(String providerId, String modelId) async {
+    final current = List<EngineProviderModel>.of(
+      _modelsByProvider[providerId] ?? const <EngineProviderModel>[],
+    )..removeWhere((m) => m.id == modelId);
+    _modelsByProvider[providerId] = current;
+    await _saveCachedModels(providerId, current);
     _notify();
   }
 
@@ -207,9 +246,8 @@ extension FolioControllerMedia on FolioController {
     bool allowLoosening = false,
   }) async {
     try {
-      _settings = await _gateway.importSettingsJson(
-        raw,
-        allowLoosening: allowLoosening,
+      _replaceSettings(
+        await _gateway.importSettingsJson(raw, allowLoosening: allowLoosening),
       );
       _onLocaleSynced?.call(_settings.locale);
       showToast(L10nKey.toastImported);
@@ -372,6 +410,7 @@ extension FolioControllerMedia on FolioController {
   }
 
   Future<void> toggleLiveVoiceSession() async {
+    if (_liveVoiceConnecting) return;
     if (_liveVoiceSessionId != null) {
       await stopLiveVoice();
       return;
@@ -383,6 +422,7 @@ extension FolioControllerMedia on FolioController {
       _notify();
       return;
     }
+    _liveVoiceConnecting = true;
     _liveVoiceError = null;
     _liveVoiceTranscript = '';
     _liveVoiceState = 'connecting';
@@ -398,6 +438,10 @@ extension FolioControllerMedia on FolioController {
         voice: '',
         systemPrompt: sysPrompt,
       );
+      if (_disposed) {
+        unawaited(_gateway.stopLiveVoiceSession(sid));
+        return;
+      }
       _liveVoiceSessionId = sid;
       BistreDesktopHost.attachMicPcmListener((pcmBase64) {
         final activeSid = _liveVoiceSessionId;
@@ -412,6 +456,7 @@ extension FolioControllerMedia on FolioController {
       });
       if (!await BistreDesktopHost.startMicCapture()) {
         await stopLiveVoice();
+        _liveVoiceState = 'error';
         _liveVoiceError = 'diag.voice.mic_unavailable';
       }
       _notify();
@@ -420,6 +465,8 @@ extension FolioControllerMedia on FolioController {
       _liveVoiceState = 'error';
       _liveVoiceError = FolioController.extractDiagnosticKey(e);
       _notify();
+    } finally {
+      _liveVoiceConnecting = false;
     }
   }
 
@@ -443,7 +490,9 @@ extension FolioControllerMedia on FolioController {
   }
 
   void _handleLiveVoiceStateEvent(LiveVoiceStateEvent event) {
-    if (_liveVoiceSessionId != null && event.sessionId != _liveVoiceSessionId) {
+    if ((_liveVoiceSessionId == null && !_liveVoiceConnecting) ||
+        (_liveVoiceSessionId != null &&
+            event.sessionId != _liveVoiceSessionId)) {
       return;
     }
     _liveVoiceState = event.state;
@@ -503,6 +552,19 @@ extension FolioControllerMedia on FolioController {
         requestId: event.requestId,
         ok: false,
         outputText: 'Malformed host action payload.',
+      );
+      return;
+    }
+    if (parsed['action'] == 'termux_shell') {
+      final res = await BistrePowerGuardHost.runTermuxShell(
+        command: parsed['command'] as String? ?? '',
+        workDir: parsed['work_dir'] as String?,
+        timeoutMs: (parsed['timeout_ms'] as num?)?.toInt() ?? 30000,
+      );
+      await _gateway.respondHostAction(
+        requestId: event.requestId,
+        ok: res.ok,
+        outputText: res.outputText,
       );
       return;
     }

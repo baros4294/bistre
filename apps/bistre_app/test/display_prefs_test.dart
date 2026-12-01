@@ -5,6 +5,7 @@ import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/label_control_layout.dart';
 import 'package:bistre_app/design/math_font_gate.dart';
 import 'package:bistre_app/features/chat/reasoning_block.dart';
+import 'package:bistre_app/features/chat/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -49,9 +50,35 @@ Future<ShellHarness> _chat(
     role: 'user',
     content: 'What is **side** squared?',
   );
-  gateway.seedNode(
+  final toolCall = gateway.seedNode(
     threadId: thread.id,
     parentId: user.id,
+    role: 'assistant',
+    content: '',
+    meta: <String, Object?>{
+      'tool_calls': <Object?>[
+        <String, Object?>{
+          'call_id': 'c1',
+          'name': 'read',
+          'arguments_json': '{"path":"formula.txt"}',
+        },
+      ],
+    },
+  );
+  final toolResult = gateway.seedNode(
+    threadId: thread.id,
+    parentId: toolCall.id,
+    role: 'tool',
+    content: 'area = x^2',
+    meta: <String, Object?>{
+      'tool_result': <String, Object?>{'call_id': 'c1', 'name': 'read'},
+      'risk_tier': 'tier0_read_only',
+      'duration_ms': 120,
+    },
+  );
+  gateway.seedNode(
+    threadId: thread.id,
+    parentId: toolResult.id,
     role: 'assistant',
     content: 'The area is \$x^2\$.\n\n```dart\n$_code\n```',
     meta: <String, Object?>{
@@ -85,12 +112,14 @@ void main() {
     ) async {
       await _chat(tester, const UiDisplayPrefs(), layout: layout);
       expect(find.byType(ReasoningBlock), findsOneWidget);
+      expect(find.byType(ToolTimelineView), findsOneWidget);
       await _chat(
         tester,
-        const UiDisplayPrefs(showThinkingCards: false),
+        const UiDisplayPrefs(showThinkingCards: false, showToolCards: false),
         layout: layout,
       );
       expect(find.byType(ReasoningBlock), findsNothing);
+      expect(find.byType(ToolTimelineView), findsNothing);
       await tester.pumpAndSettle();
     });
 

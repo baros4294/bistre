@@ -30,8 +30,6 @@ extension FolioSessionActions on FolioController {
         _onThinkingDelta(event.threadId, event.delta, event.nodeId);
       case RunStateChangedEvent():
         unawaited(_refreshRunsAndPower());
-      case RunStepUpdatedEvent():
-        unawaited(_refreshRunsAndPower());
       case SteeringQueueChangedEvent():
         if (_activeThread?.id == event.threadId) {
           unawaited(_refreshPendingSteering(event.threadId));
@@ -60,9 +58,10 @@ extension FolioSessionActions on FolioController {
         );
         if (event.threadId == _activeThread?.id) {
           unawaited(refreshThreadGrounding());
-          // `goal_complete` may have closed the goal; the reply may have made files.
+          // `goal_complete` may have closed the goal; the reply may have made files or todos.
           unawaited(refreshChatActionState());
           unawaited(refreshChatFiles());
+          unawaited(refreshThreadTodos());
         }
         if (!event.cancelled && _autoTitledThreads.remove(event.threadId)) {
           unawaited(regenerateThreadTitle(event.threadId, quiet: true));
@@ -156,6 +155,10 @@ extension FolioSessionActions on FolioController {
               runId: event.runId,
             ),
           );
+          if (event.toolName == 'todo_write' &&
+              event.threadId == _activeThread?.id) {
+            unawaited(refreshThreadTodos());
+          }
         }
       case LocalePackVerifiedEvent():
         _notify();
@@ -298,6 +301,7 @@ extension FolioSessionActions on FolioController {
   /// Opens [thread]. Its messages, draft, pins and checkpoints load first and are committed
   /// together with the active chat, so nothing can act on a half-switched state.
   Future<void> _activateThread(EngineThread thread) async {
+    await flushPendingDraft();
     final generation = ++_threadGeneration;
     if (!_openTabIds.contains(thread.id)) {
       _openTabIds.add(thread.id);
@@ -342,6 +346,7 @@ extension FolioSessionActions on FolioController {
     _pendingSteering = steering;
     _pinnedContextNodeId = pin;
     _checkpoints = checkpoints;
+    _threadTodos = const <EngineThreadTodoItem>[];
     _activeGreetingIndex = 0;
     if (thread.mode == 'write') {
       unawaited(refreshStoryStudio());
@@ -361,6 +366,21 @@ extension FolioSessionActions on FolioController {
     unawaited(refreshThreadGrounding());
     unawaited(refreshChatActionState());
     unawaited(refreshChatFiles());
+    unawaited(refreshThreadTodos());
+  }
+
+  /// Reloads the structured task items saved for the active chat by `todo_write`.
+  Future<void> refreshThreadTodos() async {
+    final threadId = _activeThread?.id;
+    if (threadId == null) return;
+    try {
+      final todos = await _gateway.loadThreadTodos(threadId);
+      if (_disposed || _activeThread?.id != threadId) return;
+      _threadTodos = todos;
+      _notify();
+    } catch (e) {
+      _noteNonFatal('thread_todos', e);
+    }
   }
 
   Future<void> selectThread(String threadId) async {

@@ -23,22 +23,6 @@ class BistreTypographyConfig {
 
   static const BistreTypographyConfig defaults = BistreTypographyConfig();
 
-  BistreTypographyConfig copyWith({
-    String? proseFontFamily,
-    String? monoFontFamily,
-    double? baseFontSizePx,
-    double? lineHeightFactor,
-    double? readingWidthPx,
-    double? codeScale,
-  }) => BistreTypographyConfig(
-    proseFontFamily: proseFontFamily ?? this.proseFontFamily,
-    monoFontFamily: monoFontFamily ?? this.monoFontFamily,
-    baseFontSizePx: baseFontSizePx ?? this.baseFontSizePx,
-    lineHeightFactor: lineHeightFactor ?? this.lineHeightFactor,
-    readingWidthPx: readingWidthPx ?? this.readingWidthPx,
-    codeScale: codeScale ?? this.codeScale,
-  );
-
   @override
   bool operator ==(Object other) =>
       other is BistreTypographyConfig &&
@@ -396,23 +380,47 @@ class BistreThemeData {
       other.bgSurface == bgSurface &&
       other.bgElevated == bgElevated &&
       other.inkPrimary == inkPrimary &&
+      other.inkSecondary == inkSecondary &&
+      other.inkMuted == inkMuted &&
       other.accentWax == accentWax &&
+      other.onAccentWax == onAccentWax &&
       other.accentBrass == accentBrass &&
+      other.statusOk == statusOk &&
+      other.statusWarn == statusWarn &&
+      other.statusErr == statusErr &&
+      other.borderHairline == borderHairline &&
+      other.selectionFill == selectionFill &&
+      other.hoverTint == hoverTint &&
+      other.scrim == scrim &&
+      other.windowBorder == windowBorder &&
       other.typography == typography &&
-      other.reducedEffects == reducedEffects;
+      other.reducedEffects == reducedEffects &&
+      other.syntaxThemeId == syntaxThemeId;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll(<Object?>[
     isDark,
     bgCanvas,
     bgSurface,
     bgElevated,
     inkPrimary,
+    inkSecondary,
+    inkMuted,
     accentWax,
+    onAccentWax,
     accentBrass,
+    statusOk,
+    statusWarn,
+    statusErr,
+    borderHairline,
+    selectionFill,
+    hoverTint,
+    scrim,
+    windowBorder,
     typography,
     reducedEffects,
-  );
+    syntaxThemeId,
+  ]);
 }
 
 /// Curated color themes with plain everyday names and WCAG-verified contrast ratios.
@@ -688,7 +696,6 @@ class BistreTypography {
 
   static const String fontProse = 'Inter';
   static const String fontMono = 'JetBrainsMono';
-  static const String fontMath = 'NotoSansMath';
   static const List<String> _proseFallback = <String>[
     'Inter',
     'BistreArabicFallback',
@@ -904,7 +911,6 @@ class BistreSpacing {
   static const double readingWidthMin = 600;
   static const double readingWidthDefault = 760;
   static const double readingWidthMax = 1120;
-  static const double maxBreakoutWidth = 1160;
 }
 
 class BistreTheme extends InheritedWidget {

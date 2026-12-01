@@ -153,7 +153,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                                 key: ValueKey<SettingsTab>(ctrl.settingsTab),
                                 beginOffset: const Offset(0, 0.012),
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                                child: _buildActiveView(ctrl),
+                                child: _buildActivePage(ctrl, ctrl.settingsTab),
                               ),
                             ),
                           ],
@@ -168,23 +168,6 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
         ),
       ),
     );
-  }
-
-  Widget _buildActiveView(FolioController ctrl) {
-    return switch (ctrl.settingsTab) {
-      SettingsTab.providers => ProvidersSettingsView(controller: ctrl),
-      SettingsTab.defaultModels => DefaultModelsSettingsView(controller: ctrl),
-      SettingsTab.assistants => AssistantsSettingsView(controller: ctrl),
-      SettingsTab.projects => ProjectsSettingsView(controller: ctrl),
-      SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
-      SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
-      SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),
-      SettingsTab.memory => MemorySkillsSettingsView(controller: ctrl),
-      SettingsTab.worldBook => WorldbookCardsSettingsView(controller: ctrl),
-      SettingsTab.updates => UpdatesStorageSettingsView(controller: ctrl),
-      SettingsTab.language => LanguageSettingsView(controller: ctrl),
-      SettingsTab.shortcuts => ShortcutsSettingsView(controller: ctrl),
-    };
   }
 }
 

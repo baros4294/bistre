@@ -65,11 +65,11 @@ void main() {
 
   testWidgets('headers and body fields live only in Advanced', (tester) async {
     final (_, l10n) = await _pump(tester);
-    expect(find.text(l10n.t(L10nKey.providerCustomHeaders)), findsNothing);
-    expect(find.text(l10n.t(L10nKey.providerCustomBody)), findsNothing);
-    final placeholders = tester
-        .widgetList<EditableText>(find.byType(EditableText))
-        .length;
-    expect(placeholders, greaterThan(0));
+    expect(find.text(l10n.t(L10nKey.providerHeadersLabel)), findsNothing);
+    expect(find.text(l10n.t(L10nKey.providerExtraBodyLabel)), findsNothing);
+    await tester.tap(find.text(l10n.t(L10nKey.settingsProviderAdvancedTitle)));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.t(L10nKey.providerHeadersLabel)), findsOneWidget);
+    expect(find.text(l10n.t(L10nKey.providerExtraBodyLabel)), findsOneWidget);
   });
 }

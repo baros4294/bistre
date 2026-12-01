@@ -50,7 +50,48 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
     _followRequest();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProjectsSettingsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    _syncFromController();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (_syncFromController()) {
+      setState(() {});
+    }
+  }
+
+  bool _syncFromController() {
+    if (_nameCtrl.value.composing.isValid ||
+        _instructionsCtrl.value.composing.isValid) {
+      return false;
+    }
+    final ctrl = widget.controller;
+    if (ctrl.editingProjectId != _followedRequest) {
+      _followRequest();
+      return true;
+    }
+    if (_selectedId.isNotEmpty &&
+        !ctrl.projects.any((p) => p.id == _selectedId)) {
+      final next = ctrl.projects.firstOrNull;
+      if (next != null) {
+        _load(next);
+      } else {
+        _startNew();
+      }
+      return true;
+    }
+    return false;
   }
 
   /// Shows the project the controller asked for (the sidebar's buttons), a new one for
@@ -70,6 +111,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _nameCtrl.dispose();
     _instructionsCtrl.dispose();
     _nameFocus.dispose();
@@ -159,17 +201,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    if (ctrl.editingProjectId != _followedRequest) _followRequest();
-    // A project deleted elsewhere (the sidebar) leaves the editor on the next one.
-    if (_selectedId.isNotEmpty &&
-        !ctrl.projects.any((p) => p.id == _selectedId)) {
-      final next = ctrl.projects.firstOrNull;
-      if (next != null) {
-        _load(next);
-      } else {
-        _startNew();
-      }
-    }
 
     return LayoutBuilder(
       builder: (context, constraints) {

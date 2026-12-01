@@ -136,6 +136,7 @@ class _RunsTabBody extends StatelessWidget {
     final power = controller.powerStatus;
     final runs = controller.agentRuns;
     final steering = controller.pendingSteering;
+    final todos = controller.threadTodos;
 
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
@@ -145,6 +146,58 @@ class _RunsTabBody extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _PowerGuardCard(power: power, controller: controller),
+            if (todos.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              InkText(
+                l10n.t(L10nKey.studioThreadTodos),
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+              ),
+              const SizedBox(height: 6),
+              FolioSurface(
+                tone: FolioTone.elevated,
+                padding: const EdgeInsetsDirectional.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < todos.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 6),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(top: 2),
+                            child: BistreIcon(
+                              switch (todos[i].status) {
+                                'completed' => BistreUiIcon.check,
+                                'in_progress' => BistreUiIcon.awake,
+                                _ => BistreUiIcon.document,
+                              },
+                              size: 12,
+                              color: switch (todos[i].status) {
+                                'completed' => theme.statusOk,
+                                'in_progress' => theme.accentBrass,
+                                _ => theme.inkMuted,
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: InkText(
+                              todos[i].content,
+                              role: InkTextRole.bodyCompact,
+                              color: todos[i].status == 'completed'
+                                  ? theme.inkMuted
+                                  : theme.inkPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             if (steering.isNotEmpty) ...[
               const SizedBox(height: 14),
               InkText(

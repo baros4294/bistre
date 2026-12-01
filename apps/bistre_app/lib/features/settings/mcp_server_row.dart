@@ -107,7 +107,11 @@ class McpServerRow extends StatelessWidget {
           ),
           if (server.transport != 'stdio') ...[
             const SizedBox(height: 8),
-            McpTokenRow(controller: ctrl, serverId: server.id),
+            McpTokenRow(
+              key: ValueKey<String>(server.id),
+              controller: ctrl,
+              serverId: server.id,
+            ),
           ],
         ],
       ),

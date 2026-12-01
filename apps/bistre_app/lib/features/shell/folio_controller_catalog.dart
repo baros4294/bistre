@@ -27,10 +27,13 @@ extension FolioCatalogActions on FolioController {
             : null,
       );
       _providers = await _gateway.listProviders();
-      _settings = await _gateway.loadSettings();
+      _replaceSettings(await _gateway.loadSettings());
       _lastDiagnosticKey = null;
       showToast(L10nKey.toastProviderAdded);
       _notify();
+      if (created.hasApiKey) {
+        unawaited(_maybeAutoFetchModels(created.id));
+      }
       return created;
     } catch (e) {
       _fail(e);
@@ -64,6 +67,9 @@ extension FolioCatalogActions on FolioController {
       _lastDiagnosticKey = null;
       showToast(L10nKey.toastProviderAdded);
       _notify();
+      if (created.hasApiKey) {
+        unawaited(_maybeAutoFetchModels(created.id));
+      }
       return created;
     } catch (e) {
       _fail(e);
@@ -93,10 +99,11 @@ extension FolioCatalogActions on FolioController {
         apiKey: rawKey.trim(),
       );
       _providers = await _gateway.listProviders();
-      _settings = await _gateway.loadSettings();
+      _replaceSettings(await _gateway.loadSettings());
       _lastDiagnosticKey = null;
       showToast(L10nKey.toastKeySaved);
       _notify();
+      unawaited(_maybeAutoFetchModels(providerId));
       return true;
     } catch (e) {
       _fail(e);
@@ -143,10 +150,12 @@ extension FolioCatalogActions on FolioController {
         final nextModel = updated.defaultModel.isNotEmpty
             ? updated.defaultModel
             : _settings.activeModelId;
-        _settings = await _gateway.saveSettings(
-          _settings.copyWith(
-            activeProviderId: providerId,
-            activeModelId: nextModel,
+        _replaceSettings(
+          await _gateway.saveSettings(
+            _settings.copyWith(
+              activeProviderId: providerId,
+              activeModelId: nextModel,
+            ),
           ),
         );
       }
@@ -161,7 +170,7 @@ extension FolioCatalogActions on FolioController {
   }
 
   /// [forOpenChat]: picked in the chat's model picker, so it becomes that chat's own model
-  /// (Settings > Default models is the default for other chats).
+  /// without mutating the global default model (Settings > Default models).
   Future<void> setActiveProviderAndModel(
     String providerId,
     String modelId, {
@@ -169,6 +178,22 @@ extension FolioCatalogActions on FolioController {
   }) async {
     try {
       final cleanModel = modelId.trim();
+      final active = _activeThread;
+      if (forOpenChat && active != null) {
+        final updated = await _gateway.updateThread(
+          threadId: active.id,
+          providerIdOverride: providerId,
+          modelIdOverride: cleanModel,
+        );
+        if (_activeThread?.id == updated.id) _activeThread = updated;
+        _threads = _threads
+            .map((t) => t.id == updated.id ? updated : t)
+            .toList(growable: false);
+        _lastDiagnosticKey = null;
+        showToast(L10nKey.toastSettingsSaved);
+        _notify();
+        return;
+      }
       if (cleanModel.isNotEmpty) {
         await _gateway.updateProvider(
           providerId: providerId,
@@ -176,20 +201,18 @@ extension FolioCatalogActions on FolioController {
         );
         _providers = await _gateway.listProviders();
       }
-      _settings = await _gateway.saveSettings(
-        _settings.copyWith(
-          activeProviderId: providerId,
-          activeModelId: cleanModel,
+      _replaceSettings(
+        await _gateway.saveSettings(
+          _settings.copyWith(
+            activeProviderId: providerId,
+            activeModelId: cleanModel,
+          ),
         ),
       );
-      // If the active thread or its assistant overrides provider/model, update the thread
-      // override so choosing a model in the top Model Picker always takes effect immediately.
-      final active = _activeThread;
       final assistant = activeAssistant;
       final hasOverride =
           active != null &&
-          (forOpenChat ||
-              (active.providerIdOverride?.trim().isNotEmpty ?? false) ||
+          ((active.providerIdOverride?.trim().isNotEmpty ?? false) ||
               (active.modelIdOverride?.trim().isNotEmpty ?? false) ||
               (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
               (assistant?.defaultModelId.trim().isNotEmpty ?? false));
@@ -216,8 +239,13 @@ extension FolioCatalogActions on FolioController {
     try {
       await _gateway.deleteProvider(providerId);
       _providers = await _gateway.listProviders();
-      _settings = await _gateway.loadSettings();
+      _replaceSettings(await _gateway.loadSettings());
       _modelsByProvider.remove(providerId);
+      try {
+        await _gateway.setKvMeta('provider.cached_models:$providerId', '');
+      } catch (e) {
+        _noteNonFatal('cached_models_clear', e);
+      }
       showToast(L10nKey.toastProviderDeleted);
       _notify();
     } catch (e) {
@@ -225,7 +253,20 @@ extension FolioCatalogActions on FolioController {
     }
   }
 
-  Future<int?> fetchModelsForProvider(String providerId) async {
+  Future<void> _maybeAutoFetchModels(String providerId) async {
+    try {
+      final adv = await loadProviderAdvanced(providerId);
+      if (!adv.autoFetchModels || _disposed) return;
+      await fetchModelsForProvider(providerId);
+    } catch (e) {
+      _noteNonFatal('auto_fetch_models', e);
+    }
+  }
+
+  Future<int?> fetchModelsForProvider(
+    String providerId, {
+    bool showErrorToast = false,
+  }) async {
     _loadingModelsProviderId = providerId;
     _lastDiagnosticKey = null;
     _notify();
@@ -233,11 +274,24 @@ extension FolioCatalogActions on FolioController {
       final list = await _gateway.fetchProviderModels(providerId);
       _modelsByProvider[providerId] = list;
       _loadingModelsProviderId = null;
+      unawaited(_saveCachedModels(providerId, list));
       _notify();
       return list.length;
     } catch (e) {
       _loadingModelsProviderId = null;
       _fail(e);
+      if (showErrorToast) {
+        final p = providers.where((x) => x.id == providerId).firstOrNull;
+        final url = p == null
+            ? ''
+            : _gateway.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
+        showToast(
+          L10nKey.toastProviderConnectionFailed,
+          args: <String, Object?>{'url': url},
+          tone: ToastTone.error,
+          duration: const Duration(seconds: 6),
+        );
+      }
       return null;
     }
   }
@@ -293,11 +347,13 @@ extension FolioCatalogActions on FolioController {
     _notify();
     try {
       if (reinstall) {
-        await _gateway.reinstallUpdate(check);
+        await _gateway.reinstallUpdate(check.currentVersion);
       } else {
-        await _gateway.stageUpdate(check);
+        await _gateway.stageUpdate(check.latestVersion);
       }
-      _pendingUpdateVersion = check.latestVersion;
+      _pendingUpdateVersion = reinstall
+          ? check.currentVersion
+          : check.latestVersion;
       _stagingUpdate = false;
       showToast(L10nKey.toastUpdateStaged);
       _notify();
@@ -522,26 +578,25 @@ extension FolioCatalogActions on FolioController {
         .replaceAll(' ', '-');
     final defaultName = '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
 
+    if (!BistreDesktopHost.canSaveFiles) {
+      await Clipboard.setData(ClipboardData(text: content));
+      showToast(L10nKey.toastExported);
+      return;
+    }
     final chosen = await BistreDesktopHost.saveLocalFile(
       title: saveTitle,
       defaultName: defaultName,
       filterLabel: format == 'json' ? 'JSON' : 'Markdown',
       filterSpec: '*.$ext',
     );
-    if (chosen != null && chosen.isNotEmpty) {
-      try {
-        await File(chosen).writeAsString(content);
-        showToast(L10nKey.toastExported);
-        return;
-      } on FileSystemException {
-        _lastDiagnosticKey = 'diag.export.failed';
-        _notify();
-        return;
-      }
+    if (chosen == null || chosen.isEmpty) return;
+    try {
+      await File(chosen).writeAsString(content);
+      showToast(L10nKey.toastExported);
+    } on FileSystemException {
+      _lastDiagnosticKey = 'diag.export.failed';
+      _notify();
     }
-    // Fallback on non-Windows / headless tests: copy cleanly to clipboard.
-    await Clipboard.setData(ClipboardData(text: content));
-    showToast(L10nKey.toastExported);
   }
 
   // --- Assistants CRUD (zero hardcoded mode presets) ---

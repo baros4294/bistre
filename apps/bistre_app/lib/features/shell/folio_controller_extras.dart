@@ -873,20 +873,18 @@ extension FolioExtrasActions on FolioController {
             ? ''
             : (obj['command'] as String? ?? '').trim();
         final rawArgs = obj['args'];
-        final argStr = rawArgs is List<Object?>
-            ? rawArgs.whereType<String>().join(' ')
-            : '';
-        final fullCmd = argStr.isNotEmpty && cmd.isNotEmpty
-            ? '$cmd $argStr'
-            : cmd;
-        if (url.isEmpty && fullCmd.isEmpty) return;
+        final argList = rawArgs is List<Object?>
+            ? rawArgs.whereType<String>().toList(growable: false)
+            : const <String>[];
+        if (url.isEmpty && cmd.isEmpty) return;
         imported.add(
           EngineMcpServerConfig(
             id: 'mcp_imp_${DateTime.now().microsecondsSinceEpoch}_${imported.length}',
             name: name.trim().isEmpty ? 'Imported MCP' : name.trim(),
             transport: url.isNotEmpty ? 'http' : 'stdio',
             url: url,
-            command: fullCmd,
+            command: cmd,
+            args: argList,
             enabled: false,
           ),
         );

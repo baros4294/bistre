@@ -45,13 +45,11 @@ class FolioMessageFeed extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onReplyToPassage,
-    required this.onSubmitStarterPrompt,
     required this.onSelectSearchHit,
   });
 
   final FolioController controller;
   final ValueChanged<String> onReplyToPassage;
-  final ValueChanged<String> onSubmitStarterPrompt;
   final ValueChanged<EngineSearchHit> onSelectSearchHit;
 
   @override
@@ -481,8 +479,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               );
             }
             if (isToolStepNode(node)) {
-              // A run of tool steps shows once, as one checklist, at its first node.
-              if (!startsToolSteps(visibleNodes, index)) {
+              // Respect Settings > Appearance > Show tool cards for committed tool steps too.
+              if (!ctrl.uiPrefs.showToolCards ||
+                  !startsToolSteps(visibleNodes, index)) {
                 return const SizedBox.shrink();
               }
               return _ReadingColumn(
@@ -603,10 +602,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       onToggleExcluded: !ctrl.isStreaming
                           ? () => unawaited(ctrl.toggleNodeExcluded(node.id))
                           : null,
-                      onRegenerate:
-                          node.role == 'assistant' && !ctrl.isStreaming
+                      onRegenerate: !ctrl.isStreaming
                           ? () => unawaited(
-                              ctrl.regenerateFromAssistantNode(node),
+                              node.role == 'assistant'
+                                  ? ctrl.regenerateFromAssistantNode(node)
+                                  : ctrl.regenerateFromUserNode(node),
                             )
                           : null,
                       onDelete: !ctrl.isStreaming

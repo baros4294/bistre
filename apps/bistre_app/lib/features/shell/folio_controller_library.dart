@@ -198,6 +198,19 @@ extension FolioLibrary on FolioController {
     }
   }
 
+  /// Saves the character card [cardId] as a `.charx` zip archive at [destPath].
+  Future<void> exportCharacterCardCharx(String cardId, String destPath) async {
+    try {
+      await _gateway.exportCharacterCardCharx(
+        cardId: cardId,
+        destPath: destPath,
+      );
+      showToast(L10nKey.toastExported);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
   /// Marks everything on this device for erasing at the next start.
   Future<void> requestDataWipe() async {
     try {

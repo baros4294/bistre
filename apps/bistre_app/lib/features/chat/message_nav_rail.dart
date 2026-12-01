@@ -216,7 +216,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                 return KeyEventResult.handled;
               }
               if (event.logicalKey == LogicalKeyboardKey.enter &&
-                  entries.isNotEmpty) {
+                  entries.isNotEmpty &&
+                  !_filterCtrl.value.composing.isValid) {
                 final targetIdx = entries[_selectedRow].$1;
                 _mapOverlay.hide();
                 widget.onJumpToIndex(targetIdx);

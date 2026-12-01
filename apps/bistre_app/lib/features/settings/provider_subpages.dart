@@ -68,9 +68,28 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
   }
 
   Future<void> _persist(ProviderAdvancedConfig next) async {
+    final providerId = widget.provider.id;
     setState(() => _cfg = next);
-    await widget.controller.saveProviderAdvanced(widget.provider.id, next);
-    widget.onSaved(next);
+    await widget.controller.saveProviderAdvanced(providerId, next);
+    if (mounted && widget.provider.id == providerId) {
+      widget.onSaved(next);
+    }
+  }
+
+  String _previewChatUrl(FolioController ctrl, EngineProvider p, String wire) {
+    final effectiveDialect = switch (wire) {
+      'anthropic_messages' => 'anthropic',
+      'gemini_interactions' => 'google_gemini',
+      'openai_responses' => 'openai',
+      _ => p.dialect,
+    };
+    final override = _cfg.endpointPathOverride.trim();
+    if (override.isNotEmpty) {
+      final base = p.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+      final path = override.startsWith('/') ? override : '/$override';
+      return '$base$path';
+    }
+    return ctrl.resolveProviderEndpoint(effectiveDialect, p.baseUrl).chatUrl;
   }
 
   @override
@@ -151,11 +170,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             BistreSettingRow(
               label: l10n.t(
                 L10nKey.settingsProviderRequestsGoTo,
-                <String, Object?>{
-                  'url': ctrl
-                      .resolveProviderEndpoint(p.dialect, p.baseUrl)
-                      .chatUrl,
-                },
+                <String, Object?>{'url': _previewChatUrl(ctrl, p, wire)},
               ),
             ),
             BistreSettingRow(

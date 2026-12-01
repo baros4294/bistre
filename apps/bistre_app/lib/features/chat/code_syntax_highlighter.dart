@@ -4,6 +4,7 @@ import '../../design/bistre_theme.dart';
 
 final Map<String, _CodeHighlightStyles> _codeStyleCache =
     <String, _CodeHighlightStyles>{};
+const int _kMaxCodeStyleCacheEntries = 32;
 
 final class _CodeHighlightStyles {
   _CodeHighlightStyles(BistreSyntaxPalette palette, BistreTypographyConfig typo)
@@ -39,11 +40,14 @@ TextSpan highlightCodeSpans(
   final syntaxId = syntaxThemeIdOverride ?? theme.syntaxThemeId;
   final palette = BistreSyntaxPalette.forId(syntaxId, isDark: theme.isDark);
   final cacheKey =
-      '${palette.id}:${theme.typography.monoFontFamily}:${theme.typography.baseFontSizePx}';
-  final styles = _codeStyleCache.putIfAbsent(
-    cacheKey,
-    () => _CodeHighlightStyles(palette, theme.typography),
-  );
+      '${palette.id}:${theme.typography.monoFontFamily}:'
+      '${theme.typography.baseFontSizePx}:${theme.typography.codeScale}';
+  final styles = _codeStyleCache.putIfAbsent(cacheKey, () {
+    if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {
+      _codeStyleCache.remove(_codeStyleCache.keys.first);
+    }
+    return _CodeHighlightStyles(palette, theme.typography);
+  });
 
   final spans = <InlineSpan>[];
   var cursor = 0;

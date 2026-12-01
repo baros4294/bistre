@@ -11,14 +11,11 @@ part of 'folio_composer.dart';
 /// text size, locale, and reply state, so widening the window brings the fuller form back.
 class _ComposerToolbar extends StatefulWidget {
   const _ComposerToolbar({
-    required this.twoRows,
     required this.measureKey,
     required this.leading,
     required this.trailing,
     required this.gauge,
   });
-
-  final bool twoRows;
 
   /// Anything that changes the controls' widths (text size, locale, streaming, which
   /// chips the model shows).
@@ -81,7 +78,6 @@ class _ComposerToolbarState extends State<_ComposerToolbar> {
     final form = _form;
     final compact = form >= 2;
     return ComposerToolbarLayout(
-      forceTwoRows: widget.twoRows,
       onMeasured: _onMeasured,
       leading: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -265,7 +261,12 @@ extension _ComposerCommands on _FolioComposerState {
         if (skill != null) {
           unawaited(() async {
             final body = await ctrl.loadSkillBody(skill.path);
-            if (!mounted || body.trim().isEmpty) return;
+            if (!mounted ||
+                body.trim().isEmpty ||
+                _textController.text.isNotEmpty ||
+                _textController.value.composing.isValid) {
+              return;
+            }
             final inserted = '$body\n';
             _textController.value = TextEditingValue(
               text: inserted,

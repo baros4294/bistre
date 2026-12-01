@@ -48,6 +48,25 @@ class _PressFeedbackState extends State<PressFeedback>
   bool _pressed = false;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (BistreMotion.shouldReduceMotion(context)) {
+      _scale.value = 1;
+      _lift.value = 0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(PressFeedback oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled && !widget.enabled) {
+      _hovered = false;
+      _pressed = false;
+      _sync();
+    }
+  }
+
+  @override
   void dispose() {
     _scale.dispose();
     _lift.dispose();
@@ -171,43 +190,68 @@ class _EaseDecorationState extends AnimatedWidgetBaseState<_EaseDecoration> {
   );
 }
 
-/// A tappable area that is also a labelled, keyboard-focusable button (Enter or Space),
-/// for custom content where an icon button or engraved button does not fit.
-class PressableArea extends StatelessWidget {
+/// A tappable area that is also a labelled, keyboard-focusable button (Enter or Space) with
+/// a keyboard-only brass focus ring, for custom content where an icon or engraved button does
+/// not fit.
+class PressableArea extends StatefulWidget {
   const PressableArea({
     super.key,
     required this.label,
     required this.onPressed,
     required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
   });
 
   final String label;
   final VoidCallback onPressed;
   final Widget child;
+  final BorderRadius borderRadius;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    child: FocusableActionDetector(
-      mouseCursor: SystemMouseCursors.click,
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-      },
-      actions: <Type, Action<Intent>>{
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            onPressed();
-            return null;
-          },
+  State<PressableArea> createState() => _PressableAreaState();
+}
+
+class _PressableAreaState extends State<PressableArea> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowFocusHighlight: (v) {
+          if (_focused != v) setState(() => _focused = v);
+        },
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: widget.borderRadius,
+              border: _focused
+                  ? Border.all(color: theme.accentBrass, width: 2)
+                  : null,
+            ),
+            child: widget.child,
+          ),
         ),
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: child,
       ),
-    ),
-  );
+    );
+  }
 }

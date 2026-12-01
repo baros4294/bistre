@@ -85,253 +85,210 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
           )
         : BorderRadiusDirectional.circular(12);
 
+    final modalMaxW = compact
+        ? media.width
+        : (media.width * 0.92).clamp(280.0, 860.0);
+    final modalMaxH = media.height * (compact ? 0.84 : 0.80);
+    final columns = (modalMaxW / scale) < 420 ? 1 : 2;
+    final rows = <List<EngineThread>>[];
+    for (var i = 0; i < filtered.length; i += columns) {
+      rows.add(
+        filtered.sublist(
+          i,
+          i + columns > filtered.length ? filtered.length : i + columns,
+        ),
+      );
+    }
+
+    final headingParts = <String>[
+      l10n.t(L10nKey.shellTabsOpenHeading, <String, Object?>{
+        'count': tabs.length,
+      }),
+      if (activeStreamingCount > 0)
+        l10n.t(L10nKey.shellTabsActiveCount, <String, Object?>{
+          'count': activeStreamingCount,
+        }),
+    ];
+    final newTabButton = EngravedButton(
+      label: l10n.t(L10nKey.shellTabsNewTab),
+      primary: true,
+      compact: true,
+      leading: BistreIcon(
+        BistreUiIcon.plus,
+        size: 13,
+        color: theme.onAccentWax,
+      ),
+      onPressed: () {
+        widget.onClose();
+        unawaited(ctrl.createNewFolio());
+      },
+    );
+    final closeEmptyButton = ctrl.emptyOpenTabs.isEmpty
+        ? null
+        : EngravedButton(
+            label: l10n.t(L10nKey.shellTabsCloseEmpty, <String, Object?>{
+              'count': ctrl.emptyOpenTabs.length,
+            }),
+            compact: true,
+            onPressed: ctrl.closeEmptyTabs,
+          );
+    final inlineActions = !compact && scale < 1.3;
+
     return FolioModalBackdrop(
       onDismiss: widget.onClose,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       alignment: compact
           ? AlignmentDirectional.bottomCenter
           : AlignmentDirectional.center,
-      child: FocusScope(
-        autofocus: true,
-        child: LayoutBuilder(
-          builder: (context, _) {
-            final modalMaxW = compact
-                ? media.width
-                : (media.width * 0.92).clamp(280.0, 860.0);
-            final modalMaxH = media.height * (compact ? 0.84 : 0.80);
-            final columns = (modalMaxW / scale) < 420 ? 1 : 2;
-            final rows = <List<EngineThread>>[];
-            for (var i = 0; i < filtered.length; i += columns) {
-              rows.add(
-                filtered.sublist(
-                  i,
-                  i + columns > filtered.length ? filtered.length : i + columns,
-                ),
-              );
-            }
-
-            final headingParts = <String>[
-              l10n.t(L10nKey.shellTabsOpenHeading, <String, Object?>{
-                'count': tabs.length,
-              }),
-              if (activeStreamingCount > 0)
-                l10n.t(L10nKey.shellTabsActiveCount, <String, Object?>{
-                  'count': activeStreamingCount,
-                }),
-            ];
-
-            return GestureDetector(
-              // Block taps on the sheet from dismissing the backdrop underneath.
-              onTap: () {},
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: modalMaxW,
-                  maxHeight: modalMaxH,
-                ),
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  customBorderRadius: sheetRadius,
-                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                  boxShadow: theme.floatingShadow,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Keep the close button pinned to the top-end corner at every width.
-                      Row(
-                        children: [
-                          BistreIcon(
-                            BistreUiIcon.chat,
-                            size: 17,
-                            color: theme.accentBrass,
-                          ),
-                          const SizedBox(width: BistreSpacing.s8),
-                          Expanded(
-                            child: InkText(
-                              l10n.joinMeta(headingParts),
-                              role: InkTextRole.titleMedium,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (!compact && scale < 1.3) ...[
-                            const SizedBox(width: BistreSpacing.s8),
-                            if (ctrl.emptyOpenTabs.isNotEmpty) ...[
-                              EngravedButton(
-                                label: l10n.t(
-                                  L10nKey.shellTabsCloseEmpty,
-                                  <String, Object?>{
-                                    'count': ctrl.emptyOpenTabs.length,
-                                  },
-                                ),
-                                compact: true,
-                                onPressed: ctrl.closeEmptyTabs,
-                              ),
-                              const SizedBox(width: BistreSpacing.s4),
-                            ],
-                            EngravedButton(
-                              label: l10n.t(L10nKey.shellTabsNewTab),
-                              primary: true,
-                              compact: true,
-                              leading: BistreIcon(
-                                BistreUiIcon.plus,
-                                size: 13,
-                                color: theme.onAccentWax,
-                              ),
-                              onPressed: () {
-                                widget.onClose();
-                                unawaited(ctrl.createNewFolio());
-                              },
-                            ),
-                            const SizedBox(width: BistreSpacing.s4),
-                          ],
-                          BistreIconButton(
-                            icon: BistreUiIcon.close,
-                            size: 15,
-                            semanticsLabel: l10n.t(
-                              L10nKey.shellTabsCloseOverview,
-                            ),
-                            onPressed: widget.onClose,
-                          ),
-                        ],
+      child: GestureDetector(
+        // Block taps on the sheet from dismissing the backdrop underneath.
+        onTap: () {},
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: modalMaxW,
+            maxHeight: modalMaxH,
+          ),
+          child: FolioSurface(
+            tone: FolioTone.elevated,
+            customBorderRadius: sheetRadius,
+            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+            boxShadow: theme.floatingShadow,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Keep the close button pinned to the top-end corner at every width.
+                Row(
+                  children: [
+                    BistreIcon(
+                      BistreUiIcon.chat,
+                      size: 17,
+                      color: theme.accentBrass,
+                    ),
+                    const SizedBox(width: BistreSpacing.s8),
+                    Expanded(
+                      child: InkText(
+                        l10n.joinMeta(headingParts),
+                        role: InkTextRole.titleMedium,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      if (compact || scale >= 1.3) ...[
-                        const SizedBox(height: BistreSpacing.s8),
-                        Wrap(
-                          spacing: BistreSpacing.s8,
-                          runSpacing: BistreSpacing.s8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            EngravedButton(
-                              label: l10n.t(L10nKey.shellTabsNewTab),
-                              primary: true,
-                              compact: true,
-                              leading: BistreIcon(
-                                BistreUiIcon.plus,
-                                size: 13,
-                                color: theme.onAccentWax,
-                              ),
-                              onPressed: () {
-                                widget.onClose();
-                                unawaited(ctrl.createNewFolio());
-                              },
-                            ),
-                            if (ctrl.emptyOpenTabs.isNotEmpty)
-                              EngravedButton(
-                                label: l10n.t(
-                                  L10nKey.shellTabsCloseEmpty,
-                                  <String, Object?>{
-                                    'count': ctrl.emptyOpenTabs.length,
-                                  },
-                                ),
-                                compact: true,
-                                onPressed: ctrl.closeEmptyTabs,
-                              ),
-                          ],
-                        ),
+                    ),
+                    if (inlineActions) ...[
+                      const SizedBox(width: BistreSpacing.s8),
+                      if (closeEmptyButton != null) ...[
+                        closeEmptyButton,
+                        const SizedBox(width: BistreSpacing.s4),
                       ],
-                      if (tabs.length > 3) ...[
-                        const SizedBox(height: BistreSpacing.s12),
-                        QuillInput(
-                          controller: _filterCtrl,
-                          focusNode: _filterFocus,
-                          placeholder: l10n.t(
-                            L10nKey.shellTabsFilterPlaceholder,
-                          ),
-                          maxLines: 1,
-                          compact: true,
-                          submitOnEnter: false,
-                          onSubmitted: () {
-                            if (filtered.isNotEmpty) {
-                              final first = filtered.first;
-                              widget.onClose();
-                              unawaited(ctrl.selectThread(first.id));
-                            }
-                          },
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ],
-                      const SizedBox(height: BistreSpacing.s12),
-                      const FolioDivider(),
-                      const SizedBox(height: BistreSpacing.s12),
-                      if (filtered.isEmpty)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            vertical: BistreSpacing.s24,
-                          ),
-                          child: Center(
-                            child: InkText(
-                              l10n.t(L10nKey.shellTabsNoMatches),
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkMuted,
-                            ),
-                          ),
-                        )
-                      else
-                        Flexible(
-                          child: SmoothScrollable(
-                            builder: (_, scroll) => ListView.separated(
-                              controller: scroll,
-                              shrinkWrap: true,
-                              itemCount: rows.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: BistreSpacing.s8),
-                              itemBuilder: (context, rowIndex) {
-                                final pair = rows[rowIndex];
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    for (var c = 0; c < pair.length; c++) ...[
-                                      if (c > 0)
-                                        const SizedBox(width: BistreSpacing.s8),
-                                      Expanded(
-                                        child: _TabCard(
-                                          thread: pair[c],
-                                          assistantName:
-                                              ctrl.assistantNameFor(
-                                                pair[c].assistantId,
-                                              ) ??
-                                              l10n.t(
-                                                L10nKey.shellRoleAssistant,
-                                              ),
-                                          modelLabel: _modelLabelFor(
-                                            pair[c],
-                                            ctrl,
-                                          ),
-                                          selected: pair[c].id == activeId,
-                                          streaming: ctrl.isThreadStreaming(
-                                            pair[c].id,
-                                          ),
-                                          reduceMotionOverride:
-                                              ctrl.reduceMotionOverride,
-                                          onSelect: () {
-                                            widget.onClose();
-                                            unawaited(
-                                              ctrl.selectThread(pair[c].id),
-                                            );
-                                          },
-                                          onClose: () => unawaited(
-                                            ctrl.closeTab(pair[c].id),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                    if (columns == 2 && pair.length == 1) ...[
-                                      const SizedBox(width: BistreSpacing.s8),
-                                      const Expanded(child: SizedBox.shrink()),
-                                    ],
-                                  ],
-                                );
-                              },
-                            ),
-                          ),
-                        ),
+                      newTabButton,
+                      const SizedBox(width: BistreSpacing.s4),
                     ],
-                  ),
+                    BistreIconButton(
+                      icon: BistreUiIcon.close,
+                      size: 15,
+                      semanticsLabel: l10n.t(L10nKey.shellTabsCloseOverview),
+                      onPressed: widget.onClose,
+                    ),
+                  ],
                 ),
-              ),
-            );
-          },
+                if (!inlineActions) ...[
+                  const SizedBox(height: BistreSpacing.s8),
+                  Wrap(
+                    spacing: BistreSpacing.s8,
+                    runSpacing: BistreSpacing.s8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [newTabButton, ?closeEmptyButton],
+                  ),
+                ],
+                if (tabs.length > 3 || _filterCtrl.text.isNotEmpty) ...[
+                  const SizedBox(height: BistreSpacing.s12),
+                  QuillInput(
+                    controller: _filterCtrl,
+                    focusNode: _filterFocus,
+                    placeholder: l10n.t(L10nKey.shellTabsFilterPlaceholder),
+                    maxLines: 1,
+                    compact: true,
+                    submitOnEnter: false,
+                    onSubmitted: () {
+                      if (filtered.isNotEmpty) {
+                        final first = filtered.first;
+                        widget.onClose();
+                        unawaited(ctrl.selectThread(first.id));
+                      }
+                    },
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ],
+                const SizedBox(height: BistreSpacing.s12),
+                const FolioDivider(),
+                const SizedBox(height: BistreSpacing.s12),
+                if (filtered.isEmpty)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      vertical: BistreSpacing.s24,
+                    ),
+                    child: Center(
+                      child: InkText(
+                        l10n.t(L10nKey.shellTabsNoMatches),
+                        role: InkTextRole.bodyCompact,
+                        color: theme.inkMuted,
+                      ),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: SmoothScrollable(
+                      builder: (_, scroll) => ListView.separated(
+                        controller: scroll,
+                        shrinkWrap: true,
+                        itemCount: rows.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: BistreSpacing.s8),
+                        itemBuilder: (context, rowIndex) {
+                          final pair = rows[rowIndex];
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (var c = 0; c < pair.length; c++) ...[
+                                if (c > 0)
+                                  const SizedBox(width: BistreSpacing.s8),
+                                Expanded(
+                                  child: _TabCard(
+                                    thread: pair[c],
+                                    assistantName:
+                                        ctrl.assistantNameFor(
+                                          pair[c].assistantId,
+                                        ) ??
+                                        l10n.t(L10nKey.shellRoleAssistant),
+                                    modelLabel: _modelLabelFor(pair[c], ctrl),
+                                    selected: pair[c].id == activeId,
+                                    streaming: ctrl.isThreadStreaming(
+                                      pair[c].id,
+                                    ),
+                                    reduceMotionOverride:
+                                        ctrl.reduceMotionOverride,
+                                    onSelect: () {
+                                      widget.onClose();
+                                      unawaited(ctrl.selectThread(pair[c].id));
+                                    },
+                                    onClose: () =>
+                                        unawaited(ctrl.closeTab(pair[c].id)),
+                                  ),
+                                ),
+                              ],
+                              if (columns == 2 && pair.length == 1) ...[
+                                const SizedBox(width: BistreSpacing.s8),
+                                const Expanded(child: SizedBox.shrink()),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

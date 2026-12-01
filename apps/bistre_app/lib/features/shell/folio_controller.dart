@@ -278,6 +278,15 @@ class FolioController extends ChangeNotifier {
   /// Live run per chat: thread id -> its streaming node id.
   final Map<String, String> _liveRuns = <String, String>{};
 
+  /// Threads whose send/regenerate RPC is in flight before `RunStarted` arrives over IPC.
+  final Set<String> _startingRuns = <String>{};
+
+  /// Structured task items saved for the active chat by `todo_write`.
+  List<EngineThreadTodoItem> _threadTodos = const <EngineThreadTodoItem>[];
+
+  /// Monotonic counter so simultaneous dropped/pasted attachments never collide IDs.
+  int _attachmentSeq = 0;
+
   /// Live text of chats replying in the background, shown when one is opened mid-reply.
   final Map<String, LiveTurn> _backgroundTurns = <String, LiveTurn>{};
 
@@ -384,11 +393,10 @@ class FolioController extends ChangeNotifier {
 
   /// Which automatic try the current wait follows, from the notice's `attempt=`.
   int? _backoffAttempt;
-  final Map<String, Set<String>> _hiddenModelsByProvider =
-      <String, Set<String>>{};
   List<EngineStorageFileEntry> _storageFiles = const <EngineStorageFileEntry>[];
   String? _speakingNodeId;
   bool _dictatingActive = false;
+  bool _liveVoiceConnecting = false;
   String? _liveVoiceSessionId;
   String _liveVoiceState = 'idle';
 
@@ -399,6 +407,9 @@ class FolioController extends ChangeNotifier {
 
   // Sidebar, Inspector, Search, Overlays & Toast.
   bool _sidebarOpen = true;
+
+  /// Leaf notifier for desktop sidebar open/closed state so toggling causes 0 shell rebuilds.
+  final ValueNotifier<bool> sidebarOpenNotifier = ValueNotifier<bool>(true);
   bool _inspectorOpen = false;
   SidebarTab _sidebarTab = SidebarTab.chat;
 
@@ -478,7 +489,6 @@ class FolioController extends ChangeNotifier {
   );
 
   List<LocalFontEntry> get systemFonts => _systemFonts;
-  bool get loadingSystemFonts => _loadingSystemFonts;
 
   bool get reduceMotionOverride => _settings.reduceMotionOverride;
   bool get sendOnEnter => _settings.sendOnEnter;
@@ -567,33 +577,29 @@ class FolioController extends ChangeNotifier {
 
   bool get isStreaming {
     final active = _activeThread?.id;
-    return active != null && _liveRuns.containsKey(active);
+    return active != null &&
+        (_liveRuns.containsKey(active) || _startingRuns.contains(active));
   }
 
   /// Whether [threadId] currently has a live streaming reply (`activeStreamsBySession`).
-  bool isThreadStreaming(String threadId) => _liveRuns.containsKey(threadId);
+  bool isThreadStreaming(String threadId) =>
+      _liveRuns.containsKey(threadId) || _startingRuns.contains(threadId);
 
   /// Count of background chats currently streaming other than the active chat.
   int get backgroundStreamingCount =>
       _liveRuns.keys.where((t) => t != _activeThread?.id).length;
+
+  /// Structured task items saved for the active chat by `todo_write`.
+  List<EngineThreadTodoItem> get threadTodos => _threadTodos;
 
   /// Total recorded cost in micro-USD for the active conversation (`SessionSpend.kt`).
   int get activeThreadSpendMicros =>
       _partialThreadSpendMicros ??
       _nodes.fold<int>(0, (sum, n) => sum + (n.usageMeta?.costMicros ?? 0));
 
-  /// Whether any assistant reply in the active conversation had unknown pricing.
-  bool get activeThreadHasUnknownCost => _nodes.any(
-    (n) =>
-        n.role == 'assistant' &&
-        (n.usageMeta?.hasTokens ?? false) &&
-        !(n.usageMeta?.costKnown ?? true),
-  );
-
   bool get tabSwitcherOpen => _tabSwitcherOpen;
   bool get pinnedPanelOpen => _pinnedPanelOpen;
   String get replyPrefill => _replyPrefill;
-  Set<String> get pinnedNodeIds => _pinnedNodeIds;
   String get profileAvatarPath => _profileAvatarPath;
   int? get activeChatSpendLimitMicros => _activeChatSpendLimitMicros;
   Map<String, String> get toolPermissions => _toolPermissions;
@@ -611,12 +617,6 @@ class FolioController extends ChangeNotifier {
   bool get hasAnyActiveRun =>
       _liveRuns.isNotEmpty || _agentRuns.any((r) => r.isActive);
   int get activeRunCount => _agentRuns.where((r) => r.isActive).length;
-  String get streamingBuffer => liveTurn.value?.text ?? '';
-  String get streamingThinkingBuffer => liveTurn.value?.thinking ?? '';
-  String? get streamingNodeId {
-    final active = _activeThread?.id;
-    return active == null ? null : _liveRuns[active];
-  }
 
   List<EngineAgentRun> get agentRuns => _agentRuns;
   List<EngineSteeringMessage> get pendingSteering => _pendingSteering;
@@ -640,10 +640,6 @@ class FolioController extends ChangeNotifier {
   bool get commandPaletteOpen => _commandPaletteOpen;
   L10nKey? get toastKey => toast.value?.key;
   L10nKey? get toastActionKey => toast.value?.actionKey;
-  VoidCallback? get toastAction => toast.value?.onAction;
-
-  /// `true` on low-memory hardware: no overlay shadows, 30 fps streaming redraw.
-  bool get lowMemoryMode => _lowMemoryMode;
 
   /// Applies low-memory mode (also used by tests and the gallery).
   void setLowMemoryMode(bool enabled) {
@@ -947,31 +943,17 @@ class FolioController extends ChangeNotifier {
   Timer? _settingsSaveTimer;
   EngineSettings? _pendingQuietSettings;
 
-  bool _engineShutDown = false;
-
-  /// Flushes pending work (deleted chats, window bounds, quiet settings) and shuts the engine
-  /// down, which checkpoints the WAL and lets cancelled runs record their final state.
-  /// Called once on app exit; later calls do nothing.
-  Future<void> shutdownEngine() async {
-    if (_engineShutDown) return;
-    _engineShutDown = true;
+  /// Replaces [_settings] from an authoritative reload, discarding any superseded debounced save.
+  void _replaceSettings(EngineSettings next) {
     _settingsSaveTimer?.cancel();
-    final unsaved = _pendingQuietSettings;
     _pendingQuietSettings = null;
-    try {
-      await flushPendingDraft();
-      await flushPendingDeletes();
-      await persistCurrentWindowBounds();
-      if (unsaved != null) await _gateway.saveSettings(unsaved);
-    } catch (e) {
-      _noteNonFatal('shutdown_flush', e);
-    }
-    try {
-      await _gateway.shutdown();
-    } catch (e) {
-      _noteNonFatal('engine_shutdown', e);
-    }
+    ++_settingsSeq;
+    _settings = next;
+    _sidebarOpen = next.sidebarOpen;
+    sidebarOpenNotifier.value = _sidebarOpen;
   }
+
+  bool _engineShutDown = false;
 
   @override
   void dispose() {
@@ -981,6 +963,14 @@ class FolioController extends ChangeNotifier {
     _settingsSaveTimer?.cancel();
     final unsaved = _pendingQuietSettings;
     if (unsaved != null) unawaited(_gateway.saveSettings(unsaved));
+    BistreDesktopHost.detachMicPcmListener();
+    unawaited(BistreDesktopHost.stopMicCapture());
+    final activeVoiceId = _liveVoiceSessionId;
+    _liveVoiceSessionId = null;
+    if (activeVoiceId != null) {
+      unawaited(_gateway.stopLiveVoiceSession(activeVoiceId));
+    }
+    sidebarOpenNotifier.dispose();
     toast.dispose();
     search.dispose();
     sidebarFilterQuery.dispose();

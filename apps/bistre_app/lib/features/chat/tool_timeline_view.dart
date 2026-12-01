@@ -246,6 +246,7 @@ class _ToolTimelineViewState extends State<ToolTimelineView> {
       return Padding(
         padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
         child: _ToolActivityRow(
+          key: ValueKey<String>(rows.first.id),
           entry: rows.first,
           onApproveOnce: widget.onApproveOnce,
           onApproveChat: widget.onApproveChat,
@@ -332,6 +333,7 @@ class _ToolTimelineViewState extends State<ToolTimelineView> {
                     for (var i = 0; i < rows.length; i++) ...[
                       if (i > 0) const SizedBox(height: 6),
                       _ToolActivityRow(
+                        key: ValueKey<String>(rows[i].id),
                         entry: rows[i],
                         onApproveOnce: widget.onApproveOnce,
                         onApproveChat: widget.onApproveChat,
@@ -353,6 +355,7 @@ class _ToolTimelineViewState extends State<ToolTimelineView> {
 
 class _ToolActivityRow extends StatefulWidget {
   const _ToolActivityRow({
+    super.key,
     required this.entry,
     this.onApproveOnce,
     this.onApproveChat,

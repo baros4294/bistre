@@ -10,6 +10,7 @@ import '../../design/ink_primitives.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../../platform/desktop_host.dart';
 import '../shell/folio_controller.dart';
 
 /// Dedicated World Book & Character Cards settings tab:
@@ -132,6 +133,29 @@ class _WorldbookCardsSettingsViewState
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          // Exports a `.charx` zip archive of the card + lorebook.
+                          BistreIconButton(
+                            icon: BistreUiIcon.exportIcon,
+                            size: 14,
+                            dimension: 28,
+                            semanticsLabel: l10n.t(L10nKey.storyExportCharx),
+                            onPressed: () async {
+                              final dest = await BistreDesktopHost.saveLocalFile(
+                                title: l10n.t(L10nKey.storyExportCharx),
+                                defaultName:
+                                    '${card.name.trim().isEmpty ? 'card' : card.name.trim()}.charx',
+                                filterLabel: 'Character Archive (*.charx)',
+                                filterSpec: '*.charx',
+                              );
+                              if (dest != null && dest.isNotEmpty) {
+                                await ctrl.exportCharacterCardCharx(
+                                  card.id,
+                                  dest,
+                                );
+                              }
+                            },
+                          ),
+                          const SizedBox(width: 6),
                           // Says what is copied; an icon like Delete beside it.
                           BistreIconButton(
                             icon: BistreUiIcon.copy,
@@ -253,17 +277,7 @@ class _WorldbookCardsSettingsViewState
                             semanticsLabel: entry.name,
                             reduceMotionOverride: ctrl.reduceMotionOverride,
                             onChanged: (on) => unawaited(
-                              ctrl.saveStoryEntry(
-                                EngineStoryEntry(
-                                  id: entry.id,
-                                  bookId: entry.bookId,
-                                  category: entry.category,
-                                  name: entry.name,
-                                  content: entry.content,
-                                  keys: entry.keys,
-                                  enabled: on,
-                                ),
-                              ),
+                              ctrl.saveStoryEntry(entry.copyWith(enabled: on)),
                             ),
                           ),
                           const SizedBox(width: 6),

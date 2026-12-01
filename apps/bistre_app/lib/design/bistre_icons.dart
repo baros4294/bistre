@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -343,6 +344,7 @@ class _RenderTapTargetExpander extends RenderProxyBox {
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (size.isEmpty) return false;
     final box = Offset.zero & size;
     if (!_area(box).contains(position)) return false;
     if (!box.contains(position) && _nearerControlAt(localToGlobal(position))) {
@@ -350,8 +352,8 @@ class _RenderTapTargetExpander extends RenderProxyBox {
     }
     // Route the tap to the child's nearest point so its gesture handlers fire.
     final inside = Offset(
-      position.dx.clamp(0.0, size.width - 0.01),
-      position.dy.clamp(0.0, size.height - 0.01),
+      position.dx.clamp(0.0, math.max(0.0, size.width - 0.01)),
+      position.dy.clamp(0.0, math.max(0.0, size.height - 0.01)),
     );
     if (hitTestChildren(result, position: inside) || hitTestSelf(inside)) {
       result.add(BoxHitTestEntry(this, inside));
@@ -619,67 +621,57 @@ class LabIcon extends StatelessWidget {
   }
 }
 
-/// Archival hairline rule tapering delicately toward both ends with a brass diamond center.
-class BistreOrnamentalRule extends StatelessWidget {
-  const BistreOrnamentalRule({super.key, this.width = 160});
+/// Renders an assistant's avatar: user-chosen `emoji:<grapheme>` (scoped exception in
+/// `docs/design/design.md` §1 & §3.5), a matching offline `.vec` [LabIcon], or the default
+/// [BistreUiIcon.assistant] vector glyph.
+class AssistantIcon extends StatelessWidget {
+  const AssistantIcon({
+    super.key,
+    required this.iconSlug,
+    this.size = 16,
+    this.color,
+  });
 
-  final double width;
+  static const String emojiPrefix = 'emoji:';
+
+  static String? emojiFromSlug(String slug) {
+    final trimmed = slug.trim();
+    if (!trimmed.startsWith(emojiPrefix)) return null;
+    final body = trimmed.substring(emojiPrefix.length).trim();
+    return body.isEmpty ? null : body;
+  }
+
+  final String iconSlug;
+  final double size;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Center(
-      child: SizedBox(
-        width: width,
-        height: 9,
-        child: CustomPaint(
-          painter: _OrnamentalRulePainter(
-            lineColor: theme.borderHairline,
-            accentColor: theme.accentBrass.withValues(alpha: 0.65),
+    final emoji = emojiFromSlug(iconSlug);
+    if (emoji != null) {
+      return SizedBox.square(
+        dimension: size,
+        child: Center(
+          child: Text(
+            emoji,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontSize: size * 0.92,
+              height: 1.0,
+              color: color ?? BistreTheme.of(context).inkPrimary,
+            ),
           ),
         ),
-      ),
+      );
+    }
+    final slug = iconSlug.trim();
+    if (slug.isNotEmpty && LabIconCatalog.resolve(iconSlug: slug) != null) {
+      return LabIcon(iconSlug: slug, size: size);
+    }
+    return BistreIcon(
+      BistreUiIcon.assistant,
+      size: size,
+      color: color ?? BistreTheme.of(context).inkSecondary,
     );
   }
-}
-
-class _OrnamentalRulePainter extends CustomPainter {
-  const _OrnamentalRulePainter({
-    required this.lineColor,
-    required this.accentColor,
-  });
-
-  final Color lineColor;
-  final Color accentColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cy = size.height / 2;
-    final cx = size.width / 2;
-    final leftPaint = Paint()
-      ..strokeWidth = 1
-      ..shader = LinearGradient(
-        colors: <Color>[lineColor.withValues(alpha: 0), lineColor],
-      ).createShader(Rect.fromLTWH(0, cy - 1, cx - 10, 2));
-    canvas.drawLine(Offset(0, cy), Offset(cx - 10, cy), leftPaint);
-
-    final rightPaint = Paint()
-      ..strokeWidth = 1
-      ..shader = LinearGradient(
-        colors: <Color>[lineColor, lineColor.withValues(alpha: 0)],
-      ).createShader(Rect.fromLTWH(cx + 10, cy - 1, cx - 10, 2));
-    canvas.drawLine(Offset(cx + 10, cy), Offset(size.width, cy), rightPaint);
-
-    final diamond = Path()
-      ..moveTo(cx, cy - 3.2)
-      ..lineTo(cx + 3.2, cy)
-      ..lineTo(cx, cy + 3.2)
-      ..lineTo(cx - 3.2, cy)
-      ..close();
-    canvas.drawPath(diamond, Paint()..color = accentColor);
-  }
-
-  @override
-  bool shouldRepaint(_OrnamentalRulePainter old) =>
-      old.lineColor != lineColor || old.accentColor != accentColor;
 }

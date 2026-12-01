@@ -330,14 +330,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final pinnedThreads = ctrl.pinnedThreads;
     final pinnedNodes = ctrl.pinnedNodes;
     if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
-      return _buildGroupedChatsList(
+      return _buildEmptyListState(
         theme,
-        l10n,
-        ctrl,
-        const <EngineThread>[],
+        icon: BistreUiIcon.pin,
         emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
-        isPinnedEmpty: true,
-        groupByDate: false,
       );
     }
     final items = <_PinnedSidebarEntry>[];
@@ -445,14 +441,48 @@ class _FolioSidebarState extends State<FolioSidebar> {
     );
   }
 
+  Widget _buildEmptyListState(
+    BistreThemeData theme, {
+    required BistreUiIcon icon,
+    required String emptyText,
+  }) {
+    return SmoothScrollable(
+      builder: (_, scroll) => SingleChildScrollView(
+        controller: scroll,
+        padding: _kListPadding,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 14,
+            vertical: 36,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              BistreIcon(
+                icon,
+                size: 20,
+                color: theme.inkMuted.withValues(alpha: 0.6),
+              ),
+              const SizedBox(height: 8),
+              InkText(
+                emptyText,
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildGroupedChatsList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
     List<EngineThread> threads, {
     required String emptyText,
-    bool isPinnedEmpty = false,
-    bool groupByDate = true,
     bool withProjects = false,
   }) {
     final projectEntries = withProjects
@@ -466,55 +496,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
         ? threads
         : threads.where((t) => !projectIds.contains(t.workspaceId)).toList();
     if (loose.isEmpty && projectEntries.isEmpty) {
-      return SmoothScrollable(
-        builder: (_, scroll) => SingleChildScrollView(
-          controller: scroll,
-          padding: _kListPadding,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 14,
-              vertical: 36,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                BistreIcon(
-                  isPinnedEmpty ? BistreUiIcon.pin : BistreUiIcon.chat,
-                  size: 20,
-                  color: theme.inkMuted.withValues(alpha: 0.6),
-                ),
-                const SizedBox(height: 8),
-                InkText(
-                  emptyText,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    // Virtualized: with 300+ chats only the ~14 rows inside the viewport are built.
-    if (!groupByDate) {
-      return SmoothScrollable(
-        builder: (_, scroll) => ListView.builder(
-          controller: scroll,
-          padding: _kListPadding,
-          itemCount: threads.length,
-          itemBuilder: (context, index) {
-            final t = threads[index];
-            return _buildThreadRow(
-              theme,
-              l10n,
-              ctrl,
-              t,
-              subtitle: _assistantSubtitle(ctrl, t),
-            );
-          },
-        ),
+      return _buildEmptyListState(
+        theme,
+        icon: BistreUiIcon.chat,
+        emptyText: emptyText,
       );
     }
 

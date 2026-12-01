@@ -93,11 +93,20 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     if (pid.isNotEmpty &&
         ctrl.modelsForProvider(pid).isEmpty &&
         ctrl.loadingModelsProviderId != pid) {
-      unawaited(ctrl.fetchModelsForProvider(pid));
+      unawaited(_hydrateOrFetch(ctrl, pid));
     }
     _openedWith = widget.textController.text;
     setState(() => _highlight = 0);
     _portal.show();
+  }
+
+  Future<void> _hydrateOrFetch(FolioController ctrl, String pid) async {
+    await ctrl.ensureCachedModelsLoaded(pid);
+    if (!mounted) return;
+    if (ctrl.modelsForProvider(pid).isEmpty &&
+        ctrl.loadingModelsProviderId != pid) {
+      await ctrl.fetchModelsForProvider(pid);
+    }
   }
 
   void _close() {
@@ -111,7 +120,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     final query = widget.textController.text == _openedWith ? '' : typed;
     return modelPickerMatches(
       ctrl.modelsForProvider(pid),
-      ctrl.hiddenModelIdsFor(pid),
+      const <String>{},
       query,
     );
   }
@@ -187,6 +196,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
               controller: widget.textController,
               focusNode: widget.focusNode,
               placeholder: widget.placeholder,
+              tapRegionGroupId: _tapGroup,
               maxLines: 1,
               onSubmitted: _submit,
               onChanged: (_) {

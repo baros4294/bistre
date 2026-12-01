@@ -48,6 +48,7 @@ class UserAvatarThumb extends StatelessWidget {
                   FileImage(File(trimmed)),
                   width: decodePx,
                   height: decodePx,
+                  policy: ResizeImagePolicy.fit,
                 ),
                 width: size,
                 height: size,

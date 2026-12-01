@@ -125,6 +125,34 @@ class FakeEngineGateway
   Iterable<FakeCall> callsTo(String method) =>
       calls.where((c) => c.method == method);
 
+  /// Replaces initial providers, assistants, threads, nodes, and settings (used by subclasses).
+  void replaceSeeds({
+    required List<EngineProvider> providers,
+    required List<EngineAssistant> assistants,
+    required List<EngineThread> threads,
+    required List<EngineNode> nodes,
+    required EngineSettings settings,
+  }) {
+    _providers
+      ..clear()
+      ..addAll(providers);
+    _assistants
+      ..clear()
+      ..addAll(assistants);
+    _threads
+      ..clear()
+      ..addAll(threads);
+    _nodes
+      ..clear()
+      ..addAll(nodes);
+    _settings = settings;
+  }
+
+  /// Adds a pre-built provider, thread, or node fixture before the app reads them.
+  void addSeedProvider(EngineProvider provider) => _providers.add(provider);
+  void addSeedThread(EngineThread thread) => _threads.insert(0, thread);
+  void addSeedNode(EngineNode node) => _nodes.add(node);
+
   /// Pushes an engine event to every subscriber.
   void emit(BistreEvent event) => _events.add(event);
 
@@ -301,21 +329,6 @@ class FakeEngineGateway
     _providers.add(created);
     return created;
   }
-
-  @override
-  Future<EngineProvider> createCustomProvider({
-    required String name,
-    required String baseUrl,
-    required String defaultModel,
-    String? apiKey,
-  }) => createProvider(
-    name: name,
-    dialect: 'custom_openai',
-    baseUrl: baseUrl,
-    defaultModel: defaultModel,
-    iconSlug: 'server',
-    apiKey: apiKey,
-  );
 
   @override
   Future<void> deleteProvider(String providerId) async {

@@ -319,7 +319,11 @@ void main() {
         manifestSigText: 'invalid-sig',
         packPayload: <int>[1, 2, 3],
       ),
-      throwsA(anything),
+      throwsA(
+        predicate<Object>(
+          (e) => e.toString().contains('diag.crypto.signature_invalid'),
+        ),
+      ),
     );
 
     await gateway.shutdown();

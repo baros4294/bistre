@@ -1,14 +1,13 @@
 /// Shared deterministic gallery harness (`just ui-gallery`): bundled OFL fonts, on-disk ICU
-/// catalogs, high-DPI PNG capture, and a seeded in-memory engine gateway.
+/// catalogs, high-DPI PNG capture, and a seeded in-memory engine gateway extending
+/// [FakeEngineGateway].
 library;
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-
 import 'package:bistre_app/design/math_font_gate.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -19,12 +18,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fake_context.dart';
-import 'gallery_gateway_extras.dart';
+import 'fake_engine_gateway.dart';
 
 export 'fake_context.dart' show kTestDialectDescriptors;
-
-part 'gallery_gateway_story.dart';
 
 /// Loads the real bundled OFL fonts (`Inter`, `JetBrainsMono`, `NotoSansMath`) and an Arabic
 /// fallback, so gallery captures (`just ui-gallery`, `gallery_scenes.dart`) render like the app.
@@ -93,9 +89,7 @@ BistreLocalizationController loadDiskCatalogs() {
 }
 
 /// `BISTRE_GOLDENS=compare` (Linux CI only, Spec 08 §4): every capture must equal its committed
-/// baseline in `test/goldens/linux/` byte for byte. The same renderer and bundled fonts give
-/// identical PNGs there, so any difference is a visual change to review. Elsewhere captures are
-/// only written to `build/ui_gallery/` for review.
+/// baseline in `test/goldens/linux/` byte for byte.
 final bool _compareGoldens =
     Platform.isLinux && Platform.environment['BISTRE_GOLDENS'] == 'compare';
 
@@ -110,8 +104,6 @@ Future<void> capturePng(
   if (settle) {
     await tester.pumpAndSettle();
   } else {
-    // Live states (a streaming reply, a pulsing run dot) animate forever: a fixed frame
-    // budget keeps the capture deterministic.
     for (var i = 0; i < 24; i++) {
       await tester.pump(const Duration(milliseconds: 16));
     }
@@ -126,8 +118,6 @@ Future<void> capturePng(
     if (byteData != null) {
       captured = byteData.buffer.asUint8List();
       final target = File('${outDir.path}/$fileName');
-      // Skip redundant overwrites and replace via temp rename so Windows AV/indexer memory maps
-      // on an existing PNG never fail `CreateFile` with ERROR_USER_MAPPED_FILE (errno 1224).
       final unchanged =
           target.existsSync() && listEquals(target.readAsBytesSync(), captured);
       if (!unchanged) {
@@ -140,8 +130,6 @@ Future<void> capturePng(
   final bytes = captured;
   expect(bytes, isNotNull, reason: 'could not encode $fileName');
   if (!_compareGoldens || bytes == null) return;
-  // Mismatches are collected and reported once at teardown, so one difference never stops the
-  // remaining captures and CI always uploads the full set for review.
   if (!_goldenCheckRegistered) {
     _goldenCheckRegistered = true;
     addTearDown(() {
@@ -165,12 +153,9 @@ Future<void> capturePng(
   }
 }
 
-/// Golden mismatches of the running test (see [capturePng]).
 final List<String> _goldenProblems = <String>[];
 bool _goldenCheckRegistered = false;
 
-/// Fixed gallery instant, so day-relative UI (sidebar groups, dates) never drifts with the
-/// wall clock and Linux baselines stay byte-identical (CI10).
 /// Boots a [FolioController] on a connected [GalleryGateway] with the disk catalogs.
 Future<(FolioController, GalleryGateway, BistreLocalizationController)>
 bootGalleryController() async {
@@ -188,12 +173,11 @@ bootGalleryController() async {
 
 DateTime galleryClock() => DateTime(2026, 3, 14, 10, 30);
 
-class GalleryGateway
-    with GalleryGatewayExtras, _GalleryRunsAndStory
-    implements BistreEngineGateway {
+/// Deterministic gallery fixture gateway extending [FakeEngineGateway].
+class GalleryGateway extends FakeEngineGateway {
   GalleryGateway({required bool connected, bool seedConversation = true}) {
     final nowMs = galleryClock().millisecondsSinceEpoch;
-    _providers.addAll(<EngineProvider>[
+    final providers = <EngineProvider>[
       EngineProvider(
         id: 'openai',
         name: 'OpenAI',
@@ -255,8 +239,8 @@ class GalleryGateway
           createdAtMs: 4,
           updatedAtMs: 4,
         ),
-    ]);
-    _assistants.add(
+    ];
+    final assistants = <EngineAssistant>[
       const EngineAssistant(
         id: 'default_assistant',
         name: 'Default',
@@ -267,9 +251,7 @@ class GalleryGateway
         isBuiltin: true,
         createdAtMs: 1,
       ),
-    );
-    if (connected) {
-      _assistants.add(
+      if (connected)
         const EngineAssistant(
           id: 'custom_rust',
           name: 'Rust Architect',
@@ -285,126 +267,130 @@ class GalleryGateway
           isBuiltin: false,
           createdAtMs: 2,
         ),
-      );
-      _settings = const EngineSettings(
-        theme: 'day',
-        activeProviderId: 'openai',
-        activeModelId: 'gpt-4.1',
-        walletDailyCeilingMicros: null,
-        otaFeedUrl: 'https://releases.bistre.dev/stable/manifest.json',
-      );
-      if (seedConversation) {
-        _threads.addAll(<EngineThread>[
-          EngineThread(
-            id: 't-1',
-            workspaceId: 'ws',
-            title: 'Refactor SQLite WAL actor',
-            mode: 'chat',
-            assistantId: 'custom_rust',
-            isPinned: true,
-            temperatureMilli: 400,
-            maxOutputTokens: 4096,
-            createdAtMs: nowMs - 600000,
-            updatedAtMs: nowMs - 60000,
-          ),
-          EngineThread(
-            id: 't-2',
-            workspaceId: 'ws',
-            title: 'Q4 product roadmap notes',
-            mode: 'chat',
-            createdAtMs: nowMs - 90000000,
-            updatedAtMs: nowMs - 86400000,
-          ),
-          EngineThread(
-            id: 't-3',
-            workspaceId: 'ws',
-            title: 'Vietnamese & Arabic UI review',
-            mode: 'chat',
-            createdAtMs: nowMs - 400000000,
-            updatedAtMs: nowMs - 345600000,
-          ),
-          EngineThread(
-            id: 't-rich',
-            workspaceId: 'ws',
-            title: 'Architecture & Benchmark Report',
-            mode: 'code',
-            createdAtMs: nowMs - 450000000,
-            updatedAtMs: nowMs - 400000000,
-          ),
-          EngineThread(
-            id: 't-write',
-            workspaceId: 'ws',
-            title: 'The Sunken Library',
-            mode: 'write',
-            createdAtMs: nowMs - 500000000,
-            updatedAtMs: nowMs - 450000000,
-          ),
-        ]);
-        _nodes.addAll(<EngineNode>[
-          EngineNode(
-            id: 'n-1',
-            threadId: 't-1',
-            role: 'user',
-            content: 'How should we keep SQLite WAL checkpoints fast without blocking UI reads?',
-            createdAtMs: nowMs - 500000,
-          ),
-          EngineNode(
-            id: 'n-2a',
-            threadId: 't-1',
-            parentId: 'n-1',
-            role: 'assistant',
-            content: 'Keep one dedicated writer thread behind a bounded channel and open short-lived read connections.',
-            createdAtMs: nowMs - 400000,
-            providerMetaJson: jsonEncode(<String, Object?>{
-              'model_id': 'gpt-4.1',
-              'provider_name': 'OpenAI',
-              'icon_slug': 'openai',
-              'input_tokens': 312,
-              'output_tokens': 96,
-              'cost_micros': 1420,
-            }),
-          ),
-          EngineNode(
-            id: 'n-2b',
-            threadId: 't-1',
-            parentId: 'n-1',
-            role: 'assistant',
-            content:
-                '## Clean Single-Writer WAL Pattern\n\n'
-                'Isolating writes on one actor thread eliminates write-write `SQLITE_BUSY` while readers run concurrently:\n\n'
-                '- **Writer**: One thread owning the `READ_WRITE` handle with `PRAGMA synchronous = NORMAL`.\n'
-                '- **Readers**: Short-lived read-only connections dropped immediately so `wal_checkpoint(TRUNCATE)` never stalls.\n\n'
-                '```rust\n'
-                'pub fn checkpoint_truncate(conn: &Connection) -> Result<i64> {\n'
-                '    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))\n'
-                '}\n'
-                '```\n\n'
-                '> Tip: Switch between versions using the `< 2 / 2 >` arrows above, or click **Reply** to quote this block.',
-            createdAtMs: nowMs - 300000,
-            providerMetaJson: jsonEncode(<String, Object?>{
-              'model_id': 'gemini-2.5-pro',
-              'provider_name': 'Google Gemini',
-              'icon_slug': 'gemini',
-              'input_tokens': 418,
-              'output_tokens': 246,
-              'cost_micros': 3180,
-              'thinking_text': 'Checking WAL reader starvation edge cases:\n1. Dedicated single-writer thread avoids write-write SQLITE_BUSY.\n2. Dropping short-lived reader handles unblocks wal_checkpoint(TRUNCATE).',
-              'thinking_duration_ms': 2400,
-            }),
-          ),
-          EngineNode(
-            id: 'n-rich-1',
-            threadId: 't-rich',
-            role: 'user',
-            content: 'Summarize Bistre layer footprints with an equation and architecture flow.',
-            createdAtMs: nowMs - 440000000,
-          ),
-          EngineNode(
-            id: 'n-rich-2',
-            threadId: 't-rich',
-            parentId: 'n-rich-1',
-            role: 'assistant',
-            content: r'''
+    ];
+    final threads = <EngineThread>[];
+    final nodes = <EngineNode>[];
+    final settings = connected
+        ? const EngineSettings(
+            theme: 'day',
+            activeProviderId: 'openai',
+            activeModelId: 'gpt-4.1',
+            walletDailyCeilingMicros: null,
+            otaFeedUrl: 'https://releases.bistre.dev/stable/manifest.json',
+          )
+        : const EngineSettings(theme: 'day');
+    if (connected && seedConversation) {
+      threads.addAll(<EngineThread>[
+        EngineThread(
+          id: 't-1',
+          workspaceId: 'ws',
+          title: 'Refactor SQLite WAL actor',
+          mode: 'chat',
+          assistantId: 'custom_rust',
+          isPinned: true,
+          temperatureMilli: 400,
+          maxOutputTokens: 4096,
+          createdAtMs: nowMs - 600000,
+          updatedAtMs: nowMs - 60000,
+        ),
+        EngineThread(
+          id: 't-2',
+          workspaceId: 'ws',
+          title: 'Q4 product roadmap notes',
+          mode: 'chat',
+          createdAtMs: nowMs - 90000000,
+          updatedAtMs: nowMs - 86400000,
+        ),
+        EngineThread(
+          id: 't-3',
+          workspaceId: 'ws',
+          title: 'Vietnamese & Arabic UI review',
+          mode: 'chat',
+          createdAtMs: nowMs - 400000000,
+          updatedAtMs: nowMs - 345600000,
+        ),
+        EngineThread(
+          id: 't-rich',
+          workspaceId: 'ws',
+          title: 'Architecture & Benchmark Report',
+          mode: 'code',
+          createdAtMs: nowMs - 450000000,
+          updatedAtMs: nowMs - 400000000,
+        ),
+        EngineThread(
+          id: 't-write',
+          workspaceId: 'ws',
+          title: 'The Sunken Library',
+          mode: 'write',
+          createdAtMs: nowMs - 500000000,
+          updatedAtMs: nowMs - 450000000,
+        ),
+      ]);
+      nodes.addAll(<EngineNode>[
+        EngineNode(
+          id: 'n-1',
+          threadId: 't-1',
+          role: 'user',
+          content: 'How should we keep SQLite WAL checkpoints fast without blocking UI reads?',
+          createdAtMs: nowMs - 500000,
+        ),
+        EngineNode(
+          id: 'n-2a',
+          threadId: 't-1',
+          parentId: 'n-1',
+          role: 'assistant',
+          content: 'Keep one dedicated writer thread behind a bounded channel and open short-lived read connections.',
+          createdAtMs: nowMs - 400000,
+          providerMetaJson: jsonEncode(<String, Object?>{
+            'model_id': 'gpt-4.1',
+            'provider_name': 'OpenAI',
+            'icon_slug': 'openai',
+            'input_tokens': 312,
+            'output_tokens': 96,
+            'cost_micros': 1420,
+          }),
+        ),
+        EngineNode(
+          id: 'n-2b',
+          threadId: 't-1',
+          parentId: 'n-1',
+          role: 'assistant',
+          content:
+              '## Clean Single-Writer WAL Pattern\n\n'
+              'Isolating writes on one actor thread eliminates write-write `SQLITE_BUSY` while readers run concurrently:\n\n'
+              '- **Writer**: One thread owning the `READ_WRITE` handle with `PRAGMA synchronous = NORMAL`.\n'
+              '- **Readers**: Short-lived read-only connections dropped immediately so `wal_checkpoint(TRUNCATE)` never stalls.\n\n'
+              '```rust\n'
+              'pub fn checkpoint_truncate(conn: &Connection) -> Result<i64> {\n'
+              '    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))\n'
+              '}\n'
+              '```\n\n'
+              '> Tip: Switch between versions using the `< 2 / 2 >` arrows above, or click **Reply** to quote this block.',
+          createdAtMs: nowMs - 300000,
+          providerMetaJson: jsonEncode(<String, Object?>{
+            'model_id': 'gemini-2.5-pro',
+            'provider_name': 'Google Gemini',
+            'icon_slug': 'gemini',
+            'input_tokens': 418,
+            'output_tokens': 246,
+            'cost_micros': 3180,
+            'thinking_text': 'Checking WAL reader starvation edge cases:\n1. Dedicated single-writer thread avoids write-write SQLITE_BUSY.\n2. Dropping short-lived reader handles unblocks wal_checkpoint(TRUNCATE).',
+            'thinking_duration_ms': 2400,
+          }),
+        ),
+        EngineNode(
+          id: 'n-rich-1',
+          threadId: 't-rich',
+          role: 'user',
+          content: 'Summarize Bistre layer footprints with an equation and architecture flow.',
+          createdAtMs: nowMs - 440000000,
+        ),
+        EngineNode(
+          id: 'n-rich-2',
+          threadId: 't-rich',
+          parentId: 'n-rich-1',
+          role: 'assistant',
+          content: r'''
 ## Pure-Widgets & Rust Core Budgets
 
 Frame budget scales cleanly with token throughput $\tau$ and batching interval $\Delta t = 16\text{ms}$:
@@ -426,251 +412,54 @@ flowchart LR
   Core --> DB[SQLite WAL]
 ```
 ''',
-            createdAtMs: nowMs - 430000000,
-            providerMetaJson: jsonEncode(<String, Object?>{
-              'model_id': 'gpt-4.1',
-              'provider_name': 'OpenAI',
-              'icon_slug': 'openai',
-              'input_tokens': 510,
-              'output_tokens': 312,
-              'cost_micros': 2480,
-            }),
-          ),
-          EngineNode(
-            id: 'n-write-1',
-            threadId: 't-write',
-            role: 'user',
-            content: '*Avery sets the salt-crusted brass case beside the lantern.* "Rowan left this at the third bollard. Does the inner ring match Lock 7?"',
-            createdAtMs: nowMs - 490000000,
-          ),
-          EngineNode(
-            id: 'n-write-2',
-            threadId: 't-write',
-            parentId: 'n-write-1',
-            role: 'assistant',
-            content:
-                '*Lyra turns the copperplate ring toward the warm lantern glow, tracing the stamped Roman numerals with her thumb.*\n\n'
-                '"Not Lock 7," *she murmurs, glancing toward the dark breakwater steps.* "Look at the tide notch: Rowan shifted the bearing two leagues east. If we reach the outer floodgate before slack water, the reading room will still be dry."',
-            createdAtMs: nowMs - 480000000,
-            providerMetaJson: jsonEncode(<String, Object?>{
-              'model_id': 'claude-sonnet-4',
-              'provider_name': 'Anthropic',
-              'icon_slug': 'claude',
-              'input_tokens': 690,
-              'output_tokens': 190,
-              'cost_micros': 3900,
-            }),
-          ),
-        ]);
-      }
-    } else {
-      _settings = const EngineSettings(theme: 'day');
+          createdAtMs: nowMs - 430000000,
+          providerMetaJson: jsonEncode(<String, Object?>{
+            'model_id': 'gpt-4.1',
+            'provider_name': 'OpenAI',
+            'icon_slug': 'openai',
+            'input_tokens': 510,
+            'output_tokens': 312,
+            'cost_micros': 2480,
+          }),
+        ),
+        EngineNode(
+          id: 'n-write-1',
+          threadId: 't-write',
+          role: 'user',
+          content: '*Avery sets the salt-crusted brass case beside the lantern.* "Rowan left this at the third bollard. Does the inner ring match Lock 7?"',
+          createdAtMs: nowMs - 490000000,
+        ),
+        EngineNode(
+          id: 'n-write-2',
+          threadId: 't-write',
+          parentId: 'n-write-1',
+          role: 'assistant',
+          content:
+              '*Lyra turns the copperplate ring toward the warm lantern glow, tracing the stamped Roman numerals with her thumb.*\n\n'
+              '"Not Lock 7," *she murmurs, glancing toward the dark breakwater steps.* "Look at the tide notch: Rowan shifted the bearing two leagues east. If we reach the outer floodgate before slack water, the reading room will still be dry."',
+          createdAtMs: nowMs - 480000000,
+          providerMetaJson: jsonEncode(<String, Object?>{
+            'model_id': 'claude-sonnet-4',
+            'provider_name': 'Anthropic',
+            'icon_slug': 'claude',
+            'input_tokens': 690,
+            'output_tokens': 190,
+            'cost_micros': 3900,
+          }),
+        ),
+      ]);
     }
-  }
-
-  final List<EngineProvider> _providers = <EngineProvider>[];
-  final List<EngineAssistant> _assistants = <EngineAssistant>[];
-  final List<EngineThread> _threads = <EngineThread>[];
-  final List<EngineNode> _nodes = <EngineNode>[];
-  final Map<String, String> _drafts = <String, String>{};
-  EngineSettings _settings = const EngineSettings();
-  final StreamController<BistreEvent> _events =
-      StreamController<BistreEvent>.broadcast();
-
-  @override
-  Future<EngineHealth> init(String dataDir) async {
-    if (failInitTimes > 0) {
-      failInitTimes--;
-      throw StateError('diag.storage.unavailable');
-    }
-    return getHealth();
+    replaceSeeds(
+      providers: providers,
+      assistants: assistants,
+      threads: threads,
+      nodes: nodes,
+      settings: settings,
+    );
   }
 
   /// Number of upcoming `init` calls that fail (boot-failure tests).
   int failInitTimes = 0;
-
-  @override
-  Future<EngineHealth> getHealth() async => EngineHealth(
-    coreVersion: '0.1.0',
-    schemaVersion: 5,
-    walModeActive: true,
-    threadCount: _threads.length,
-    nodeCount: _nodes.length,
-    activeRuns: 0,
-    statusKey: 'diag.ok',
-  );
-
-  @override
-  Future<List<EngineProvider>> listProviders() async => _providers;
-
-  @override
-  Future<EngineProvider> updateProvider({
-    required String providerId,
-    String? name,
-    String? baseUrl,
-    String? defaultModel,
-    bool? isEnabled,
-    bool? useServerStateCache,
-    String? iconSlug,
-    String? customIconPath,
-  }) async => _providers.firstWhere((p) => p.id == providerId);
-
-  @override
-  Future<EngineProvider> setProviderApiKey({
-    required String providerId,
-    required String apiKey,
-  }) async => _providers.firstWhere((p) => p.id == providerId);
-
-  @override
-  Future<EngineProvider> clearProviderApiKey(String providerId) async =>
-      _providers.firstWhere((p) => p.id == providerId);
-
-  @override
-  Future<EngineProvider> createProvider({
-    required String name,
-    required String dialect,
-    required String baseUrl,
-    required String defaultModel,
-    required String iconSlug,
-    String customIconPath = '',
-    String? apiKey,
-  }) async => _providers.first;
-
-  @override
-  Future<EngineProvider> createCustomProvider({
-    required String name,
-    required String baseUrl,
-    required String defaultModel,
-    String? apiKey,
-  }) async => _providers.first;
-
-  @override
-  Future<void> deleteProvider(String providerId) async {}
-
-  @override
-  Future<List<EngineProviderModel>> fetchProviderModels(
-    String providerId,
-  ) async => const <EngineProviderModel>[
-    EngineProviderModel(id: 'gpt-4.1', displayName: 'GPT-4.1'),
-    EngineProviderModel(id: 'gpt-4.1-mini', displayName: 'GPT-4.1 mini'),
-    EngineProviderModel(id: 'o4-mini', displayName: 'o4-mini'),
-  ];
-
-  @override
-  Future<List<EngineAssistant>> listAssistants() async => _assistants;
-
-  @override
-  Future<EngineAssistant> createAssistant({
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    required String defaultMode,
-    required String badgeCode,
-  }) async => _assistants.first;
-
-  @override
-  Future<EngineAssistant> updateAssistant({
-    required String assistantId,
-    String? name,
-    String? roleSubtitle,
-    String? systemPrompt,
-    String? defaultMode,
-    String? badgeCode,
-    String? iconSlug,
-    String? defaultProviderId,
-    String? defaultModelId,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) async => _assistants.firstWhere((a) => a.id == assistantId);
-
-  @override
-  Future<void> deleteAssistant(String assistantId) async {}
-
-  @override
-  Future<EngineThread> createThread(
-    String title,
-    String mode, {
-    String? topic,
-    String? assistantId,
-    String? projectId,
-  }) async {
-    final t = EngineThread(
-      id: 't-${_threads.length + 1}',
-      workspaceId: projectId ?? 'ws',
-      title: title,
-      mode: mode,
-      topic: topic ?? 'general',
-      assistantId: assistantId ?? 'default_assistant',
-      createdAtMs: galleryClock().millisecondsSinceEpoch,
-      updatedAtMs: galleryClock().millisecondsSinceEpoch,
-    );
-    _threads.add(t);
-    return t;
-  }
-
-  @override
-  Future<EngineThread> updateThread({
-    required String threadId,
-    String? title,
-    bool? isPinned,
-    String? topic,
-    String? mode,
-    String? assistantId,
-    String? providerIdOverride,
-    bool clearProviderOverride = false,
-    String? modelIdOverride,
-    bool clearModelOverride = false,
-    String? systemPromptOverride,
-    bool clearSystemPromptOverride = false,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) async {
-    final idx = _threads.indexWhere((t) => t.id == threadId);
-    final old = _threads[idx];
-    final next = EngineThread(
-      id: old.id,
-      workspaceId: old.workspaceId,
-      title: title ?? old.title,
-      mode: mode ?? old.mode,
-      topic: topic ?? old.topic,
-      assistantId: assistantId ?? old.assistantId,
-      isPinned: isPinned ?? old.isPinned,
-      activeHeadNodeId: old.activeHeadNodeId,
-      providerIdOverride: clearProviderOverride
-          ? null
-          : (providerIdOverride ?? old.providerIdOverride),
-      modelIdOverride: clearModelOverride
-          ? null
-          : (modelIdOverride ?? old.modelIdOverride),
-      systemPromptOverride: clearSystemPromptOverride
-          ? null
-          : (systemPromptOverride ?? old.systemPromptOverride),
-      temperatureMilli: clearTemperature
-          ? null
-          : (temperatureMilli ?? old.temperatureMilli),
-      maxOutputTokens: clearMaxOutputTokens
-          ? null
-          : (maxOutputTokens ?? old.maxOutputTokens),
-      topPMilli: clearTopP ? null : (topPMilli ?? old.topPMilli),
-      createdAtMs: old.createdAtMs,
-      updatedAtMs: old.updatedAtMs,
-    );
-    _threads[idx] = next;
-    return next;
-  }
-
-  @override
-  Future<void> deleteThread(String threadId) async {
-    deletedThreadIds.add(threadId);
-  }
 
   /// Thread ids whose delete reached the engine (tests of the Undo window).
   final List<String> deletedThreadIds = <String>[];
@@ -678,18 +467,119 @@ flowchart LR
   /// Artificial `listNodes` latency per thread id (thread-switch race tests).
   final Map<String, Duration> listNodesDelays = <String, Duration>{};
 
-  @override
-  Future<List<EngineThread>> listThreads() async =>
-      List<EngineThread>.of(_threads);
+  static const String _shareCode = 'ai-provider:v1:eyJuYW1lIjoiT3BlbkFJIn0';
 
-  @override
-  Future<void> moveThreadToProject(String threadId, String? projectId) async {
-    final at = _threads.indexWhere((t) => t.id == threadId);
-    if (at >= 0) _threads[at] = _threads[at].withWorkspace(projectId ?? 'ws');
-  }
+  final List<EngineCharacterCard> _galleryCards = <EngineCharacterCard>[
+    const EngineCharacterCard(
+      id: 'char-lyra',
+      name: 'Lyra Vance',
+      description: 'Archivist of the Sunken Library. Observant, measured, carries a brass compass.',
+      firstMessage: '*She sets the brass lantern onto the wet slate.* "You actually found the harbour cipher."',
+      alternateGreetings: <String>[
+        '*Rain drums against the iron skylights.* "We have twenty minutes before the tide seals the vault."',
+      ],
+    ),
+    const EngineCharacterCard(
+      id: 'char-rowan',
+      name: 'Rowan Hale',
+      description: 'Harbour cartographer who mapped the lower locks.',
+    ),
+  ];
 
-  /// A project with a folder, instructions, and a hooks file, holding the write chat and
-  /// `t-3`; the other chats stay outside it.
+  final List<EngineUserPersona> _galleryPersonas = <EngineUserPersona>[
+    const EngineUserPersona(
+      id: 'persona-1',
+      name: 'Avery Mercer',
+      description: 'Independent restorer of flooded maritime manuscripts.',
+      isDefault: true,
+    ),
+  ];
+
+  final List<EngineStoryEntry> _galleryStoryEntries = <EngineStoryEntry>[
+    const EngineStoryEntry(
+      id: 'lore-vault',
+      category: 'location',
+      name: 'Sunken Library',
+      keys: <String>['library', 'vault', 'archive'],
+      content:
+          'Three submerged limestone halls beneath the eastern breakwater.',
+      constant: true,
+    ),
+    const EngineStoryEntry(
+      id: 'lore-cipher',
+      name: 'Harbour Cipher',
+      keys: <String>['cipher', 'brass'],
+      content: 'Tidal lock bearings engraved in copperplate numerals.',
+    ),
+  ];
+
+  final List<EngineStoryProgression> _galleryProgressions =
+      <EngineStoryProgression>[
+        const EngineStoryProgression(
+          id: 'prog-1',
+          entryId: 'lore-vault',
+          chapterOrder: 1,
+          deltaText: 'Outer floodgate jammed open after the autumn storm.',
+        ),
+        const EngineStoryProgression(
+          id: 'prog-2',
+          entryId: 'lore-cipher',
+          chapterOrder: 2,
+          deltaText: 'Lyra decoded the second ring pointing to Lock 7.',
+        ),
+      ];
+
+  final List<EngineStoryChapter> _galleryChapters = <EngineStoryChapter>[
+    const EngineStoryChapter(
+      id: 'ch-1',
+      threadId: 't-write',
+      title: 'The Lantern & The Lock',
+      eraSummary: 'Lyra and Avery recovered the brass cipher at low tide.',
+    ),
+    const EngineStoryChapter(
+      id: 'ch-2',
+      threadId: 't-write',
+      orderIndex: 2,
+      title: 'Submerged Reading Room',
+    ),
+  ];
+
+  final List<EngineStoryScene> _galleryScenes = <EngineStoryScene>[
+    const EngineStoryScene(
+      id: 'sc-1',
+      chapterId: 'ch-1',
+      title: 'East Breakwater Steps',
+      beatsText: '1. Low tide reveals the iron grate beneath the pier.\n2. Lyra checks the brass lantern wick against salt spray.\n3. Avery spots the chalk tally left by Rowan an hour earlier.',
+      proseText: 'Salt mist clung to the iron rungs as the tide withdrew. Lyra tilted her brass lantern low over the flagstones, catching the faint chalk tally Rowan had promised to leave beside the third bollard.\n\n"He kept his word," she murmured, pulling her coat tighter against the harbour wind. "Ten minutes before the siphon turns."',
+      wordCount: 57,
+    ),
+    const EngineStoryScene(
+      id: 'sc-2',
+      chapterId: 'ch-1',
+      orderIndex: 2,
+      title: 'The Copperplate Folio',
+      beatsText: '1. Unlock the cedar chest.\n2. Match the compass bearings to the tidal chart.',
+    ),
+  ];
+
+  EngineStoryThreadState _galleryStoryState = const EngineStoryThreadState(
+    threadId: 't-write',
+    activeCharacterIds: <String>['char-lyra', 'char-rowan'],
+    userPersonaId: 'persona-1',
+    authorNote: 'Maintain crisp sensory atmosphere, warm maritime detail, and measured dialogue.',
+    storyMemory: 'Avery and Lyra are tracing the lost harbour charts before the winter flood.',
+    dialogueStyling: true,
+    currentChapterOrder: 2,
+  );
+
+  final List<EngineRegexRule> _galleryRegexRules = <EngineRegexRule>[
+    const EngineRegexRule(
+      id: 'rx-1',
+      name: 'Hide OOC notes',
+      pattern: r'\(\(OOC:[^)]*\)\)',
+    ),
+  ];
+
   void seedProject() {
     projects.add(
       const EngineProject(
@@ -700,8 +590,8 @@ flowchart LR
       ),
     );
     for (final id in <String>['t-write', 't-3']) {
-      final at = _threads.indexWhere((t) => t.id == id);
-      _threads[at] = _threads[at].withWorkspace('p-novel');
+      final at = chatThreads.indexWhere((t) => t.id == id);
+      if (at >= 0) chatThreads[at] = chatThreads[at].withWorkspace('p-novel');
     }
     workspaceHooks = const EngineWorkspaceHooksStatus(
       hooks: <EngineWorkspaceHook>[
@@ -717,83 +607,44 @@ flowchart LR
   }
 
   @override
-  Future<EngineNode> appendNode({
-    required String threadId,
-    String? parentId,
-    required String role,
-    required String content,
-  }) async => _nodes.first;
+  Future<EngineHealth> init(String dataDir) async {
+    if (failInitTimes > 0) {
+      failInitTimes--;
+      throw StateError('diag.storage.unavailable');
+    }
+    return super.init(dataDir);
+  }
 
   @override
-  Future<EngineNode> sendAndStreamReply({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-  }) async => _nodes.first;
-
-  @override
-  Future<EngineNode> editUserNodeAndStream({
-    required String threadId,
-    required String nodeId,
-    required String newContent,
-  }) async => _nodes.first;
-
-  @override
-  Future<void> deleteNode({
-    required String threadId,
-    required String nodeId,
-  }) async {}
-
-  @override
-  Future<EngineThread> forkThread({
-    required String threadId,
-    required String nodeId,
-  }) async => _threads.first;
-
-  @override
-  Future<void> deleteFromNode({
-    required String threadId,
-    required String nodeId,
-  }) async {}
-
-  @override
-  Future<void> clearThreadMessages(String threadId) async {}
-
-  @override
-  Future<String> regenerateReply({
-    required String threadId,
-    required String userNodeId,
-  }) async => 'r';
-
-  @override
-  Future<bool> cancelActiveRun(String threadId) async => false;
-
-  @override
-  Future<bool> retryRunNow(String threadId) async => false;
+  Future<void> deleteThread(String threadId) async {
+    deletedThreadIds.add(threadId);
+  }
 
   @override
   Future<List<EngineNode>> listNodes(String threadId) async {
     final delay = listNodesDelays[threadId];
     if (delay != null) await Future<void>.delayed(delay);
-    return _nodes.where((n) => n.threadId == threadId).toList(growable: false);
+    return super.listNodes(threadId);
   }
 
   @override
-  Future<void> saveDraft(String threadId, String text) async {
-    _drafts[threadId] = text;
-  }
+  Future<List<EngineProviderModel>> fetchProviderModels(
+    String providerId,
+  ) async => const <EngineProviderModel>[
+    EngineProviderModel(id: 'gpt-4.1', displayName: 'GPT-4.1'),
+    EngineProviderModel(id: 'gpt-4.1-mini', displayName: 'GPT-4.1 mini'),
+    EngineProviderModel(id: 'o4-mini', displayName: 'o4-mini'),
+  ];
 
   @override
-  Future<String?> loadDraft(String threadId) async => _drafts[threadId];
+  Future<List<String>> getProviderApiKeys(String providerId) async =>
+      const <String>[];
 
   @override
-  Future<EngineSettings> loadSettings() async => _settings;
-
-  @override
-  Future<EngineSettings> saveSettings(EngineSettings settings) async {
-    _settings = settings;
-    return _settings;
-  }
+  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
+    String providerId,
+    String modelId,
+  ) async => null;
 
   @override
   Future<int> getWalletSpendMicros() async => 1850000;
@@ -808,120 +659,269 @@ flowchart LR
     coreVersion: '0.1.0',
     schemaVersion: 6,
     walModeActive: true,
-    threadCount: _threads.length,
-    nodeCount: _nodes.length,
+    threadCount: chatThreads.length,
+    nodeCount: 7,
     activeRuns: 1,
   );
 
   @override
-  Future<String> exportThread({
-    required String threadId,
-    required String format,
-  }) async => '# Export';
+  Future<List<EngineAgentRun>> listAgentRuns({
+    String? threadId,
+    bool onlyActive = false,
+    int limit = 50,
+  }) async => const <EngineAgentRun>[
+    EngineAgentRun(
+      id: 'run-1',
+      threadId: 't-code',
+      mode: 'code',
+      status: 'running',
+      stepIndex: 3,
+      maxSteps: 24,
+      unattendedPolicy: 'pause_and_notify',
+      lastHeartbeatMs: 1700000000000,
+      costMicros: 14200,
+      createdAtMs: 1700000000000,
+      updatedAtMs: 1700000005000,
+    ),
+  ];
 
   @override
-  Future<void> backupDatabase(String destPath) async {}
-
-  /// Pushes an engine event into the controller (gallery & regression tests).
-  void emit(BistreEvent event) => _events.add(event);
-
-  @override
-  Future<List<String>> getProviderApiKeys(String providerId) async =>
-      const <String>[];
-
-  @override
-  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
-    String providerId,
-    String modelId,
-  ) async => null;
+  Future<EnginePowerGuardStatus> powerGuardStatus() async =>
+      const EnginePowerGuardStatus(
+        keepAwakeActive: true,
+        daemonConnected: true,
+        sleepPreventedReason: 'Active agent run',
+        activeRunCount: 1,
+      );
 
   @override
-  Future<EngineNode> sendAndStreamReplyWithAttachments({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-    required List<EngineAttachmentInput> attachments,
-  }) => sendAndStreamReply(
-    threadId: threadId,
-    parentId: parentId,
-    userContent: userContent,
+  Future<List<EngineMemoryEntry>> listMemoryEntries({String? scope}) async =>
+      const <EngineMemoryEntry>[
+        EngineMemoryEntry(
+          id: 'mem-1',
+          scope: 'global',
+          scopeId: 'default',
+          key: 'style',
+          content: 'Prefer concise Rust solutions with zero unwrap calls.',
+          pinned: true,
+        ),
+      ];
+
+  @override
+  Future<List<EngineSkillIndex>> discoverWorkspaceSkills(
+    String workspaceRoot,
+  ) async => const <EngineSkillIndex>[
+    EngineSkillIndex(
+      name: 'fullstack-architect',
+      description: 'Layer boundaries, UI craft, and engineering gates.',
+      path: '.agents/skills/fullstack-architect/SKILL.md',
+    ),
+  ];
+
+  @override
+  Future<String> loadSkillBody(String workspaceRoot, String skillPath) async =>
+      '# Fullstack Architect\nKeep strict layer separation.';
+
+  @override
+  Future<List<EngineCronJob>> listCronJobs() async => const <EngineCronJob>[
+    EngineCronJob(
+      id: 'cron-1',
+      name: 'Morning codebase digest',
+      scheduleExpr: '0 9 * * *',
+      prompt: 'Summarize overnight commits and open issues.',
+    ),
+  ];
+
+  @override
+  Future<EngineMcpRegistryPage> searchMcpRegistry(
+    String query, {
+    String? cursor,
+  }) async => const EngineMcpRegistryPage(
+    entries: <EngineMcpRegistryEntry>[
+      EngineMcpRegistryEntry(
+        name: 'io.github.acme/notes',
+        description: 'Read and write notes in your notebook.',
+        version: '1.2.0',
+        server: EngineMcpServerConfig(
+          id: 'mcp_gallery_notes',
+          name: 'notes',
+          transport: 'http',
+          url: 'https://notes.acme.example/mcp',
+          enabled: false,
+        ),
+      ),
+      EngineMcpRegistryEntry(
+        name: 'io.github.acme/files',
+        description: 'Files on this computer, through a local helper program.',
+        version: '0.3.1',
+        server: EngineMcpServerConfig(
+          id: 'mcp_gallery_files',
+          name: 'files',
+          transport: 'stdio',
+          command: 'npx',
+          args: <String>['-y', '@acme/files-mcp@0.3.1'],
+          enabled: false,
+        ),
+      ),
+    ],
   );
 
   @override
-  Future<EngineNode> steerActiveRunNow({
-    required String threadId,
-    required String content,
-  }) => sendAndStreamReply(threadId: threadId, userContent: content);
-
-  @override
-  Future<int> importThreadsJson(String rawJson) async => 0;
-
-  @override
-  Future<String> exportSettingsJson() async => '{}';
-
-  @override
-  Future<EngineSettings> importSettingsJson(
-    String rawJson, {
-    bool allowLoosening = false,
-  }) async => _settings;
-
-  @override
-  Future<List<EngineStorageFileEntry>> listStorageFiles() async =>
-      const <EngineStorageFileEntry>[];
-
-  @override
-  Future<bool> deleteStorageFile(String relPath) async => true;
-
-  @override
-  Future<int> cleanUnusedStorageFiles() async => 0;
-
-  @override
-  Future<List<int>> synthesizeSpeech({
+  Future<String> exportProviderShareCode({
     required String providerId,
-    required String modelId,
-    required String text,
-    String? voice,
-  }) async => const <int>[];
+    bool includeApiKey = false,
+  }) async => _shareCode;
 
   @override
-  Future<String> startLiveVoiceSession({
-    required String providerId,
-    required String modelId,
-    required String voice,
-    required String systemPrompt,
-  }) async => 'live_gallery';
-
-  @override
-  Future<void> sendLiveVoicePcmChunk({
-    required String sessionId,
-    required String pcmBase64,
-  }) async {}
-
-  @override
-  Future<void> sendLiveVoiceText({
-    required String sessionId,
-    required String text,
-  }) async {}
-
-  @override
-  Future<void> stopLiveVoiceSession(String sessionId) async {}
-
-  @override
-  Future<EngineThread> generateThreadTitle(String threadId) async => _threads
-      .firstWhere((t) => t.id == threadId, orElse: () => _threads.first);
-
-  @override
-  Future<EngineNode> translateNode({
-    required String threadId,
-    required String nodeId,
-    String? targetLanguage,
-  }) async => _nodes.first;
-
-  @override
-  Stream<BistreEvent> subscribeEvents() => _events.stream;
-
-  @override
-  Future<void> shutdown() async {
-    await _events.close();
+  Future<EngineProvider> importProviderShareCode(String code) async {
+    if (code.trim() != _shareCode) {
+      throw StateError('diag.validation.invalid_input');
+    }
+    return (await listProviders()).first;
   }
+
+  @override
+  Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(
+    DateTime since,
+  ) async => const <EnginePurposeUsage>[
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.chat,
+      requests: 214,
+      costMicros: 18420000,
+    ),
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.title,
+      requests: 31,
+      costMicros: 12000,
+    ),
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.translation,
+      requests: 1,
+      costMicros: 3000,
+    ),
+  ];
+
+  @override
+  Future<List<EngineCharacterCard>> listCharacterCards() async => _galleryCards;
+
+  @override
+  Future<List<EngineUserPersona>> listUserPersonas() async => _galleryPersonas;
+
+  @override
+  Future<List<EngineStoryEntry>> listStoryEntries({String? bookId}) async =>
+      _galleryStoryEntries;
+
+  @override
+  Future<List<EngineStoryProgression>> listStoryProgressions({
+    String? entryId,
+  }) async => _galleryProgressions;
+
+  @override
+  Future<List<EngineStoryChapter>> listStoryChapters(String threadId) async =>
+      _galleryChapters;
+
+  @override
+  Future<List<EngineStoryScene>> listStoryScenes(String chapterId) async =>
+      _galleryScenes
+          .where((s) => s.chapterId == chapterId)
+          .toList(growable: false);
+
+  @override
+  Future<EngineStoryThreadState> loadStoryThreadState(String threadId) async =>
+      _galleryStoryState;
+
+  @override
+  Future<EngineStoryThreadState> saveStoryThreadState(
+    EngineStoryThreadState state,
+  ) async {
+    _galleryStoryState = state;
+    return _galleryStoryState;
+  }
+
+  @override
+  Future<List<EngineRegexRule>> listRegexRules() async => _galleryRegexRules;
+
+  @override
+  Future<EnginePromptReport> inspectStoryPrompt({
+    required String threadId,
+    String? activeSceneBeats,
+  }) async => const EnginePromptReport(
+    blocks: <EnginePromptBlock>[
+      EnginePromptBlock(
+        id: 'system_base',
+        label: 'System prompt',
+        role: 'system',
+        content: 'Write grounded maritime literary fiction with crisp pacing.',
+        estimatedTokens: 142,
+        isStaticPrefix: true,
+      ),
+      EnginePromptBlock(
+        id: 'char_lyra',
+        label: 'Character · Lyra Vance',
+        role: 'system',
+        content: 'Archivist of the Sunken Library. Observant, measured, carries a brass compass.',
+        estimatedTokens: 286,
+        isStaticPrefix: true,
+      ),
+      EnginePromptBlock(
+        id: 'story_memory',
+        label: 'Story Memory',
+        role: 'system',
+        content: 'Avery and Lyra are tracing the lost harbour charts before the winter flood.',
+        estimatedTokens: 164,
+        isStaticPrefix: true,
+      ),
+      EnginePromptBlock(
+        id: 'era_summaries',
+        label: 'Continuity Era Summaries',
+        role: 'system',
+        content: 'Ch 1: Lyra and Avery recovered the brass cipher at low tide.',
+        estimatedTokens: 98,
+        isStaticPrefix: true,
+      ),
+      EnginePromptBlock(
+        id: 'lore_vault',
+        label: 'Lorebook · Sunken Library',
+        role: 'system',
+        content: 'Three submerged limestone halls beneath the eastern breakwater. [Ch 1] Outer floodgate jammed open.',
+        estimatedTokens: 124,
+        isStaticPrefix: false,
+      ),
+      EnginePromptBlock(
+        id: 'author_note',
+        label: "Author's Note (@D4)",
+        role: 'system',
+        content: 'Maintain crisp sensory atmosphere, warm maritime detail, and measured dialogue.',
+        estimatedTokens: 66,
+        isStaticPrefix: false,
+      ),
+    ],
+    cacheBoundaryIndex: 4,
+    totalEstimatedTokens: 880,
+    staticPrefixTokens: 690,
+    loreTrace: <EngineLoreTraceItem>[
+      EngineLoreTraceItem(
+        entryId: 'lore-vault',
+        name: 'Sunken Library',
+        fired: true,
+        reason: 'constant',
+        estimatedTokens: 124,
+      ),
+      EngineLoreTraceItem(
+        entryId: 'lore-cipher',
+        name: 'Harbour Cipher',
+        fired: true,
+        reason: 'keyword_match',
+        estimatedTokens: 82,
+      ),
+      EngineLoreTraceItem(
+        entryId: 'lore-lighthouse',
+        name: 'North Lighthouse',
+        fired: false,
+        reason: 'no_keyword_match',
+        estimatedTokens: 0,
+      ),
+    ],
+    loreTokensUsed: 206,
+  );
 }

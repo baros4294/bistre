@@ -161,7 +161,8 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
     final back = _returnFocus;
     // After the frame that removes the modal (and lifts the background's ExcludeFocus).
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (back != null && back.context != null && back.canRequestFocus) {
+      final ctx = back?.context;
+      if (back != null && ctx != null && ctx.mounted && back.canRequestFocus) {
         back.requestFocus();
       }
     });
@@ -230,6 +231,8 @@ class FolioDrawerFrame extends StatefulWidget {
 
 class _FolioDrawerFrameState extends State<FolioDrawerFrame>
     with SingleTickerProviderStateMixin {
+  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'drawer');
+  final FocusNode? _returnFocus = FocusManager.instance.primaryFocus;
   late final AnimationController _controller;
   late final Animation<double> _fade;
   bool _started = false;
@@ -263,6 +266,14 @@ class _FolioDrawerFrameState extends State<FolioDrawerFrame>
 
   @override
   void dispose() {
+    final back = _returnFocus;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = back?.context;
+      if (back != null && ctx != null && ctx.mounted && back.canRequestFocus) {
+        back.requestFocus();
+      }
+    });
+    _scope.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -276,22 +287,37 @@ class _FolioDrawerFrameState extends State<FolioDrawerFrame>
       end: Offset.zero,
     ).animate(_fade);
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        FadeTransition(
-          opacity: _fade,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onDismiss,
-            child: ColoredBox(color: theme.scrim),
-          ),
+    return FocusScope(
+      node: _scope,
+      autofocus: true,
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            widget.onDismiss();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FadeTransition(
+              opacity: _fade,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onDismiss,
+                child: ColoredBox(color: theme.scrim),
+              ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SlideTransition(position: slide, child: widget.child),
+            ),
+          ],
         ),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: SlideTransition(position: slide, child: widget.child),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -336,9 +362,7 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
     _scale = Tween<double>(begin: 0.82, end: 1.0).animate(curved);
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void _syncMotion() {
     final reduce = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
@@ -352,6 +376,20 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
     } else if (!_running) {
       _running = true;
       _controller.repeat(reverse: true).ignore();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncMotion();
+  }
+
+  @override
+  void didUpdateWidget(StreamingPulseDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
+      _syncMotion();
     }
   }
 

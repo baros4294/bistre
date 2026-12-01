@@ -98,6 +98,17 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     await widget.controller.saveDefaultModels(next);
   }
 
+  Future<void> _warmProviderModels(String providerId) async {
+    if (providerId.isEmpty) return;
+    final ctrl = widget.controller;
+    await ctrl.ensureCachedModelsLoaded(providerId);
+    if (!mounted) return;
+    if (ctrl.modelsForProvider(providerId).isEmpty &&
+        ctrl.loadingModelsProviderId != providerId) {
+      await ctrl.fetchModelsForProvider(providerId);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -153,9 +164,12 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                                   ? dm.globalProviderId
                                   : ctrl.activeProvider?.id) ==
                               p.id,
-                          onSelected: () => unawaited(
-                            _save(dm.copyWith(globalProviderId: p.id)),
-                          ),
+                          onSelected: () {
+                            unawaited(_warmProviderModels(p.id));
+                            unawaited(
+                              _save(dm.copyWith(globalProviderId: p.id)),
+                            );
+                          },
                         ),
                     ],
                   ),
@@ -472,7 +486,10 @@ class _ModelSlotRow extends StatelessWidget {
                 InkChip(
                   label: p.name,
                   selected: selectedProviderId == p.id,
-                  onSelected: () => onSelectProvider(p.id),
+                  onSelected: () {
+                    unawaited(controller.ensureCachedModelsLoaded(p.id));
+                    onSelectProvider(p.id);
+                  },
                 ),
             ],
           ),

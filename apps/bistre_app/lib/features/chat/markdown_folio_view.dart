@@ -299,6 +299,7 @@ class MarkdownFolioView extends StatelessWidget {
         _MdCodeBlock(
           language: open.language,
           code: source.substring(memo.codeStart),
+          open: true,
         ),
       ];
       final hasMath =
@@ -342,10 +343,10 @@ class MarkdownFolioView extends StatelessWidget {
   }
 
   /// Offset where the code of a trailing, still-open fence starts, or `-1`. The memo is only
-  /// trusted when the fast path reproduces exactly what the full parser produced.
+  /// trusted when the parser explicitly recorded the trailing fence as unterminated.
   static int _openFenceCodeStart(String source, List<_MdBlock> blocks) {
     final last = blocks.isEmpty ? null : blocks.last;
-    if (last is! _MdCodeBlock) return -1;
+    if (last is! _MdCodeBlock || !last.open) return -1;
     final marker = source.lastIndexOf('```');
     if (marker < 0) return -1;
     final lineStart = source.lastIndexOf('\n', marker) + 1;
@@ -405,8 +406,15 @@ class MarkdownFolioView extends StatelessWidget {
           codeLines.add(lines[i]);
           i++;
         }
-        if (i < lines.length) i++;
-        blocks.add(_MdCodeBlock(language: lang, code: codeLines.join('\n')));
+        final isOpen = i >= lines.length;
+        if (!isOpen) i++;
+        blocks.add(
+          _MdCodeBlock(
+            language: lang,
+            code: codeLines.join('\n'),
+            open: isOpen,
+          ),
+        );
         continue;
       }
 
@@ -537,9 +545,14 @@ final class _MdListItem extends _MdBlock {
 }
 
 final class _MdCodeBlock extends _MdBlock {
-  const _MdCodeBlock({required this.language, required this.code});
+  const _MdCodeBlock({
+    required this.language,
+    required this.code,
+    this.open = false,
+  });
   final String language;
   final String code;
+  final bool open;
 }
 
 final class _MdMathBlock extends _MdBlock {

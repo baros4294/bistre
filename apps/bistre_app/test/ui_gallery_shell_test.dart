@@ -53,7 +53,7 @@ void main() {
               title: 'PRAGMA wal_checkpoint',
             ),
           ]
-          ..seedNode(
+          ..addSeedNode(
             EngineNode(
               id: 'n-3',
               threadId: 't-1',

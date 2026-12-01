@@ -361,10 +361,19 @@ void main() {
       live.appendText('t1', 'beta ');
       expect(notifications, 0);
 
+      // First VSync frame delivers the initial buffered batch.
       await tester.pump(const Duration(milliseconds: 16));
-      await tester.pump(const Duration(milliseconds: 35));
-      expect(notifications, greaterThanOrEqualTo(1));
+      expect(notifications, 1);
       expect(live.value?.text, 'alpha beta ');
+
+      // A follow-up delta within minInterval (33 ms) must stay throttled for 16 ms,
+      // then flush once minInterval elapses.
+      live.appendText('t1', 'gamma');
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(notifications, 1);
+      await tester.pump(const Duration(milliseconds: 35));
+      expect(notifications, 2);
+      expect(live.value?.text, 'alpha beta gamma');
     },
   );
 

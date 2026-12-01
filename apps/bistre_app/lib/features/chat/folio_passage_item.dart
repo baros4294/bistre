@@ -120,6 +120,7 @@ class _PassageItemState extends State<_PassageItem>
   /// Touch screens have no hover: a tap on the message shows or hides its actions.
   bool _revealed = false;
   bool _editing = false;
+  bool _saving = false;
   bool _moreActionsOpen = false;
 
   /// A long message you sent shows its start until opened (`kLongMessageChars`).
@@ -156,13 +157,19 @@ class _PassageItemState extends State<_PassageItem>
   }
 
   Future<void> _submitEdit() async {
+    if (_saving) return;
     final cb = widget.node.role == 'assistant'
         ? widget.onEditReply
         : widget.onEditResend;
     if (cb == null) return;
-    final ok = await cb(_editCtrl.text);
-    if (ok && mounted) {
-      _setEditing(false);
+    setState(() => _saving = true);
+    try {
+      final ok = await cb(_editCtrl.text);
+      if (ok && mounted) {
+        _setEditing(false);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -465,7 +472,7 @@ class _PassageItemState extends State<_PassageItem>
               ),
               primary: true,
               compact: true,
-              onPressed: () => unawaited(_submitEdit()),
+              onPressed: _saving ? null : () => unawaited(_submitEdit()),
             ),
           ],
         ),

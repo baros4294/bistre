@@ -64,7 +64,35 @@ class _ManuscriptCanvasState extends State<ManuscriptCanvas> {
   List<String> _contradictions = const <String>[];
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _syncActive(widget.controller.activeChapter, widget.controller.activeScene);
+  }
+
+  @override
+  void didUpdateWidget(covariant ManuscriptCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    _syncActive(widget.controller.activeChapter, widget.controller.activeScene);
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (_syncActive(
+      widget.controller.activeChapter,
+      widget.controller.activeScene,
+    )) {
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _newChapterCtrl.dispose();
     _newChapterFocus.dispose();
     _newSceneCtrl.dispose();
@@ -78,18 +106,26 @@ class _ManuscriptCanvasState extends State<ManuscriptCanvas> {
     super.dispose();
   }
 
-  void _syncActive(EngineStoryChapter? chapter, EngineStoryScene? scene) {
+  bool _syncActive(EngineStoryChapter? chapter, EngineStoryScene? scene) {
+    var changed = false;
     final chapterId = chapter?.id ?? '';
-    if (chapterId != _syncedChapterId) {
+    if (chapterId != _syncedChapterId &&
+        !_summaryCtrl.value.composing.isValid) {
       _syncedChapterId = chapterId;
       _summaryCtrl.text = chapter?.eraSummary ?? '';
       _contradictions = const <String>[];
+      changed = true;
     }
     final id = scene?.id ?? '';
-    if (id == _syncedSceneId) return;
-    _syncedSceneId = id;
-    _beatsCtrl.text = scene?.beatsText ?? '';
-    _proseCtrl.text = scene?.proseText ?? '';
+    if (id != _syncedSceneId &&
+        !_beatsCtrl.value.composing.isValid &&
+        !_proseCtrl.value.composing.isValid) {
+      _syncedSceneId = id;
+      _beatsCtrl.text = scene?.beatsText ?? '';
+      _proseCtrl.text = scene?.proseText ?? '';
+      changed = true;
+    }
+    return changed;
   }
 
   /// Runs one writing tool; the others wait until it is done.
@@ -191,7 +227,6 @@ class _ManuscriptCanvasState extends State<ManuscriptCanvas> {
     final ctrl = widget.controller;
     final activeChapter = ctrl.activeChapter;
     final activeScene = ctrl.activeScene;
-    _syncActive(activeChapter, activeScene);
 
     return LayoutBuilder(
       builder: (context, constraints) {

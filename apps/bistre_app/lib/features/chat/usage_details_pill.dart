@@ -68,18 +68,24 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
     }
   }
 
+  void _dismissPopover() {
+    _hoverTimer?.cancel();
+    _pinned = false;
+    _openedByHover = false;
+    _popover.hide();
+    if (mounted) setState(() {});
+  }
+
   void _toggle() {
     _hoverTimer?.cancel();
     if (_popover.isShowing && (_pinned || !_openedByHover)) {
-      _pinned = false;
-      _openedByHover = false;
-      _popover.hide();
+      _dismissPopover();
     } else {
       _pinned = true;
       _openedByHover = false;
       _popover.show();
+      setState(() {});
     }
-    setState(() {});
   }
 
   @override
@@ -169,7 +175,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: _popover.hide,
+            onTap: _dismissPopover,
             child: const SizedBox.expand(),
           ),
         ),

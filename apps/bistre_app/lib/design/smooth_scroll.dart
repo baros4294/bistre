@@ -1,12 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'bistre_theme.dart';
 
-/// Smooth mouse-wheel scrolling (DESIGN §6): each wheel notch glides via a critically damped
-/// spring driven directly by Flutter's VSync ticker, preserving live scroll velocity across
-/// consecutive notches instead of restarting from zero. Trackpads stay 1:1 (small deltas or
-/// pan-zoom), and Reduce motion snaps immediately.
+/// Smooth mouse-wheel scrolling (DESIGN §6): wheel notches update a continuous target driven
+/// directly by Flutter's display vsync clock (`Ticker`) with an analytical critically damped
+/// spring (~170 ms settle), preserving momentum across rapid notches with zero activity restarts
+/// and zero idle frames once settled. Trackpads stay 1:1 (small deltas or pan-zoom), and Reduce
+/// motion snaps immediately.
 class SmoothScrollController extends ScrollController {
   SmoothScrollController({super.initialScrollOffset});
 
@@ -63,18 +67,12 @@ class _SmoothWheelPosition extends ScrollPositionWithSingleContext {
 
   /// Wheel notches at or below this size come from smooth devices and stay 1:1.
   static const double _smoothDeviceDelta = 16;
-  static final SpringDescription _wheelSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 420);
 
-  double? _wheelTarget;
-  double _wheelDirection = 0;
-  ScrollActivity? _wheelActivity;
+  _SmoothWheelActivity? _wheelActivity;
 
   @override
   void beginActivity(ScrollActivity? newActivity) {
     if (!identical(newActivity, _wheelActivity)) {
-      _wheelTarget = null;
-      _wheelDirection = 0;
       _wheelActivity = null;
     }
     super.beginActivity(newActivity);
@@ -85,53 +83,135 @@ class _SmoothWheelPosition extends ScrollPositionWithSingleContext {
     if (delta == 0) return;
     if (delta.abs() <= _smoothDeviceDelta ||
         BistreMotion.shouldReduceMotion(context.storageContext)) {
-      _wheelTarget = null;
-      _wheelDirection = 0;
       _wheelActivity = null;
       super.pointerScroll(delta);
       return;
     }
 
-    final dir = delta.sign;
-    final activeWheel =
-        identical(activity, _wheelActivity) &&
-        activity is BallisticScrollActivity;
-    final continuingSameDir =
-        activeWheel && _wheelTarget != null && _wheelDirection == dir;
-
-    final base = continuingSameDir ? _wheelTarget! : pixels;
-    final target = (base + delta).clamp(minScrollExtent, maxScrollExtent);
-    if ((target - pixels).abs() < 0.5) {
-      _wheelTarget = null;
-      _wheelDirection = 0;
-      _wheelActivity = null;
+    final active = _wheelActivity;
+    if (active != null && identical(activity, active)) {
+      updateUserScrollDirection(
+        delta < 0 ? ScrollDirection.forward : ScrollDirection.reverse,
+      );
+      active.addDelta(delta);
       return;
     }
 
-    // Only carry in-flight velocity when continuing in the exact same direction;
-    // reversing direction immediately zeros velocity so the viewport never jumps backwards.
-    final liveVelocity = continuingSameDir ? activity!.velocity : 0.0;
-    final currentVelocity = liveVelocity.sign == dir ? liveVelocity : 0.0;
+    final target = (pixels + delta).clamp(minScrollExtent, maxScrollExtent);
+    if ((target - pixels).abs() < 0.5) {
+      return;
+    }
 
     updateUserScrollDirection(
       delta < 0 ? ScrollDirection.forward : ScrollDirection.reverse,
     );
-    _wheelTarget = target;
-    _wheelDirection = dir;
-    final sim = ScrollSpringSimulation(
-      _wheelSpring,
-      pixels,
-      target,
-      currentVelocity,
-      tolerance: physics.toleranceFor(this),
-    );
-    final nextActivity = BallisticScrollActivity(
+    final nextActivity = _SmoothWheelActivity(
       this,
-      sim,
-      context.vsync,
-      false,
+      vsync: context.vsync,
+      initialTarget: target,
     );
     _wheelActivity = nextActivity;
     beginActivity(nextActivity);
+  }
+}
+
+class _SmoothWheelActivity extends ScrollActivity {
+  _SmoothWheelActivity(
+    this._position, {
+    required TickerProvider vsync,
+    required double initialTarget,
+  }) : _target = initialTarget,
+       _direction = (initialTarget - _position.pixels).sign,
+       super(_position) {
+    _ticker = vsync.createTicker(_onTick)..start();
+  }
+
+  /// Critically damped angular frequency (rad/s): reaches 98% of target in ~170 ms with
+  /// zero overshoot at any display refresh rate (60/120/144/240 Hz).
+  static const double _omega = 28.0;
+  static const double _maxDtSec = 0.05;
+  static const double _settlePosPx = 0.25;
+  static const double _settleVelPxPerSec = 4.0;
+
+  final _SmoothWheelPosition _position;
+  late final Ticker _ticker;
+  double _target;
+  double _direction;
+  double _velocity = 0.0;
+  Duration _lastElapsed = Duration.zero;
+
+  void addDelta(double delta) {
+    final dir = delta.sign;
+    if (_direction != 0 && dir != _direction) {
+      // Reversing wheel direction zeros carried velocity and retargets from live position.
+      _velocity = 0.0;
+      _target = (_position.pixels + delta).clamp(
+        _position.minScrollExtent,
+        _position.maxScrollExtent,
+      );
+    } else {
+      _target = (_target + delta).clamp(
+        _position.minScrollExtent,
+        _position.maxScrollExtent,
+      );
+    }
+    _direction = dir;
+  }
+
+  void _onTick(Duration elapsed) {
+    final dtSec = ((elapsed - _lastElapsed).inMicroseconds / 1e6).clamp(
+      0.0,
+      _maxDtSec,
+    );
+    _lastElapsed = elapsed;
+    if (dtSec <= 0) return;
+
+    final minExtent = _position.minScrollExtent;
+    final maxExtent = _position.maxScrollExtent;
+    _target = _target.clamp(minExtent, maxExtent);
+    final pos = _position.pixels;
+    final x0 = pos - _target;
+    final decay = math.exp(-_omega * dtSec);
+    final c2 = _velocity + _omega * x0;
+    final nextX = (x0 + c2 * dtSec) * decay;
+    final nextV = (c2 - _omega * (x0 + c2 * dtSec)) * decay;
+
+    final nextPos = (_target + nextX).clamp(minExtent, maxExtent);
+    _velocity = nextV;
+
+    final atBounds =
+        (nextPos <= minExtent && _target <= minExtent) ||
+        (nextPos >= maxExtent && _target >= maxExtent);
+    if (atBounds ||
+        (nextPos - _target).abs() <= _settlePosPx &&
+            nextV.abs() <= _settleVelPxPerSec) {
+      _position.setPixels(_target);
+      _velocity = 0.0;
+      _ticker.stop();
+      delegate.goIdle();
+      return;
+    }
+
+    final overscroll = _position.setPixels(nextPos);
+    if (overscroll != 0) {
+      _velocity = 0.0;
+      _ticker.stop();
+      delegate.goIdle();
+    }
+  }
+
+  @override
+  bool get shouldIgnorePointer => false;
+
+  @override
+  bool get isScrolling => true;
+
+  @override
+  double get velocity => _velocity;
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
   }
 }

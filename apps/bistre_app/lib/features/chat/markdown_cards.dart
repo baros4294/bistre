@@ -611,6 +611,9 @@ class _InlineRichText extends StatelessWidget {
   final bool editorialDialogueStyling;
 
   static final RegExp _tokenPattern = RegExp(
+    r'(`[^`]+`|\$[^$\n]+\$|\*\*[^*]+\*\*|\*[^*]+\*)',
+  );
+  static final RegExp _dialogueTokenPattern = RegExp(
     r'(`[^`]+`|\$[^$\n]+\$|\*\*[^*]+\*\*|\*[^*]+\*|"[^"\n]+")',
   );
   static final RegExp _kLeadingCurrency = RegExp(r'^\d[\d.,]*\s');
@@ -644,11 +647,21 @@ class _InlineRichText extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final spans = <InlineSpan>[];
+    final pattern = editorialDialogueStyling
+        ? _dialogueTokenPattern
+        : _tokenPattern;
     var cursor = 0;
 
-    for (final match in _tokenPattern.allMatches(text)) {
-      if (match.start > cursor) {
-        spans.add(TextSpan(text: text.substring(cursor, match.start)));
+    while (cursor < text.length) {
+      final match = pattern.firstMatch(text.substring(cursor));
+      if (match == null) {
+        spans.add(TextSpan(text: text.substring(cursor)));
+        break;
+      }
+      final start = cursor + match.start;
+      final end = cursor + match.end;
+      if (start > cursor) {
+        spans.add(TextSpan(text: text.substring(cursor, start)));
       }
       final raw = match.group(0)!;
       if (raw.startsWith('`') && raw.endsWith('`') && raw.length >= 2) {
@@ -669,20 +682,29 @@ class _InlineRichText extends StatelessWidget {
                 ),
           ),
         );
-      } else if (_isInlineMathCandidate(text, match, raw) &&
-          _MdDisplay.rendersMath(context)) {
-        final renderedMath = MathFolioView.renderInlineUnicode(
-          raw.substring(1, raw.length - 1),
-        );
-        spans.add(
-          TextSpan(
-            text: renderedMath,
-            style: baseStyle.copyWith(
-              fontFamily: MathFontGate.family,
-              color: theme.inkPrimary,
+        cursor = end;
+      } else if (raw.startsWith(r'$') && raw.endsWith(r'$')) {
+        if (_isInlineMathCandidate(text, _AbsoluteMatch(start, end), raw) &&
+            _MdDisplay.rendersMath(context)) {
+          final renderedMath = MathFolioView.renderInlineUnicode(
+            raw.substring(1, raw.length - 1),
+          );
+          spans.add(
+            TextSpan(
+              text: renderedMath,
+              style: baseStyle.copyWith(
+                fontFamily: MathFontGate.family,
+                color: theme.inkPrimary,
+              ),
             ),
-          ),
-        );
+          );
+          cursor = end;
+        } else {
+          // Plain currency or math rendering off: advance past only the opening `$` so a
+          // real `$x^2$` later on the same line still parses.
+          spans.add(TextSpan(text: text.substring(start, start + 1)));
+          cursor = start + 1;
+        }
       } else if (raw.startsWith('**') &&
           raw.endsWith('**') &&
           raw.length >= 4) {
@@ -692,6 +714,7 @@ class _InlineRichText extends StatelessWidget {
             style: baseStyle.copyWith(fontWeight: FontWeight.w600),
           ),
         );
+        cursor = end;
       } else if (raw.startsWith('*') && raw.endsWith('*') && raw.length >= 2) {
         spans.add(
           TextSpan(
@@ -704,31 +727,53 @@ class _InlineRichText extends StatelessWidget {
             ),
           ),
         );
-      } else if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+        cursor = end;
+      } else if (editorialDialogueStyling &&
+          raw.startsWith('"') &&
+          raw.endsWith('"') &&
+          raw.length >= 2) {
         spans.add(
           TextSpan(
             text: raw,
-            style: editorialDialogueStyling
-                ? baseStyle.copyWith(
-                    color: theme.accentBrass,
-                    fontWeight: FontWeight.w500,
-                  )
-                : baseStyle,
+            style: baseStyle.copyWith(
+              color: theme.accentBrass,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         );
+        cursor = end;
       } else {
-        // Math with math rendering off: shown exactly as written.
         spans.add(TextSpan(text: raw));
+        cursor = end;
       }
-      cursor = match.end;
-    }
-
-    if (cursor < text.length) {
-      spans.add(TextSpan(text: text.substring(cursor)));
     }
 
     return Text.rich(TextSpan(style: baseStyle, children: spans));
   }
+}
+
+/// Minimal [Match] wrapper carrying absolute offsets into the full paragraph string.
+class _AbsoluteMatch implements Match {
+  const _AbsoluteMatch(this.start, this.end);
+
+  @override
+  final int start;
+
+  @override
+  final int end;
+
+  @override
+  String? group(int group) => null;
+  @override
+  String? operator [](int group) => null;
+  @override
+  List<String?> groups(List<int> groupIndices) => const <String?>[];
+  @override
+  int get groupCount => 0;
+  @override
+  String get input => '';
+  @override
+  Pattern get pattern => '';
 }
 
 /// Display math exactly as the model wrote it (math rendering off).

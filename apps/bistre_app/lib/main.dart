@@ -239,6 +239,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     if (_isDesktop) {
       BistreDesktopHost.attachSystemThemeListener(_syncSystemBrightness);
       BistreDesktopHost.attachWindowBoundsListener(_onWindowBoundsChanged);
+      BistreDesktopHost.attachHostPasteListener(_onHostPaste);
       widget.folioController.addListener(_syncWindowTitle);
       _syncWindowTitle();
     }
@@ -252,11 +253,21 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     if (_isDesktop) {
       BistreDesktopHost.detachSystemThemeListener(_syncSystemBrightness);
       BistreDesktopHost.detachWindowBoundsListener(_onWindowBoundsChanged);
+      BistreDesktopHost.detachHostPasteListener(_onHostPaste);
       widget.folioController.removeListener(_syncWindowTitle);
     }
     BistreDesktopHost.detachFilesDroppedListener(_onFilesDropped);
     BistreDesktopHost.detachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
     super.dispose();
+  }
+
+  void _onHostPaste() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null || !ctx.mounted) return;
+    Actions.maybeInvoke<PasteTextIntent>(
+      ctx,
+      const PasteTextIntent(SelectionChangedCause.keyboard),
+    );
   }
 
   @override
