@@ -65,8 +65,12 @@ pub fn ota_client() -> BistreResult<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let started_loopback = attempt
+                .previous()
+                .first()
+                .is_some_and(|u| crate::net::is_loopback_url(u.as_str()));
             let secure = attempt.url().scheme() == "https"
-                || crate::net::is_loopback_url(attempt.url().as_str());
+                || (started_loopback && crate::net::is_loopback_url(attempt.url().as_str()));
             if attempt.previous().len() >= MAX_OTA_REDIRECTS {
                 attempt.error("too many OTA redirects")
             } else if !secure {

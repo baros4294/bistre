@@ -43,6 +43,10 @@ pub(crate) const REMOTE_FILE_TTL_MS: u64 = 24 * 3_600 * 1_000;
 pub(crate) const GEMINI_POLL_MAX_WAIT: Duration = Duration::from_secs(60);
 /// Format version for `<data_dir>/remote_files_cache.json`.
 const REMOTE_CACHE_VERSION: u32 = 1;
+/// Hard cap on cached remote file entries per `data_dir`.
+const MAX_REMOTE_CACHE_ENTRIES: usize = 1024;
+/// Hard cap on distinct `data_dir` buckets retained in process memory.
+const MAX_REMOTE_CACHE_DIRS: usize = 16;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct CachedRemoteRef {
@@ -56,8 +60,108 @@ struct PersistedRemoteCache {
     entries: HashMap<String, CachedRemoteRef>,
 }
 
-static REMOTE_FILE_CACHE: LazyLock<Mutex<HashMap<String, CachedRemoteRef>>> =
+#[derive(Debug, Default)]
+struct DirRemoteCache {
+    hydrated: bool,
+    entries: HashMap<String, CachedRemoteRef>,
+}
+
+static REMOTE_FILE_CACHE: LazyLock<Mutex<HashMap<PathBuf, DirRemoteCache>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn cache_dir_key(data_dir: &Path) -> PathBuf {
+    std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf())
+}
+
+fn read_disk_remote_cache(data_dir: &Path, now: u64) -> HashMap<String, CachedRemoteRef> {
+    let path = cache_file_path(data_dir);
+    let raw = match crate::off_worker::in_place(|| std::fs::read_to_string(&path)) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return HashMap::new(),
+        Err(err) => {
+            tracing::debug!(error = %err, "remote file cache read failed; rebuilding");
+            return HashMap::new();
+        }
+    };
+    let disk = match serde_json::from_str::<PersistedRemoteCache>(&raw) {
+        Ok(disk) if disk.version == REMOTE_CACHE_VERSION => disk,
+        Ok(_) => return HashMap::new(),
+        Err(err) => {
+            tracing::debug!(error = %err, "remote file cache parse failed; rebuilding");
+            return HashMap::new();
+        }
+    };
+    disk.entries
+        .into_iter()
+        .filter(|(_, v)| v.expires_at_ms > now)
+        .collect()
+}
+
+fn prune_remote_entries(entries: &mut HashMap<String, CachedRemoteRef>, now: u64) {
+    entries.retain(|_, v| v.expires_at_ms > now);
+    while entries.len() > MAX_REMOTE_CACHE_ENTRIES {
+        let oldest = entries
+            .iter()
+            .min_by_key(|(_, v)| v.expires_at_ms)
+            .map(|(k, _)| k.clone());
+        match oldest {
+            Some(k) => {
+                entries.remove(&k);
+            }
+            None => break,
+        }
+    }
+}
+
+fn ensure_dir_cache_hydrated(data_dir: &Path, now: u64) -> PathBuf {
+    let dir_key = cache_dir_key(data_dir);
+    let already_hydrated = lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache")
+        .get(&dir_key)
+        .is_some_and(|bucket| bucket.hydrated);
+    if !already_hydrated {
+        let disk_entries = read_disk_remote_cache(data_dir, now);
+        let mut cache = lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache");
+        if cache.len() >= MAX_REMOTE_CACHE_DIRS && !cache.contains_key(&dir_key) {
+            cache.clear();
+        }
+        let bucket = cache.entry(dir_key.clone()).or_default();
+        if !bucket.hydrated {
+            for (k, v) in disk_entries {
+                bucket.entries.entry(k).or_insert(v);
+            }
+            prune_remote_entries(&mut bucket.entries, now);
+            bucket.hydrated = true;
+        }
+    }
+    dir_key
+}
+
+fn write_disk_remote_cache(data_dir: &Path, snapshot: &PersistedRemoteCache) {
+    let encoded = serde_json::to_vec(snapshot);
+    if let Err(err) = &encoded {
+        tracing::warn!(%err, "remote file cache not encoded; it is rebuilt from uploads");
+        return;
+    }
+    if let Ok(bytes) = encoded {
+        let path = cache_file_path(data_dir);
+        let tmp = data_dir.join(format!(
+            ".tmp-remote-cache-{}.json",
+            Uuid::now_v7().simple()
+        ));
+        crate::off_worker::in_place(|| {
+            if let Err(err) = std::fs::write(&tmp, &bytes) {
+                tracing::debug!(error = %err, "write temp remote cache failed");
+                return;
+            }
+            if let Err(err) = std::fs::rename(&tmp, &path) {
+                tracing::debug!(error = %err, "rename temp remote cache failed");
+                if let Err(rm_err) = std::fs::remove_file(&tmp) {
+                    tracing::debug!(error = %rm_err, "cleanup temp remote cache failed");
+                }
+            }
+        });
+    }
+}
 
 fn now_epoch_ms() -> u64 {
     std::time::SystemTime::now()
@@ -91,70 +195,34 @@ fn cache_file_path(data_dir: &Path) -> PathBuf {
 
 pub(crate) fn lookup_remote_cache(data_dir: &Path, key: &str) -> Option<String> {
     let now = now_epoch_ms();
-    {
-        let cache = lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache");
-        if let Some(entry) = cache.get(key)
-            && entry.expires_at_ms > now
-        {
-            return Some(entry.reference.clone());
-        }
-    }
-    // Hydrate from disk cache if present and matching `REMOTE_CACHE_VERSION`.
-    let path = cache_file_path(data_dir);
-    let raw = std::fs::read_to_string(&path).ok()?;
-    let disk: PersistedRemoteCache = serde_json::from_str(&raw).ok()?;
-    if disk.version != REMOTE_CACHE_VERSION {
-        return None;
-    }
-    let found = disk
-        .entries
-        .get(key)
-        .filter(|e| e.expires_at_ms > now)
-        .map(|e| e.reference.clone());
-    if let Some(ref reference) = found {
-        let mut cache = lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache");
-        for (k, v) in disk.entries {
-            if v.expires_at_ms > now {
-                cache.insert(k, v);
-            }
-        }
-        return Some(reference.clone());
-    }
-    None
+    let dir_key = ensure_dir_cache_hydrated(data_dir, now);
+    let cache = lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache");
+    cache
+        .get(&dir_key)
+        .and_then(|bucket| bucket.entries.get(key))
+        .filter(|entry| entry.expires_at_ms > now)
+        .map(|entry| entry.reference.clone())
 }
 
 pub(crate) fn store_remote_cache(data_dir: &Path, key: String, reference: String, ttl_ms: u64) {
     let now = now_epoch_ms();
+    let dir_key = ensure_dir_cache_hydrated(data_dir, now);
     let entry = CachedRemoteRef {
         reference,
         expires_at_ms: now.saturating_add(ttl_ms),
     };
     let snapshot = {
         let mut cache = lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache");
-        cache.retain(|_, v| v.expires_at_ms > now);
-        cache.insert(key, entry);
+        let bucket = cache.entry(dir_key).or_default();
+        bucket.hydrated = true;
+        bucket.entries.insert(key, entry);
+        prune_remote_entries(&mut bucket.entries, now);
         PersistedRemoteCache {
             version: REMOTE_CACHE_VERSION,
-            entries: cache.clone(),
+            entries: bucket.entries.clone(),
         }
     };
-    let encoded = serde_json::to_vec(&snapshot);
-    if let Err(err) = &encoded {
-        tracing::warn!(%err, "remote file cache not encoded; it is rebuilt from uploads");
-    }
-    if let Ok(bytes) = encoded {
-        let path = cache_file_path(data_dir);
-        let tmp = data_dir.join(format!(
-            ".tmp-remote-cache-{}.json",
-            Uuid::now_v7().simple()
-        ));
-        if std::fs::write(&tmp, &bytes).is_ok()
-            && std::fs::rename(&tmp, &path).is_err()
-            && let Err(err) = std::fs::remove_file(&tmp)
-        {
-            tracing::debug!(error = %err, "cleanup temp remote cache failed");
-        }
-    }
+    write_disk_remote_cache(data_dir, &snapshot);
 }
 
 /// Evicts cached remote file references for `(dialect, base, api_key)` (e.g. after an expired URI 404).
@@ -164,33 +232,31 @@ pub fn evict_remote_file_cache(
     base: &str,
     api_key: &str,
 ) {
+    let now = now_epoch_ms();
     let prefix = format!(
         "{}::{}::{}::",
         dialect.as_str(),
         base.trim_end_matches('/'),
         crate::replay_policy::blake3_short_hash(api_key)
     );
-    let snapshot = {
+    if let Some(dir) = data_dir {
+        let dir_key = ensure_dir_cache_hydrated(dir, now);
+        let snapshot = {
+            let mut cache = lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache");
+            let bucket = cache.entry(dir_key).or_default();
+            bucket.hydrated = true;
+            bucket.entries.retain(|k, _| !k.starts_with(&prefix));
+            prune_remote_entries(&mut bucket.entries, now);
+            PersistedRemoteCache {
+                version: REMOTE_CACHE_VERSION,
+                entries: bucket.entries.clone(),
+            }
+        };
+        write_disk_remote_cache(dir, &snapshot);
+    } else {
         let mut cache = lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache");
-        cache.retain(|k, _| !k.starts_with(&prefix));
-        PersistedRemoteCache {
-            version: REMOTE_CACHE_VERSION,
-            entries: cache.clone(),
-        }
-    };
-    if let Some(dir) = data_dir
-        && let Ok(bytes) = serde_json::to_vec(&snapshot)
-    {
-        let path = cache_file_path(dir);
-        let tmp = dir.join(format!(
-            ".tmp-remote-cache-{}.json",
-            Uuid::now_v7().simple()
-        ));
-        if std::fs::write(&tmp, &bytes).is_ok()
-            && std::fs::rename(&tmp, &path).is_err()
-            && let Err(err) = std::fs::remove_file(&tmp)
-        {
-            tracing::debug!(error = %err, "cleanup temp remote cache failed");
+        for bucket in cache.values_mut() {
+            bucket.entries.retain(|k, _| !k.starts_with(&prefix));
         }
     }
 }
@@ -269,15 +335,7 @@ pub fn attachment_not_sent_note(att: &StoredAttachment) -> String {
 }
 
 /// Names of the attachments in `history` that cannot be sent (missing, or too large to send
-/// inline without an uploaded reference), so the run can say so.
-pub fn unsent_attachment_names(
-    data_dir: &Path,
-    history: &[bistre_protocol::NodeRecord],
-) -> Vec<String> {
-    unsent_attachment_names_with_refs(data_dir, history, &HashMap::<String, String>::new())
-}
-
-/// [`unsent_attachment_names`], counting attachments uploaded for this request as sent.
+/// inline without an uploaded reference), counting attachments uploaded for this request as sent.
 pub fn unsent_attachment_names_with_refs<S: std::hash::BuildHasher>(
     data_dir: &Path,
     history: &[bistre_protocol::NodeRecord],
@@ -591,40 +649,6 @@ pub fn read_attachment_as_text_block(data_dir: &Path, att: &StoredAttachment) ->
         ));
     }
     None
-}
-
-/// Builds `OpenAI` Responses API (`v1/responses`) input items with native `input_image` and
-/// `input_file` (`.pdf`, `.docx`, `.xlsx`, `.pptx`, `.csv`, `.tsv`, `.txt`, code).
-pub fn build_openai_responses_input(
-    history: &[bistre_protocol::NodeRecord],
-    data_dir: Option<&Path>,
-) -> Vec<Value> {
-    crate::wire_history::build_openai_responses_input_with_ctx(history, data_dir, None)
-}
-
-/// Builds Google Gemini Interactions API (`/v1beta/interactions`) input turns with Files API URIs
-/// and inline multimodal parts.
-pub fn build_gemini_interactions_input<S: std::hash::BuildHasher>(
-    history: &[bistre_protocol::NodeRecord],
-    data_dir: Option<&Path>,
-    gemini_uris: &HashMap<String, String, S>,
-) -> Vec<Value> {
-    crate::wire_history::build_gemini_interactions_input_with_ctx(
-        history,
-        data_dir,
-        gemini_uris,
-        None,
-        0,
-    )
-}
-
-/// Builds Anthropic Messages API (`messages`) with native `image`, native PDF `document`, and
-/// pure-Rust extracted Office/text blocks.
-pub fn build_anthropic_messages(
-    history: &[bistre_protocol::NodeRecord],
-    data_dir: Option<&Path>,
-) -> Vec<Value> {
-    crate::wire_history::build_anthropic_messages_with_ctx(history, data_dir, None)
 }
 
 #[cfg(test)]

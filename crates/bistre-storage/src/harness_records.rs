@@ -304,6 +304,24 @@ impl StorageHandle {
         })
     }
 
+    /// Updates only the runtime status columns of a scheduled cron job so concurrent edits
+    /// to its schedule, prompt, or enabled flag are never overwritten by the daemon runner.
+    pub fn update_cron_job_run_state(
+        &self,
+        job_id: String,
+        last_run_id: Option<String>,
+        last_status: String,
+    ) -> BistreResult<()> {
+        self.write(move |conn| {
+            conn.execute(
+                "UPDATE cron_jobs SET last_run_id = ?2, last_status = ?3 WHERE id = ?1",
+                params![job_id, last_run_id, last_status],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+    }
+
     /// Lists all configured scheduled cron jobs.
     pub fn list_cron_jobs(&self) -> BistreResult<Vec<CronJobRecord>> {
         let conn = self.open_reader()?;

@@ -174,6 +174,31 @@ class EngineStoryEntry {
   final bool enabled;
   final int updatedAtMs;
 
+  EngineStoryEntry copyWith({bool? enabled}) => EngineStoryEntry(
+    id: id,
+    bookId: bookId,
+    category: category,
+    name: name,
+    keys: keys,
+    secondaryKeys: secondaryKeys,
+    selectiveLogic: selectiveLogic,
+    content: content,
+    insertionOrder: insertionOrder,
+    priority: priority,
+    position: position,
+    depth: depth,
+    role: role,
+    constant: constant,
+    useRegex: useRegex,
+    caseSensitive: caseSensitive,
+    stickyTurns: stickyTurns,
+    cooldownTurns: cooldownTurns,
+    delayTurns: delayTurns,
+    decorators: decorators,
+    enabled: enabled ?? this.enabled,
+    updatedAtMs: updatedAtMs,
+  );
+
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
     'book_id': bookId,

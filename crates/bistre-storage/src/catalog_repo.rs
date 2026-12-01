@@ -103,23 +103,6 @@ impl StorageHandle {
         })
     }
 
-    /// Creates a new custom OpenAI-compatible provider profile (Spec 02).
-    pub fn create_custom_provider(
-        &self,
-        name: &str,
-        base_url: &str,
-        default_model: &str,
-    ) -> BistreResult<ProviderProfile> {
-        self.create_provider(
-            name,
-            ProviderDialect::CustomOpenAi,
-            base_url,
-            default_model,
-            "",
-            "",
-        )
-    }
-
     /// Atomically updates mutable fields of a provider profile.
     pub fn update_provider(
         &self,
@@ -347,9 +330,10 @@ impl StorageHandle {
                 Some(raw) => normalize_badge(&raw, &next_name),
                 None => existing.badge_code,
             };
-            let next_icon = patch
-                .icon_slug
-                .map_or(existing.icon_slug, |s| s.trim().to_lowercase());
+            let next_icon = match patch.icon_slug {
+                Some(raw) => normalize_assistant_icon(&raw)?,
+                None => existing.icon_slug,
+            };
             let next_provider = patch
                 .default_provider_id
                 .map_or(existing.default_provider_id, |s| s.trim().to_owned());
@@ -537,4 +521,23 @@ pub(crate) fn normalize_badge(badge_code: &str, name: &str) -> String {
         return trimmed.chars().take(3).collect::<String>().to_uppercase();
     }
     name.chars().take(2).collect::<String>().to_uppercase()
+}
+
+/// Normalizes an assistant `icon_slug`: `emoji:<grapheme>` preserves exact UTF-8 bytes
+/// (capped at 32 bytes, rejecting empty or control characters); other slugs trim and lowercase.
+pub(crate) fn normalize_assistant_icon(raw: &str) -> BistreResult<String> {
+    const MAX_EMOJI_BYTES: usize = 32;
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("emoji:") {
+        let emoji = rest.trim();
+        if emoji.is_empty() || emoji.len() > MAX_EMOJI_BYTES || emoji.chars().any(char::is_control)
+        {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "invalid_assistant_icon",
+            ));
+        }
+        return Ok(format!("emoji:{emoji}"));
+    }
+    Ok(trimmed.to_lowercase())
 }

@@ -44,6 +44,7 @@ pub fn provider_reason(body: &str) -> Option<String> {
     let val: Value = serde_json::from_str(body.trim()).ok()?;
     let msg = val
         .pointer("/error/message")
+        .or_else(|| val.pointer("/response/error/message"))
         .or_else(|| val.get("message"))
         .or_else(|| val.get("error").filter(|e| e.is_string()))
         .and_then(Value::as_str)?;

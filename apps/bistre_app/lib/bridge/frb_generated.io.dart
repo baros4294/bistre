@@ -74,11 +74,6 @@ abstract class BistreRustLibApiImplPlatform
   FfiThreadGoal dco_decode_box_autoadd_ffi_thread_goal(dynamic raw);
 
   @protected
-  FfiUpdateCheckResult dco_decode_box_autoadd_ffi_update_check_result(
-    dynamic raw,
-  );
-
-  @protected
   FfiWorkspaceHooksStatus dco_decode_box_autoadd_ffi_workspace_hooks_status(
     dynamic raw,
   );
@@ -207,6 +202,9 @@ abstract class BistreRustLibApiImplPlatform
   FfiThreadSummary dco_decode_ffi_thread_summary(dynamic raw);
 
   @protected
+  FfiThreadTodoItem dco_decode_ffi_thread_todo_item(dynamic raw);
+
+  @protected
   FfiUpdateCheckResult dco_decode_ffi_update_check_result(dynamic raw);
 
   @protected
@@ -296,6 +294,9 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   List<FfiThreadSummary> dco_decode_list_ffi_thread_summary(dynamic raw);
+
+  @protected
+  List<FfiThreadTodoItem> dco_decode_list_ffi_thread_todo_item(dynamic raw);
 
   @protected
   List<FfiWorkspaceHook> dco_decode_list_ffi_workspace_hook(dynamic raw);
@@ -416,11 +417,6 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   FfiThreadGoal sse_decode_box_autoadd_ffi_thread_goal(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FfiUpdateCheckResult sse_decode_box_autoadd_ffi_update_check_result(
     SseDeserializer deserializer,
   );
 
@@ -593,6 +589,11 @@ abstract class BistreRustLibApiImplPlatform
   FfiThreadSummary sse_decode_ffi_thread_summary(SseDeserializer deserializer);
 
   @protected
+  FfiThreadTodoItem sse_decode_ffi_thread_todo_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   FfiUpdateCheckResult sse_decode_ffi_update_check_result(
     SseDeserializer deserializer,
   );
@@ -720,6 +721,11 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   List<FfiThreadSummary> sse_decode_list_ffi_thread_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FfiThreadTodoItem> sse_decode_list_ffi_thread_todo_item(
     SseDeserializer deserializer,
   );
 
@@ -877,12 +883,6 @@ abstract class BistreRustLibApiImplPlatform
   @protected
   void sse_encode_box_autoadd_ffi_thread_goal(
     FfiThreadGoal self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ffi_update_check_result(
-    FfiUpdateCheckResult self,
     SseSerializer serializer,
   );
 
@@ -1109,6 +1109,12 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  void sse_encode_ffi_thread_todo_item(
+    FfiThreadTodoItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ffi_update_check_result(
     FfiUpdateCheckResult self,
     SseSerializer serializer,
@@ -1270,6 +1276,12 @@ abstract class BistreRustLibApiImplPlatform
   @protected
   void sse_encode_list_ffi_thread_summary(
     List<FfiThreadSummary> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ffi_thread_todo_item(
+    List<FfiThreadTodoItem> self,
     SseSerializer serializer,
   );
 

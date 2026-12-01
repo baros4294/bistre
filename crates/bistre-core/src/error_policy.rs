@@ -33,11 +33,6 @@ pub enum FailureKind {
 }
 
 impl FailureKind {
-    /// Whether an automatic backoff retry is allowed for this kind.
-    pub const fn is_retryable(self) -> bool {
-        matches!(self, Self::RateLimited | Self::Transient)
-    }
-
     pub const fn diagnostic(self) -> DiagnosticKey {
         match self {
             Self::Auth => DiagnosticKey::ProviderAuthFailed,
@@ -178,7 +173,13 @@ pub fn parse_imf_fixdate(value: &str) -> Option<u64> {
     .position(|m| *m == parts[2])?;
     let year: i64 = parts[3].parse().ok()?;
     let hms: Vec<u64> = parts[4].split(':').filter_map(|p| p.parse().ok()).collect();
-    if hms.len() != 3 || !(1..=31).contains(&day) || hms[0] > 23 || hms[1] > 59 || hms[2] > 60 {
+    if hms.len() != 3
+        || !(1970..=9999).contains(&year)
+        || !(1..=31).contains(&day)
+        || hms[0] > 23
+        || hms[1] > 59
+        || hms[2] > 60
+    {
         return None;
     }
     let days = days_from_civil(
@@ -290,12 +291,7 @@ impl Http400Heal {
         };
         match self {
             Self::StripOpaqueThoughtSignatures => strip_opaque_thought_signatures(obj),
-            Self::StripContextManagement => {
-                let mut changed = obj.remove("context_management").is_some();
-                changed |= obj.remove("previous_response_id").is_some();
-                changed |= obj.remove("previous_interaction_id").is_some();
-                changed
-            }
+            Self::StripContextManagement => obj.remove("context_management").is_some(),
             Self::StripReplyPrefill => {
                 if let Some(msgs) = obj.get_mut("messages").and_then(Value::as_array_mut)
                     && msgs
@@ -360,6 +356,15 @@ impl Http400Heal {
                 {
                     obj.get_mut("generation_config")
                         .and_then(|r| r.get_mut("thinking_level"))
+                } else if obj
+                    .get("generationConfig")
+                    .and_then(|c| c.get("thinkingConfig"))
+                    .and_then(|t| t.get("thinkingLevel"))
+                    .is_some()
+                {
+                    obj.get_mut("generationConfig")
+                        .and_then(|c| c.get_mut("thinkingConfig"))
+                        .and_then(|t| t.get_mut("thinkingLevel"))
                 } else {
                     obj.get_mut("reasoning_effort")
                 };
@@ -370,6 +375,8 @@ impl Http400Heal {
                     "max" => "xhigh",
                     "xhigh" => "high",
                     "minimal" => "low",
+                    "XHIGH" => "HIGH",
+                    "MINIMAL" => "LOW",
                     _ => return false,
                 };
                 *effort = Value::from(next);
@@ -576,7 +583,8 @@ fn fallback_input_files_to_text(obj: &mut serde_json::Map<String, Value>) -> boo
 }
 
 /// Applies the next applicable heal at or after `*cursor`; advances the cursor past it.
-pub fn apply_next_heal(body: &mut Value, cursor: &mut usize) -> Option<Http400Heal> {
+#[cfg(test)]
+pub(crate) fn apply_next_heal(body: &mut Value, cursor: &mut usize) -> Option<Http400Heal> {
     apply_next_heal_for_dialect(
         bistre_protocol::ProviderDialect::CustomOpenAi,
         body,
@@ -607,10 +615,7 @@ pub fn apply_next_heal_for_dialect(
     {
         return Some(Http400Heal::StripOpaqueThoughtSignatures);
     }
-    if (lower.contains("context_management")
-        || lower.contains("previous_response_id")
-        || lower.contains("previous_interaction_id")
-        || lower.contains("anthropic-beta"))
+    if (lower.contains("context_management") || lower.contains("anthropic-beta"))
         && Http400Heal::StripContextManagement.apply(body)
     {
         return Some(Http400Heal::StripContextManagement);
@@ -736,8 +741,6 @@ mod tests {
         );
         assert_eq!(classify_http_failure(401, ""), FailureKind::Auth);
         assert_eq!(classify_http_failure(503, ""), FailureKind::Transient);
-        assert!(!FailureKind::QuotaExhausted.is_retryable());
-        assert!(FailureKind::RateLimited.is_retryable());
     }
 
     #[test]

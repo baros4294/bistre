@@ -471,7 +471,8 @@ mod tests {
         assert!(tools > 0, "a bound workspace exposes the file tools");
         assert_eq!(
             tools,
-            crate::agent_tools::exact_active_tools_tokens(&storage, ThreadMode::Code, None)?
+            crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Code)?
+                .schema_tokens(None)
         );
         assert_eq!(b.reserve_tokens, 0, "no window known, nothing reserved");
         Ok(())

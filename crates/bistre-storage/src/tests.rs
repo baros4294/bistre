@@ -114,6 +114,10 @@ fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResul
 }
 
 #[test]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "End-to-end v1 upgrade test verifies migration, pinning, assistants, settings, and cascade in one DB."
+)]
 fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("legacy_v1.sqlite");
@@ -601,20 +605,25 @@ fn a_reservation_that_would_exceed_the_ceiling_is_refused() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let ceiling = Some(MoneyMicros::from_micros(1_000_000));
-    storage.record_wallet_entry(
+    storage.record_wallet_entry_with_usage(
         None,
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(990_000),
+        0,
+        0,
         "settled".to_owned(),
+        SpendPurpose::Chat,
     )?;
-    let over = storage.reserve_wallet_spend(
+    let over = storage.reserve_wallet_spend_with_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(4_000_000),
         ceiling,
         0,
+        None,
+        SpendPurpose::Chat,
     );
     assert_eq!(
         over.err().map(|e| e.key),
@@ -622,34 +631,40 @@ fn a_reservation_that_would_exceed_the_ceiling_is_refused() -> TestResult {
         "$0.99 spent + $4.00 estimate must not fit a $1.00 ceiling"
     );
     // Exactly reaching the ceiling still fits; anything past it, or a full ceiling, does not.
-    let fits = storage.reserve_wallet_spend(
+    let fits = storage.reserve_wallet_spend_with_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(10_000),
         ceiling,
         0,
+        None,
+        SpendPurpose::Chat,
     );
     assert!(fits.is_ok(), "{fits:?}");
-    let full = storage.reserve_wallet_spend(
+    let full = storage.reserve_wallet_spend_with_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(0),
         ceiling,
         0,
+        None,
+        SpendPurpose::Chat,
     );
     assert_eq!(
         full.err().map(|e| e.key),
         Some(DiagnosticKey::WalletCeilingExceeded)
     );
-    let negative = storage.reserve_wallet_spend(
+    let negative = storage.reserve_wallet_spend_with_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(-5),
         None,
         0,
+        None,
+        SpendPurpose::Chat,
     );
     assert!(
         negative.is_err(),
@@ -666,12 +681,15 @@ fn a_chat_cap_counts_the_chats_ledger_spend_and_the_estimate() -> TestResult {
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let thread = storage.create_thread(None, "capped", ThreadMode::Chat, None, None)?;
     let other = storage.create_thread(None, "other", ThreadMode::Chat, None, None)?;
-    storage.record_wallet_entry(
+    storage.record_wallet_entry_with_usage(
         Some(thread.id.clone()),
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(900_000),
+        0,
+        0,
         "settled".to_owned(),
+        SpendPurpose::Chat,
     )?;
     let cap = Some(MoneyMicros::from_micros(1_000_000));
     let reserve = |tid: &str, micros: i64| {
@@ -742,8 +760,9 @@ fn settled_spend_is_summed_per_purpose_and_reservations_are_left_out() -> TestRe
         None,
         SpendPurpose::Voice,
     )?;
-    storage.settle_wallet_reservation(
+    storage.settle_wallet_reservation_for_request(
         settled,
+        None,
         MoneyMicros::from_micros(700),
         40,
         0,
@@ -783,24 +802,151 @@ fn settled_spend_is_summed_per_purpose_and_reservations_are_left_out() -> TestRe
     assert_eq!(storage.wallet_usage_by_purpose(i64::MAX)?, Vec::new());
     // One chat's spend counts its settled rows only.
     let thread = storage.create_thread(None, "spend", ThreadMode::Chat, None, None)?;
-    storage.record_wallet_entry(
+    storage.record_wallet_entry_with_usage(
         Some(thread.id.clone()),
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(1_250),
+        0,
+        0,
         "settled".to_owned(),
+        SpendPurpose::Chat,
     )?;
-    storage.reserve_wallet_spend(
+    storage.reserve_wallet_spend_with_chat_cap(
         Some(thread.id.clone()),
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(9_000),
         None,
         0,
+        None,
+        SpendPurpose::Chat,
     )?;
     assert_eq!(
         storage.thread_spend_micros(&thread.id)?,
         MoneyMicros::from_micros(1_250)
     );
+    Ok(())
+}
+
+/// Regression test: a database already at v11/v12 whose `wallet_ledger` lacked `purpose`
+/// (upgraded past v5 before `purpose` was added there) migrates to v13 and reserves spend cleanly.
+#[test]
+fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("legacy_no_purpose.sqlite");
+    // Open once to build a full schema, then rebuild wallet_ledger without `purpose` and stamp v12.
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        drop(storage);
+        let conn = open_writer_connection(&db_path)?;
+        conn.execute_batch(
+            "DROP TABLE wallet_ledger;
+             CREATE TABLE wallet_ledger (
+                 id TEXT PRIMARY KEY,
+                 thread_id TEXT,
+                 job_id TEXT,
+                 provider_id TEXT NOT NULL,
+                 model_id TEXT NOT NULL,
+                 cost_micros INTEGER NOT NULL,
+                 status TEXT NOT NULL,
+                 created_at_ms INTEGER NOT NULL,
+                 input_tokens INTEGER NOT NULL DEFAULT 0,
+                 output_tokens INTEGER NOT NULL DEFAULT 0
+             );
+             PRAGMA user_version = 12;",
+        )?;
+    }
+
+    let repaired = StorageHandle::open(&db_path)?;
+    assert!(PathBuf::from(format!("{}.pre-v13.bak", db_path.display())).exists());
+    let res_id = repaired.reserve_wallet_spend_with_chat_cap(
+        None,
+        "zai".to_owned(),
+        "model-a".to_owned(),
+        MoneyMicros::from_micros(1_000),
+        None,
+        0,
+        None,
+        SpendPurpose::Chat,
+    )?;
+    repaired.settle_wallet_reservation_for_request(
+        res_id,
+        None,
+        MoneyMicros::from_micros(500),
+        10,
+        20,
+        "settled".to_owned(),
+    )?;
+    let usage = repaired.wallet_usage_by_purpose(0)?;
+    assert_eq!(usage.len(), 1);
+    assert_eq!(usage[0].purpose, SpendPurpose::Chat);
+    assert_eq!(usage[0].cost, MoneyMicros::from_micros(500));
+    Ok(())
+}
+
+#[test]
+fn assistant_emoji_icon_preserves_utf8_and_rejects_control_or_oversize() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("emoji.db"))?;
+    let a = storage.create_assistant("Owl", "Helper", "Be brief.", ThreadMode::Chat, "OW")?;
+    let updated = storage.update_assistant(
+        a.id.clone(),
+        AssistantPatch {
+            icon_slug: Some("emoji:\u{1F98A}".to_owned()),
+            ..AssistantPatch::default()
+        },
+    )?;
+    assert_eq!(updated.icon_slug, "emoji:\u{1F98A}");
+
+    let ctrl = storage.update_assistant(
+        a.id.clone(),
+        AssistantPatch {
+            icon_slug: Some("emoji:\n".to_owned()),
+            ..AssistantPatch::default()
+        },
+    );
+    assert!(ctrl.is_err());
+
+    let too_long = storage.update_assistant(
+        a.id,
+        AssistantPatch {
+            icon_slug: Some(format!("emoji:{}", "\u{1F98A}".repeat(12))),
+            ..AssistantPatch::default()
+        },
+    );
+    assert!(too_long.is_err());
+    Ok(())
+}
+
+#[test]
+fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("events.db");
+    let storage = StorageHandle::open(&db_path)?;
+    let c1 = storage.append_engine_event_log(
+        Some("t1".to_owned()),
+        &bistre_protocol::EngineEvent::DraftSaved {
+            thread_id: "t1".to_owned(),
+            updated_at_ms: 1,
+        },
+    )?;
+    // Inject a corrupt JSON row directly between two valid rows.
+    let conn = open_writer_connection(&db_path)?;
+    conn.execute(
+        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES ('t1', '{bad json', 2)",
+        [],
+    )?;
+    let c3 = storage.append_engine_event_log(
+        Some("t1".to_owned()),
+        &bistre_protocol::EngineEvent::DraftSaved {
+            thread_id: "t1".to_owned(),
+            updated_at_ms: 3,
+        },
+    )?;
+    let page = storage.read_engine_events_after(0, 2)?;
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].cursor, c1);
+    assert_eq!(page[1].cursor, c3);
     Ok(())
 }

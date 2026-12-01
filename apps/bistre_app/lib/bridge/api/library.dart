@@ -75,6 +75,15 @@ Future<void> exportCharacterCardPng({
   destPath: destPath,
 );
 
+/// Saves a character card with its lorebook and picture as a `.charx` archive.
+Future<void> exportCharacterCardCharx({
+  required String cardId,
+  required String destPath,
+}) => BistreRustLib.instance.api.crateApiLibraryExportCharacterCardCharx(
+  cardId: cardId,
+  destPath: destPath,
+);
+
 /// Saves an MCP server's token in the vault; a blank token removes it.
 Future<void> setMcpToken({required String serverId, required String token}) =>
     BistreRustLib.instance.api.crateApiLibrarySetMcpToken(

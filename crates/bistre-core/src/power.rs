@@ -6,7 +6,7 @@
 //! - Sleep inhibition leases are strictly run-scoped (`active_runs > 0` acquires, `0` releases).
 
 use bistre_protocol::lock_or_recover;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -68,21 +68,28 @@ impl PowerGuardBackend for NoopPowerGuardBackend {
     fn release(&self) {}
 }
 
+/// Mutable lease state serialized under one lock so acquire, release, and policy updates
+/// never race on backend handle transitions.
+#[derive(Debug, Default)]
+struct PowerLeaseState {
+    active_leases: u32,
+    keep_awake_active: bool,
+    battery_override_active: bool,
+    reason: String,
+    policy: PowerLeasePolicy,
+    /// Set when the backend failed to inhibit sleep; cleared on the next successful acquire.
+    last_failure: Option<Instant>,
+}
+
 /// Reference-counted run-scoped coordinator managing OS sleep leases and power events.
 #[derive(Debug)]
 pub struct PowerCoordinator {
     backend: Arc<dyn PowerGuardBackend>,
-    active_leases: AtomicU32,
-    keep_awake_active: AtomicBool,
-    battery_override_active: AtomicBool,
+    state: Mutex<PowerLeaseState>,
     daemon_connected: AtomicBool,
     on_ac_power: AtomicBool,
     android_fgs_active: AtomicBool,
     android_battery_unrestricted: AtomicBool,
-    reason: Mutex<String>,
-    policy: Mutex<PowerLeasePolicy>,
-    /// Set when the backend failed to inhibit sleep; cleared on the next successful acquire.
-    last_failure: Mutex<Option<Instant>>,
     events_tx: broadcast::Sender<SystemPowerEvent>,
 }
 
@@ -93,74 +100,68 @@ impl PowerCoordinator {
         let (events_tx, _) = broadcast::channel(POWER_EVENT_CAP);
         Arc::new(Self {
             backend,
-            active_leases: AtomicU32::new(0),
-            keep_awake_active: AtomicBool::new(false),
-            battery_override_active: AtomicBool::new(false),
+            state: Mutex::new(PowerLeaseState::default()),
             daemon_connected: AtomicBool::new(false),
             on_ac_power: AtomicBool::new(on_ac),
             android_fgs_active: AtomicBool::new(false),
             android_battery_unrestricted: AtomicBool::new(false),
-            reason: Mutex::new(String::new()),
-            policy: Mutex::new(PowerLeasePolicy::default()),
-            last_failure: Mutex::new(None),
             events_tx,
         })
     }
 
-    /// Calls the backend and records success/failure for the retry backoff and `Unavailable` state.
-    fn try_acquire(&self, policy: PowerLeasePolicy, reason: &str) {
-        let acquired = self.backend.acquire(policy, reason).unwrap_or(false);
-        self.keep_awake_active.store(acquired, Ordering::SeqCst);
-        self.battery_override_active.store(
-            acquired && policy.windows_keep_awake_on_battery,
-            Ordering::SeqCst,
-        );
-        {
-            let mut failure = lock_or_recover(&self.last_failure, "last_failure");
-            *failure = if acquired { None } else { Some(Instant::now()) };
-        }
+    /// Calls the backend under `state` and records success/failure for the retry backoff.
+    fn try_acquire_locked(&self, state: &mut PowerLeaseState) {
+        let acquired = match self.backend.acquire(state.policy, &state.reason) {
+            Ok(ok) => ok,
+            Err(err) => {
+                tracing::debug!(key = err.key.as_key(), "power guard acquire failed");
+                false
+            }
+        };
+        state.keep_awake_active = acquired;
+        state.battery_override_active = acquired && state.policy.windows_keep_awake_on_battery;
+        state.last_failure = if acquired { None } else { Some(Instant::now()) };
     }
 
-    /// `true` while runs want sleep inhibition but the OS refused it (UI shows "Unavailable").
-    pub fn is_unavailable(&self) -> bool {
-        self.active_leases.load(Ordering::SeqCst) > 0
-            && lock_or_recover(&self.policy, "policy").keep_awake_while_running
-            && !self.keep_awake_active.load(Ordering::SeqCst)
-            && lock_or_recover(&self.last_failure, "last_failure").is_some()
+    fn release_locked(&self, state: &mut PowerLeaseState, clear_reason: bool) {
+        self.backend.release();
+        state.keep_awake_active = false;
+        state.battery_override_active = false;
+        state.last_failure = None;
+        if clear_reason {
+            state.reason.clear();
+        }
     }
 
     /// Re-attempts a failed inhibitor once [`POWER_RETRY_BACKOFF`] has elapsed. Event-driven:
     /// called from run steps, never from a timer. Returns `true` when a retry was attempted.
     pub fn retry_if_due(&self) -> bool {
-        let due = lock_or_recover(&self.last_failure, "last_failure")
+        let mut state = lock_or_recover(&self.state, "power_state");
+        self.retry_if_due_locked(&mut state)
+    }
+
+    fn retry_if_due_locked(&self, state: &mut PowerLeaseState) -> bool {
+        let due = state
+            .last_failure
             .is_some_and(|at| at.elapsed() >= POWER_RETRY_BACKOFF);
-        if !due || self.active_leases.load(Ordering::SeqCst) == 0 {
+        if !due || state.active_leases == 0 || !state.policy.keep_awake_while_running {
             return false;
         }
-        let policy = *lock_or_recover(&self.policy, "policy");
-        if !policy.keep_awake_while_running {
-            return false;
-        }
-        let reason = lock_or_recover(&self.reason, "reason").clone();
-        self.try_acquire(policy, &reason);
+        self.try_acquire_locked(state);
         true
     }
 
     /// Updates active sleep-guard preferences and re-applies immediately if runs are in flight.
     pub fn update_policy(&self, next: PowerLeasePolicy) -> PowerGuardStatus {
         {
-            let mut guard = lock_or_recover(&self.policy, "policy");
-            *guard = next;
-        }
-        let count = self.active_leases.load(Ordering::SeqCst);
-        if count > 0 {
-            if next.keep_awake_while_running {
-                let reason = lock_or_recover(&self.reason, "reason").clone();
-                self.try_acquire(next, &reason);
-            } else {
-                self.backend.release();
-                self.keep_awake_active.store(false, Ordering::SeqCst);
-                self.battery_override_active.store(false, Ordering::SeqCst);
+            let mut state = lock_or_recover(&self.state, "power_state");
+            state.policy = next;
+            if state.active_leases > 0 {
+                if next.keep_awake_while_running {
+                    self.try_acquire_locked(&mut state);
+                } else {
+                    self.release_locked(&mut state, false);
+                }
             }
         }
         self.status()
@@ -178,8 +179,7 @@ impl PowerCoordinator {
     /// approval can wait for hours, and the machine may sleep meanwhile. Dropping the pause
     /// takes the lease again.
     pub fn pause_for_user(self: &Arc<Self>) -> PowerUserPause {
-        let reason = lock_or_recover(&self.reason, "reason").clone();
-        self.release_one();
+        let reason = self.release_one();
         PowerUserPause {
             coordinator: Arc::clone(self),
             reason,
@@ -187,37 +187,28 @@ impl PowerCoordinator {
     }
 
     fn add_lease(&self, reason_str: &str) {
-        let prev = self.active_leases.fetch_add(1, Ordering::SeqCst);
-        {
-            let mut guard = lock_or_recover(&self.reason, "reason");
-            guard.clear();
-            guard.push_str(reason_str);
-        }
+        let mut state = lock_or_recover(&self.state, "power_state");
+        let prev = state.active_leases;
+        state.active_leases = state.active_leases.saturating_add(1);
+        state.reason.clear();
+        state.reason.push_str(reason_str);
         if prev == 0 {
-            let policy = *lock_or_recover(&self.policy, "policy");
-            if policy.keep_awake_while_running {
-                self.try_acquire(policy, reason_str);
+            if state.policy.keep_awake_while_running {
+                self.try_acquire_locked(&mut state);
             }
         } else {
-            self.retry_if_due();
+            let _retried = self.retry_if_due_locked(&mut state);
         }
     }
 
-    fn release_one(&self) {
-        let prev = self.active_leases.fetch_sub(1, Ordering::SeqCst);
-        if prev <= 1 {
-            self.backend.release();
-            self.keep_awake_active.store(false, Ordering::SeqCst);
-            self.battery_override_active.store(false, Ordering::SeqCst);
-            {
-                let mut guard = lock_or_recover(&self.reason, "reason");
-                guard.clear();
-            }
-            {
-                let mut failure = lock_or_recover(&self.last_failure, "last_failure");
-                *failure = None;
-            }
+    fn release_one(&self) -> String {
+        let mut state = lock_or_recover(&self.state, "power_state");
+        let prev_reason = state.reason.clone();
+        state.active_leases = state.active_leases.saturating_sub(1);
+        if state.active_leases == 0 {
+            self.release_locked(&mut state, true);
         }
+        prev_reason
     }
 
     /// Records whether desktop IPC is currently backed by persistent `bistre-daemon`.
@@ -232,11 +223,16 @@ impl PowerCoordinator {
             .store(battery_unrestricted, Ordering::SeqCst);
     }
 
-    /// Publishes an OS suspend/resume/network/timeout event to subscribers.
-    pub fn notify_system_event(&self, event: SystemPowerEvent) {
+    /// Updates local coordinator state for an observed OS power event without broadcasting.
+    pub fn record_system_event(&self, event: SystemPowerEvent) {
         if let SystemPowerEvent::PowerSourceChanged { on_ac } = event {
             self.on_ac_power.store(on_ac, Ordering::SeqCst);
         }
+    }
+
+    /// Publishes an OS suspend/resume/network/timeout event from a platform watcher to subscribers.
+    pub fn notify_system_event(&self, event: SystemPowerEvent) {
+        self.record_system_event(event);
         if self.events_tx.send(event).is_err() {
             tracing::trace!("power event had no subscribers");
         }
@@ -249,17 +245,17 @@ impl PowerCoordinator {
 
     /// Returns a live status snapshot for UI telemetry-free indicators.
     pub fn status(&self) -> PowerGuardStatus {
-        let reason = lock_or_recover(&self.reason, "reason").clone();
+        let state = lock_or_recover(&self.state, "power_state");
         PowerGuardStatus {
             platform: self.backend.platform_name().to_owned(),
-            keep_awake_active: self.keep_awake_active.load(Ordering::SeqCst),
-            battery_override_active: self.battery_override_active.load(Ordering::SeqCst),
+            keep_awake_active: state.keep_awake_active,
+            battery_override_active: state.battery_override_active,
             daemon_connected: self.daemon_connected.load(Ordering::SeqCst),
             on_ac_power: self.on_ac_power.load(Ordering::SeqCst),
-            sleep_prevented_reason: reason,
+            sleep_prevented_reason: state.reason.clone(),
             android_fgs_active: self.android_fgs_active.load(Ordering::SeqCst),
             android_battery_unrestricted: self.android_battery_unrestricted.load(Ordering::SeqCst),
-            active_run_count: self.active_leases.load(Ordering::SeqCst),
+            active_run_count: state.active_leases,
         }
     }
 }
@@ -322,18 +318,27 @@ mod tests {
         });
         let coord = PowerCoordinator::new(backend.clone());
         let lease = coord.acquire_run_lease("run");
-        assert!(coord.is_unavailable());
+        assert!(!coord.status().keep_awake_active);
+        assert!(
+            lock_or_recover(&coord.state, "power_state")
+                .last_failure
+                .is_some()
+        );
         assert!(!coord.retry_if_due(), "must wait for the 5 s backoff");
         assert_eq!(backend.attempts.load(Ordering::SeqCst), 1);
 
         {
-            let mut f = lock_or_recover(&coord.last_failure, "last_failure");
-            *f = Instant::now().checked_sub(POWER_RETRY_BACKOFF);
+            let mut st = lock_or_recover(&coord.state, "power_state");
+            st.last_failure = Instant::now().checked_sub(POWER_RETRY_BACKOFF);
         }
         assert!(coord.retry_if_due());
-        assert!(!coord.is_unavailable());
+        assert!(
+            lock_or_recover(&coord.state, "power_state")
+                .last_failure
+                .is_none()
+        );
         assert!(coord.status().keep_awake_active);
         drop(lease);
-        assert!(!coord.is_unavailable());
+        assert!(!coord.status().keep_awake_active);
     }
 }

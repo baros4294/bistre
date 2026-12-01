@@ -37,7 +37,7 @@ EngineUpdateCheck _mapUpdateCheck(frb.FfiUpdateCheckResult u) =>
       downloadUrl: u.downloadUrl,
       sha256Hex: u.sha256Hex,
       downloadSizeBytes: u.downloadSizeBytes.toInt(),
-      checkedAtMs: u.checkedAtMs.toInt(),
+      checkedAtMs: u.checkedAtMs,
     );
 
 EngineProvider _mapProvider(frb.FfiProviderProfile p) => EngineProvider(
@@ -53,9 +53,10 @@ EngineProvider _mapProvider(frb.FfiProviderProfile p) => EngineProvider(
   useServerStateCache: p.useServerStateCache,
   iconSlug: p.iconSlug,
   customIconPath: p.customIconPath,
-  createdAtMs: p.createdAtMs.toInt(),
-  updatedAtMs: p.updatedAtMs.toInt(),
+  createdAtMs: p.createdAtMs,
+  updatedAtMs: p.updatedAtMs,
   isLocal: p.isLocal,
+  requiresApiKey: p.requiresApiKey,
 );
 
 EngineAssistant _mapAssistant(frb.FfiAssistantRecord a) => EngineAssistant(
@@ -72,7 +73,7 @@ EngineAssistant _mapAssistant(frb.FfiAssistantRecord a) => EngineAssistant(
   maxOutputTokens: a.maxOutputTokens,
   topPMilli: a.topPMilli,
   isBuiltin: a.isBuiltin,
-  createdAtMs: a.createdAtMs.toInt(),
+  createdAtMs: a.createdAtMs,
 );
 
 EngineSettings _mapSettings(frb.FfiAppSettings s) => EngineSettings(
@@ -80,7 +81,7 @@ EngineSettings _mapSettings(frb.FfiAppSettings s) => EngineSettings(
   layoutMode: s.layoutMode,
   locale: s.locale,
   trustPreset: s.trustPreset,
-  walletDailyCeilingMicros: s.walletDailyCeilingMicros?.toInt(),
+  walletDailyCeilingMicros: s.walletDailyCeilingMicros,
   walletLocalFirst: s.walletLocalFirst,
   providerStatelessDefault: s.providerStatelessDefault,
   fontSizePx: s.fontSizePx,
@@ -127,12 +128,12 @@ EngineAgentRun _mapAgentRun(frb.FfiAgentRunRecord r) => EngineAgentRun(
   maxSteps: r.maxSteps,
   unattendedPolicy: r.unattendedPolicy,
   worktreePath: r.worktreePath,
-  retryAfterMs: r.retryAfterMs?.toInt(),
-  lastHeartbeatMs: r.lastHeartbeatMs.toInt(),
-  costMicros: r.costMicros.toInt(),
+  retryAfterMs: r.retryAfterMs,
+  lastHeartbeatMs: r.lastHeartbeatMs,
+  costMicros: r.costMicros,
   errorKey: r.errorKey,
-  createdAtMs: r.createdAtMs.toInt(),
-  updatedAtMs: r.updatedAtMs.toInt(),
+  createdAtMs: r.createdAtMs,
+  updatedAtMs: r.updatedAtMs,
 );
 
 EngineSteeringMessage _mapSteering(frb.FfiSteeringMessage m) =>
@@ -142,7 +143,7 @@ EngineSteeringMessage _mapSteering(frb.FfiSteeringMessage m) =>
       runId: m.runId,
       content: m.content,
       status: m.status,
-      createdAtMs: m.createdAtMs.toInt(),
+      createdAtMs: m.createdAtMs,
     );
 
 EnginePowerGuardStatus _mapPowerStatus(frb.FfiPowerGuardStatus p) =>
@@ -173,8 +174,8 @@ EngineThread _mapThread(frb.FfiThreadSummary t) => EngineThread(
   temperatureMilli: t.temperatureMilli,
   maxOutputTokens: t.maxOutputTokens,
   topPMilli: t.topPMilli,
-  createdAtMs: t.createdAtMs.toInt(),
-  updatedAtMs: t.updatedAtMs.toInt(),
+  createdAtMs: t.createdAtMs,
+  updatedAtMs: t.updatedAtMs,
 );
 
 EngineNode _mapNode(frb.FfiNodeRecord n) => EngineNode(
@@ -184,7 +185,7 @@ EngineNode _mapNode(frb.FfiNodeRecord n) => EngineNode(
   role: n.role,
   content: n.content,
   providerMetaJson: n.providerMetaJson,
-  createdAtMs: n.createdAtMs.toInt(),
+  createdAtMs: n.createdAtMs,
   attachments: <EngineNodeAttachment>[
     for (final a in n.attachments)
       EngineNodeAttachment(
@@ -201,7 +202,7 @@ EngineSearchHit _mapHit(frb.FfiSearchHit h) => EngineSearchHit(
   threadId: h.threadId,
   role: h.role,
   snippet: h.snippet,
-  createdAtMs: h.createdAtMs.toInt(),
+  createdAtMs: h.createdAtMs,
 );
 
 BistreEvent _mapEvent(frb.FfiEngineEvent e) => switch (e.kind) {
@@ -228,10 +229,10 @@ BistreEvent _mapEvent(frb.FfiEngineEvent e) => switch (e.kind) {
     threadId: e.threadId ?? '',
     payloadJson: e.payloadJson ?? '{}',
   ),
-  'run_step_updated' => RunStepUpdatedEvent(payloadJson: e.payloadJson ?? '{}'),
   'steering_queue_changed' => SteeringQueueChangedEvent(
     threadId: e.threadId ?? '',
-    pendingCount: _parsePendingCount(e.payloadJson),
+    pendingCount:
+        (_decodeMap(e.payloadJson)['pending_count'] as num?)?.toInt() ?? 0,
   ),
   'power_status_changed' => PowerStatusChangedEvent(
     payloadJson: e.payloadJson ?? '{}',
@@ -239,7 +240,7 @@ BistreEvent _mapEvent(frb.FfiEngineEvent e) => switch (e.kind) {
   'node_committed' when e.node != null => NodeCommittedEvent(_mapNode(e.node!)),
   'draft_saved' => DraftSavedEvent(
     threadId: e.threadId ?? '',
-    updatedAtMs: e.updatedAtMs?.toInt() ?? 0,
+    updatedAtMs: e.updatedAtMs ?? 0,
   ),
   'locale_pack_verified' => LocalePackVerifiedEvent(
     packId: e.packId ?? '',
@@ -336,17 +337,16 @@ Map<String, Object?> _decodeMap(String? raw) {
   return const <String, Object?>{};
 }
 
-int _parsePendingCount(String? raw) {
-  if (raw == null || raw.isEmpty) return 0;
-  try {
-    final decoded = jsonDecode(raw);
-    if (decoded is Map<String, Object?>) {
-      return (decoded['pending_count'] as num?)?.toInt() ?? 0;
-    }
-  } on FormatException {
-    // Ignore malformed count payload.
-  }
-  return 0;
+List<T> _decodeJsonList<T>(
+  String raw,
+  T Function(Map<String, Object?>) fromJson,
+) {
+  final decoded = jsonDecode(raw);
+  if (decoded is! List<Object?>) return <T>[];
+  return decoded
+      .whereType<Map<String, Object?>>()
+      .map(fromJson)
+      .toList(growable: false);
 }
 
 EngineMemoryEntry _mapMemoryEntry(frb.FfiMemoryEntry m) => EngineMemoryEntry(
@@ -543,11 +543,6 @@ mixin _FrbUtilityAndVoiceMixin {
     required String pcmBase64,
   }) => frb.sendLiveVoicePcmChunk(sessionId: sessionId, pcmBase64: pcmBase64);
 
-  Future<void> sendLiveVoiceText({
-    required String sessionId,
-    required String text,
-  }) => frb.sendLiveVoiceText(sessionId: sessionId, text: text);
-
   Future<void> stopLiveVoiceSession(String sessionId) =>
       frb.stopLiveVoiceSession(sessionId: sessionId);
 
@@ -566,23 +561,8 @@ mixin _FrbUtilityAndVoiceMixin {
     ),
   );
 
-  Future<String> reinstallUpdate(EngineUpdateCheck check) =>
-      frb.reinstallUpdate(
-        check: frb.FfiUpdateCheckResult(
-          currentVersion: check.currentVersion,
-          latestVersion: check.latestVersion,
-          updateAvailable: check.updateAvailable,
-          track: check.track,
-          ownershipMode: check.ownershipMode,
-          signatureVerified: check.signatureVerified,
-          activeRunsBlocking: check.activeRunsBlocking,
-          releaseNotes: check.releaseNotes,
-          downloadUrl: check.downloadUrl,
-          sha256Hex: check.sha256Hex,
-          downloadSizeBytes: BigInt.from(check.downloadSizeBytes),
-          checkedAtMs: check.checkedAtMs,
-        ),
-      );
+  Future<String> reinstallUpdate(String expectedVersion) =>
+      frb.reinstallUpdate(expectedVersion: expectedVersion);
 
   Future<String?> pendingUpdateVersion() => frb.pendingUpdateVersion();
 
@@ -637,11 +617,11 @@ mixin _FrbUtilityAndVoiceMixin {
     limit: limit,
   )).map(_mapNode).toList(growable: false);
 
-  Future<int> getThreadSpendMicros(String threadId) async =>
-      (await frb.getThreadSpendMicros(threadId: threadId)).toInt();
+  Future<int> getThreadSpendMicros(String threadId) =>
+      frb.getThreadSpendMicros(threadId: threadId);
 
-  Future<int> threadHistoryRev(String threadId) async =>
-      (await frb.threadHistoryRev(threadId: threadId)).toInt();
+  Future<int> threadHistoryRev(String threadId) =>
+      frb.threadHistoryRev(threadId: threadId);
 
   Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(
     DateTime since,

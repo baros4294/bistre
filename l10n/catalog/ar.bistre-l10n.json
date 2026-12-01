@@ -183,13 +183,6 @@
       "max_chars": 80,
       "placeholders": {}
     },
-    "diag.clock.skew_suspected": {
-      "message": "ساعة الجهاز غير متزامنة؛ يرجى التحقق من الوقت.",
-      "context": "Rust DiagnosticKey::ClockSkewSuspected message",
-      "tone": "diagnostic",
-      "max_chars": 80,
-      "placeholders": {}
-    },
     "diag.tool.edit_hash_mismatch": {
       "message": "تغير الملف منذ آخر قراءة؛ تم إلغاء التعديل بأمان.",
       "context": "Rust DiagnosticKey::ToolEditHashMismatch message",
@@ -704,25 +697,6 @@
       "max_chars": 112,
       "placeholders": {}
     },
-    "provider.models_loaded": {
-      "message": "{count, plural, =0{لم تُرجع أي نماذج} one{تم تحميل نموذج واحد} two{تم تحميل نموذجين} other{تم تحميل {count} نموذجاً}}",
-      "context": "Summary after live /models fetch succeeds",
-      "tone": "diagnostic",
-      "max_chars": 56,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "24"
-        }
-      }
-    },
-    "provider.custom_heading": {
-      "message": "إضافة مزود مخصص (متوافق مع OpenAI)",
-      "context": "Heading for custom provider form",
-      "tone": "calm_editorial",
-      "max_chars": 56,
-      "placeholders": {}
-    },
     "provider.dialect.openai": {
       "message": "واجهة OpenAI Responses",
       "context": "Subtitle for OpenAI provider row",
@@ -847,13 +821,6 @@
       "context": "Settings tab label",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.tab.engine": {
-      "message": "التخزين والمحرك",
-      "context": "Settings tab label for local database info",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "settings.appearance.theme": {
@@ -2592,20 +2559,6 @@
       "context": "Button to attach a file line-range reference into the composer",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "provider.custom_headers": {
-      "message": "ترويسات HTTP مخصصة (JSON)",
-      "context": "Advanced provider field for custom HTTP headers JSON",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "provider.custom_body": {
-      "message": "حقول JSON إضافية",
-      "context": "Advanced provider field for custom request JSON body overrides",
-      "tone": "calm_editorial",
-      "max_chars": 40,
       "placeholders": {}
     },
     "provider.share_config": {
@@ -5770,18 +5723,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "settings.provider.restore_hidden": {
-      "message": "استعادة المخفية ({count})",
-      "context": "Button restoring hidden models for a provider",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
     "settings.storage.chats_data_label": {
       "message": "المحادثات",
       "context": "Row label for chat export and import buttons",
@@ -7085,13 +7026,6 @@
         }
       }
     },
-    "chat.media_title": {
-      "message": "التنسيق",
-      "context": "Heading of the picture and video format popover",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "chat.media_shape": {
       "message": "الأبعاد",
       "context": "Group label for the picture shape (aspect ratio) choices",
@@ -8075,6 +8009,48 @@
       "context": "Note under the staged update on Android: the system installer asks to confirm",
       "tone": "calm_editorial",
       "max_chars": 90,
+      "placeholders": {}
+    },
+    "studio.thread_todos": {
+      "message": "قائمة المهام",
+      "context": "Heading for the structured task checklist saved for the open chat by todo_write",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.import_share_code": {
+      "message": "استيراد رمز المشاركة",
+      "context": "Button in Providers & Keys that opens the share code import card",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.model_settings": {
+      "message": "إعدادات النموذج",
+      "context": "Button beside the Model input that opens per-model settings",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.assistant.custom_emoji": {
+      "message": "رمز تعبيري مخصص",
+      "context": "Label for the optional single-emoji icon field on an assistant",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.assistant.custom_emoji_placeholder": {
+      "message": "اكتب أو الصق رمزًا تعبيريًا",
+      "context": "Placeholder inside the assistant custom emoji field",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "story.export_charx": {
+      "message": "تصدير .charx",
+      "context": "Button that saves a character card as a .charx zip archive",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     }
   }

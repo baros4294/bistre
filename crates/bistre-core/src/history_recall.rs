@@ -102,8 +102,8 @@ pub fn dispatch(
     })
 }
 
-/// The branch ending at the chat's active head (a run's tool results extend it), and the
-/// context-start pin; nothing before the pin is ever shown to the model.
+/// The branch ending at the chat's active head (a run's tool results extend it), filtered for
+/// user-excluded messages (fail closed), and the context-start pin.
 fn active_branch(
     storage: &StorageHandle,
     thread_id: &str,
@@ -112,7 +112,8 @@ fn active_branch(
         .get_thread(thread_id)?
         .and_then(|t| t.active_head_node_id)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_messages"))?;
-    let branch = storage.list_branch(thread_id, &head)?;
+    let excluded = crate::context_exclusion::load(storage, thread_id)?;
+    let branch = crate::context_exclusion::apply(storage.list_branch(thread_id, &head)?, &excluded);
     let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
     Ok((branch, pin))
 }

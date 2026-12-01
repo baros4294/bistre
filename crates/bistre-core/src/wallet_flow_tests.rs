@@ -230,12 +230,15 @@ async fn read_aloud_is_blocked_when_the_daily_cap_is_reached() -> TestResult {
             extras: crate::registry::ModelExtras::default(),
         }]);
     set_daily_ceiling(&chat.engine, 1_000).await?;
-    chat.engine.storage.record_wallet_entry(
+    chat.engine.storage.record_wallet_entry_with_usage(
         None,
         "p".to_owned(),
         "m".to_owned(),
         MoneyMicros::from_micros(1_000),
+        0,
+        0,
         "settled".to_owned(),
+        SpendPurpose::Chat,
     )?;
     let provider_id = chat.provider_id.clone();
     let res = chat

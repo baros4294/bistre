@@ -27,7 +27,7 @@ use super::{
     StoryEntryRecord, StoryProgressionRecord, StorySceneRecord, StorySnapshotRecord,
     StoryThreadStateRecord, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
     UpdateCheckResult, UserPersonaRecord, WorkspaceCheckpointRecord, broadcast, hooks, mcp,
-    ota_install, skills, story, tools,
+    ota_install, skills, story,
 };
 use crate::ipc_client::{
     DaemonStream, IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, open_daemon_stream,
@@ -85,12 +85,6 @@ macro_rules! with_engine_rpc_table {
                 custom_icon_path: String,
                 api_key: Option<String>,
             ) -> ProviderProfile;
-            Reply fn create_custom_provider(
-                name: String,
-                base_url: String,
-                default_model: String,
-                api_key: Option<String>,
-            ) -> ProviderProfile;
             Reply fn delete_provider(provider_id: String) -> ();
             Work fn fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo>;
             Reply fn list_assistants() -> Vec<AssistantRecord>;
@@ -145,7 +139,6 @@ macro_rules! with_engine_rpc_table {
                 system_prompt: String,
             ) -> String;
             Reply fn send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> ();
-            Reply fn send_live_voice_text(session_id: String, text: String) -> ();
             Reply fn stop_live_voice_session(session_id: String) -> ();
             Work fn regenerate_reply(thread_id: String, user_node_id: String) -> String;
             Work fn edit_user_node_and_stream(
@@ -197,6 +190,7 @@ macro_rules! with_engine_rpc_table {
             Work fn export_chats_zip(dest_path: String) -> u32;
             Work fn import_chats_zip(src_path: String) -> u32;
             Work fn export_character_card_png(card_id: String, dest_path: String) -> ();
+            Work fn export_character_card_charx(card_id: String, dest_path: String) -> ();
             Work fn request_data_wipe() -> ();
             Work fn cancel_data_wipe() -> bool;
             Reply fn data_wipe_pending() -> bool;
@@ -211,8 +205,8 @@ macro_rules! with_engine_rpc_table {
             Reply fn thread_spend_micros(thread_id: String) -> MoneyMicros;
             Reply fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<bistre_protocol::PurposeUsage>;
             Work fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
-            Work fn stage_update(check: UpdateCheckResult) -> String;
-            Work fn reinstall_update(check: UpdateCheckResult) -> String;
+            Work fn stage_update(expected_version: String) -> String;
+            Work fn reinstall_update(expected_version: String) -> String;
             Reply fn pending_update_version() -> Option<String>;
             Work fn install_staged_update() -> ota_install::StagedInstall;
             Reply fn cancel_active_run(thread_id: String) -> bool;
@@ -249,11 +243,7 @@ macro_rules! with_engine_rpc_table {
                 draft: String,
             ) -> crate::context_breakdown::ContextBreakdown;
             Work fn refresh_prices() -> ();
-            Reply fn approve_tool_call(
-                thread_id: String,
-                tool_name: String,
-                arguments_json: String,
-            ) -> String;
+            Reply fn load_thread_todos(thread_id: String) -> Vec<crate::utility_tools::ThreadTodoItem>;
             Reply fn allow_unpriced_once(thread_id: String) -> ();
             Reply fn save_provider_overrides(
                 provider_id: String,
@@ -274,13 +264,6 @@ macro_rules! with_engine_rpc_table {
                 output_text: String,
                 image_base64: Option<String>,
             ) -> bool;
-            Work fn execute_workspace_tool(
-                workspace_root: String,
-                thread_id: String,
-                tool_name: String,
-                arguments_json: String,
-                permit_id: Option<String>,
-            ) -> tools::ToolExecutionOutput;
             Work fn rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String;
             Reply fn list_checkpoints(thread_id: String, limit: u32) -> Vec<WorkspaceCheckpointRecord>;
             Work fn compact_thread(
@@ -300,11 +283,6 @@ macro_rules! with_engine_rpc_table {
             Work fn discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport;
             Work fn set_mcp_token(server_id: String, token: String) -> ();
             Work fn has_mcp_token(server_id: String) -> bool;
-            Work fn call_mcp_tool(
-                server: mcp::McpServerConfig,
-                tool_name: String,
-                arguments_json: String,
-            ) -> String;
             Reply fn get_kv_meta(key: String) -> Option<String>;
             Reply fn set_kv_meta(key: String, value: String) -> ();
             Reply fn list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord>;
@@ -459,14 +437,46 @@ with_engine_rpc_table!(rpc_dispatch);
 /// Runs a daemon restart for `LocalIpcEngine` when its connection is lost.
 pub type DaemonRelauncher = Arc<dyn Fn() -> BistreResult<()> + Send + Sync>;
 
+type FailoverSlot = Arc<
+    tokio::sync::RwLock<
+        Option<(
+            Arc<crate::InProcessEngine>,
+            crate::daemon_launch::WriterLock,
+        )>,
+    >,
+>;
+
+enum RpcCallError {
+    /// Failed before opening the pipe/socket: the daemon never saw the request.
+    NotSent(BistreError),
+    /// Failed after connecting: the daemon may have started executing the request.
+    Transport(BistreError),
+    /// The daemon answered with an application error.
+    Remote(BistreError),
+}
+
+impl RpcCallError {
+    fn into_error(self) -> BistreError {
+        match self {
+            Self::NotSent(e) | Self::Transport(e) | Self::Remote(e) => e,
+        }
+    }
+}
+
 /// The app's engine on desktop when `bistre-daemon` owns the data folder: every call goes to
 /// the daemon over the user-only pipe or socket, and its events arrive on one long-lived
-/// subscription that replays what was logged while it was away.
+/// subscription that replays what was logged while it was away. If the daemon dies and cannot
+/// be restarted, desktop sessions with a `data_dir` fail over cleanly to an in-process engine
+/// under `WriterLock`.
 pub struct LocalIpcEngine {
     endpoint: String,
+    data_dir: Option<std::path::PathBuf>,
+    relaunch: Option<DaemonRelauncher>,
     next_request_id: AtomicU64,
     events_tx: broadcast::Sender<EngineEvent>,
     follower: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+    failover: FailoverSlot,
+    failover_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl std::fmt::Debug for LocalIpcEngine {
@@ -479,25 +489,57 @@ impl std::fmt::Debug for LocalIpcEngine {
 
 /// Events buffered for the app's subscribers (the same bound as the in-process engine).
 const EVENT_BUFFER: usize = 1024;
+/// Delay between a failed RPC open + relaunch and its single retry.
+const RPC_RETRY_DELAY: Duration = Duration::from_millis(150);
 
 impl LocalIpcEngine {
-    /// Connects to the daemon at `endpoint` and starts following its events. `relaunch` starts
-    /// the daemon again when the connection is lost (at most [`MAX_RELAUNCHES`] per
-    /// [`RELAUNCH_WINDOW`]).
+    /// Connects to the daemon at `endpoint` and starts following its events.
     pub async fn connect(
         endpoint: String,
+        relaunch: Option<DaemonRelauncher>,
+    ) -> BistreResult<Arc<Self>> {
+        Self::connect_inner(endpoint, None, relaunch).await
+    }
+
+    /// Connects to the daemon with automatic in-process failover under `WriterLock` if the daemon
+    /// dies and cannot be restarted.
+    pub async fn connect_with_failover(
+        endpoint: String,
+        data_dir: std::path::PathBuf,
+        relaunch: Option<DaemonRelauncher>,
+    ) -> BistreResult<Arc<Self>> {
+        Self::connect_inner(endpoint, Some(data_dir), relaunch).await
+    }
+
+    async fn connect_inner(
+        endpoint: String,
+        data_dir: Option<std::path::PathBuf>,
         relaunch: Option<DaemonRelauncher>,
     ) -> BistreResult<Arc<Self>> {
         let (events_tx, _) = broadcast::channel(EVENT_BUFFER);
         // The first subscription must succeed: it is also what keeps the daemon attached.
         let stream = subscribe(&endpoint, None).await?;
+        let failover: FailoverSlot = Arc::new(tokio::sync::RwLock::new(None));
+        let failover_lock = Arc::new(tokio::sync::Mutex::new(()));
         let engine = Arc::new(Self {
             endpoint: endpoint.clone(),
+            data_dir: data_dir.clone(),
+            relaunch: relaunch.clone(),
             next_request_id: AtomicU64::new(1),
             events_tx: events_tx.clone(),
             follower: std::sync::Mutex::new(None),
+            failover: Arc::clone(&failover),
+            failover_lock: Arc::clone(&failover_lock),
         });
-        let follower = tokio::spawn(follow_events(endpoint, stream, events_tx, relaunch));
+        let follower = tokio::spawn(follow_events(
+            endpoint,
+            data_dir,
+            stream,
+            events_tx,
+            relaunch,
+            failover,
+            failover_lock,
+        ));
         *lock_or_recover(&engine.follower, "ipc_follower") = Some(follower);
         Ok(engine)
     }
@@ -519,7 +561,25 @@ impl LocalIpcEngine {
         Ok(health.core_version)
     }
 
-    async fn call<P, R>(&self, method: &str, wait: RpcWait, params: P) -> BistreResult<R>
+    async fn fallback_engine(&self) -> Option<Arc<crate::InProcessEngine>> {
+        self.failover
+            .read()
+            .await
+            .as_ref()
+            .map(|(engine, _)| Arc::clone(engine))
+    }
+
+    async fn try_failover(&self) -> Option<Arc<crate::InProcessEngine>> {
+        let dir = self.data_dir.as_deref()?;
+        activate_failover(dir, &self.failover, &self.failover_lock, &self.events_tx).await
+    }
+
+    async fn call_rpc<P, R>(
+        &self,
+        method: &str,
+        wait: RpcWait,
+        params: &P,
+    ) -> Result<R, RpcCallError>
     where
         P: Serialize,
         R: DeserializeOwned,
@@ -528,20 +588,45 @@ impl LocalIpcEngine {
         let request = DaemonRpcRequest {
             request_id,
             method: method.to_owned(),
-            params: to_payload(&params)?,
+            params: to_payload(params).map_err(RpcCallError::Remote)?,
         };
-        let response = send_daemon_rpc(&self.endpoint, request, wait.limit()).await?;
+        let mut stream = match open_daemon_stream(&self.endpoint).await {
+            Ok(stream) => stream,
+            Err(first_err) if first_err.key == DiagnosticKey::DaemonUnavailable => {
+                if let Some(relaunch) = &self.relaunch
+                    && let Err(err) = relaunch()
+                {
+                    tracing::debug!(key = err.key.as_key(), "rpc relaunch attempt failed");
+                }
+                tokio::time::sleep(RPC_RETRY_DELAY).await;
+                open_daemon_stream(&self.endpoint)
+                    .await
+                    .map_err(RpcCallError::NotSent)?
+            }
+            Err(err) => return Err(RpcCallError::NotSent(err)),
+        };
+        write_ipc_frame(&mut stream, &request)
+            .await
+            .map_err(RpcCallError::Transport)?;
+        let response: bistre_protocol::DaemonRpcResponse =
+            crate::ipc_client::read_ipc_frame_within(&mut stream, wait.limit())
+                .await
+                .map_err(RpcCallError::Transport)?;
         if response.request_id != request_id {
-            return Err(BistreError::with_detail(
+            return Err(RpcCallError::Transport(BistreError::with_detail(
                 DiagnosticKey::DaemonUnavailable,
                 "ipc_reply_mismatch",
-            ));
+            )));
         }
         if let Some(err) = response.error {
-            return Err(err);
+            return Err(RpcCallError::Remote(err));
         }
-        serde_json::from_value(response.payload)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
+        serde_json::from_value(response.payload).map_err(|_| {
+            RpcCallError::Remote(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "rpc_decode",
+            ))
+        })
     }
 
     fn stop_following(&self) {
@@ -560,7 +645,30 @@ impl Drop for LocalIpcEngine {
 macro_rules! rpc_client_methods {
     ($($wait:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>> {
-            Box::pin(self.call(stringify!($name), RpcWait::$wait, ($($arg,)*)))
+            Box::pin(async move {
+                if let Some(local) = self.fallback_engine().await {
+                    return local.$name($($arg),*).await;
+                }
+                let params = ($($arg,)*);
+                match self.call_rpc(stringify!($name), RpcWait::$wait, &params).await {
+                    Ok(res) => Ok(res),
+                    Err(RpcCallError::NotSent(err)) => {
+                        if let Some(local) = self.try_failover().await {
+                            let ($($arg,)*) = params;
+                            return local.$name($($arg),*).await;
+                        }
+                        Err(err)
+                    }
+                    Err(RpcCallError::Transport(err)) if RpcWait::$wait == RpcWait::Reply => {
+                        if let Some(local) = self.try_failover().await {
+                            let ($($arg,)*) = params;
+                            return local.$name($($arg),*).await;
+                        }
+                        Err(err)
+                    }
+                    Err(err) => Err(err.into_error()),
+                }
+            })
         })*
     };
 }
@@ -576,13 +684,25 @@ impl EngineClient for LocalIpcEngine {
         voice: Option<String>,
     ) -> BoxFuture<'_, BistreResult<Vec<u8>>> {
         Box::pin(async move {
-            let audio: String = self
-                .call(
-                    BYTE_METHODS[0],
-                    RpcWait::Work,
-                    (provider_id, model_id, text, voice),
-                )
-                .await?;
+            if let Some(local) = self.fallback_engine().await {
+                return local
+                    .synthesize_speech(provider_id, model_id, text, voice)
+                    .await;
+            }
+            let params = (provider_id, model_id, text, voice);
+            let audio: String = match self.call_rpc(BYTE_METHODS[0], RpcWait::Work, &params).await {
+                Ok(audio) => audio,
+                Err(RpcCallError::NotSent(err)) => {
+                    if let Some(local) = self.try_failover().await {
+                        let (provider_id, model_id, text, voice) = params;
+                        return local
+                            .synthesize_speech(provider_id, model_id, text, voice)
+                            .await;
+                    }
+                    return Err(err);
+                }
+                Err(err) => return Err(err.into_error()),
+            };
             from_base64(&audio)
         })
     }
@@ -594,13 +714,41 @@ impl EngineClient for LocalIpcEngine {
         manifest_sig_text: String,
         pack_payload: Vec<u8>,
     ) -> BoxFuture<'_, BistreResult<SignedPackManifest>> {
-        let params = (
-            public_key_b64,
-            to_base64(&manifest_bytes),
-            manifest_sig_text,
-            to_base64(&pack_payload),
-        );
-        Box::pin(self.call(BYTE_METHODS[1], RpcWait::Work, params))
+        Box::pin(async move {
+            if let Some(local) = self.fallback_engine().await {
+                return local
+                    .verify_data_pack(
+                        public_key_b64,
+                        manifest_bytes,
+                        manifest_sig_text,
+                        pack_payload,
+                    )
+                    .await;
+            }
+            let params = (
+                public_key_b64.clone(),
+                to_base64(&manifest_bytes),
+                manifest_sig_text.clone(),
+                to_base64(&pack_payload),
+            );
+            match self.call_rpc(BYTE_METHODS[1], RpcWait::Work, &params).await {
+                Ok(manifest) => Ok(manifest),
+                Err(RpcCallError::NotSent(err)) => {
+                    if let Some(local) = self.try_failover().await {
+                        return local
+                            .verify_data_pack(
+                                public_key_b64,
+                                manifest_bytes,
+                                manifest_sig_text,
+                                pack_payload,
+                            )
+                            .await;
+                    }
+                    Err(err)
+                }
+                Err(err) => Err(err.into_error()),
+            }
+        })
     }
 
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
@@ -608,11 +756,64 @@ impl EngineClient for LocalIpcEngine {
     }
 
     /// The app is leaving: end the event subscription so the daemon knows it was left alone.
-    /// The daemon keeps running while work is live and exits on its own once idle.
+    /// If the engine failed over in-process, shut it down and release its writer lock.
     fn shutdown(&self) -> BoxFuture<'_, BistreResult<()>> {
         self.stop_following();
-        Box::pin(async { Ok(()) })
+        let failover = Arc::clone(&self.failover);
+        Box::pin(async move {
+            let taken = failover.write().await.take();
+            if let Some((local, lock)) = taken {
+                let res = local.shutdown().await;
+                drop(lock);
+                return res;
+            }
+            Ok(())
+        })
     }
+}
+
+/// Acquires the folder's `WriterLock` and opens an in-process engine once when the daemon is
+/// permanently gone, bridging its events into `events_tx`.
+async fn activate_failover(
+    data_dir: &std::path::Path,
+    slot: &FailoverSlot,
+    lock: &tokio::sync::Mutex<()>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+) -> Option<Arc<crate::InProcessEngine>> {
+    let _guard = lock.lock().await;
+    if let Some((existing, _)) = slot.read().await.as_ref() {
+        return Some(Arc::clone(existing));
+    }
+    let key = crate::vault_key::resolve_vault_key(data_dir).await;
+    let opened = match crate::daemon_launch::open_in_process(data_dir, key) {
+        Ok(engine) => engine,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "in-process failover unavailable while writer lock is held"
+            );
+            return None;
+        }
+    };
+    let crate::daemon_launch::DesktopEngine::InProcess(local, writer_lock) = opened else {
+        return None;
+    };
+    let mut rx = local.subscribe_events();
+    let tx = events_tx.clone();
+    tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(event) => crate::events::emit(&tx, event),
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "failover event bridge lagged");
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+    tracing::warn!("daemon unreachable; failed over to in-process engine");
+    *slot.write().await = Some((Arc::clone(&local), writer_lock));
+    Some(local)
 }
 
 /// Opens the event stream. With `after`, the daemon first replays what it logged after that
@@ -637,12 +838,15 @@ const RECONNECT_ATTEMPTS: u32 = 6;
 
 /// Forwards the daemon's events to the app's subscribers and, when the connection drops,
 /// reconnects (starting the daemon again within the budget), replaying from the last cursor.
-/// When the daemon cannot be reached again it says so once and stops: nothing polls.
+/// When the daemon cannot be reached again it fails over in-process if possible, or says so once.
 async fn follow_events(
     endpoint: String,
+    data_dir: Option<std::path::PathBuf>,
     first: DaemonStream,
     tx: broadcast::Sender<EngineEvent>,
     relaunch: Option<DaemonRelauncher>,
+    failover: FailoverSlot,
+    failover_lock: Arc<tokio::sync::Mutex<()>>,
 ) {
     let mut relaunches: std::collections::VecDeque<std::time::Instant> =
         std::collections::VecDeque::new();
@@ -651,8 +855,18 @@ async fn follow_events(
     loop {
         let ended = forward_frames(&mut stream, &tx, &mut cursor).await;
         tracing::info!(key = ended.key.as_key(), "daemon event stream ended");
+        if failover.read().await.is_some() {
+            return;
+        }
         let Some(next) = reconnect(&endpoint, cursor, relaunch.as_ref(), &mut relaunches).await
         else {
+            if let Some(dir) = data_dir.as_deref()
+                && activate_failover(dir, &failover, &failover_lock, &tx)
+                    .await
+                    .is_some()
+            {
+                return;
+            }
             crate::events::emit(
                 &tx,
                 EngineEvent::DiagnosticRaised {

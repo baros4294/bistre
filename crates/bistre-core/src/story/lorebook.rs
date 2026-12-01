@@ -95,13 +95,15 @@ pub fn evaluate_lorebook(
     let mut skipped_reasons: HashMap<String, String> = HashMap::new();
 
     // Pass 0: Check gating rules & initial match against recent messages.
-    let mut frontier_texts = vec![ctx.recent_messages_text.to_owned()];
+    // Keep a cumulative scan corpus across recursive passes so `and_all` secondary keys that
+    // span recent messages and recursively matched entries evaluate accurately.
+    let mut scan_corpus = ctx.recent_messages_text.to_owned();
+    let mut has_new_frontier = true;
 
     for depth_pass in 0..=MAX_LORE_RECURSION_DEPTH {
-        if frontier_texts.is_empty() {
+        if !has_new_frontier {
             break;
         }
-        let haystack = frontier_texts.join("\n");
         let mut next_frontier = Vec::new();
 
         for entry in entries {
@@ -154,7 +156,7 @@ pub fn evaluate_lorebook(
                 Some("constant".to_owned())
             } else if depth_pass == 0 && sticky {
                 Some("sticky".to_owned())
-            } else if entry_matches_text(entry, &haystack) {
+            } else if entry_matches_text(entry, &scan_corpus) {
                 Some(if depth_pass == 0 {
                     "keyword_match".to_owned()
                 } else {
@@ -175,7 +177,13 @@ pub fn evaluate_lorebook(
             }
         }
 
-        frontier_texts = next_frontier;
+        has_new_frontier = !next_frontier.is_empty();
+        for text in next_frontier {
+            if !scan_corpus.is_empty() {
+                scan_corpus.push('\n');
+            }
+            scan_corpus.push_str(&text);
+        }
     }
 
     // Sort candidates by priority DESC, then insertion_order ASC for deterministic cache ordering.

@@ -561,6 +561,7 @@ pub fn build_openai_compat_messages_with_ctx(
                 } else if let Some(dir) = data_dir {
                     let mut parts = Vec::new();
                     for att in &atts {
+                        let before = parts.len();
                         if att.mime_type.starts_with("image/") {
                             if let Some(b64) = read_attachment_base64(dir, att) {
                                 parts.push(json!({
@@ -578,6 +579,12 @@ pub fn build_openai_compat_messages_with_ctx(
                             parts.push(json!({
                                 "type": "text",
                                 "text": format!("[Attachment: {} ({})]", att.name, att.mime_type),
+                            }));
+                        }
+                        if parts.len() == before {
+                            parts.push(json!({
+                                "type": "text",
+                                "text": attachment_not_sent_note(att),
                             }));
                         }
                     }
@@ -689,6 +696,97 @@ fn compat_media_part(
             }))
         }
         _ => None,
+    }
+}
+
+const TRANSIENT_SCREENSHOT_LABEL: &str =
+    "Transient screen capture from the previous computer_use action:";
+
+/// Appends ephemeral `computer_use` PNG screenshots (never stored to disk or SQLite) to the
+/// outbound request turns for the next model step only.
+pub(crate) fn append_transient_images(
+    dialect: bistre_protocol::ProviderDialect,
+    items: &mut Vec<Value>,
+    shots: &[String],
+) {
+    if shots.is_empty() {
+        return;
+    }
+    match dialect {
+        bistre_protocol::ProviderDialect::OpenAi => {
+            let mut parts =
+                vec![json!({ "type": "input_text", "text": TRANSIENT_SCREENSHOT_LABEL })];
+            for b64 in shots {
+                parts.push(json!({
+                    "type": "input_image",
+                    "image_url": format!("data:image/png;base64,{b64}"),
+                }));
+            }
+            items.push(json!({ "role": "user", "content": parts }));
+        }
+        bistre_protocol::ProviderDialect::CustomOpenAi => {
+            let mut parts = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
+            for b64 in shots {
+                parts.push(json!({
+                    "type": "image_url",
+                    "image_url": { "url": format!("data:image/png;base64,{b64}") },
+                }));
+            }
+            items.push(json!({ "role": "user", "content": parts }));
+        }
+        bistre_protocol::ProviderDialect::Anthropic => {
+            let mut blocks = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
+            for b64 in shots {
+                blocks.push(json!({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": b64,
+                    },
+                }));
+            }
+            if let Some(last) = items.last_mut()
+                && last.get("role").and_then(Value::as_str) == Some("user")
+                && let Some(arr) = last.get_mut("content").and_then(Value::as_array_mut)
+            {
+                arr.extend(blocks);
+            } else {
+                items.push(json!({ "role": "user", "content": blocks }));
+            }
+        }
+        bistre_protocol::ProviderDialect::GoogleGemini => {
+            let mut parts = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
+            for b64 in shots {
+                parts.push(json!({
+                    "type": "image",
+                    "data": b64,
+                    "mime_type": "image/png",
+                }));
+            }
+            items.push(json!({ "role": "user", "content": parts }));
+        }
+    }
+}
+
+/// Appends ephemeral `computer_use` PNG screenshots to a Gemini `generateContent` `contents` array.
+pub(crate) fn append_transient_images_gemini_gc(contents: &mut Vec<Value>, shots: &[String]) {
+    if shots.is_empty() {
+        return;
+    }
+    let mut parts = vec![json!({ "text": TRANSIENT_SCREENSHOT_LABEL })];
+    for b64 in shots {
+        parts.push(json!({
+            "inlineData": { "mimeType": "image/png", "data": b64 },
+        }));
+    }
+    if let Some(last) = contents.last_mut()
+        && last.get("role").and_then(Value::as_str) == Some("user")
+        && let Some(arr) = last.get_mut("parts").and_then(Value::as_array_mut)
+    {
+        arr.extend(parts);
+    } else {
+        contents.push(json!({ "role": "user", "parts": parts }));
     }
 }
 

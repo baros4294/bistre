@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentRunRecord, BistreError, DiagnosticKey, NodeRecord, PowerGuardStatus, RunStepRecord,
-    StreamChunk, ToolRiskTier,
+    AgentRunRecord, BistreError, DiagnosticKey, NodeRecord, PowerGuardStatus, StreamChunk,
+    ToolRiskTier,
 };
 
 /// User's response to a live tool-approval request paused inside an agent run.
@@ -23,15 +23,6 @@ pub enum ToolApprovalDecision {
 }
 
 impl ToolApprovalDecision {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ApproveOnce => "approve_once",
-            Self::ApproveForThread => "approve_for_thread",
-            Self::Deny => "deny",
-            Self::Stop => "stop",
-        }
-    }
-
     pub fn parse(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
             "approve_once" | "once" | "allow" => Self::ApproveOnce,
@@ -101,9 +92,6 @@ pub enum EngineEvent {
     },
     RunStateChanged {
         run: AgentRunRecord,
-    },
-    RunStepUpdated {
-        step: RunStepRecord,
     },
     ToolApprovalRequested {
         thread_id: String,
@@ -190,10 +178,6 @@ impl EngineEvent {
             Self::RunStateChanged { run } => {
                 run.partial_text_buffer.clear();
                 run.partial_thinking_buffer.clear();
-            }
-            Self::RunStepUpdated { step } => {
-                step.input_json.clear();
-                step.output_json.clear();
             }
             Self::ToolApprovalRequested { arguments_json, .. } => arguments_json.clear(),
             Self::ToolExecutionUpdated {

@@ -20,7 +20,12 @@ pub const VAULT_PASSPHRASE_ENV: &str = "BISTRE_VAULT_PASSPHRASE";
 pub async fn resolve_vault_key(data_dir: &Path) -> Option<VaultKey> {
     if let Some(passphrase) = std::env::var_os(VAULT_PASSPHRASE_ENV).filter(|v| !v.is_empty()) {
         let passphrase = zeroize::Zeroizing::new(passphrase.into_encoded_bytes());
-        return match bistre_crypto::sealed::passphrase_vault_key(data_dir, &passphrase) {
+        let dir = data_dir.to_path_buf();
+        return match crate::off_worker::blocking(move || {
+            bistre_crypto::sealed::passphrase_vault_key(&dir, &passphrase)
+        })
+        .await
+        {
             Ok(key) => Some(key),
             Err(err) => {
                 tracing::warn!(

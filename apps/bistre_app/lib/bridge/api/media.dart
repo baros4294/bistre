@@ -126,15 +126,6 @@ Future<void> sendLiveVoicePcmChunk({
   pcmBase64: pcmBase64,
 );
 
-/// Sends a text prompt into an active Live Voice session.
-Future<void> sendLiveVoiceText({
-  required String sessionId,
-  required String text,
-}) => BistreRustLib.instance.api.crateApiMediaSendLiveVoiceText(
-  sessionId: sessionId,
-  text: text,
-);
-
 /// Closes an active Live Voice session cleanly.
 Future<void> stopLiveVoiceSession({required String sessionId}) => BistreRustLib
     .instance

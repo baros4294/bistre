@@ -120,14 +120,38 @@ fn walk_bounded(root: &Path, dir: &Path, depth: u8, out: &mut Vec<StorageFileEnt
 
 /// Deletes a single non-protected file strictly inside `data_dir`.
 pub fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResult<bool> {
-    let clean = rel_path.trim().replace('\\', "/");
-    if clean.is_empty()
-        || clean.starts_with('/')
-        || clean.contains("..")
-        || clean.contains(':')
-        || is_windows_unc_path(&clean)
-        || is_protected_file(&clean)
-    {
+    let raw = rel_path.trim().replace('\\', "/");
+    if raw.is_empty() || raw.starts_with('/') || raw.contains(':') || is_windows_unc_path(&raw) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "storage_file_protected",
+        ));
+    }
+    let mut parts = Vec::new();
+    for comp in Path::new(&raw).components() {
+        match comp {
+            std::path::Component::Normal(seg) => {
+                let s = seg.to_str().ok_or_else(|| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "storage_file_protected")
+                })?;
+                if s.is_empty() {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "storage_file_protected",
+                    ));
+                }
+                parts.push(s);
+            }
+            _ => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "storage_file_protected",
+                ));
+            }
+        }
+    }
+    let clean = parts.join("/");
+    if clean.is_empty() || is_protected_file(&clean) {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "storage_file_protected",

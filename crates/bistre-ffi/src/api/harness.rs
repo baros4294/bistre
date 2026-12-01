@@ -7,18 +7,30 @@ use super::{current_engine, FfiNodeRecord, FfiThreadSummary};
 use crate::dto_mapping::{map_node, map_thread};
 use bistre_protocol::DiagnosticKey;
 
-/// Records the user's approval of one exact tool call and returns its one-use permit id.
+/// One structured task item saved for a chat by `todo_write`.
 #[frb]
-pub async fn approve_tool_call(
-    thread_id: String,
-    tool_name: String,
-    arguments_json: String,
-) -> Result<String, String> {
-    let engine = current_engine()?;
-    engine
-        .approve_tool_call(thread_id, tool_name, arguments_json)
+#[derive(Debug, Clone)]
+pub struct FfiThreadTodoItem {
+    pub id: String,
+    pub content: String,
+    pub status: String,
+}
+
+/// Loads structured checklist items saved for `thread_id`.
+#[frb]
+pub async fn load_thread_todos(thread_id: String) -> Result<Vec<FfiThreadTodoItem>, String> {
+    let items = current_engine()?
+        .load_thread_todos(thread_id)
         .await
-        .map_err(crate::dto_mapping::ffi_err)
+        .map_err(crate::dto_mapping::ffi_err)?;
+    Ok(items
+        .into_iter()
+        .map(|item| FfiThreadTodoItem {
+            id: item.id,
+            content: item.content,
+            status: item.status,
+        })
+        .collect())
 }
 
 /// "Allow once": the chat's next run may send requests whose price is unknown while a spending
@@ -102,30 +114,6 @@ pub async fn respond_host_action(
         .respond_host_action(request_id, ok, output_text, image_base64)
         .await
         .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Executes a capability-scoped built-in workspace or web tool and returns a JSON `ToolExecutionOutput`.
-/// Non-read-only tools need the `permit_id` returned by `approve_tool_call`.
-#[frb]
-pub async fn execute_workspace_tool_json(
-    workspace_root: String,
-    thread_id: String,
-    tool_name: String,
-    arguments_json: String,
-    permit_id: Option<String>,
-) -> Result<String, String> {
-    let engine = current_engine()?;
-    let output = engine
-        .execute_workspace_tool(
-            workspace_root,
-            thread_id,
-            tool_name,
-            arguments_json,
-            permit_id,
-        )
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    serde_json::to_string(&output).map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())
 }
 
 /// Rewinds a single file edit cleanly from a persisted SQLite pre-image checkpoint.
@@ -264,22 +252,6 @@ pub async fn search_mcp_registry_json(
         .await
         .map_err(crate::dto_mapping::ffi_err)?;
     serde_json::to_string(&page).map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())
-}
-
-/// Invokes a tool on a configured Streamable HTTP MCP server with 256 KiB output capping.
-#[frb]
-pub async fn call_mcp_tool_json(
-    server_config_json: String,
-    tool_name: String,
-    arguments_json: String,
-) -> Result<String, String> {
-    let engine = current_engine()?;
-    let cfg: bistre_core::mcp::McpServerConfig = serde_json::from_str(&server_config_json)
-        .map_err(|_| DiagnosticKey::InvalidInput.as_key().to_owned())?;
-    engine
-        .call_mcp_tool(cfg, tool_name, arguments_json)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
 }
 
 /// Reads an arbitrary JSON/text configuration key from local SQLite `kv_meta`.

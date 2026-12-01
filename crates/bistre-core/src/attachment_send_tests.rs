@@ -4,7 +4,7 @@
 use bistre_protocol::{NodeRecord, NodeRole, StoredAttachment};
 use serde_json::{Value, json};
 
-use crate::attachments::{infer_mime_type, unsent_attachment_names};
+use crate::attachments::{infer_mime_type, unsent_attachment_names_with_refs};
 
 #[test]
 fn unknown_extensions_are_typed_by_their_bytes() {
@@ -94,7 +94,7 @@ fn a_missing_attachment_is_never_silently_dropped() -> Result<(), Box<dyn std::e
         );
     }
     assert_eq!(
-        unsent_attachment_names(dir.path(), &history),
+        unsent_attachment_names_with_refs(dir.path(), &history, &refs),
         vec!["chart.png".to_owned()]
     );
     Ok(())

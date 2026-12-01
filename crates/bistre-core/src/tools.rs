@@ -27,10 +27,10 @@ pub use crate::tool_call_ids::{
     MAX_TOOL_CALL_ID_LEN, heal_and_dedup_tool_calls, sanitize_tool_call_id,
 };
 use crate::web_tools::truncate_utf8_in_place;
-pub use crate::web_tools::{tool_web_fetch, tool_web_search, tool_web_search_with_endpoint};
+pub use crate::web_tools::{tool_web_fetch, tool_web_search_with_endpoint};
 
 pub(crate) const MAX_READ_FILE_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_TOOL_OUTPUT_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 256 * 1024;
 const MAX_GREP_MATCHES: usize = 100;
 const MAX_GLOB_RESULTS: usize = 250;
 /// Maximum wall-clock duration and directory entries visited per `grep`/`glob` walk.
@@ -842,16 +842,8 @@ pub fn compute_unified_diff(before: &str, after: &str) -> String {
         .to_string()
 }
 
-/// Runs a bounded workspace shell command (no console window, whole-tree kill on timeout).
-pub async fn tool_shell(
-    workspace_root: &Path,
-    command_str: &str,
-    timeout_secs: u64,
-) -> BistreResult<ToolExecutionOutput> {
-    tool_shell_with_progress(workspace_root, command_str, timeout_secs, None).await
-}
-
-/// [`tool_shell`], sending output pieces to `progress` while the command runs.
+/// Runs a bounded workspace shell command (no console window, whole-tree kill on timeout),
+/// sending output pieces to `progress` while the command runs.
 pub async fn tool_shell_with_progress(
     workspace_root: &Path,
     command_str: &str,

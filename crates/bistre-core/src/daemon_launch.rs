@@ -99,21 +99,31 @@ pub async fn open_desktop_engine(
     }
     if let Some(exe) = daemon_exe {
         if !alive {
-            if let Err(err) = crate::process_util::spawn_detached_daemon(&exe, data_dir) {
-                tracing::warn!(error = %err, "daemon could not be started");
+            match crate::process_util::spawn_detached_daemon(&exe, data_dir) {
+                Ok(()) => {
+                    alive =
+                        wait_until(DAEMON_START_WAIT, || probe_daemon_alive(&endpoint), true).await;
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "daemon could not be started");
+                }
             }
-            alive = wait_until(DAEMON_START_WAIT, || probe_daemon_alive(&endpoint), true).await;
         }
         if alive {
             let relaunch = relauncher(exe, data_dir.to_path_buf());
             return Ok(DesktopEngine::Daemon(
-                LocalIpcEngine::connect(endpoint, Some(relaunch)).await?,
+                LocalIpcEngine::connect_with_failover(
+                    endpoint,
+                    data_dir.to_path_buf(),
+                    Some(relaunch),
+                )
+                .await?,
             ));
         }
         tracing::warn!("daemon did not answer; running the engine in this process");
     } else if alive {
         return Ok(DesktopEngine::Daemon(
-            LocalIpcEngine::connect(endpoint, None).await?,
+            LocalIpcEngine::connect_with_failover(endpoint, data_dir.to_path_buf(), None).await?,
         ));
     }
     let key = crate::vault_key::resolve_vault_key(data_dir).await;
@@ -140,9 +150,16 @@ pub(crate) fn open_in_process(
 
 /// A daemon from another app version speaks another protocol. Left unattached it exits once
 /// its work is done; wait for that, and refuse while it is still busy. Returns whether the
-/// answering daemon is still running (same version) or has exited (outdated).
+/// answering daemon is still running (same version) or has exited (outdated or idle-exited).
 async fn settle_daemon_version(endpoint: &str) -> BistreResult<bool> {
-    let probe = LocalIpcEngine::probe_version(endpoint).await?;
+    let probe = match LocalIpcEngine::probe_version(endpoint).await {
+        Ok(version) => version,
+        Err(err) if err.key == DiagnosticKey::DaemonUnavailable => {
+            tracing::info!("daemon exited before version probe; starting a fresh instance");
+            return Ok(false);
+        }
+        Err(err) => return Err(err),
+    };
     if probe == CORE_VERSION {
         return Ok(true);
     }

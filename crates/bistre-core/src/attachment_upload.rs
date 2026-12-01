@@ -74,11 +74,14 @@ pub async fn gemini_upload_file(
             .map_err(|err| tracing::warn!(%err, "gemini upload header invalid; falling back"))
             .ok()?;
     headers.insert(reqwest::header::CONTENT_TYPE, content_type);
-    apply_auth_header(
+    if let Err(err) = apply_auth_header(
         bistre_protocol::ProviderDialect::GoogleGemini,
         api_key,
         &mut headers,
-    );
+    ) {
+        tracing::warn!(key = err.key.as_key(), "gemini upload auth header invalid");
+        return None;
+    }
 
     let resp = client
         .post(&upload_url)
@@ -141,11 +144,14 @@ pub(crate) async fn poll_gemini_file_active(
     while Instant::now() < deadline {
         tokio::time::sleep(delay).await;
         let mut headers = reqwest::header::HeaderMap::new();
-        apply_auth_header(
+        if let Err(err) = apply_auth_header(
             bistre_protocol::ProviderDialect::GoogleGemini,
             api_key,
             &mut headers,
-        );
+        ) {
+            tracing::warn!(key = err.key.as_key(), "gemini poll auth header invalid");
+            return false;
+        }
         let Ok(resp) = client.get(&poll_url).headers(headers).send().await else {
             return false;
         };
@@ -242,7 +248,10 @@ pub async fn upload_provider_file_api(
             ),
         );
     }
-    apply_auth_header(dialect, api_key, &mut headers);
+    if let Err(err) = apply_auth_header(dialect, api_key, &mut headers) {
+        tracing::warn!(key = err.key.as_key(), "files api auth header invalid");
+        return None;
+    }
 
     let resp = client
         .post(&url)
@@ -300,7 +309,14 @@ pub async fn delete_remote_file(
             ),
         );
     }
-    apply_auth_header(dialect, api_key, &mut headers);
+    if let Err(err) = apply_auth_header(dialect, api_key, &mut headers) {
+        tracing::debug!(
+            key = err.key.as_key(),
+            file_id,
+            "ephemeral remote file auth invalid"
+        );
+        return;
+    }
     if let Err(err) = client.delete(&url).headers(headers).send().await {
         tracing::debug!(error = %err, file_id, "ephemeral remote file delete failed");
     }

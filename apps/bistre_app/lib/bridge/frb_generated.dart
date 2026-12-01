@@ -81,7 +81,7 @@ class BistreRustLib
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1181750464;
+  int get rustContentHash => -1881047670;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -108,12 +108,6 @@ abstract class BistreRustLibApi extends BaseApi {
     required String content,
   });
 
-  Future<String> crateApiHarnessApproveToolCall({
-    required String threadId,
-    required String toolName,
-    required String argumentsJson,
-  });
-
   Future<void> crateApiHarnessApproveWorkspaceHooks({
     required String workspaceRoot,
     required String digest,
@@ -125,12 +119,6 @@ abstract class BistreRustLibApi extends BaseApi {
   });
 
   Future<void> crateApiBackupDatabase({required String destPath});
-
-  Future<String> crateApiHarnessCallMcpToolJson({
-    required String serverConfigJson,
-    required String toolName,
-    required String argumentsJson,
-  });
 
   Future<bool> crateApiCancelActiveRun({required String threadId});
 
@@ -167,13 +155,6 @@ abstract class BistreRustLibApi extends BaseApi {
     required String systemPrompt,
     required String defaultMode,
     required String badgeCode,
-  });
-
-  Future<FfiProviderProfile> crateApiProvidersCreateCustomProvider({
-    required String name,
-    required String baseUrl,
-    required String defaultModel,
-    String? apiKey,
   });
 
   Future<FfiProviderProfile> crateApiProvidersCreateProvider({
@@ -258,15 +239,12 @@ abstract class BistreRustLibApi extends BaseApi {
     required String content,
   });
 
-  Future<String> crateApiHarnessExecuteWorkspaceToolJson({
-    required String workspaceRoot,
-    required String threadId,
-    required String toolName,
-    required String argumentsJson,
-    String? permitId,
-  });
-
   Future<String> crateApiStoryExportCharacterCardCcv3({required String cardId});
+
+  Future<void> crateApiLibraryExportCharacterCardCharx({
+    required String cardId,
+    required String destPath,
+  });
 
   Future<void> crateApiLibraryExportCharacterCardPng({
     required String cardId,
@@ -466,6 +444,10 @@ abstract class BistreRustLibApi extends BaseApi {
     required String threadId,
   });
 
+  Future<List<FfiThreadTodoItem>> crateApiHarnessLoadThreadTodos({
+    required String threadId,
+  });
+
   Future<FfiModelCatalogInfo?> crateApiMediaLookupModelCatalogInfo({
     required String providerId,
     required String modelId,
@@ -515,7 +497,7 @@ abstract class BistreRustLibApi extends BaseApi {
     required String guidance,
   });
 
-  Future<String> crateApiReinstallUpdate({required FfiUpdateCheckResult check});
+  Future<String> crateApiReinstallUpdate({required String expectedVersion});
 
   Future<void> crateApiLibraryRemoveAppSkill({required String skillPath});
 
@@ -620,11 +602,6 @@ abstract class BistreRustLibApi extends BaseApi {
     required String pcmBase64,
   });
 
-  Future<void> crateApiMediaSendLiveVoiceText({
-    required String sessionId,
-    required String text,
-  });
-
   Future<FfiPowerGuardStatus> crateApiRunsSetAndroidPowerState({
     required bool fgsActive,
     required bool batteryUnrestricted,
@@ -663,7 +640,7 @@ abstract class BistreRustLibApi extends BaseApi {
 
   Future<void> crateApiShutdownRuntime();
 
-  Future<String> crateApiStageUpdate({required FfiUpdateCheckResult check});
+  Future<String> crateApiStageUpdate({required String expectedVersion});
 
   Future<String> crateApiMediaStartLiveVoiceSession({
     required String providerId,
@@ -942,43 +919,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   );
 
   @override
-  Future<String> crateApiHarnessApproveToolCall({
-    required String threadId,
-    required String toolName,
-    required String argumentsJson,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(threadId, serializer);
-          sse_encode_String(toolName, serializer);
-          sse_encode_String(argumentsJson, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 5,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiHarnessApproveToolCallConstMeta,
-        argValues: [threadId, toolName, argumentsJson],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiHarnessApproveToolCallConstMeta =>
-      const TaskConstMeta(
-        debugName: "approve_tool_call",
-        argNames: ["threadId", "toolName", "argumentsJson"],
-      );
-
-  @override
   Future<void> crateApiHarnessApproveWorkspaceHooks({
     required String workspaceRoot,
     required String digest,
@@ -992,7 +932,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 5,
             port: port_,
           );
         },
@@ -1027,7 +967,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 6,
             port: port_,
           );
         },
@@ -1058,7 +998,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 7,
             port: port_,
           );
         },
@@ -1077,43 +1017,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       const TaskConstMeta(debugName: "backup_database", argNames: ["destPath"]);
 
   @override
-  Future<String> crateApiHarnessCallMcpToolJson({
-    required String serverConfigJson,
-    required String toolName,
-    required String argumentsJson,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(serverConfigJson, serializer);
-          sse_encode_String(toolName, serializer);
-          sse_encode_String(argumentsJson, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 9,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiHarnessCallMcpToolJsonConstMeta,
-        argValues: [serverConfigJson, toolName, argumentsJson],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiHarnessCallMcpToolJsonConstMeta =>
-      const TaskConstMeta(
-        debugName: "call_mcp_tool_json",
-        argNames: ["serverConfigJson", "toolName", "argumentsJson"],
-      );
-
-  @override
   Future<bool> crateApiCancelActiveRun({required String threadId}) {
     return handler.executeNormal(
       NormalTask(
@@ -1123,7 +1026,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 8,
             port: port_,
           );
         },
@@ -1152,7 +1055,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 9,
             port: port_,
           );
         },
@@ -1182,7 +1085,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 10,
             port: port_,
           );
         },
@@ -1211,7 +1114,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 11,
             port: port_,
           );
         },
@@ -1244,7 +1147,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 12,
             port: port_,
           );
         },
@@ -1275,7 +1178,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 13,
             port: port_,
           );
         },
@@ -1314,7 +1217,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 14,
             port: port_,
           );
         },
@@ -1356,7 +1259,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 15,
             port: port_,
           );
         },
@@ -1397,7 +1300,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 16,
             port: port_,
           );
         },
@@ -1425,45 +1328,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       );
 
   @override
-  Future<FfiProviderProfile> crateApiProvidersCreateCustomProvider({
-    required String name,
-    required String baseUrl,
-    required String defaultModel,
-    String? apiKey,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(name, serializer);
-          sse_encode_String(baseUrl, serializer);
-          sse_encode_String(defaultModel, serializer);
-          sse_encode_opt_String(apiKey, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 19,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_ffi_provider_profile,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiProvidersCreateCustomProviderConstMeta,
-        argValues: [name, baseUrl, defaultModel, apiKey],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiProvidersCreateCustomProviderConstMeta =>
-      const TaskConstMeta(
-        debugName: "create_custom_provider",
-        argNames: ["name", "baseUrl", "defaultModel", "apiKey"],
-      );
-
-  @override
   Future<FfiProviderProfile> crateApiProvidersCreateProvider({
     required String name,
     required String dialect,
@@ -1487,7 +1351,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 17,
             port: port_,
           );
         },
@@ -1544,7 +1408,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 18,
             port: port_,
           );
         },
@@ -1573,7 +1437,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 19,
             port: port_,
           );
         },
@@ -1597,7 +1461,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1623,7 +1487,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 21,
             port: port_,
           );
         },
@@ -1654,7 +1518,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1685,7 +1549,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1717,7 +1581,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1747,7 +1611,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1782,7 +1646,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1812,7 +1676,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1840,7 +1704,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1871,7 +1735,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1901,7 +1765,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1932,7 +1796,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1963,7 +1827,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1993,7 +1857,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 33,
             port: port_,
           );
         },
@@ -2026,7 +1890,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 34,
             port: port_,
           );
         },
@@ -2061,7 +1925,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 35,
             port: port_,
           );
         },
@@ -2098,7 +1962,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 36,
             port: port_,
           );
         },
@@ -2134,7 +1998,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 37,
             port: port_,
           );
         },
@@ -2169,7 +2033,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 38,
             port: port_,
           );
         },
@@ -2191,53 +2055,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       );
 
   @override
-  Future<String> crateApiHarnessExecuteWorkspaceToolJson({
-    required String workspaceRoot,
-    required String threadId,
-    required String toolName,
-    required String argumentsJson,
-    String? permitId,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(workspaceRoot, serializer);
-          sse_encode_String(threadId, serializer);
-          sse_encode_String(toolName, serializer);
-          sse_encode_String(argumentsJson, serializer);
-          sse_encode_opt_String(permitId, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 42,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiHarnessExecuteWorkspaceToolJsonConstMeta,
-        argValues: [workspaceRoot, threadId, toolName, argumentsJson, permitId],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiHarnessExecuteWorkspaceToolJsonConstMeta =>
-      const TaskConstMeta(
-        debugName: "execute_workspace_tool_json",
-        argNames: [
-          "workspaceRoot",
-          "threadId",
-          "toolName",
-          "argumentsJson",
-          "permitId",
-        ],
-      );
-
-  @override
   Future<String> crateApiStoryExportCharacterCardCcv3({
     required String cardId,
   }) {
@@ -2249,7 +2066,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 39,
             port: port_,
           );
         },
@@ -2271,6 +2088,41 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       );
 
   @override
+  Future<void> crateApiLibraryExportCharacterCardCharx({
+    required String cardId,
+    required String destPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(cardId, serializer);
+          sse_encode_String(destPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 40,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiLibraryExportCharacterCardCharxConstMeta,
+        argValues: [cardId, destPath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLibraryExportCharacterCardCharxConstMeta =>
+      const TaskConstMeta(
+        debugName: "export_character_card_charx",
+        argNames: ["cardId", "destPath"],
+      );
+
+  @override
   Future<void> crateApiLibraryExportCharacterCardPng({
     required String cardId,
     required String destPath,
@@ -2284,7 +2136,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 41,
             port: port_,
           );
         },
@@ -2315,7 +2167,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 42,
             port: port_,
           );
         },
@@ -2350,7 +2202,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 43,
             port: port_,
           );
         },
@@ -2380,7 +2232,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 44,
             port: port_,
           );
         },
@@ -2412,7 +2264,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 45,
             port: port_,
           );
         },
@@ -2444,7 +2296,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 46,
             port: port_,
           );
         },
@@ -2479,7 +2331,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 47,
             port: port_,
           );
         },
@@ -2511,7 +2363,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 48,
             port: port_,
           );
         },
@@ -2544,7 +2396,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 49,
             port: port_,
           );
         },
@@ -2574,7 +2426,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 53,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2602,7 +2454,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 54,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2632,7 +2484,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 55,
+            funcId: 52,
             port: port_,
           );
         },
@@ -2662,7 +2514,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 56,
+            funcId: 53,
             port: port_,
           );
         },
@@ -2690,7 +2542,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 57,
+            funcId: 54,
             port: port_,
           );
         },
@@ -2720,7 +2572,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 58,
+            funcId: 55,
             port: port_,
           );
         },
@@ -2750,7 +2602,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 59,
+            funcId: 56,
             port: port_,
           );
         },
@@ -2780,7 +2632,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 60,
+            funcId: 57,
             port: port_,
           );
         },
@@ -2810,7 +2662,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 61,
+            funcId: 58,
             port: port_,
           );
         },
@@ -2841,7 +2693,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 62,
+            funcId: 59,
             port: port_,
           );
         },
@@ -2871,7 +2723,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 63,
+            funcId: 60,
             port: port_,
           );
         },
@@ -2902,7 +2754,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 64,
+            funcId: 61,
             port: port_,
           );
         },
@@ -2932,7 +2784,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 65,
+            funcId: 62,
             port: port_,
           );
         },
@@ -2967,7 +2819,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 66,
+            funcId: 63,
             port: port_,
           );
         },
@@ -2998,7 +2850,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 67,
+            funcId: 64,
             port: port_,
           );
         },
@@ -3033,7 +2885,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 68,
+            funcId: 65,
             port: port_,
           );
         },
@@ -3067,7 +2919,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 69,
+            funcId: 66,
             port: port_,
           );
         },
@@ -3102,7 +2954,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 70,
+            funcId: 67,
             port: port_,
           );
         },
@@ -3133,7 +2985,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 71,
+            funcId: 68,
             port: port_,
           );
         },
@@ -3160,7 +3012,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 72,
+            funcId: 69,
             port: port_,
           );
         },
@@ -3187,7 +3039,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 73,
+            funcId: 70,
             port: port_,
           );
         },
@@ -3224,7 +3076,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 74,
+            funcId: 71,
             port: port_,
           );
         },
@@ -3254,7 +3106,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 75,
+            funcId: 72,
             port: port_,
           );
         },
@@ -3282,7 +3134,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 76,
+            funcId: 73,
             port: port_,
           );
         },
@@ -3310,7 +3162,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 77,
+            funcId: 74,
             port: port_,
           );
         },
@@ -3338,7 +3190,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 78,
+            funcId: 75,
             port: port_,
           );
         },
@@ -3372,7 +3224,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 79,
+            funcId: 76,
             port: port_,
           );
         },
@@ -3401,7 +3253,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 80,
+            funcId: 77,
             port: port_,
           );
         },
@@ -3428,7 +3280,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 81,
+            funcId: 78,
             port: port_,
           );
         },
@@ -3455,7 +3307,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 82,
+            funcId: 79,
             port: port_,
           );
         },
@@ -3485,7 +3337,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 80,
             port: port_,
           );
         },
@@ -3517,7 +3369,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 84,
+            funcId: 81,
             port: port_,
           );
         },
@@ -3547,7 +3399,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 85,
+            funcId: 82,
             port: port_,
           );
         },
@@ -3577,7 +3429,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 86,
+            funcId: 83,
             port: port_,
           );
         },
@@ -3610,7 +3462,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 87,
+            funcId: 84,
             port: port_,
           );
         },
@@ -3641,7 +3493,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 88,
+            funcId: 85,
             port: port_,
           );
         },
@@ -3675,7 +3527,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 89,
+            funcId: 86,
             port: port_,
           );
         },
@@ -3708,7 +3560,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 90,
+            funcId: 87,
             port: port_,
           );
         },
@@ -3738,7 +3590,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 91,
+            funcId: 88,
             port: port_,
           );
         },
@@ -3765,7 +3617,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 92,
+            funcId: 89,
             port: port_,
           );
         },
@@ -3792,7 +3644,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 93,
+            funcId: 90,
             port: port_,
           );
         },
@@ -3819,7 +3671,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 94,
+            funcId: 91,
             port: port_,
           );
         },
@@ -3849,7 +3701,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 95,
+            funcId: 92,
             port: port_,
           );
         },
@@ -3880,7 +3732,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 96,
+            funcId: 93,
             port: port_,
           );
         },
@@ -3911,7 +3763,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 97,
+            funcId: 94,
             port: port_,
           );
         },
@@ -3942,7 +3794,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 98,
+            funcId: 95,
             port: port_,
           );
         },
@@ -3979,7 +3831,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 99,
+            funcId: 96,
             port: port_,
           );
         },
@@ -4012,7 +3864,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 100,
+            funcId: 97,
             port: port_,
           );
         },
@@ -4042,7 +3894,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 101,
+            funcId: 98,
             port: port_,
           );
         },
@@ -4069,7 +3921,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 102,
+            funcId: 99,
             port: port_,
           );
         },
@@ -4097,7 +3949,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 103,
+            funcId: 100,
             port: port_,
           );
         },
@@ -4124,7 +3976,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 104,
+            funcId: 101,
             port: port_,
           );
         },
@@ -4156,7 +4008,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 105,
+            funcId: 102,
             port: port_,
           );
         },
@@ -4189,7 +4041,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 106,
+            funcId: 103,
             port: port_,
           );
         },
@@ -4211,6 +4063,39 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       );
 
   @override
+  Future<List<FfiThreadTodoItem>> crateApiHarnessLoadThreadTodos({
+    required String threadId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(threadId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 104,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_thread_todo_item,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiHarnessLoadThreadTodosConstMeta,
+        argValues: [threadId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiHarnessLoadThreadTodosConstMeta =>
+      const TaskConstMeta(
+        debugName: "load_thread_todos",
+        argNames: ["threadId"],
+      );
+
+  @override
   Future<FfiModelCatalogInfo?> crateApiMediaLookupModelCatalogInfo({
     required String providerId,
     required String modelId,
@@ -4224,7 +4109,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 107,
+            funcId: 105,
             port: port_,
           );
         },
@@ -4259,7 +4144,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 108,
+            funcId: 106,
             port: port_,
           );
         },
@@ -4294,7 +4179,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 109,
+            funcId: 107,
             port: port_,
           );
         },
@@ -4329,7 +4214,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 110,
+            funcId: 108,
             port: port_,
           );
         },
@@ -4359,7 +4244,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 111,
+            funcId: 109,
             port: port_,
           );
         },
@@ -4386,7 +4271,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 112,
+            funcId: 110,
             port: port_,
           );
         },
@@ -4420,7 +4305,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 113,
+            funcId: 111,
             port: port_,
           );
         },
@@ -4449,7 +4334,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 114,
+            funcId: 112,
             port: port_,
           );
         },
@@ -4476,7 +4361,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 115,
+            funcId: 113,
           )!;
         },
         codec: SseCodec(
@@ -4506,7 +4391,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 116,
+            funcId: 114,
             port: port_,
           );
         },
@@ -4533,7 +4418,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 117,
+            funcId: 115,
             port: port_,
           );
         },
@@ -4565,7 +4450,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 118,
+            funcId: 116,
             port: port_,
           );
         },
@@ -4601,7 +4486,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 119,
+            funcId: 117,
             port: port_,
           );
         },
@@ -4623,18 +4508,16 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       );
 
   @override
-  Future<String> crateApiReinstallUpdate({
-    required FfiUpdateCheckResult check,
-  }) {
+  Future<String> crateApiReinstallUpdate({required String expectedVersion}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_ffi_update_check_result(check, serializer);
+          sse_encode_String(expectedVersion, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 120,
+            funcId: 118,
             port: port_,
           );
         },
@@ -4643,14 +4526,16 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiReinstallUpdateConstMeta,
-        argValues: [check],
+        argValues: [expectedVersion],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiReinstallUpdateConstMeta =>
-      const TaskConstMeta(debugName: "reinstall_update", argNames: ["check"]);
+  TaskConstMeta get kCrateApiReinstallUpdateConstMeta => const TaskConstMeta(
+    debugName: "reinstall_update",
+    argNames: ["expectedVersion"],
+  );
 
   @override
   Future<void> crateApiLibraryRemoveAppSkill({required String skillPath}) {
@@ -4662,7 +4547,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 121,
+            funcId: 119,
             port: port_,
           );
         },
@@ -4692,7 +4577,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 122,
+            funcId: 120,
             port: port_,
           );
         },
@@ -4724,7 +4609,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 123,
+            funcId: 121,
             port: port_,
           );
         },
@@ -4759,7 +4644,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 124,
+            funcId: 122,
           )!;
         },
         codec: SseCodec(
@@ -4797,7 +4682,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 125,
+            funcId: 123,
             port: port_,
           );
         },
@@ -4836,7 +4721,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 126,
+            funcId: 124,
             port: port_,
           );
         },
@@ -4867,7 +4752,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 127,
+            funcId: 125,
             port: port_,
           );
         },
@@ -4899,7 +4784,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 128,
+            funcId: 126,
             port: port_,
           );
         },
@@ -4936,7 +4821,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 129,
+            funcId: 127,
             port: port_,
           );
         },
@@ -4975,7 +4860,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 130,
+            funcId: 128,
             port: port_,
           );
         },
@@ -5010,7 +4895,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 131,
+            funcId: 129,
             port: port_,
           );
         },
@@ -5042,7 +4927,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 132,
+            funcId: 130,
             port: port_,
           );
         },
@@ -5076,7 +4961,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 133,
+            funcId: 131,
             port: port_,
           );
         },
@@ -5111,7 +4996,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 134,
+            funcId: 132,
             port: port_,
           );
         },
@@ -5144,7 +5029,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 135,
+            funcId: 133,
             port: port_,
           );
         },
@@ -5174,7 +5059,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 136,
+            funcId: 134,
             port: port_,
           );
         },
@@ -5209,7 +5094,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 137,
+            funcId: 135,
             port: port_,
           );
         },
@@ -5246,7 +5131,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 138,
+            funcId: 136,
             port: port_,
           );
         },
@@ -5282,7 +5167,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 139,
+            funcId: 137,
             port: port_,
           );
         },
@@ -5320,7 +5205,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 140,
+            funcId: 138,
             port: port_,
           );
         },
@@ -5355,7 +5240,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 141,
+            funcId: 139,
             port: port_,
           );
         },
@@ -5377,41 +5262,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       );
 
   @override
-  Future<void> crateApiMediaSendLiveVoiceText({
-    required String sessionId,
-    required String text,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(sessionId, serializer);
-          sse_encode_String(text, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 142,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiMediaSendLiveVoiceTextConstMeta,
-        argValues: [sessionId, text],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiMediaSendLiveVoiceTextConstMeta =>
-      const TaskConstMeta(
-        debugName: "send_live_voice_text",
-        argNames: ["sessionId", "text"],
-      );
-
-  @override
   Future<FfiPowerGuardStatus> crateApiRunsSetAndroidPowerState({
     required bool fgsActive,
     required bool batteryUnrestricted,
@@ -5425,7 +5275,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 143,
+            funcId: 140,
             port: port_,
           );
         },
@@ -5460,7 +5310,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 144,
+            funcId: 141,
             port: port_,
           );
         },
@@ -5495,7 +5345,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 145,
+            funcId: 142,
             port: port_,
           );
         },
@@ -5527,7 +5377,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 146,
+            funcId: 143,
             port: port_,
           );
         },
@@ -5563,7 +5413,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 147,
+            funcId: 144,
             port: port_,
           );
         },
@@ -5598,7 +5448,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 148,
+            funcId: 145,
             port: port_,
           );
         },
@@ -5633,7 +5483,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 149,
+            funcId: 146,
             port: port_,
           );
         },
@@ -5662,7 +5512,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 150,
+            funcId: 147,
             port: port_,
           );
         },
@@ -5681,16 +5531,16 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       const TaskConstMeta(debugName: "shutdown_runtime", argNames: []);
 
   @override
-  Future<String> crateApiStageUpdate({required FfiUpdateCheckResult check}) {
+  Future<String> crateApiStageUpdate({required String expectedVersion}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_ffi_update_check_result(check, serializer);
+          sse_encode_String(expectedVersion, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 151,
+            funcId: 148,
             port: port_,
           );
         },
@@ -5699,14 +5549,16 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiStageUpdateConstMeta,
-        argValues: [check],
+        argValues: [expectedVersion],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiStageUpdateConstMeta =>
-      const TaskConstMeta(debugName: "stage_update", argNames: ["check"]);
+  TaskConstMeta get kCrateApiStageUpdateConstMeta => const TaskConstMeta(
+    debugName: "stage_update",
+    argNames: ["expectedVersion"],
+  );
 
   @override
   Future<String> crateApiMediaStartLiveVoiceSession({
@@ -5726,7 +5578,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 152,
+            funcId: 149,
             port: port_,
           );
         },
@@ -5761,7 +5613,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 153,
+            funcId: 150,
             port: port_,
           );
         },
@@ -5792,7 +5644,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 154,
+            funcId: 151,
             port: port_,
           );
         },
@@ -5825,7 +5677,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 155,
+              funcId: 152,
               port: port_,
             );
           },
@@ -5859,7 +5711,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 156,
+            funcId: 153,
             port: port_,
           );
         },
@@ -5892,7 +5744,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 157,
+            funcId: 154,
             port: port_,
           );
         },
@@ -5931,7 +5783,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 158,
+            funcId: 155,
             port: port_,
           );
         },
@@ -5964,7 +5816,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 159,
+            funcId: 156,
             port: port_,
           );
         },
@@ -6001,7 +5853,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 160,
+            funcId: 157,
             port: port_,
           );
         },
@@ -6036,7 +5888,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 161,
+            funcId: 158,
             port: port_,
           );
         },
@@ -6097,7 +5949,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 162,
+            funcId: 159,
             port: port_,
           );
         },
@@ -6176,7 +6028,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 163,
+            funcId: 160,
             port: port_,
           );
         },
@@ -6261,7 +6113,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 164,
+            funcId: 161,
             port: port_,
           );
         },
@@ -6331,7 +6183,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 165,
+            funcId: 162,
             port: port_,
           );
         },
@@ -6362,7 +6214,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 166,
+            funcId: 163,
             port: port_,
           );
         },
@@ -6402,7 +6254,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 167,
+            funcId: 164,
             port: port_,
           );
         },
@@ -6433,7 +6285,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 168,
+            funcId: 165,
             port: port_,
           );
         },
@@ -6466,7 +6318,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 169,
+            funcId: 166,
             port: port_,
           );
         },
@@ -6499,7 +6351,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 170,
+            funcId: 167,
             port: port_,
           );
         },
@@ -6532,7 +6384,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 171,
+            funcId: 168,
             port: port_,
           );
         },
@@ -6565,7 +6417,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 172,
+            funcId: 169,
             port: port_,
           );
         },
@@ -6604,7 +6456,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 173,
+            funcId: 170,
             port: port_,
           );
         },
@@ -6641,7 +6493,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 174,
+            funcId: 171,
             port: port_,
           );
         },
@@ -6743,14 +6595,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   FfiThreadGoal dco_decode_box_autoadd_ffi_thread_goal(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_ffi_thread_goal(raw);
-  }
-
-  @protected
-  FfiUpdateCheckResult dco_decode_box_autoadd_ffi_update_check_result(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_ffi_update_check_result(raw);
   }
 
   @protected
@@ -7245,8 +7089,8 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   FfiProviderProfile dco_decode_ffi_provider_profile(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return FfiProviderProfile(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -7263,6 +7107,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       createdAtMs: dco_decode_i_64(arr[12]),
       updatedAtMs: dco_decode_i_64(arr[13]),
       isLocal: dco_decode_bool(arr[14]),
+      requiresApiKey: dco_decode_bool(arr[15]),
     );
   }
 
@@ -7432,6 +7277,19 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       topPMilli: dco_decode_opt_box_autoadd_u_32(arr[13]),
       createdAtMs: dco_decode_i_64(arr[14]),
       updatedAtMs: dco_decode_i_64(arr[15]),
+    );
+  }
+
+  @protected
+  FfiThreadTodoItem dco_decode_ffi_thread_todo_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return FfiThreadTodoItem(
+      id: dco_decode_String(arr[0]),
+      content: dco_decode_String(arr[1]),
+      status: dco_decode_String(arr[2]),
     );
   }
 
@@ -7649,6 +7507,12 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   List<FfiThreadSummary> dco_decode_list_ffi_thread_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_ffi_thread_summary).toList();
+  }
+
+  @protected
+  List<FfiThreadTodoItem> dco_decode_list_ffi_thread_todo_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ffi_thread_todo_item).toList();
   }
 
   @protected
@@ -7886,14 +7750,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_ffi_thread_goal(deserializer));
-  }
-
-  @protected
-  FfiUpdateCheckResult sse_decode_box_autoadd_ffi_update_check_result(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_ffi_update_check_result(deserializer));
   }
 
   @protected
@@ -8562,6 +8418,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     var var_createdAtMs = sse_decode_i_64(deserializer);
     var var_updatedAtMs = sse_decode_i_64(deserializer);
     var var_isLocal = sse_decode_bool(deserializer);
+    var var_requiresApiKey = sse_decode_bool(deserializer);
     return FfiProviderProfile(
       id: var_id,
       name: var_name,
@@ -8578,6 +8435,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       createdAtMs: var_createdAtMs,
       updatedAtMs: var_updatedAtMs,
       isLocal: var_isLocal,
+      requiresApiKey: var_requiresApiKey,
     );
   }
 
@@ -8776,6 +8634,21 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       topPMilli: var_topPMilli,
       createdAtMs: var_createdAtMs,
       updatedAtMs: var_updatedAtMs,
+    );
+  }
+
+  @protected
+  FfiThreadTodoItem sse_decode_ffi_thread_todo_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    var var_status = sse_decode_String(deserializer);
+    return FfiThreadTodoItem(
+      id: var_id,
+      content: var_content,
+      status: var_status,
     );
   }
 
@@ -9189,6 +9062,20 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   }
 
   @protected
+  List<FfiThreadTodoItem> sse_decode_list_ffi_thread_todo_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FfiThreadTodoItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ffi_thread_todo_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<FfiWorkspaceHook> sse_decode_list_ffi_workspace_hook(
     SseDeserializer deserializer,
   ) {
@@ -9535,15 +9422,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_ffi_thread_goal(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_ffi_update_check_result(
-    FfiUpdateCheckResult self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ffi_update_check_result(self, serializer);
   }
 
   @protected
@@ -9995,6 +9873,7 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     sse_encode_i_64(self.createdAtMs, serializer);
     sse_encode_i_64(self.updatedAtMs, serializer);
     sse_encode_bool(self.isLocal, serializer);
+    sse_encode_bool(self.requiresApiKey, serializer);
   }
 
   @protected
@@ -10136,6 +10015,17 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     sse_encode_opt_box_autoadd_u_32(self.topPMilli, serializer);
     sse_encode_i_64(self.createdAtMs, serializer);
     sse_encode_i_64(self.updatedAtMs, serializer);
+  }
+
+  @protected
+  void sse_encode_ffi_thread_todo_item(
+    FfiThreadTodoItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.content, serializer);
+    sse_encode_String(self.status, serializer);
   }
 
   @protected
@@ -10480,6 +10370,18 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_ffi_thread_summary(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ffi_thread_todo_item(
+    List<FfiThreadTodoItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ffi_thread_todo_item(item, serializer);
     }
   }
 

@@ -188,15 +188,23 @@ pub async fn open_daemon_stream(endpoint: &str) -> BistreResult<DaemonStream> {
     {
         use std::os::windows::io::AsRawHandle;
         use tokio::net::windows::named_pipe::ClientOptions;
-        // Win32 `ERROR_PIPE_BUSY`: every instance is taken for a moment; the daemon is
-        // creating the next one.
+        // Win32 `ERROR_PIPE_BUSY`: every instance is taken for a moment; `ERROR_FILE_NOT_FOUND`
+        // can occur briefly while the daemon rotates or binds the pipe instance.
+        const ERROR_FILE_NOT_FOUND: i32 = 2;
         const ERROR_PIPE_BUSY: i32 = 231;
         let mut busy_waits = 0_u32;
+        let mut missing_waits = 0_u32;
         let client = loop {
             match ClientOptions::new().open(endpoint) {
                 Ok(client) => break client,
                 Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) && busy_waits < 40 => {
                     busy_waits += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                }
+                Err(err)
+                    if err.raw_os_error() == Some(ERROR_FILE_NOT_FOUND) && missing_waits < 4 =>
+                {
+                    missing_waits += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(25)).await;
                 }
                 Err(_) => return Err(BistreError::new(DiagnosticKey::DaemonUnavailable)),

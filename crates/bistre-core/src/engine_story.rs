@@ -457,7 +457,7 @@ impl InProcessEngine {
                 rates.as_ref(),
                 !tools_wire.is_empty(),
             ),
-            raw_request_id: None,
+            ..crate::providers::StreamRequestOptions::default()
         };
         let empty_uploads: HashMap<String, String> = HashMap::new();
         let wire = crate::providers::build_stream_request_full(

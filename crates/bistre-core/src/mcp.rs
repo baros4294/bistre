@@ -580,15 +580,6 @@ pub async fn discover_mcp_server(
     discover_http_mcp_server_with_auth(transport, server, bearer_token).await
 }
 
-/// Discovers tools from a Streamable HTTP MCP server: the `server/discover` probe, then
-/// `tools/list` (with `_meta` on `2026-07-28`, after `initialize` on `2025-11-25`).
-pub async fn discover_http_mcp_server(
-    transport: &McpHttpTransport,
-    server: &McpServerConfig,
-) -> BistreResult<McpDiscoveryReport> {
-    discover_http_mcp_server_with_auth(transport, server, None).await
-}
-
 /// Streamable HTTP MCP discovery with optional fail-closed Vault Bearer auth.
 pub async fn discover_http_mcp_server_with_auth(
     transport: &McpHttpTransport,
@@ -746,18 +737,6 @@ impl crate::mcp_tasks::TaskRpc for HttpTaskRpc<'_, '_> {
         let body = request(self.next_id, method, self.session.params(params));
         self.session.rpc(method, None, &body).await
     }
-}
-
-/// Calls a tool on a Streamable HTTP MCP server with `256 KiB` payload capping and `Mcp-Method`/`Mcp-Name` headers.
-pub async fn call_http_mcp_tool(
-    transport: &McpHttpTransport,
-    server: &McpServerConfig,
-    tool_name: &str,
-    arguments: &Value,
-) -> BistreResult<String> {
-    call_mcp_tool_rich(transport, server, None, tool_name, arguments, None)
-        .await
-        .map(|o| o.text)
 }
 
 #[cfg(test)]

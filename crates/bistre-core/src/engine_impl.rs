@@ -10,7 +10,7 @@ use super::{
     StoryChapterRecord, StoryEntryRecord, StoryProgressionRecord, StorySceneRecord,
     StorySnapshotRecord, StoryThreadStateRecord, SystemPowerEvent, ThreadMode, ThreadPatch,
     ThreadSummary, UpdateCheckResult, UserPersonaRecord, WorkspaceCheckpointRecord, broadcast,
-    credentials, hooks, mcp, ota, ota_install, providers, skills, story, tools, verify_signed_pack,
+    credentials, hooks, mcp, ota, ota_install, providers, skills, story, verify_signed_pack,
 };
 use super::{AttachmentInput, ModelCatalogInfo, StorageFileEntry};
 use crate::engine_runs::utc_day_start_unix_ms;
@@ -203,24 +203,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn create_custom_provider(
-        &self,
-        name: String,
-        base_url: String,
-        default_model: String,
-        api_key: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        self.create_provider(
-            name,
-            ProviderDialect::CustomOpenAi,
-            base_url,
-            default_model,
-            String::new(),
-            String::new(),
-            api_key,
-        )
-    }
-
     pub fn delete_provider(&self, provider_id: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
             self.storage.delete_provider(provider_id.clone())?;
@@ -322,7 +304,7 @@ impl InProcessEngine {
 
     pub fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
-            self.cancel_active_run(thread_id.clone()).await?;
+            self.stop_previous_run(&thread_id).await;
             lock_or_recover(&self.thread_auto_approvals, "approval_memory")
                 .forget_thread(&thread_id);
             self.storage.delete_thread(thread_id)
@@ -392,7 +374,7 @@ impl InProcessEngine {
         thread_id: String,
         content: String,
     ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move { self.steer_active_run_now_inner(thread_id, &content) })
+        Box::pin(async move { self.steer_active_run_now_inner(thread_id, &content).await })
     }
 
     pub fn import_threads_json(&self, raw_json: String) -> BoxFuture<'_, BistreResult<u32>> {
@@ -455,14 +437,6 @@ impl InProcessEngine {
         pcm_base64: String,
     ) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move { self.live_voice.send_pcm_chunk(&session_id, pcm_base64) })
-    }
-
-    pub fn send_live_voice_text(
-        &self,
-        session_id: String,
-        text: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.live_voice.send_text(&session_id, text) })
     }
 
     pub fn stop_live_voice_session(&self, session_id: String) -> BoxFuture<'_, BistreResult<()>> {
@@ -601,7 +575,7 @@ impl InProcessEngine {
         node_id: String,
     ) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
-            self.cancel_active_run(thread_id.clone()).await?;
+            self.stop_previous_run(&thread_id).await;
             self.storage.delete_from_node(thread_id, node_id)
         })
     }
@@ -609,7 +583,7 @@ impl InProcessEngine {
     /// Removes every message of a chat and keeps the chat, stopping its reply first.
     pub fn clear_thread_messages(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
-            self.cancel_active_run(thread_id.clone()).await?;
+            self.stop_previous_run(&thread_id).await;
             self.storage.clear_thread_messages(thread_id)
         })
     }
@@ -704,15 +678,15 @@ impl InProcessEngine {
         })
     }
 
-    pub fn stage_update(&self, check: UpdateCheckResult) -> BoxFuture<'_, BistreResult<String>> {
-        self.stage_verified_update(check, false)
+    pub fn stage_update(&self, expected_version: String) -> BoxFuture<'_, BistreResult<String>> {
+        self.stage_verified_update(expected_version, false)
     }
 
     pub fn reinstall_update(
         &self,
-        check: UpdateCheckResult,
+        expected_version: String,
     ) -> BoxFuture<'_, BistreResult<String>> {
-        self.stage_verified_update(check, true)
+        self.stage_verified_update(expected_version, true)
     }
 
     pub fn cancel_active_run(&self, thread_id: String) -> BoxFuture<'_, BistreResult<bool>> {
@@ -866,9 +840,4 @@ impl EngineClient for InProcessEngine {
     fn shutdown(&self) -> BoxFuture<'_, BistreResult<()>> {
         InProcessEngine::shutdown(self)
     }
-}
-
-pub(crate) fn parse_tool_args(arguments_json: &str) -> BistreResult<serde_json::Value> {
-    serde_json::from_str(arguments_json)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "tool_args_json"))
 }

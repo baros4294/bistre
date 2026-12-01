@@ -119,7 +119,7 @@ async fn synthesize_gemini_tts(
         reqwest::header::CONTENT_TYPE,
         reqwest::header::HeaderValue::from_static("application/json"),
     );
-    apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers);
+    apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers)?;
 
     let body = json!({
         "contents": [{ "role": "user", "parts": [{ "text": clean_text }] }],
@@ -147,7 +147,14 @@ async fn synthesize_gemini_tts(
             format!("tts_http_{}", resp.status().as_u16()),
         ));
     }
-    let payload: Value = resp.json().await.map_err(|_| {
+    let raw_json = crate::http_clients::read_body_capped(
+        resp,
+        MAX_TTS_AUDIO_BYTES.saturating_mul(2),
+        BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "tts_read"),
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "tts_audio_too_large"),
+    )
+    .await?;
+    let payload: Value = serde_json::from_slice(&raw_json).map_err(|_| {
         BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "tts_json")
     })?;
     let inline = payload
@@ -195,7 +202,7 @@ async fn synthesize_openai_tts(
         reqwest::header::CONTENT_TYPE,
         reqwest::header::HeaderValue::from_static("application/json"),
     );
-    apply_auth_header(dialect, api_key, &mut headers);
+    apply_auth_header(dialect, api_key, &mut headers)?;
 
     // `OpenRouter` returns `wav` for Gemini voices only; `pcm` (16-bit mono at the Chat
     // Completions rate) is served for every voice and is wrapped as WAV here.
@@ -221,22 +228,20 @@ async fn synthesize_openai_tts(
             format!("tts_http_{}", resp.status().as_u16()),
         ));
     }
-    let bytes = resp.bytes().await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "tts_read")
-    })?;
-    if bytes.len() > MAX_TTS_AUDIO_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "tts_audio_too_large",
-        ));
-    }
+    let bytes = crate::http_clients::read_body_capped(
+        resp,
+        MAX_TTS_AUDIO_BYTES,
+        BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "tts_read"),
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "tts_audio_too_large"),
+    )
+    .await?;
     if openrouter {
         return Ok(wrap_pcm16_as_wav(
             &bytes,
             crate::media_wire::CHAT_AUDIO_RATE_HZ,
         ));
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 #[cfg(test)]

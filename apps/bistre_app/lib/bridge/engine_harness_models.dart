@@ -1,37 +1,19 @@
 part of 'engine_models.dart';
 
-/// Result of executing a built-in workspace or web tool in Rust `bistre-core`.
-class EngineToolOutput {
-  const EngineToolOutput({
-    required this.toolName,
-    required this.riskTier,
-    required this.ok,
-    required this.summary,
-    required this.outputText,
-    this.diffText,
-    this.checkpointId,
-    this.durationMs = 0,
+/// One structured task item saved for a chat by `todo_write`.
+class EngineThreadTodoItem {
+  const EngineThreadTodoItem({
+    required this.id,
+    required this.content,
+    required this.status,
   });
 
-  final String toolName;
-  final String riskTier;
-  final bool ok;
-  final String summary;
-  final String outputText;
-  final String? diffText;
-  final String? checkpointId;
-  final int durationMs;
+  final String id;
+  final String content;
+  final String status;
 
-  static EngineToolOutput fromJson(Map<String, Object?> m) => EngineToolOutput(
-    toolName: m['tool_name'] as String? ?? '',
-    riskTier: m['risk_tier'] as String? ?? 'tier0_read_only',
-    ok: m['ok'] as bool? ?? false,
-    summary: m['summary'] as String? ?? '',
-    outputText: m['output_text'] as String? ?? '',
-    diffText: m['diff_text'] as String?,
-    checkpointId: m['checkpoint_id'] as String?,
-    durationMs: (m['duration_ms'] as num?)?.toInt() ?? 0,
-  );
+  bool get isCompleted => status == 'completed';
+  bool get isInProgress => status == 'in_progress';
 }
 
 /// Pre-image workspace file edit checkpoint persisted in SQLite for 1-click Rewind.
@@ -446,6 +428,16 @@ class EngineMcpToolUsage {
   final String name;
   final int tokens;
   final bool deferred;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EngineMcpToolUsage &&
+      other.name == name &&
+      other.tokens == tokens &&
+      other.deferred == deferred;
+
+  @override
+  int get hashCode => Object.hash(name, tokens, deferred);
 }
 
 /// One MCP server and its tools in the breakdown.
@@ -461,6 +453,16 @@ class EngineMcpServerUsage {
   final List<EngineMcpToolUsage> tools;
 
   int get tokens => tools.fold(0, (sum, t) => sum + t.tokens);
+
+  @override
+  bool operator ==(Object other) =>
+      other is EngineMcpServerUsage &&
+      other.serverId == serverId &&
+      other.label == label &&
+      EngineContextBreakdown._listEquals(other.tools, tools);
+
+  @override
+  int get hashCode => Object.hash(serverId, label, Object.hashAll(tools));
 }
 
 /// What fills the next request, from core: rows, the window, and the kept-free
@@ -497,7 +499,7 @@ class EngineContextBreakdown {
       other.limitTokens == limitTokens &&
       other.reserveTokens == reserveTokens &&
       other.mcpTruncated == mcpTruncated &&
-      other.mcp.length == mcp.length &&
+      _listEquals(other.mcp, mcp) &&
       _listEquals(other.categories, categories);
 
   @override
@@ -506,7 +508,7 @@ class EngineContextBreakdown {
     limitTokens,
     reserveTokens,
     mcpTruncated,
-    mcp.length,
+    Object.hashAll(mcp),
     Object.hashAll(categories),
   );
 

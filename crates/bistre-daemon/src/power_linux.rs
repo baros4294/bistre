@@ -64,23 +64,20 @@ impl PowerGuardBackend for LinuxPowerGuard {
             .spawn()
             .map_err(|_| BistreError::new(DiagnosticKey::PowerGuardDegraded))?;
 
-        {
+        let displaced = {
             let mut guard = lock_or_recover(&self.holder, "holder");
-            *guard = Some(child);
+            guard.replace(child)
+        };
+        if let Some(prev) = displaced {
+            reap_inhibitor(prev);
         }
         Ok(true)
     }
 
     fn release(&self) {
         let taken = lock_or_recover(&self.holder, "holder").take();
-        if let Some(mut child) = taken {
-            // `kill` fails only when the inhibitor already exited; `wait` then reaps it.
-            if child.kill().is_err() {
-                tracing::debug!("systemd-inhibit already exited");
-            }
-            if child.wait().is_err() {
-                tracing::debug!("systemd-inhibit could not be reaped");
-            }
+        if let Some(child) = taken {
+            reap_inhibitor(child);
         }
     }
 
@@ -102,24 +99,12 @@ impl PowerGuardBackend for LinuxPowerGuard {
     }
 }
 
-/// Renders a clean `systemd --user` service unit for headless / `loginctl enable-linger` survival.
-#[expect(
-    dead_code,
-    reason = "Exposed for Linux systemd unit installation workflow."
-)]
-pub(crate) fn render_systemd_user_unit(binary_path: &str, data_dir: &str) -> String {
-    format!(
-        "[Unit]\n\
-         Description=Bistre Local AI Agent Daemon\n\
-         After=network-online.target\n\
-         \n\
-         [Service]\n\
-         Type=simple\n\
-         ExecStart={binary_path} --data-dir {data_dir}\n\
-         Restart=on-failure\n\
-         RestartSec=3\n\
-         \n\
-         [Install]\n\
-         WantedBy=default.target\n"
-    )
+fn reap_inhibitor(mut child: Child) {
+    // `kill` fails only when the inhibitor already exited; `wait` then reaps it.
+    if child.kill().is_err() {
+        tracing::debug!("systemd-inhibit already exited");
+    }
+    if child.wait().is_err() {
+        tracing::debug!("systemd-inhibit could not be reaped");
+    }
 }

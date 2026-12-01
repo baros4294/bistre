@@ -45,8 +45,14 @@ pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     permissions: &HashMap<String, ToolPermission, S>,
 ) -> Vec<Value> {
     let mut schemas = Vec::new();
+    let termux_shell_on = cfg!(target_os = "android")
+        && thread_mode != ThreadMode::Plan
+        && !policy_unreadable
+        && storage
+            .load_settings()
+            .is_ok_and(|s| s.termux_bridge_enabled);
     let include_write_tools =
-        has_workspace && thread_mode != ThreadMode::Plan && !policy_unreadable;
+        (has_workspace || termux_shell_on) && thread_mode != ThreadMode::Plan && !policy_unreadable;
     for tool in crate::tools::builtin_tool_schemas(include_write_tools) {
         let Some(name) = tool.get("name").and_then(Value::as_str) else {
             continue;
@@ -57,6 +63,7 @@ pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         let allow = match name {
             "web_search" => web_search_on,
             "web_fetch" => has_workspace || web_search_on,
+            "shell" if cfg!(target_os = "android") => termux_shell_on,
             _ => has_workspace,
         };
         if allow {

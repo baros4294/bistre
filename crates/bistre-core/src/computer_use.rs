@@ -276,19 +276,17 @@ impl HostActionBroker {
         lock_or_recover(&self.transient_screenshots, "transient_screenshots").remove(run_id);
     }
 
-    /// Emits `EngineEvent::HostActionRequested` and waits for the native host result, racing
-    /// run cancellation and `HOST_ACTION_TIMEOUT`.
-    pub async fn execute(
+    /// Sends one host-bridge action JSON payload and waits for its response, racing run
+    /// cancellation and `timeout`.
+    async fn send_host_action(
         &self,
         events_tx: &broadcast::Sender<EngineEvent>,
         cancel_flag: &Arc<AtomicBool>,
         thread_id: &str,
         run_id: &str,
-        args: &Value,
-    ) -> BistreResult<ToolExecutionOutput> {
-        let action = parse_action(args)?;
-        let action_json = serde_json::to_string(&action)
-            .map_err(|_| BistreError::new(DiagnosticKey::InvalidInput))?;
+        action_json: String,
+        timeout: Duration,
+    ) -> BistreResult<HostActionResponse> {
         let request_id = format!("host_{}", Uuid::now_v7());
         let (tx, rx) = oneshot::channel();
         {
@@ -321,7 +319,7 @@ impl HostActionBroker {
                     "cancelled",
                 ));
             }
-            res = tokio::time::timeout(HOST_ACTION_TIMEOUT, rx) => res,
+            res = tokio::time::timeout(timeout, rx) => res,
         };
         lock_or_recover(&self.pending, "host_actions").remove(&request_id);
 
@@ -347,6 +345,93 @@ impl HostActionBroker {
                 "cancelled",
             ));
         }
+
+        Ok(response)
+    }
+
+    /// Emits `EngineEvent::HostActionRequested` for an Android Termux shell command and returns
+    /// bounded output (Spec 04 / Spec 06).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit run context and command bounds keep Android Termux shell dispatch testable."
+    )]
+    pub async fn execute_termux_shell(
+        &self,
+        events_tx: &broadcast::Sender<EngineEvent>,
+        cancel_flag: &Arc<AtomicBool>,
+        thread_id: &str,
+        run_id: &str,
+        command: &str,
+        work_dir: Option<&std::path::Path>,
+        timeout_secs: u64,
+    ) -> BistreResult<ToolExecutionOutput> {
+        let cmd = command.trim();
+        if cmd.is_empty() || cmd.chars().count() > 16_384 {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "invalid_shell_command",
+            ));
+        }
+        let clamped_secs = timeout_secs.clamp(1, 300);
+        let action_json = json!({
+            "action": "termux_shell",
+            "command": cmd,
+            "work_dir": work_dir.map(|p| p.to_string_lossy().into_owned()),
+            "timeout_secs": clamped_secs,
+        })
+        .to_string();
+        let response = self
+            .send_host_action(
+                events_tx,
+                cancel_flag,
+                thread_id,
+                run_id,
+                action_json,
+                Duration::from_secs(clamped_secs.saturating_add(5)),
+            )
+            .await?;
+        let mut output_text = response.output_text;
+        if output_text.len() > crate::tools::MAX_TOOL_OUTPUT_BYTES {
+            let cut = output_text.floor_char_boundary(crate::tools::MAX_TOOL_OUTPUT_BYTES);
+            output_text.truncate(cut);
+            output_text.push_str("\n...[output truncated]");
+        }
+        Ok(ToolExecutionOutput {
+            tool_name: "shell".to_owned(),
+            risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+            ok: response.ok,
+            summary: format!("termux shell ({} chars)", cmd.chars().count()),
+            output_text,
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 0,
+            media_attachments: Vec::new(),
+        })
+    }
+
+    /// Emits `EngineEvent::HostActionRequested` and waits for the native host result, racing
+    /// run cancellation and `HOST_ACTION_TIMEOUT`.
+    pub async fn execute(
+        &self,
+        events_tx: &broadcast::Sender<EngineEvent>,
+        cancel_flag: &Arc<AtomicBool>,
+        thread_id: &str,
+        run_id: &str,
+        args: &Value,
+    ) -> BistreResult<ToolExecutionOutput> {
+        let action = parse_action(args)?;
+        let action_json = serde_json::to_string(&action)
+            .map_err(|_| BistreError::new(DiagnosticKey::InvalidInput))?;
+        let response = self
+            .send_host_action(
+                events_tx,
+                cancel_flag,
+                thread_id,
+                run_id,
+                action_json,
+                HOST_ACTION_TIMEOUT,
+            )
+            .await?;
 
         let mut note = response.output_text;
         if let Some(b64) = response.image_base64

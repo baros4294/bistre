@@ -364,3 +364,42 @@ fn a_replayed_tool_call_serializes_the_same_bytes_every_turn() {
         "{streamed}"
     );
 }
+
+#[test]
+fn transient_screenshots_attach_to_all_provider_dialects() {
+    let imgs = vec!["iVBORw0KGgo=".to_owned()];
+
+    let mut compat = Vec::new();
+    append_transient_images(ProviderDialect::CustomOpenAi, &mut compat, &imgs);
+    assert_eq!(compat.len(), 1);
+    assert_eq!(
+        compat[0]["content"][1]["image_url"]["url"],
+        "data:image/png;base64,iVBORw0KGgo="
+    );
+
+    let mut responses = Vec::new();
+    append_transient_images(ProviderDialect::OpenAi, &mut responses, &imgs);
+    assert_eq!(responses.len(), 1);
+    assert_eq!(
+        responses[0]["content"][1]["image_url"],
+        "data:image/png;base64,iVBORw0KGgo="
+    );
+
+    let mut anthropic = Vec::new();
+    append_transient_images(ProviderDialect::Anthropic, &mut anthropic, &imgs);
+    assert_eq!(anthropic.len(), 1);
+    assert_eq!(anthropic[0]["content"][1]["source"]["data"], "iVBORw0KGgo=");
+
+    let mut gemini_ix = Vec::new();
+    append_transient_images(ProviderDialect::GoogleGemini, &mut gemini_ix, &imgs);
+    assert_eq!(gemini_ix.len(), 1);
+    assert_eq!(gemini_ix[0]["content"][1]["data"], "iVBORw0KGgo=");
+
+    let mut gemini_gc = Vec::new();
+    append_transient_images_gemini_gc(&mut gemini_gc, &imgs);
+    assert_eq!(gemini_gc.len(), 1);
+    assert_eq!(
+        gemini_gc[0]["parts"][1]["inlineData"]["data"],
+        "iVBORw0KGgo="
+    );
+}

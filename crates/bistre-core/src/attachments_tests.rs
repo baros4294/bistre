@@ -63,16 +63,26 @@ fn encodes_multimodal_attachments_across_big_3() -> Result<(), Box<dyn std::erro
         created_at_ms: 0,
     };
 
-    let oai = build_openai_responses_input(std::slice::from_ref(&node), Some(dir.path()));
+    let oai = crate::wire_history::build_openai_responses_input_with_ctx(
+        std::slice::from_ref(&node),
+        Some(dir.path()),
+        None,
+    );
     assert_eq!(oai[0]["content"][0]["type"], "input_image");
 
-    let anth = build_anthropic_messages(std::slice::from_ref(&node), Some(dir.path()));
+    let anth = crate::wire_history::build_anthropic_messages_with_ctx(
+        std::slice::from_ref(&node),
+        Some(dir.path()),
+        None,
+    );
     assert_eq!(anth[0]["content"][0]["type"], "image");
 
-    let gem = build_gemini_interactions_input(
+    let gem = crate::wire_history::build_gemini_interactions_input_with_ctx(
         std::slice::from_ref(&node),
         Some(dir.path()),
         &HashMap::new(),
+        None,
+        0,
     );
     assert_eq!(gem[0]["content"][0]["type"], "image");
     Ok(())

@@ -37,12 +37,6 @@ abstract interface class BistreEngineGateway {
     String providerId,
     String modelId,
   );
-  Future<EngineProvider> createCustomProvider({
-    required String name,
-    required String baseUrl,
-    required String defaultModel,
-    String? apiKey,
-  });
   Future<void> deleteProvider(String providerId);
   Future<List<EngineProviderModel>> fetchProviderModels(String providerId);
   Future<List<EngineAssistant>> listAssistants();
@@ -163,10 +157,6 @@ abstract interface class BistreEngineGateway {
     required String sessionId,
     required String pcmBase64,
   });
-  Future<void> sendLiveVoiceText({
-    required String sessionId,
-    required String text,
-  });
   Future<void> stopLiveVoiceSession(String sessionId);
   Future<String> regenerateReply({
     required String threadId,
@@ -274,6 +264,12 @@ abstract interface class BistreEngineGateway {
     required String destPath,
   });
 
+  /// Saves a character card with its lorebook and picture as a `.charx` archive.
+  Future<void> exportCharacterCardCharx({
+    required String cardId,
+    required String destPath,
+  });
+
   /// Saves an MCP server's token in the vault; a blank token removes it.
   Future<void> setMcpToken({required String serverId, required String token});
 
@@ -306,8 +302,8 @@ abstract interface class BistreEngineGateway {
   /// Settled spend since [since], one entry per purpose with any use, chat first.
   Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since);
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
-  Future<String> stageUpdate(EngineUpdateCheck check);
-  Future<String> reinstallUpdate(EngineUpdateCheck check);
+  Future<String> stageUpdate(String expectedVersion);
+  Future<String> reinstallUpdate(String expectedVersion);
 
   /// The staged version that installs over this build, or null.
   Future<String?> pendingUpdateVersion();
@@ -365,12 +361,8 @@ abstract interface class BistreEngineGateway {
     String draft = '',
   });
 
-  /// Records the user's approval of one exact call; returns a one-use permit id.
-  Future<String> approveToolCall({
-    required String threadId,
-    required String toolName,
-    required Map<String, Object?> arguments,
-  });
+  /// Loads structured checklist items saved for [threadId] by `todo_write`.
+  Future<List<EngineThreadTodoItem>> loadThreadTodos(String threadId);
 
   /// "Allow once": the chat's next run may send requests whose price is unknown while a
   /// spending cap is active (`diag.wallet.price_unknown`).
@@ -425,16 +417,6 @@ abstract interface class BistreEngineGateway {
     required bool ok,
     required String outputText,
     String? imageBase64,
-  });
-
-  /// Runs a tool. Read-only tools need no permit; every other tool needs the
-  /// [permitId] from [approveToolCall] for exactly these [arguments].
-  Future<EngineToolOutput> executeWorkspaceTool({
-    required String workspaceRoot,
-    required String threadId,
-    required String toolName,
-    required Map<String, Object?> arguments,
-    String? permitId,
   });
   Future<String> rewindCheckpoint({
     required String workspaceRoot,

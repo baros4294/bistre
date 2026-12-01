@@ -8,18 +8,13 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
-/// Records the user's approval of one exact tool call and returns its one-use permit id.
-Future<String> approveToolCall({
-  required String threadId,
-  required String toolName,
-  required String argumentsJson,
-}) => BistreRustLib.instance.api.crateApiHarnessApproveToolCall(
-  threadId: threadId,
-  toolName: toolName,
-  argumentsJson: argumentsJson,
-);
+/// Loads structured checklist items saved for `thread_id`.
+Future<List<FfiThreadTodoItem>> loadThreadTodos({required String threadId}) =>
+    BistreRustLib.instance.api.crateApiHarnessLoadThreadTodos(
+      threadId: threadId,
+    );
 
 /// "Allow once": the chat's next run may send requests whose price is unknown while a spending
 /// cap is active (`diag.wallet.price_unknown`).
@@ -74,22 +69,6 @@ Future<bool> respondHostAction({
   ok: ok,
   outputText: outputText,
   imageBase64: imageBase64,
-);
-
-/// Executes a capability-scoped built-in workspace or web tool and returns a JSON `ToolExecutionOutput`.
-/// Non-read-only tools need the `permit_id` returned by `approve_tool_call`.
-Future<String> executeWorkspaceToolJson({
-  required String workspaceRoot,
-  required String threadId,
-  required String toolName,
-  required String argumentsJson,
-  String? permitId,
-}) => BistreRustLib.instance.api.crateApiHarnessExecuteWorkspaceToolJson(
-  workspaceRoot: workspaceRoot,
-  threadId: threadId,
-  toolName: toolName,
-  argumentsJson: argumentsJson,
-  permitId: permitId,
 );
 
 /// Rewinds a single file edit cleanly from a persisted SQLite pre-image checkpoint.
@@ -172,17 +151,6 @@ Future<String> searchMcpRegistryJson({required String query, String? cursor}) =>
       query: query,
       cursor: cursor,
     );
-
-/// Invokes a tool on a configured Streamable HTTP MCP server with 256 KiB output capping.
-Future<String> callMcpToolJson({
-  required String serverConfigJson,
-  required String toolName,
-  required String argumentsJson,
-}) => BistreRustLib.instance.api.crateApiHarnessCallMcpToolJson(
-  serverConfigJson: serverConfigJson,
-  toolName: toolName,
-  argumentsJson: argumentsJson,
-);
 
 /// Reads an arbitrary JSON/text configuration key from local SQLite `kv_meta`.
 Future<String?> getKvMeta({required String key}) =>
@@ -554,6 +522,31 @@ class FfiMemoryEntry {
           sourceThreadId == other.sourceThreadId &&
           pinned == other.pinned &&
           updatedAtMs == other.updatedAtMs;
+}
+
+/// One structured task item saved for a chat by `todo_write`.
+class FfiThreadTodoItem {
+  final String id;
+  final String content;
+  final String status;
+
+  const FfiThreadTodoItem({
+    required this.id,
+    required this.content,
+    required this.status,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ content.hashCode ^ status.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiThreadTodoItem &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          content == other.content &&
+          status == other.status;
 }
 
 /// One hook from `.bistre/hooks.json`, as shown for review.

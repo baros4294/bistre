@@ -1,10 +1,7 @@
-//! Writing & Roleplay Helper Agents and Turn Routers:
+//! Writing & Roleplay Helper Agents:
 //! - Two-Phase Prewriter (a writing brief, with questions for the author, before prose)
 //! - Continuity Librarian (editable Era Summaries + contradiction audit)
-//! - Group Scene Turn Router (`natural` | `round_robin` | `manual`)
 //! - Inline Rewrite Laser Tools (`rewrite` | `expand` | `shorten` | `polish`).
-
-use bistre_protocol::CharacterCardRecord;
 
 /// Supported inline selection rewrite operations inside the Manuscript Canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,51 +21,6 @@ impl LaserEditMode {
             _ => Self::Rewrite,
         }
     }
-}
-
-/// Selects the next active speaker in a multi-character Group Scene without overlapping replies.
-/// - `manual`: returns `manual_speaker_id` if valid, else first character
-/// - `round_robin`: rotates strictly after `last_speaker_id`
-/// - `natural`: prioritizes explicit name/nickname mention in `latest_user_message`, falling back to round-robin.
-pub fn select_group_scene_speaker<'a>(
-    characters: &'a [CharacterCardRecord],
-    mode: &str,
-    latest_user_message: &str,
-    last_speaker_id: Option<&str>,
-    manual_speaker_id: Option<&str>,
-) -> Option<&'a CharacterCardRecord> {
-    if characters.is_empty() {
-        return None;
-    }
-
-    if mode == "manual"
-        && let Some(target_id) = manual_speaker_id
-        && let Some(found) = characters.iter().find(|c| c.id == target_id)
-    {
-        return Some(found);
-    }
-
-    if mode == "natural" {
-        let lower = latest_user_message.to_ascii_lowercase();
-        for c in characters {
-            let name_hit =
-                !c.name.trim().is_empty() && lower.contains(&c.name.to_ascii_lowercase());
-            let nick_hit =
-                !c.nickname.trim().is_empty() && lower.contains(&c.nickname.to_ascii_lowercase());
-            if name_hit || nick_hit {
-                return Some(c);
-            }
-        }
-    }
-
-    // Round-robin fallback avoiding immediate double-speaking when >= 2 characters are present.
-    if let Some(last_id) = last_speaker_id
-        && let Some(pos) = characters.iter().position(|c| c.id == last_id)
-    {
-        return Some(&characters[(pos + 1) % characters.len()]);
-    }
-
-    characters.first()
 }
 
 /// A writing tool's request: fixed instructions (sent as the system prompt) and the text they
@@ -221,42 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn group_router_handles_natural_mentions_and_round_robin() {
-        let chars = vec![
-            CharacterCardRecord {
-                id: "c1".to_owned(),
-                name: "Lyra".to_owned(),
-                ..CharacterCardRecord::default()
-            },
-            CharacterCardRecord {
-                id: "c2".to_owned(),
-                name: "Bram".to_owned(),
-                nickname: "Captain".to_owned(),
-                ..CharacterCardRecord::default()
-            },
-        ];
-
-        // Direct nickname mention routes naturally to Bram.
-        let natural = select_group_scene_speaker(
-            &chars,
-            "natural",
-            "Hey Captain, check the compass!",
-            Some("c2"),
-            None,
-        );
-        assert_eq!(natural.map(|c| c.id.as_str()), Some("c2"));
-
-        // Unmentioned turn rotates round-robin to Lyra.
-        let rotated = select_group_scene_speaker(
-            &chars,
-            "natural",
-            "The wind is shifting.",
-            Some("c2"),
-            None,
-        );
-        assert_eq!(rotated.map(|c| c.id.as_str()), Some("c1"));
-
-        // The rewrite request carries the mode's instruction and the excerpt.
+    fn laser_edit_prompt_carries_mode_and_excerpt() {
         let prompt = laser_edit_prompt(LaserEditMode::Expand, "She opened the door.", "Hallway.");
         assert!(prompt.system.starts_with("Expand"));
         assert!(prompt.user.ends_with("She opened the door."));

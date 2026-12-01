@@ -131,20 +131,28 @@ pub fn billable_usage(
     estimated_input_tokens: u64,
     counted_output_tokens: u64,
 ) -> (UsageMetrics, bool) {
-    let reported_any = reported.input_tokens > 0
-        || reported.output_tokens > 0
-        || reported.reasoning_tokens > 0
+    let has_input = reported.input_tokens > 0
         || reported.cached_input_tokens > 0
-        || reported.cache_creation_input_tokens > 0;
-    if reported_any {
+        || reported.cache_creation_input_tokens > 0
+        || reported.cache_creation_1h_input_tokens > 0;
+    let has_output = reported.output_tokens > 0
+        || reported.reasoning_tokens > 0
+        || reported.output_image_tokens > 0
+        || reported.output_audio_tokens > 0;
+    if has_input && has_output {
         return (*reported, false);
     }
-    let usage = UsageMetrics {
-        input_tokens: estimated_input_tokens,
-        output_tokens: counted_output_tokens,
-        ..*reported
-    };
-    (usage, true)
+    let mut usage = *reported;
+    let mut estimated = false;
+    if !has_input && estimated_input_tokens > 0 {
+        usage.input_tokens = estimated_input_tokens;
+        estimated = true;
+    }
+    if !has_output && counted_output_tokens > 0 {
+        usage.output_tokens = counted_output_tokens;
+        estimated = true;
+    }
+    (usage, estimated)
 }
 #[cfg(test)]
 mod tests {

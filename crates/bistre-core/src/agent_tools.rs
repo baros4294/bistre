@@ -29,7 +29,7 @@ use crate::replay_policy::{StoredToolCall, StoredToolResult};
 pub use crate::tool_batch::ToolBatchOutcome;
 pub(crate) use crate::tool_batch::execute_tool_batch;
 use crate::tools::{
-    ReadLedger, ToolExecutionOutput, classify_tool_risk, compute_unified_diff, tool_web_fetch,
+    ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch,
     tool_web_search_with_endpoint,
 };
 
@@ -122,93 +122,41 @@ impl ActiveToolCatalog {
         if self.canonical_schemas.is_empty() {
             return Vec::new();
         }
-        match dialect {
-            ProviderDialect::OpenAi => self
-                .canonical_schemas
-                .iter()
-                .filter_map(|t| {
-                    let name = t.get("name")?.as_str()?;
-                    let description = t
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let parameters = t
-                        .get("parameters")
-                        .cloned()
-                        .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-                    Some(json!({
+        self.canonical_schemas
+            .iter()
+            .filter_map(|t| {
+                let name = t.get("name")?.as_str()?;
+                let description = t
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let parameters = t
+                    .get("parameters")
+                    .cloned()
+                    .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
+                Some(match dialect {
+                    ProviderDialect::OpenAi | ProviderDialect::GoogleGemini => json!({
                         "type": "function",
                         "name": name,
                         "description": description,
                         "parameters": parameters,
-                    }))
-                })
-                .collect(),
-            ProviderDialect::Anthropic => self
-                .canonical_schemas
-                .iter()
-                .filter_map(|t| {
-                    let name = t.get("name")?.as_str()?;
-                    let description = t
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let input_schema = t
-                        .get("parameters")
-                        .cloned()
-                        .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-                    Some(json!({
+                    }),
+                    ProviderDialect::Anthropic => json!({
                         "name": name,
                         "description": description,
-                        "input_schema": input_schema,
-                    }))
-                })
-                .collect(),
-            ProviderDialect::GoogleGemini => self
-                .canonical_schemas
-                .iter()
-                .filter_map(|t| {
-                    let name = t.get("name")?.as_str()?;
-                    let description = t
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let parameters = t
-                        .get("parameters")
-                        .cloned()
-                        .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-                    Some(json!({
-                        "type": "function",
-                        "name": name,
-                        "description": description,
-                        "parameters": parameters,
-                    }))
-                })
-                .collect(),
-            ProviderDialect::CustomOpenAi => self
-                .canonical_schemas
-                .iter()
-                .filter_map(|t| {
-                    let name = t.get("name")?.as_str()?;
-                    let description = t
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let parameters = t
-                        .get("parameters")
-                        .cloned()
-                        .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-                    Some(json!({
+                        "input_schema": parameters,
+                    }),
+                    ProviderDialect::CustomOpenAi => json!({
                         "type": "function",
                         "function": {
                             "name": name,
                             "description": description,
                             "parameters": parameters,
                         }
-                    }))
+                    }),
                 })
-                .collect(),
-        }
+            })
+            .collect()
     }
 }
 
@@ -451,17 +399,10 @@ pub fn resolve_active_tool_catalog(
     })
 }
 
-/// Computes exact `tiktoken` token count for the active tool schemas of a thread.
-pub fn exact_active_tools_tokens(
-    storage: &StorageHandle,
-    thread_mode: ThreadMode,
-    model: Option<&str>,
-) -> BistreResult<u64> {
-    Ok(resolve_active_tool_catalog(storage, None, thread_mode)?.schema_tokens(model))
-}
-
 /// [`dispatch_single_tool`]; a `shell` call also streams its output to the timeline while it
-/// runs, through a bounded channel the forwarder drains until the command ends.
+/// runs, through a bounded channel the forwarder drains until the command ends. On Android,
+/// `shell` routes through the opt-in Termux bridge (`HostActionBroker::execute_termux_shell`)
+/// when `settings.termux_bridge_enabled` is true, failing closed otherwise.
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit run context for the one tool-dispatch entry point."
@@ -489,6 +430,35 @@ pub(crate) async fn dispatch_with_progress(
             storage, services, catalog, thread_id, run_id, &call.name, args, None,
         )
         .await;
+    }
+    if cfg!(target_os = "android") {
+        let settings = storage.load_settings()?;
+        if !settings.termux_bridge_enabled {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ToolTierBlocked,
+                "termux_bridge_disabled",
+            ));
+        }
+        let cmd = args
+            .get("command")
+            .and_then(Value::as_str)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+        let timeout_secs = args
+            .get("timeout_secs")
+            .and_then(Value::as_u64)
+            .unwrap_or(60);
+        return services
+            .host_actions
+            .execute_termux_shell(
+                events_tx,
+                helper.cancel_flag,
+                thread_id,
+                run_id,
+                cmd,
+                catalog.workspace_root.as_deref(),
+                timeout_secs,
+            )
+            .await;
     }
     let (tx, rx) = tokio::sync::mpsc::channel(crate::shell_progress::SHELL_PROGRESS_QUEUE);
     let target = crate::shell_progress::ShellProgressTarget {
@@ -799,120 +769,6 @@ pub(crate) fn commit_tool_result_node(
         Err(err) => {
             tracing::error!(key = err.key.as_key(), "failed to commit NodeRole::Tool");
             parent_id.to_owned()
-        }
-    }
-}
-
-/// Executes a single built-in workspace/web tool call directly (used by `EngineClient::execute_workspace_tool`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable handles keep direct tool execution stateless and testable."
-)]
-pub async fn execute_workspace_tool_direct(
-    storage: &Arc<StorageHandle>,
-    web: &crate::ssrf::PublicWebTransport,
-    read_ledger: &Arc<ReadLedger>,
-    broker: &ToolApprovalBroker,
-    workspace_root: &str,
-    thread_id: &str,
-    tool_name: &str,
-    args: &Value,
-    permit_id: Option<String>,
-) -> BistreResult<ToolExecutionOutput> {
-    let settings = storage.load_settings()?;
-    if settings.trust_preset == TrustPreset::Off {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tools_disabled",
-        ));
-    }
-    let risk = classify_tool_risk(tool_name, args);
-    if risk == ToolRiskTier::Tier3Blocked {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_blocked",
-        ));
-    }
-    let auto_approve =
-        risk == ToolRiskTier::Tier0ReadOnly && settings.trust_preset != TrustPreset::Strict;
-    let permit = if auto_approve {
-        broker.issue(thread_id, tool_name, args)
-    } else {
-        let id = permit_id.ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::ToolApprovalRequired, "permit_missing")
-        })?;
-        broker.take_approved(&id)?
-    };
-    broker.claim(&permit, thread_id, tool_name, args)?;
-    let root_path = PathBuf::from(workspace_root);
-    match tool_name {
-        "web_fetch" => {
-            let url = args
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            tool_web_fetch(web, url).await
-        }
-        "web_search" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let max_results = args
-                .get("max_results")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(6);
-            let endpoint = crate::agent_context::resolve_web_search_endpoint(storage)?
-                .unwrap_or_else(|| "duckduckgo".to_owned());
-            tool_web_search_with_endpoint(web, query, max_results, &endpoint).await
-        }
-        "skill_load" => {
-            let roots = crate::skill_install::with_app_skills(storage, vec![root_path]);
-            let args = args.clone();
-            crate::off_worker::blocking(move || crate::agent_context::run_skill_load(&roots, &args))
-                .await
-        }
-        "agent_memory" => crate::agent_context::run_agent_memory(storage, thread_id, args),
-        "diff" => {
-            let before = args
-                .get("before")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let after = args
-                .get("after")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let unified = compute_unified_diff(before, after);
-            Ok(ToolExecutionOutput {
-                tool_name: "diff".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: "computed diff".to_owned(),
-                output_text: unified.clone(),
-                diff_text: Some(unified),
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
-        }
-        _ => {
-            let mut roots = crate::agent_context::load_workspace_roots(storage);
-            if !roots.iter().any(|r| r == &root_path) {
-                roots.insert(0, root_path.clone());
-            }
-            dispatch_workspace_builtin(
-                storage,
-                read_ledger,
-                &root_path,
-                &roots,
-                thread_id,
-                None,
-                tool_name,
-                args,
-                None,
-            )
-            .await
         }
     }
 }

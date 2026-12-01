@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `blank`, `current_engine`, `delta`, `diagnostic`, `map_ffi_update_check`, `open_engine`, `retire_engine`
+// These functions are ignored because they are not marked as `pub`: `blank`, `current_engine`, `delta`, `diagnostic`, `open_engine`, `retire_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Initializes the Rust core engine for `data_dir`. On Windows and Linux that is the data
@@ -188,12 +188,16 @@ Future<FfiUpdateCheckResult> checkForUpdates({String? feedUrlOverride}) =>
     );
 
 /// Downloads, verifies SHA-256 offline, and stages an OTA payload without interrupting active runs.
-Future<String> stageUpdate({required FfiUpdateCheckResult check}) =>
-    BistreRustLib.instance.api.crateApiStageUpdate(check: check);
+Future<String> stageUpdate({required String expectedVersion}) => BistreRustLib
+    .instance
+    .api
+    .crateApiStageUpdate(expectedVersion: expectedVersion);
 
 /// Re-downloads, verifies SHA-256 offline, and stages the currently running version for reinstall.
-Future<String> reinstallUpdate({required FfiUpdateCheckResult check}) =>
-    BistreRustLib.instance.api.crateApiReinstallUpdate(check: check);
+Future<String> reinstallUpdate({required String expectedVersion}) =>
+    BistreRustLib.instance.api.crateApiReinstallUpdate(
+      expectedVersion: expectedVersion,
+    );
 
 /// The staged update a restart would install, if any.
 Future<String?> pendingUpdateVersion() =>
@@ -911,6 +915,9 @@ class FfiProviderProfile {
   /// Core's parsed-host loopback decision: the model runs on this device.
   final bool isLocal;
 
+  /// Whether requests to this provider require a configured API key.
+  final bool requiresApiKey;
+
   const FfiProviderProfile({
     required this.id,
     required this.name,
@@ -927,6 +934,7 @@ class FfiProviderProfile {
     required this.createdAtMs,
     required this.updatedAtMs,
     required this.isLocal,
+    required this.requiresApiKey,
   });
 
   @override
@@ -945,7 +953,8 @@ class FfiProviderProfile {
       customIconPath.hashCode ^
       createdAtMs.hashCode ^
       updatedAtMs.hashCode ^
-      isLocal.hashCode;
+      isLocal.hashCode ^
+      requiresApiKey.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -966,7 +975,8 @@ class FfiProviderProfile {
           customIconPath == other.customIconPath &&
           createdAtMs == other.createdAtMs &&
           updatedAtMs == other.updatedAtMs &&
-          isLocal == other.isLocal;
+          isLocal == other.isLocal &&
+          requiresApiKey == other.requiresApiKey;
 }
 
 /// Thin FFI DTO mirror of `SearchHit`.

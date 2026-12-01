@@ -147,29 +147,40 @@ pub fn apply_auth_header(
     dialect: bistre_protocol::ProviderDialect,
     api_key: &str,
     headers: &mut reqwest::header::HeaderMap,
-) {
+) -> bistre_protocol::BistreResult<()> {
     let clean = sanitize_secret(api_key);
     if clean.is_empty() {
-        return;
+        return Ok(());
     }
+    let invalid = |_| {
+        bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::InvalidInput,
+            "api_key_header",
+        )
+    };
     match dialect {
         bistre_protocol::ProviderDialect::GoogleGemini => {
-            if let Ok(val) = reqwest::header::HeaderValue::from_str(&clean) {
-                headers.insert("x-goog-api-key", val);
-            }
+            headers.insert(
+                "x-goog-api-key",
+                reqwest::header::HeaderValue::from_str(&clean).map_err(invalid)?,
+            );
         }
         bistre_protocol::ProviderDialect::Anthropic => {
-            if let Ok(val) = reqwest::header::HeaderValue::from_str(&clean) {
-                headers.insert("x-api-key", val);
-            }
+            headers.insert(
+                "x-api-key",
+                reqwest::header::HeaderValue::from_str(&clean).map_err(invalid)?,
+            );
         }
         bistre_protocol::ProviderDialect::OpenAi
         | bistre_protocol::ProviderDialect::CustomOpenAi => {
-            if let Ok(val) = reqwest::header::HeaderValue::from_str(&format!("Bearer {clean}")) {
-                headers.insert(reqwest::header::AUTHORIZATION, val);
-            }
+            headers.insert(
+                reqwest::header::AUTHORIZATION,
+                reqwest::header::HeaderValue::from_str(&format!("Bearer {clean}"))
+                    .map_err(invalid)?,
+            );
         }
     }
+    Ok(())
 }
 
 /// The exact URLs a provider is called at: shown in settings and in a failed connection

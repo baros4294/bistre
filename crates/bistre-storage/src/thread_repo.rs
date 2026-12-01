@@ -373,18 +373,7 @@ impl StorageHandle {
             )
             .map_err(map_sqlite_err)?;
         let rows = stmt
-            .query_map([thread_id], |row| {
-                let role_raw: String = row.get(3)?;
-                Ok(NodeRecord {
-                    id: row.get(0)?,
-                    thread_id: row.get(1)?,
-                    parent_id: row.get(2)?,
-                    role: NodeRole::parse(&role_raw),
-                    content: row.get(4)?,
-                    provider_meta_json: row.get(5)?,
-                    created_at_ms: row.get(6)?,
-                })
-            })
+            .query_map([thread_id], map_node_row)
             .map_err(map_sqlite_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
     }
@@ -456,18 +445,7 @@ impl StorageHandle {
             )
             .map_err(map_sqlite_err)?;
         let rows = stmt
-            .query_map(params![thread_id, before_rowid, cap], |row| {
-                let role_raw: String = row.get(3)?;
-                Ok(NodeRecord {
-                    id: row.get(0)?,
-                    thread_id: row.get(1)?,
-                    parent_id: row.get(2)?,
-                    role: NodeRole::parse(&role_raw),
-                    content: row.get(4)?,
-                    provider_meta_json: row.get(5)?,
-                    created_at_ms: row.get(6)?,
-                })
-            })
+            .query_map(params![thread_id, before_rowid, cap], map_node_row)
             .map_err(map_sqlite_err)?;
         let mut nodes = rows
             .collect::<Result<Vec<_>, _>>()
@@ -511,18 +489,7 @@ impl StorageHandle {
         let rows = stmt
             .query_map(
                 rusqlite::params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
-                |row| {
-                    let role_raw: String = row.get(3)?;
-                    Ok(NodeRecord {
-                        id: row.get(0)?,
-                        thread_id: row.get(1)?,
-                        parent_id: row.get(2)?,
-                        role: NodeRole::parse(&role_raw),
-                        content: row.get(4)?,
-                        provider_meta_json: row.get(5)?,
-                        created_at_ms: row.get(6)?,
-                    })
-                },
+                map_node_row,
             )
             .map_err(map_sqlite_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
@@ -618,18 +585,7 @@ impl StorageHandle {
                         &content,
                         NodeRole::CompactionSummary.as_str()
                     ],
-                    |row| {
-                        let role_raw: String = row.get(3)?;
-                        Ok(NodeRecord {
-                            id: row.get(0)?,
-                            thread_id: row.get(1)?,
-                            parent_id: row.get(2)?,
-                            role: NodeRole::parse(&role_raw),
-                            content: row.get(4)?,
-                            provider_meta_json: row.get(5)?,
-                            created_at_ms: row.get(6)?,
-                        })
-                    },
+                    map_node_row,
                 )
                 .optional()
                 .map_err(map_sqlite_err)?
@@ -951,4 +907,17 @@ fn carry_kv(
         }
     }
     Ok(())
+}
+
+fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeRecord> {
+    let role_raw: String = row.get(3)?;
+    Ok(NodeRecord {
+        id: row.get(0)?,
+        thread_id: row.get(1)?,
+        parent_id: row.get(2)?,
+        role: NodeRole::parse(&role_raw),
+        content: row.get(4)?,
+        provider_meta_json: row.get(5)?,
+        created_at_ms: row.get(6)?,
+    })
 }

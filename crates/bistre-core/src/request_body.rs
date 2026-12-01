@@ -3,11 +3,6 @@
 use crate::media_wire::PickWire;
 use crate::providers::{StreamRequestOptions, WireRequest};
 use crate::registry::Modality;
-pub use crate::wire_parse::{
-    extract_sse_delta, extract_sse_thinking_delta, is_terminal_event, merge_sse_usage,
-    parse_models_payload,
-};
-pub use crate::wire_stream::StreamOutcome;
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEffort};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
@@ -84,35 +79,6 @@ pub fn build_stream_request(
     gen_params: GenerationParams,
     store: bool,
 ) -> WireRequest {
-    build_stream_request_with_attachments(
-        dialect,
-        base,
-        model,
-        system_prompt,
-        history,
-        gen_params,
-        store,
-        None,
-        &HashMap::new(),
-    )
-}
-
-/// Dialect-specific streaming request (credential-free) with multimodal attachment blocks.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep wire serialization pure and testable."
-)]
-pub fn build_stream_request_with_attachments<S: std::hash::BuildHasher>(
-    dialect: ProviderDialect,
-    base: &str,
-    model: &str,
-    system_prompt: &str,
-    history: &[NodeRecord],
-    gen_params: GenerationParams,
-    store: bool,
-    data_dir: Option<&Path>,
-    gemini_uris: &HashMap<String, String, S>,
-) -> WireRequest {
     let opts = StreamRequestOptions::default();
     build_stream_request_full(
         dialect,
@@ -122,10 +88,20 @@ pub fn build_stream_request_with_attachments<S: std::hash::BuildHasher>(
         history,
         gen_params,
         store,
-        data_dir,
-        gemini_uris,
+        None,
+        &HashMap::new(),
         &opts,
     )
+}
+
+fn is_official_openai_base(base: &str) -> bool {
+    reqwest::Url::parse(base)
+        .ok()
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.eq_ignore_ascii_case("api.openai.com"))
+        })
+        .unwrap_or(false)
 }
 
 /// Full dialect-specific streaming request builder with replay context, tools, caching, and options.
@@ -153,22 +129,42 @@ pub fn build_stream_request_full<S: std::hash::BuildHasher>(
             .unwrap_or_else(|| dialect.default_endpoint_path())
     );
     match dialect {
-        ProviderDialect::OpenAi => wire(
-            dialect,
-            endpoint,
-            openai_responses_body(
-                model,
-                system_prompt,
-                history,
-                gen_params,
-                store,
-                data_dir,
-                gemini_uris,
+        ProviderDialect::OpenAi => {
+            let fallback = (!options.disable_legacy_fallback && !is_official_openai_base(base))
+                .then(|| {
+                    Box::new(wire(
+                        ProviderDialect::CustomOpenAi,
+                        format!("{base}/chat/completions"),
+                        openai_compat_chat_body(
+                            model,
+                            system_prompt,
+                            history,
+                            gen_params,
+                            data_dir,
+                            options,
+                            bistre_protocol::dialect::is_openrouter_base(base),
+                        ),
+                        options,
+                        None,
+                    ))
+                });
+            wire(
+                dialect,
+                endpoint,
+                openai_responses_body(
+                    model,
+                    system_prompt,
+                    history,
+                    gen_params,
+                    store,
+                    data_dir,
+                    gemini_uris,
+                    options,
+                ),
                 options,
-            ),
-            options,
-            None,
-        ),
+                fallback,
+            )
+        }
         ProviderDialect::GoogleGemini => {
             let clean_model = model.strip_prefix("models/").unwrap_or(model);
             let fallback = (!options.disable_legacy_fallback).then(|| {
@@ -266,6 +262,11 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
         remote_refs,
         options.replay_ctx,
         chain_skip(store, options),
+    );
+    crate::wire_history::append_transient_images(
+        ProviderDialect::OpenAi,
+        &mut input,
+        options.transient_images_b64,
     );
     // Newer models append top-level
     // `instructions` after `input`; a `developer` message first in `input` keeps the system
@@ -374,12 +375,17 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     gemini_uris: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
 ) -> Value {
-    let turns = crate::wire_history::build_gemini_interactions_input_with_ctx(
+    let mut turns = crate::wire_history::build_gemini_interactions_input_with_ctx(
         history,
         data_dir,
         gemini_uris,
         options.replay_ctx,
         chain_skip(store, options),
+    );
+    crate::wire_history::append_transient_images(
+        ProviderDialect::GoogleGemini,
+        &mut turns,
+        options.transient_images_b64,
     );
     let mut obj = serde_json::Map::new();
     if let Some(tools) = options.tools_wire
@@ -444,11 +450,15 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
     gemini_uris: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
 ) -> Value {
-    let contents = crate::wire_history::build_gemini_generate_contents_with_ctx(
+    let mut contents = crate::wire_history::build_gemini_generate_contents_with_ctx(
         history,
         data_dir,
         gemini_uris,
         options.replay_ctx,
+    );
+    crate::wire_history::append_transient_images_gemini_gc(
+        &mut contents,
+        options.transient_images_b64,
     );
     let mut obj = serde_json::Map::new();
     if let Some(tools) = options.tools_wire
@@ -498,11 +508,16 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
         gen_cfg.insert("topP".to_owned(), milli_to_json_number(p));
     }
     if let Some(level) = gemini_level(gen_params.reasoning_effort) {
+        let gc_level = if level == "xhigh" {
+            "HIGH".to_owned()
+        } else {
+            level.to_ascii_uppercase()
+        };
         gen_cfg.insert(
             "thinkingConfig".to_owned(),
             json!({
                 "includeThoughts": gen_params.reasoning_effort != ReasoningEffort::Off,
-                "thinkingLevel": level.to_ascii_uppercase(),
+                "thinkingLevel": gc_level,
             }),
         );
     }
@@ -574,6 +589,11 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         data_dir,
         remote_refs,
         options.replay_ctx,
+    );
+    crate::wire_history::append_transient_images(
+        ProviderDialect::Anthropic,
+        &mut messages,
+        options.transient_images_b64,
     );
     if let Some(prefill) = options.reply_prefill.as_deref().map(str::trim)
         && !prefill.is_empty()
@@ -707,6 +727,11 @@ pub(crate) fn openai_compat_chat_body(
         openrouter,
         options.reads,
     ));
+    crate::wire_history::append_transient_images(
+        ProviderDialect::CustomOpenAi,
+        &mut messages,
+        options.transient_images_b64,
+    );
     if let Some(prefill) = options.reply_prefill.as_deref().map(str::trim)
         && !prefill.is_empty()
     {

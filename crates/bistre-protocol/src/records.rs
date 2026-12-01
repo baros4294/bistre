@@ -37,6 +37,23 @@ pub struct UsageMetrics {
     pub output_audio_tokens: u64,
 }
 
+impl UsageMetrics {
+    /// True only when every billable token and per-call counter is zero.
+    #[must_use]
+    pub const fn is_zero(&self) -> bool {
+        self.input_tokens == 0
+            && self.output_tokens == 0
+            && self.cached_input_tokens == 0
+            && self.cache_creation_input_tokens == 0
+            && self.cache_creation_1h_input_tokens == 0
+            && self.reasoning_tokens == 0
+            && self.web_searches == 0
+            && self.code_sessions == 0
+            && self.output_image_tokens == 0
+            && self.output_audio_tokens == 0
+    }
+}
+
 /// Non-secret provider configuration persisted in SQLite (`providers` table).
 /// Raw API keys are NEVER stored in this struct or in SQLite; they live exclusively in `SecretVault`.
 #[expect(

@@ -204,6 +204,12 @@ impl InProcessEngine {
                 settings.active_model_id.trim().to_owned()
             } else if let Some(tm) = thread
                 .as_ref()
+                .filter(|t| {
+                    t.provider_id_override
+                        .as_deref()
+                        .map(str::trim)
+                        .is_none_or(|pid| pid.is_empty() || pid == selected.id)
+                })
                 .and_then(|t| t.model_id_override.as_deref())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
@@ -402,14 +408,14 @@ impl InProcessEngine {
             .storage
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let nodes = self.storage.list_nodes(thread_id)?;
-        let active_leaf = thread
-            .active_head_node_id
-            .as_deref()
-            .or_else(|| nodes.last().map(|n| n.id.as_str()));
-        let branch = match active_leaf {
-            Some(leaf) => crate::engine_runs::collect_branch_ancestry(&nodes, leaf),
-            None => nodes,
+        let branch = if let Some(leaf) = thread.active_head_node_id.as_deref() {
+            self.storage.list_branch(thread_id, leaf)?
+        } else {
+            let nodes = self.storage.list_nodes(thread_id)?;
+            match nodes.last().map(|n| n.id.as_str()) {
+                Some(leaf) => self.storage.list_branch(thread_id, leaf)?,
+                None => nodes,
+            }
         };
         let first_user = branch
             .iter()
@@ -466,8 +472,18 @@ impl InProcessEngine {
         if regular.len() <= keep {
             return None;
         }
-        let split_idx = regular.len().saturating_sub(keep);
-        let to_compact = &regular[..split_idx];
+        let first_kept_id = &regular[regular.len().saturating_sub(keep)].id;
+        // Project from the latest summary so repeated compactions fold the prior summary and
+        // newly condensed turns together instead of re-reading already-condensed raw history.
+        let effective = compaction::project_effective_history(branch, None);
+        let cut = effective
+            .iter()
+            .position(|n| &n.id == first_kept_id)
+            .unwrap_or_else(|| effective.len().saturating_sub(keep));
+        let to_compact = &effective[..cut];
+        if to_compact.is_empty() {
+            return None;
+        }
 
         let mut transcript = String::new();
         for node in to_compact {
@@ -556,15 +572,18 @@ impl InProcessEngine {
         custom_summary: Option<String>,
         instructions: Option<String>,
     ) -> BistreResult<NodeRecord> {
-        let nodes = self.storage.list_nodes(thread_id)?;
         let active_leaf = self
             .storage
             .get_thread(thread_id)?
-            .and_then(|t| t.active_head_node_id)
-            .or_else(|| nodes.last().map(|n| n.id.clone()));
-        let branch = match active_leaf.as_deref() {
-            Some(leaf) => crate::engine_runs::collect_branch_ancestry(&nodes, leaf),
-            None => nodes,
+            .and_then(|t| t.active_head_node_id);
+        let branch = if let Some(leaf) = active_leaf.as_deref() {
+            self.storage.list_branch(thread_id, leaf)?
+        } else {
+            let nodes = self.storage.list_nodes(thread_id)?;
+            match nodes.last().map(|n| n.id.as_str()) {
+                Some(leaf) => self.storage.list_branch(thread_id, leaf)?,
+                None => nodes,
+            }
         };
         let keep = usize::try_from(keep_recent_turns).unwrap_or(4);
         let resolved_summary = match custom_summary {
