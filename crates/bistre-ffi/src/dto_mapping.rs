@@ -475,6 +475,20 @@ pub(crate) fn map_event(e: EngineEvent) -> FfiEngineEvent {
             evt.thread_id = Some(thread_id);
             evt
         }
+        EngineEvent::UpdateDownloadProgress {
+            version,
+            downloaded_bytes,
+            total_bytes,
+            phase,
+        } => json_event(
+            "update_download_progress",
+            &serde_json::json!({
+                "version": version,
+                "downloaded_bytes": downloaded_bytes,
+                "total_bytes": total_bytes,
+                "phase": phase,
+            }),
+        ),
     }
 }
 

@@ -81,6 +81,64 @@ pub struct StreamRequestOptions<'a> {
     pub transient_images_b64: &'a [String],
 }
 
+/// Writes usage, cost, and token-speed timing metadata onto an assistant node's metadata map.
+pub fn insert_stream_usage_meta(
+    map: &mut serde_json::Map<String, Value>,
+    dialect: ProviderDialect,
+    outcome: &StreamOutcome,
+    fallback_elapsed_ms: i64,
+    cost_known: bool,
+) {
+    let elapsed_ms = if outcome.elapsed_ms > 0 {
+        outcome.elapsed_ms
+    } else {
+        fallback_elapsed_ms
+    };
+    let streamed_thinking = !outcome.thinking_text.trim().is_empty();
+    let (generated_output_tokens, decode_tokens) =
+        crate::wire_stream::compute_decode_tokens(dialect, &outcome.usage, streamed_thinking);
+    map.insert(
+        "input_tokens".to_owned(),
+        Value::from(outcome.usage.input_tokens),
+    );
+    map.insert(
+        "output_tokens".to_owned(),
+        Value::from(outcome.usage.output_tokens),
+    );
+    map.insert(
+        "cached_input_tokens".to_owned(),
+        Value::from(outcome.usage.cached_input_tokens),
+    );
+    map.insert(
+        "cache_creation_input_tokens".to_owned(),
+        Value::from(outcome.usage.cache_creation_input_tokens),
+    );
+    map.insert(
+        "reasoning_tokens".to_owned(),
+        Value::from(outcome.usage.reasoning_tokens),
+    );
+    map.insert(
+        "first_token_ms".to_owned(),
+        Value::from(outcome.usage.first_token_ms),
+    );
+    map.insert(
+        "cost_micros".to_owned(),
+        Value::from(outcome.usage.estimated_cost_micros.as_micros()),
+    );
+    map.insert("cost_known".to_owned(), Value::from(cost_known));
+    map.insert("elapsed_ms".to_owned(), Value::from(elapsed_ms));
+    map.insert("decode_ms".to_owned(), Value::from(outcome.decode_ms));
+    map.insert("decode_tokens".to_owned(), Value::from(decode_tokens));
+    map.insert(
+        "generated_output_tokens".to_owned(),
+        Value::from(generated_output_tokens),
+    );
+    map.insert(
+        "output_chunks".to_owned(),
+        Value::from(outcome.output_chunks),
+    );
+}
+
 /// Exact integer micro-USD cost from live registry rates (zero floats, zero hardcoded rates).
 /// Loopback inference is free; an unpriced model is `None` (unknown, never guessed).
 pub fn estimate_cost_micros(
@@ -573,6 +631,7 @@ where
             };
         }
         let Some(dispatched) = dispatched else {
+            state.finalize_timing_at(std::time::Instant::now());
             state.out.cancelled = true;
             return Ok(state.out);
         };

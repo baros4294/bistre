@@ -41,6 +41,43 @@ pub struct StreamOutcome {
     pub error_reason: Option<String>,
     /// Images and audio the reply carried (`media_wire`), bounded.
     pub(crate) media: Vec<crate::media_wire::GeneratedMedia>,
+    /// Total request wall duration from dispatch start to stream completion (ms).
+    pub elapsed_ms: i64,
+    /// Active decode window from first emitted output delta to last emitted output delta (ms).
+    pub decode_ms: u64,
+    /// Number of non-empty output deltas observed (thinking, visible text, or tool call).
+    pub output_chunks: u32,
+}
+
+/// Computes `(total_generated_tokens, decode_tokens)` for token speed measurement.
+///
+/// Dialect accounting: `GoogleGemini` reports `output_tokens` excluding `reasoning_tokens`;
+/// `OpenAi`, `Anthropic`, and `CustomOpenAi` include `reasoning_tokens` inside `output_tokens`.
+/// When reasoning was hidden server-side (`!streamed_thinking && reasoning_tokens > 0`), those
+/// reasoning tokens were generated during TTFT before `first_token_at`, so only visible tokens
+/// were emitted during `decode_ms`.
+#[must_use]
+pub fn compute_decode_tokens(
+    dialect: ProviderDialect,
+    usage: &UsageMetrics,
+    streamed_thinking: bool,
+) -> (u64, u64) {
+    let (total_generated, visible) = match dialect {
+        ProviderDialect::GoogleGemini => (
+            usage.output_tokens.saturating_add(usage.reasoning_tokens),
+            usage.output_tokens,
+        ),
+        ProviderDialect::OpenAi | ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => (
+            usage.output_tokens,
+            usage.output_tokens.saturating_sub(usage.reasoning_tokens),
+        ),
+    };
+    let decode_tokens = if !streamed_thinking && usage.reasoning_tokens > 0 {
+        visible
+    } else {
+        total_generated
+    };
+    (total_generated, decode_tokens)
 }
 
 #[derive(Debug, Default)]
@@ -67,6 +104,9 @@ pub(crate) struct StreamState {
     pub(crate) out: StreamOutcome,
     pub(crate) text_norm: StreamingTextBuffer,
     pub(crate) started_at: Option<std::time::Instant>,
+    pub(crate) first_token_at: Option<std::time::Instant>,
+    pub(crate) last_token_at: Option<std::time::Instant>,
+    pub(crate) output_chunks: u32,
     pub(crate) thinking_started: Option<std::time::Instant>,
     pub(crate) terminal_seen: bool,
     anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
@@ -91,12 +131,40 @@ pub(crate) struct StreamState {
 }
 
 impl StreamState {
-    fn mark_first_token(&mut self) {
-        if self.out.usage.first_token_ms == 0
-            && let Some(t0) = self.started_at
-        {
-            self.out.usage.first_token_ms =
-                u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
+    pub(crate) fn mark_output_token_at(&mut self, now: std::time::Instant) {
+        self.output_chunks = self.output_chunks.saturating_add(1);
+        if self.first_token_at.is_none() {
+            self.first_token_at = Some(now);
+            if self.out.usage.first_token_ms == 0
+                && let Some(t0) = self.started_at
+            {
+                self.out.usage.first_token_ms =
+                    u64::try_from(now.saturating_duration_since(t0).as_millis())
+                        .unwrap_or(u64::MAX);
+            }
+        }
+        self.last_token_at = Some(now);
+    }
+
+    fn mark_output_token(&mut self) {
+        self.mark_output_token_at(std::time::Instant::now());
+    }
+
+    pub(crate) fn finalize_timing_at(&mut self, end: std::time::Instant) {
+        self.out.output_chunks = self.output_chunks;
+        if let (Some(first), Some(last)) = (self.first_token_at, self.last_token_at) {
+            self.out.decode_ms = u64::try_from(last.saturating_duration_since(first).as_millis())
+                .unwrap_or(u64::MAX);
+        }
+        if let Some(t0) = self.started_at {
+            let wall_ms =
+                u64::try_from(end.saturating_duration_since(t0).as_millis()).unwrap_or(u64::MAX);
+            let min_wall = self
+                .out
+                .usage
+                .first_token_ms
+                .saturating_add(self.out.decode_ms);
+            self.out.elapsed_ms = i64::try_from(wall_ms.max(min_wall)).unwrap_or(i64::MAX);
         }
     }
 
@@ -142,7 +210,7 @@ impl StreamState {
         if let Some(thought) = crate::wire_parse::thinking_delta_of_frame(dialect, &val)
             && !thought.is_empty()
         {
-            self.mark_first_token();
+            self.mark_output_token();
             let start = *self
                 .thinking_started
                 .get_or_insert_with(std::time::Instant::now);
@@ -158,7 +226,7 @@ impl StreamState {
         {
             let clean = self.text_norm.push(&delta);
             if !clean.is_empty() {
-                self.mark_first_token();
+                self.mark_output_token();
                 self.out.full_text.push_str(&clean);
                 on_delta(&clean);
             }
@@ -260,6 +328,7 @@ impl StreamState {
         self.out
             .tool_calls
             .retain(|c| seen_pairs.insert((c.call_id.clone(), c.name.clone())));
+        self.finalize_timing_at(std::time::Instant::now());
     }
 
     fn capture_structured_frame(&mut self, dialect: ProviderDialect, val: &Value) {
@@ -304,6 +373,9 @@ impl StreamState {
             "response.function_call_arguments.delta" => {
                 let key = openai_call_key(val, None);
                 if let Some(delta) = val.get("delta").and_then(Value::as_str) {
+                    if !delta.is_empty() {
+                        self.mark_output_token();
+                    }
                     self.openai_calls_by_item
                         .entry(key)
                         .or_default()
@@ -506,6 +578,7 @@ impl StreamState {
                     return;
                 };
                 let d_type = delta.get("type").and_then(Value::as_str).unwrap_or("");
+                let mut saw_tool_delta = false;
                 let entry = self.anthropic_blocks.entry(idx).or_default();
                 match d_type {
                     "thinking_delta" => {
@@ -520,10 +593,16 @@ impl StreamState {
                     }
                     "input_json_delta" => {
                         if let Some(j) = delta.get("partial_json").and_then(Value::as_str) {
+                            if !j.is_empty() {
+                                saw_tool_delta = true;
+                            }
                             entry.tool_json.push_str(j);
                         }
                     }
                     _ => {}
+                }
+                if saw_tool_delta {
+                    self.mark_output_token();
                 }
             }
             "content_block_stop" => {
@@ -658,6 +737,7 @@ impl StreamState {
                 self.gemini_thought_buf.push_str(t);
             }
             if delta.get("type").and_then(Value::as_str) == Some("function_call") {
+                self.mark_output_token();
                 self.gemini_streamed_calls = true;
                 let cid = delta
                     .get("id")
@@ -781,6 +861,7 @@ impl StreamState {
                     }
                 }
                 if let Some(fc) = part.get("functionCall") {
+                    self.mark_output_token();
                     let name = fc
                         .get("name")
                         .and_then(Value::as_str)
@@ -820,6 +901,9 @@ impl StreamState {
             .or_else(|| choice.pointer("/message/tool_calls"))
             .and_then(Value::as_array)
         {
+            if !calls.is_empty() {
+                self.mark_output_token();
+            }
             for (fallback_idx, call) in calls.iter().enumerate() {
                 let idx = call
                     .get("index")

@@ -3,8 +3,7 @@
 use super::{
     AgentRunUpdate, Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing,
     MoneyMicros, NodeRole, Ordering, ProviderProfile, RunStepKind, StorageHandle, ThreadMode,
-    ToolRiskTier, Uuid, agent, approval, broadcast, compaction, error_policy, providers, registry,
-    story,
+    ToolRiskTier, Uuid, agent, broadcast, compaction, error_policy, providers, registry, story,
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::turn_context::{
@@ -242,7 +241,7 @@ pub(crate) async fn execute_durable_stream_loop(
                 }
             }
         };
-        let mut activity = approval::RunActivity::start();
+        let step_started = std::time::Instant::now();
         let step_rec = note_write(
             "run_step_record",
             storage.record_run_step(
@@ -368,7 +367,6 @@ pub(crate) async fn execute_durable_stream_loop(
                 &stream_opts,
                 cancel_flag,
                 |chunk| {
-                    activity.tick();
                     unsaved_suffix.push_str(chunk);
                     if unsaved_suffix.len() >= CHECKPOINT_MIN_BYTES
                         && last_checkpoint.elapsed() >= CHECKPOINT_INTERVAL
@@ -409,7 +407,7 @@ pub(crate) async fn execute_durable_stream_loop(
             );
         }
 
-        let elapsed_ms = activity.finish_ms();
+        let elapsed_ms = i64::try_from(step_started.elapsed().as_millis()).unwrap_or(i64::MAX);
         let mut committed_assistant_id: Option<String> = None;
         let mut pending_tool_calls: Vec<crate::replay_policy::StoredToolCall> = Vec::new();
         let mut paused_turn = false;
@@ -549,15 +547,6 @@ pub(crate) async fn execute_durable_stream_loop(
                         "provider_name": provider.name,
                         "icon_slug": provider.icon_slug,
                         "model_id": model,
-                        "input_tokens": res.usage.input_tokens,
-                        "output_tokens": res.usage.output_tokens,
-                        "cached_input_tokens": res.usage.cached_input_tokens,
-                        "cache_creation_input_tokens": res.usage.cache_creation_input_tokens,
-                        "reasoning_tokens": res.usage.reasoning_tokens,
-                        "first_token_ms": res.usage.first_token_ms,
-                        "cost_micros": res.usage.estimated_cost_micros.as_micros(),
-                        "cost_known": cost.is_some(),
-                        "elapsed_ms": elapsed_ms,
                         "request_id": request_id,
                         "cancelled": res.cancelled,
                         "interrupted": res.interrupted,
@@ -565,6 +554,13 @@ pub(crate) async fn execute_durable_stream_loop(
                         "origin": origin,
                     });
                     if let Some(map) = meta_obj.as_object_mut() {
+                        providers::insert_stream_usage_meta(
+                            map,
+                            provider.dialect,
+                            &res,
+                            elapsed_ms,
+                            cost.is_some(),
+                        );
                         if let Some(ss) = server_state
                             && let Ok(v) = serde_json::to_value(ss)
                         {

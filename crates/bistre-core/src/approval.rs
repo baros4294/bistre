@@ -4,8 +4,6 @@
 //!   is neither `Clone` nor serializable, and is claimed at most once (`AtomicBool` CAS).
 //! - `invalidate()` bumps the policy revision synchronously: every outstanding permit becomes
 //!   unclaimable the moment permissions or the workspace change.
-//! - `RunActivity` measures active run time on a monotonic clock, skipping gaps longer than
-//!   5 s (OS sleep / suspended app) so elapsed-time budgets never jump after a laptop wakes.
 
 use bistre_protocol::lock_or_recover;
 use std::collections::HashMap;
@@ -15,9 +13,6 @@ use std::time::{Duration, Instant};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde_json::Value;
-
-/// Gap above which time between activity ticks is treated as sleep and not counted.
-pub const SLEEP_GAP_THRESHOLD: Duration = Duration::from_secs(5);
 
 /// How long an approval stays claimable.
 pub const APPROVAL_TTL: Duration = Duration::from_secs(60);
@@ -137,41 +132,6 @@ impl ToolApprovalBroker {
     }
 }
 
-/// Monotonic active-time accumulator that skips sleep gaps.
-#[derive(Debug, Clone, Copy)]
-pub struct RunActivity {
-    last: Instant,
-    active: Duration,
-}
-
-impl RunActivity {
-    pub fn start() -> Self {
-        Self {
-            last: Instant::now(),
-            active: Duration::ZERO,
-        }
-    }
-
-    /// Records activity now; a gap longer than [`SLEEP_GAP_THRESHOLD`] counts as zero.
-    pub fn tick(&mut self) {
-        self.tick_at(Instant::now());
-    }
-
-    fn tick_at(&mut self, now: Instant) {
-        let gap = now.saturating_duration_since(self.last);
-        if gap <= SLEEP_GAP_THRESHOLD {
-            self.active += gap;
-        }
-        self.last = now;
-    }
-
-    /// Active milliseconds including the final segment up to now.
-    pub fn finish_ms(mut self) -> i64 {
-        self.tick();
-        i64::try_from(self.active.as_millis()).unwrap_or(i64::MAX)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,15 +194,5 @@ mod tests {
         let permit = broker.take_approved(&id)?;
         assert!(broker.claim(&permit, "t", "edit", &args).is_err());
         Ok(())
-    }
-
-    #[test]
-    fn run_activity_skips_sleep_gaps() {
-        let mut activity = RunActivity::start();
-        let t0 = activity.last;
-        activity.tick_at(t0 + Duration::from_secs(2));
-        activity.tick_at(t0 + Duration::from_secs(2) + Duration::from_secs(3600));
-        activity.tick_at(t0 + Duration::from_secs(3603));
-        assert_eq!(activity.active, Duration::from_secs(3));
     }
 }

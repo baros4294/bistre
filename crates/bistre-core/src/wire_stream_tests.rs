@@ -225,3 +225,80 @@ fn a_resent_chat_function_name_is_not_doubled() {
     let names: Vec<&str> = st.out.tool_calls.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["grep", "read"]);
 }
+
+#[test]
+fn slow_ttft_preserves_full_elapsed_and_separate_decode_window() {
+    use std::time::{Duration, Instant};
+
+    let t0 = Instant::now();
+    let mut st = StreamState {
+        started_at: Some(t0),
+        ..StreamState::default()
+    };
+    // 30 s TTFT followed by a 1.5 s multi-chunk decode burst.
+    st.mark_output_token_at(t0 + Duration::from_secs(30));
+    st.mark_output_token_at(t0 + Duration::from_millis(30_750));
+    st.mark_output_token_at(t0 + Duration::from_millis(31_500));
+    st.finalize_timing_at(t0 + Duration::from_millis(31_600));
+
+    assert_eq!(st.out.usage.first_token_ms, 30_000);
+    assert_eq!(st.out.decode_ms, 1_500);
+    assert_eq!(st.out.elapsed_ms, 31_600);
+    assert_eq!(st.out.output_chunks, 3);
+    assert!(
+        u64::try_from(st.out.elapsed_ms).unwrap_or(0)
+            >= st.out.usage.first_token_ms + st.out.decode_ms
+    );
+}
+
+#[test]
+fn decode_tokens_respect_dialect_and_hidden_reasoning() {
+    let usage = UsageMetrics {
+        output_tokens: 200,
+        reasoning_tokens: 800,
+        ..UsageMetrics::default()
+    };
+    // Gemini output_tokens excludes thoughtsTokenCount.
+    assert_eq!(
+        compute_decode_tokens(ProviderDialect::GoogleGemini, &usage, true),
+        (1_000, 1_000)
+    );
+    assert_eq!(
+        compute_decode_tokens(ProviderDialect::GoogleGemini, &usage, false),
+        (1_000, 200)
+    );
+
+    // OpenAI / Anthropic / CustomOpenAi output_tokens includes reasoning_tokens.
+    let inclusive = UsageMetrics {
+        output_tokens: 1_000,
+        reasoning_tokens: 800,
+        ..UsageMetrics::default()
+    };
+    for dialect in [
+        ProviderDialect::OpenAi,
+        ProviderDialect::Anthropic,
+        ProviderDialect::CustomOpenAi,
+    ] {
+        assert_eq!(
+            compute_decode_tokens(dialect, &inclusive, true),
+            (1_000, 1_000)
+        );
+        assert_eq!(
+            compute_decode_tokens(dialect, &inclusive, false),
+            (1_000, 200)
+        );
+    }
+}
+
+#[test]
+fn tool_only_stream_marks_output_chunks_and_first_token() {
+    let (st, _) = run(
+        ProviderDialect::OpenAi,
+        &[
+            r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","name":"read"}}"#,
+            r#"{"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\"path\":"}"#,
+            r#"{"type":"response.function_call_arguments.delta","output_index":0,"delta":"\"a.rs\"}"}"#,
+        ],
+    );
+    assert_eq!(st.out.output_chunks, 2);
+}

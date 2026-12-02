@@ -843,13 +843,26 @@ impl InProcessEngine {
                         "ota_manifest_unverified",
                     )
                 })?;
-            ota::stage_update_artifact_with_mode(
+            let events_tx = self.events_tx.clone();
+            let version = verified.latest_version().to_owned();
+            ota::stage_update_artifact_with_progress(
                 &self.ota_http,
                 &self.data_dir,
                 &verified,
                 CORE_VERSION,
                 self.active_runs.load(Ordering::Relaxed),
                 allow_reinstall,
+                move |p| {
+                    emit(
+                        &events_tx,
+                        EngineEvent::UpdateDownloadProgress {
+                            version: version.clone(),
+                            downloaded_bytes: p.downloaded_bytes,
+                            total_bytes: p.total_bytes,
+                            phase: p.phase.to_owned(),
+                        },
+                    );
+                },
             )
             .await
         })

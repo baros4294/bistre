@@ -158,6 +158,13 @@ pub enum EngineEvent {
         run_id: String,
         action_json: String,
     },
+    /// Live progress while downloading and verifying a staged OTA update payload.
+    UpdateDownloadProgress {
+        version: String,
+        downloaded_bytes: u64,
+        total_bytes: u64,
+        phase: String,
+    },
 }
 
 impl EngineEvent {
@@ -204,7 +211,8 @@ impl EngineEvent {
             | Self::DraftSaved { .. }
             | Self::DiagnosticRaised { .. }
             | Self::LocalePackVerified { .. }
-            | Self::LiveVoiceState { .. } => {}
+            | Self::LiveVoiceState { .. }
+            | Self::UpdateDownloadProgress { .. } => {}
         }
         ev
     }
