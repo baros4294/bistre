@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -67,7 +68,7 @@ void main() {
     expect(
       find.byWidgetPredicate(
         (w) =>
-            w is EngravedButton &&
+            w is BistreIconButton &&
             w.semanticsLabel == shell.t(L10nKey.composerLiveVoicePill),
       ),
       Platform.isWindows ? findsWidgets : findsNothing,

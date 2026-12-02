@@ -54,7 +54,9 @@ void main() {
       await tester.tap(field);
       await tester.pump();
       await _compose(tester, 'xin chào', 4);
-      await tester.tap(find.text(shell.t(L10nKey.shellComposerSend)).last);
+      await tester.tap(
+        find.bySemanticsLabel(shell.t(L10nKey.shellComposerSend)).last,
+      );
       await tester.pump(const Duration(milliseconds: 300));
       expect(shell.gateway.callsTo('sendAndStreamReply'), hasLength(1));
       expect(

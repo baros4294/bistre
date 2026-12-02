@@ -344,7 +344,10 @@ void main() {
         findsOneWidget,
       );
       // Filter down to the local provider chip so its models appear at the top.
-      await tester.tap(find.textContaining('Local Ollama'));
+      final localChip = find.textContaining('Local Ollama');
+      await tester.ensureVisible(localChip);
+      await tester.pumpAndSettle();
+      await tester.tap(localChip);
       await tester.pumpAndSettle();
       expect(find.text('deepseek-ai/deepseek-r1'), findsOneWidget);
 

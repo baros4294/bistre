@@ -572,6 +572,12 @@ mixin _FakeHarnessAndStory implements BistreEngineGateway {
     return _settings;
   }
 
+  @override
+  Future<EngineSettings> resetUserSettings() async {
+    await _record('resetUserSettings', const <String, Object?>{});
+    return _settings;
+  }
+
   /// When true, an unconfirmed import fails like a file that would loosen safety.
   bool importLoosensSafety = false;
 

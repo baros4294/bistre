@@ -360,7 +360,10 @@ void main() {
         await tester.pump();
 
         expect(shell.controller.isStreaming, isTrue);
-        expect(find.text(shell.t(L10nKey.chatActionStop)), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(shell.t(L10nKey.chatActionStop)),
+          findsOneWidget,
+        );
 
         gateway.release('regenerateReply');
         await tester.pumpAndSettle();
