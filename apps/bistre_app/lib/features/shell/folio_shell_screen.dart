@@ -712,9 +712,12 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   ]),
                   builder: (_, _) => BistreIconButton(
                     icon: BistreUiIcon.sidebar,
-                    active: isWide
-                        ? ctrl.sidebarOpenNotifier.value
-                        : _mobileSidebarCtrl.openNotifier.value,
+                    color:
+                        (isWide
+                            ? ctrl.sidebarOpenNotifier.value
+                            : _mobileSidebarCtrl.openNotifier.value)
+                        ? theme.inkPrimary
+                        : theme.inkSecondary,
                     semanticsLabel: l10n.t(L10nKey.sidebarToggle),
                     onPressed: _toggleSidebarAdaptive,
                   ),
@@ -762,7 +765,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                               ),
                             ),
                           ),
-                          if (active != null) ...[
+                          if (active != null &&
+                              (active.isPinned ||
+                                  ctrl.visibleBranchNodes.isNotEmpty)) ...[
                             const SizedBox(width: 4),
                             BistreIconButton(
                               icon: active.isPinned

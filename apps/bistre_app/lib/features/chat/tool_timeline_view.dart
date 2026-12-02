@@ -279,6 +279,7 @@ class _ToolTimelineViewState extends State<ToolTimelineView> {
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
       child: FolioSurface(
+        bordered: false,
         padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 8),
         borderRadius: 10,
         child: Column(
@@ -341,10 +342,11 @@ class _ToolTimelineViewState extends State<ToolTimelineView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < rows.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 6),
+                      if (i > 0) const FolioDivider(),
                       _ToolActivityRow(
                         key: ValueKey<String>(rows[i].id),
                         entry: rows[i],
+                        nestedInChecklist: true,
                         renderMath: widget.renderMath,
                         onCopyCode: widget.onCopyCode,
                         onApproveOnce: widget.onApproveOnce,
@@ -369,6 +371,7 @@ class _ToolActivityRow extends StatefulWidget {
   const _ToolActivityRow({
     super.key,
     required this.entry,
+    this.nestedInChecklist = false,
     this.renderMath = true,
     this.onCopyCode,
     this.onApproveOnce,
@@ -379,6 +382,7 @@ class _ToolActivityRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
+  final bool nestedInChecklist;
   final bool renderMath;
   final ValueChanged<String>? onCopyCode;
   final ValueChanged<String>? onApproveOnce;
@@ -443,17 +447,22 @@ class _ToolActivityRowState extends State<_ToolActivityRow> {
         entry.outputText.trim().isNotEmpty ||
         (entry.diffText != null && entry.diffText!.trim().isNotEmpty);
 
+    final showDetails = _expanded || (awaiting && hasExpandableDetails);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: awaiting
-            ? theme.bgElevated
+            ? theme.bgSurface.withValues(alpha: theme.isDark ? 0.80 : 0.92)
+            : widget.nestedInChecklist
+            ? null
             : theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.65),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: awaiting
-              ? theme.statusWarn.withValues(alpha: 0.6)
-              : theme.borderHairline,
-        ),
+        borderRadius: widget.nestedInChecklist && !awaiting
+            ? null
+            : BorderRadius.circular(10),
+        border: awaiting
+            ? BorderDirectional(
+                start: BorderSide(color: theme.statusWarn, width: 3),
+              )
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -536,7 +545,7 @@ class _ToolActivityRowState extends State<_ToolActivityRow> {
                         if (hasExpandableDetails) ...[
                           const SizedBox(width: 6),
                           BistreIcon(
-                            _expanded
+                            showDetails
                                 ? BistreUiIcon.chevronUp
                                 : BistreUiIcon.chevronDown,
                             size: 13,
@@ -589,7 +598,7 @@ class _ToolActivityRowState extends State<_ToolActivityRow> {
           ],
           if (hasExpandableDetails)
             DisclosureReveal(
-              open: _expanded,
+              open: showDetails,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

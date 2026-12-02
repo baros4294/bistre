@@ -28,7 +28,7 @@ class ChatTabStrip extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final activeId = controller.activeThread?.id;
     return SizedBox(
-      height: 36,
+      height: 32,
       child: Row(
         children: [
           Expanded(

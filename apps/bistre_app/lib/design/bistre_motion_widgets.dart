@@ -645,6 +645,7 @@ class FolioTopBanner extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.actionEnabled = true,
+    this.actionPrimary = false,
     this.dismissLabel,
     this.onDismiss,
     this.accentColor,
@@ -658,6 +659,7 @@ class FolioTopBanner extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final bool actionEnabled;
+  final bool actionPrimary;
   final String? dismissLabel;
   final VoidCallback? onDismiss;
   final Color? accentColor;
@@ -700,7 +702,7 @@ class FolioTopBanner extends StatelessWidget {
                       const SizedBox(width: 10),
                       EngravedButton(
                         label: actionLabel!,
-                        primary: true,
+                        primary: actionPrimary,
                         compact: true,
                         onPressed: actionEnabled ? onAction : null,
                       ),

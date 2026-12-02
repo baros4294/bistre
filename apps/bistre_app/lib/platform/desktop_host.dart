@@ -828,31 +828,39 @@ class BistreDesktopHost {
   }
 
   /// Plays WAV audio bytes natively (Win32 `PlaySoundW` / Android `MediaPlayer`).
-  static Future<void> playWavBytes(List<int> wavBytes) async {
-    if (wavBytes.isEmpty) return;
-    if (Platform.isWindows || Platform.isAndroid) {
-      try {
-        await _channel.invokeMethod<bool>('playWavBytes', <String, Object?>{
-          'bytes': Uint8List.fromList(wavBytes),
-        });
-        return;
-      } on PlatformException {
-        return;
-      } on MissingPluginException {
-        return;
-      }
+  static Future<void> playWavBytes(
+    List<int> wavBytes, {
+    bool waitForCompletion = false,
+  }) async {
+    if (wavBytes.isEmpty || !(Platform.isWindows || Platform.isAndroid)) return;
+    try {
+      await _channel.invokeMethod<bool>('playWavBytes', <String, Object?>{
+        'bytes': Uint8List.fromList(wavBytes),
+        'waitForCompletion': waitForCompletion,
+      });
+    } on PlatformException catch (e) {
+      debugPrint('[bistre] playWavBytes failed: ${e.code}');
+    } on MissingPluginException {
+      // Headless test runner without platform channel.
     }
   }
 
   /// Stops any playing sound or video, and OS speech synthesis.
   static Future<void> stopAudioPlayback() async {
+    if (Platform.isLinux) {
+      try {
+        await core.linuxStopSpeaking();
+      } catch (e) {
+        debugPrint('[bistre] linuxStopSpeaking failed: $e');
+      }
+    }
     if (Platform.isWindows || Platform.isAndroid || Platform.isLinux) {
       try {
         await _channel.invokeMethod<bool>('stopAudioPlayback');
-      } on PlatformException {
-        // Non-fatal.
+      } on PlatformException catch (e) {
+        debugPrint('[bistre] stopAudioPlayback failed: ${e.code}');
       } on MissingPluginException {
-        // Non-fatal.
+        // Headless test runner without platform channel.
       }
     }
   }
@@ -892,8 +900,7 @@ class BistreDesktopHost {
     }
   }
 
-  /// Native OS speech-to-text dictation (Windows SAPI in the runner, Android
-  /// `RecognizerIntent`): the words of one phrase, or null. No child process is started.
+  /// Native OS speech-to-text dictation (Windows SAPI, Android `RecognizerIntent`).
   static Future<String?> dictateVoiceOnce() async {
     if (!(Platform.isAndroid || Platform.isWindows)) return null;
     try {
@@ -905,32 +912,44 @@ class BistreDesktopHost {
     }
   }
 
-  /// Ends a dictation early; it then completes with what was heard so far (or nothing).
+  /// Ends a dictation early so it completes with what was heard so far.
   static Future<void> stopVoiceDictation() async {
     if (!Platform.isWindows) return;
     try {
       await _channel.invokeMethod<bool>('stopVoiceDictation');
     } on PlatformException {
-      // Non-fatal: the dictation ends by itself after a pause.
+      // Non-fatal.
     } on MissingPluginException {
-      // Non-fatal: the dictation ends by itself after a pause.
+      // Non-fatal.
     }
   }
 
-  /// Reads [text] with the system voice (Windows SAPI in the runner, Android TextToSpeech);
-  /// completes when it finishes or is stopped. No child process is started.
-  static Future<void> speakTextAloud(String text) async {
+  /// Reads [text] with the system voice (Windows SAPI, Android TextToSpeech, Linux `spd-say` /
+  /// `espeak-ng` / `espeak`); returns whether a system voice accepted the utterance.
+  static Future<bool> speakTextAloud(String text) async {
     final clean = text.trim();
-    if (clean.isEmpty || !(Platform.isAndroid || Platform.isWindows)) return;
+    if (clean.isEmpty) return true;
+    final bounded = clean.characters.take(4000).toString();
+    if (Platform.isLinux) {
+      try {
+        return await core.linuxSpeakTextAloud(text: bounded);
+      } catch (e) {
+        debugPrint('[bistre] linuxSpeakTextAloud failed: $e');
+        return false;
+      }
+    }
+    if (!(Platform.isAndroid || Platform.isWindows)) return false;
     try {
-      await _channel.invokeMethod<bool>('speakTextAloud', <String, Object?>{
-        // Bounded: a reply read aloud is at most this many characters.
-        'text': clean.characters.take(4000).toString(),
-      });
-    } on PlatformException {
-      // Non-fatal: the reply stays on screen.
+      return await _channel.invokeMethod<bool>(
+            'speakTextAloud',
+            <String, Object?>{'text': bounded},
+          ) ??
+          false;
+    } on PlatformException catch (e) {
+      debugPrint('[bistre] speakTextAloud failed: ${e.code}');
+      return false;
     } on MissingPluginException {
-      // Non-fatal: the reply stays on screen.
+      return false;
     }
   }
 

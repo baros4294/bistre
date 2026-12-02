@@ -149,30 +149,32 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Wrap(
-                          spacing: BistreSpacing.s8,
-                          runSpacing: BistreSpacing.s8,
-                          children: [
-                            EngravedButton(
-                              label: l10n.t(
-                                L10nKey.chatPinnedTitle,
-                                <String, Object?>{
-                                  'count': ctrl.pinnedNodes.length,
-                                },
+                        if (ctrl.pinnedNodes.isNotEmpty) ...[
+                          Wrap(
+                            spacing: BistreSpacing.s8,
+                            runSpacing: BistreSpacing.s8,
+                            children: [
+                              EngravedButton(
+                                label: l10n.t(
+                                  L10nKey.chatPinnedTitle,
+                                  <String, Object?>{
+                                    'count': ctrl.pinnedNodes.length,
+                                  },
+                                ),
+                                compact: true,
+                                leading: BistreIcon(
+                                  BistreUiIcon.pin,
+                                  size: 12,
+                                  color: theme.accentBrass,
+                                ),
+                                onPressed: ctrl.togglePinnedPanel,
                               ),
-                              compact: true,
-                              leading: BistreIcon(
-                                BistreUiIcon.pin,
-                                size: 12,
-                                color: theme.accentBrass,
-                              ),
-                              onPressed: ctrl.togglePinnedPanel,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        const FolioDivider(),
-                        const SizedBox(height: 14),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          const FolioDivider(),
+                          const SizedBox(height: 14),
+                        ],
                         if (thread != null && ctrl.projects.isNotEmpty) ...[
                           InkText(
                             l10n.t(L10nKey.chatInspectorProject),

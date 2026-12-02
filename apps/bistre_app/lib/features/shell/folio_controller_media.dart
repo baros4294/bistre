@@ -259,6 +259,40 @@ extension FolioControllerMedia on FolioController {
     return importSettingsJson(raw);
   }
 
+  /// Reloads every settings-backed collection after an import or reset so every view updates
+  /// immediately without restarting Bistre.
+  Future<void> _reloadAfterSettingsMutation() async {
+    _assistantTools.clear();
+    final (loadedAssistants, loadedProjects, rawUiPrefs) = await (
+      _gateway.listAssistants(),
+      _gateway.listProjects(),
+      _gateway.getKvMeta(kUiPrefsKvKey),
+    ).wait;
+    _assistants = loadedAssistants;
+    _projects = loadedProjects;
+    if (rawUiPrefs == null || rawUiPrefs.trim().isEmpty) {
+      _uiPrefs = const UiDisplayPrefs();
+    } else {
+      try {
+        final decoded = jsonDecode(rawUiPrefs);
+        _uiPrefs = decoded is Map<String, Object?>
+            ? UiDisplayPrefs.fromJson(decoded)
+            : const UiDisplayPrefs();
+      } on FormatException catch (e) {
+        _noteNonFatal('ui_prefs_reload', e);
+        _uiPrefs = const UiDisplayPrefs();
+      }
+    }
+    await _loadExtendedKvPrefs();
+    await _loadAgentWorkspaceConfig();
+    await loadAllAssistantTools();
+    await refreshLibrary();
+    appearance.value = _currentAppearance();
+    _onLocaleSynced?.call(_settings.locale);
+    _contextUsageKey = null;
+    _syncContextUsage();
+  }
+
   /// Imports settings JSON. A file that would loosen trust or the spending limit is not
   /// applied; a toast explains it and offers "Import anyway".
   Future<bool> importSettingsJson(
@@ -269,7 +303,7 @@ extension FolioControllerMedia on FolioController {
       _replaceSettings(
         await _gateway.importSettingsJson(raw, allowLoosening: allowLoosening),
       );
-      _onLocaleSynced?.call(_settings.locale);
+      await _reloadAfterSettingsMutation();
       showToast(L10nKey.toastImported);
       _notify();
       return true;
@@ -294,6 +328,132 @@ extension FolioControllerMedia on FolioController {
       );
       _notify();
       return false;
+    }
+  }
+
+  /// Resets all non-provider user settings to factory defaults while keeping chats and providers.
+  Future<bool> resetUserSettings() async {
+    try {
+      _replaceSettings(await _gateway.resetUserSettings());
+      await _reloadAfterSettingsMutation();
+      showToast(L10nKey.toastSettingsReset);
+      _notify();
+      return true;
+    } catch (e) {
+      _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+      return false;
+    }
+  }
+
+  // --- Per-Assistant Tool & Agent Overrides ---
+
+  AssistantToolConfig assistantToolsFor(String assistantId) =>
+      _assistantTools[assistantId] ?? AssistantToolConfig.empty;
+
+  AssistantToolConfig get activeAssistantTools {
+    final id = activeAssistant?.id ?? '';
+    return id.isEmpty ? AssistantToolConfig.empty : assistantToolsFor(id);
+  }
+
+  bool get activeAssistantHasToolOverrides =>
+      activeAssistantTools.hasCustomOverrides;
+
+  String _normalizePreset(String raw) =>
+      (raw == 'parchment' || raw == 'parchment_safe') ? 'strict' : raw;
+
+  String get effectiveTrustPreset => _normalizePreset(
+    activeAssistantTools.trustPreset ?? _settings.trustPreset,
+  );
+
+  String get effectiveWebSearchEndpoint =>
+      activeAssistantTools.webSearchEndpoint ?? _webSearchEndpoint;
+
+  Future<void> loadAllAssistantTools() async {
+    for (final a in _assistants) {
+      try {
+        final raw = await _gateway.getKvMeta(
+          '${AssistantToolConfig.kvPrefix}${a.id}',
+        );
+        final parsed = AssistantToolConfig.fromJsonString(raw);
+        if (parsed.isEmpty) {
+          _assistantTools.remove(a.id);
+        } else {
+          _assistantTools[a.id] = parsed;
+        }
+      } catch (e) {
+        _noteNonFatal('load_assistant_tools', e);
+      }
+    }
+  }
+
+  Future<void> saveAssistantTools(
+    String assistantId,
+    AssistantToolConfig config,
+  ) async {
+    final cleanId = assistantId.trim();
+    if (cleanId.isEmpty) return;
+    if (config.isEmpty) {
+      _assistantTools.remove(cleanId);
+    } else {
+      _assistantTools[cleanId] = config;
+    }
+    _notify();
+    try {
+      await _gateway.setKvMeta(
+        '${AssistantToolConfig.kvPrefix}$cleanId',
+        config.isEmpty ? '' : config.toJsonString(),
+      );
+      _contextUsageKey = null;
+      _syncContextUsage();
+    } catch (e) {
+      _noteNonFatal('save_assistant_tools', e);
+    }
+  }
+
+  Future<void> setEffectiveTrustPreset(String preset) async {
+    final normalized = _normalizePreset(preset);
+    final asst = activeAssistant;
+    if (asst != null && activeAssistantHasToolOverrides) {
+      await saveAssistantTools(
+        asst.id,
+        activeAssistantTools.copyWith(trustPreset: normalized),
+      );
+    } else {
+      await updateSettings(
+        _settings.copyWith(trustPreset: normalized),
+        quiet: true,
+      );
+    }
+  }
+
+  Future<void> setEffectiveWebSearchEndpoint(String endpoint) async {
+    final clean = endpoint.trim();
+    final asst = activeAssistant;
+    if (asst != null && activeAssistantHasToolOverrides) {
+      final liftPreset = clean.isNotEmpty && effectiveTrustPreset == 'off'
+          ? 'guided_craft'
+          : activeAssistantTools.trustPreset;
+      await saveAssistantTools(
+        asst.id,
+        activeAssistantTools.copyWith(
+          webSearchEndpoint: clean,
+          trustPreset: liftPreset,
+        ),
+      );
+    } else {
+      if (clean.isNotEmpty &&
+          _normalizePreset(_settings.trustPreset) == 'off') {
+        await updateSettings(
+          _settings.copyWith(trustPreset: 'guided_craft'),
+          quiet: true,
+        );
+      }
+      await setWebSearchEndpoint(clean);
     }
   }
 
@@ -397,8 +557,8 @@ extension FolioControllerMedia on FolioController {
       return;
     }
     await stopSpeaking();
-    final clean = text.trim();
-    if (clean.isEmpty) return;
+    final plain = markdownToPlainText(text).trim();
+    if (plain.isEmpty) return;
     _speakingNodeId = nodeId;
     _notify();
     try {
@@ -408,17 +568,26 @@ extension FolioControllerMedia on FolioController {
         final wavBytes = await _gateway.synthesizeSpeech(
           providerId: speech.provider.id,
           modelId: speech.modelId,
-          text: clean,
+          text: plain,
         );
         if (wavBytes.isNotEmpty) {
-          await BistreDesktopHost.playWavBytes(wavBytes);
+          await BistreDesktopHost.playWavBytes(
+            wavBytes,
+            waitForCompletion: true,
+          );
           return;
         }
       }
-      await BistreDesktopHost.speakTextAloud(clean);
+      final spoke = await BistreDesktopHost.speakTextAloud(plain);
+      if (!spoke && _speakingNodeId == nodeId) {
+        showToast(L10nKey.toastReadAloudUnavailable);
+      }
     } catch (e) {
       _noteNonFatal('speak_assistant_message', e);
-      await BistreDesktopHost.speakTextAloud(clean);
+      final spoke = await BistreDesktopHost.speakTextAloud(plain);
+      if (!spoke && _speakingNodeId == nodeId) {
+        showToast(L10nKey.toastReadAloudUnavailable);
+      }
     } finally {
       if (_speakingNodeId == nodeId) {
         _speakingNodeId = null;

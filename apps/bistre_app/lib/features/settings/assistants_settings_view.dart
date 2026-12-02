@@ -13,6 +13,7 @@ import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
+import 'assistant_tools_section.dart';
 import 'model_picker_field.dart';
 import 'prompt_presets_row.dart';
 
@@ -49,23 +50,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   final FocusNode _maxTokensFocus = FocusNode();
   final FocusNode _emojiFocus = FocusNode();
 
-  static const List<String> _kQuickEmojis = <String>[
-    '\u{2728}',
-    '\u{1F4DD}',
-    '\u{1F4BB}',
-    '\u{1F4DA}',
-    '\u{1F52C}',
-    '\u{1F3A8}',
-    '\u{1F9ED}',
-    '\u{1F989}',
-    '\u{1F33F}',
-    '\u{26A1}',
-  ];
-
   String _iconSlug = '';
   String _defaultProviderId = '';
   int? _temperatureMilli;
   int? _topPMilli;
+  AssistantToolConfig _toolConfig = AssistantToolConfig.empty;
 
   @override
   void initState() {
@@ -142,6 +131,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _temperatureMilli = a.temperatureMilli;
     _topPMilli = a.topPMilli;
     _maxTokensCtrl.text = a.maxOutputTokens?.toString() ?? '';
+    _toolConfig = widget.controller.assistantToolsFor(a.id);
   }
 
   void _startNew() {
@@ -160,6 +150,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _temperatureMilli = null;
     _topPMilli = null;
     _maxTokensCtrl.clear();
+    _toolConfig = AssistantToolConfig.empty;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _nameFocus.requestFocus();
     });
@@ -219,6 +210,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     final parsedMaxTokens = rawMaxTokens != null && rawMaxTokens > 0
         ? rawMaxTokens
         : null;
+    final toolConfig = _toolConfig;
     if (creating) {
       final ok = await ctrl.createCustomAssistant(
         name: name,
@@ -234,11 +226,15 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
       if (ok && mounted && ctrl.assistants.isNotEmpty) {
         final created = ctrl.assistants.last;
         await ctrl.setAssistantGreeting(created.id, greeting);
+        if (!toolConfig.isEmpty) {
+          await ctrl.saveAssistantTools(created.id, toolConfig);
+        }
         if (mounted) setState(() => _loadAssistant(created));
       }
       return;
     }
     await ctrl.setAssistantGreeting(selectedId, greeting);
+    await ctrl.saveAssistantTools(selectedId, toolConfig);
     await ctrl.updateAssistant(
       assistantId: selectedId,
       name: name,
@@ -453,7 +449,23 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                                 _emojiCtrl.clear();
                               }),
                             ),
-                            for (final entry in LabIconCatalog.all.take(18))
+                            for (final preset in AssistantPresetIcon.values)
+                              _AssistantIconTile(
+                                semanticsLabel: preset.label,
+                                selected: _iconSlug == preset.storedSlug,
+                                onTap: () => setState(() {
+                                  _iconSlug = preset.storedSlug;
+                                  _emojiCtrl.clear();
+                                }),
+                                child: AssistantIcon(
+                                  iconSlug: preset.storedSlug,
+                                  size: 18,
+                                  color: _iconSlug == preset.storedSlug
+                                      ? theme.accentBrass
+                                      : theme.inkPrimary,
+                                ),
+                              ),
+                            for (final entry in LabIconCatalog.all.take(12))
                               _AssistantIconTile(
                                 semanticsLabel: entry.displayName,
                                 selected: _iconSlug == entry.slug,
@@ -472,45 +484,23 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                           color: theme.inkMuted,
                         ),
                         const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 180,
-                              child: QuillInput(
-                                controller: _emojiCtrl,
-                                focusNode: _emojiFocus,
-                                placeholder: l10n.t(
-                                  L10nKey
-                                      .settingsAssistantCustomEmojiPlaceholder,
-                                ),
-                                semanticsLabel: l10n.t(
-                                  L10nKey.settingsAssistantCustomEmoji,
-                                ),
-                                maxLines: 1,
-                                compact: true,
-                                submitOnEnter: false,
-                                onChanged: _setEmojiIcon,
-                                onSubmitted: () {},
-                              ),
+                        SizedBox(
+                          width: 220,
+                          child: QuillInput(
+                            controller: _emojiCtrl,
+                            focusNode: _emojiFocus,
+                            placeholder: l10n.t(
+                              L10nKey.settingsAssistantCustomEmojiPlaceholder,
                             ),
-                            for (final glyph in _kQuickEmojis)
-                              _AssistantIconTile(
-                                semanticsLabel: glyph,
-                                selected: _iconSlug == 'emoji:$glyph',
-                                onTap: () => _setEmojiIcon(glyph),
-                                child: Text(
-                                  glyph,
-                                  textScaler: TextScaler.noScaling,
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    height: 1.0,
-                                  ),
-                                ),
-                              ),
-                          ],
+                            semanticsLabel: l10n.t(
+                              L10nKey.settingsAssistantCustomEmoji,
+                            ),
+                            maxLines: 1,
+                            compact: true,
+                            submitOnEnter: false,
+                            onChanged: _setEmojiIcon,
+                            onSubmitted: () {},
+                          ),
                         ),
                       ],
                     )
@@ -652,66 +642,76 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                     )
                   : null,
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Wrap(
-                spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s8,
-                children: [
-                  EngravedButton(
-                    label: _creating
-                        ? l10n.t(L10nKey.settingsAssistantsCreateAction)
-                        : l10n.t(L10nKey.settingsAssistantsSaveAction),
-                    primary: true,
-                    onPressed: () => unawaited(_save()),
-                  ),
-                  if (!_creating && _selectedId != null)
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsAssistantsDuplicate),
-                      leading: BistreIcon(
-                        BistreUiIcon.copy,
-                        size: 13,
-                        color: theme.inkSecondary,
-                      ),
-                      onPressed: () async {
-                        final source = ctrl.assistants
-                            .where((a) => a.id == _selectedId)
-                            .firstOrNull;
-                        if (source == null) return;
-                        final ok = await ctrl.duplicateAssistant(
-                          source.id,
-                          l10n.t(
-                            L10nKey.settingsAssistantsCopyName,
-                            <String, Object?>{'name': source.name},
-                          ),
-                        );
-                        final copy = ctrl.activeAssistant;
-                        if (ok && mounted && copy != null) {
-                          setState(() => _loadAssistant(copy));
-                        }
-                      },
-                    ),
-                  if (!_creating &&
-                      _selectedId != null &&
-                      ctrl.assistants.length > 1)
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-                      leading: BistreIcon(
-                        BistreUiIcon.trash,
-                        size: 13,
-                        color: theme.statusErr,
-                      ),
-                      onPressed: () async {
-                        final ok = await ctrl.deleteAssistant(_selectedId!);
-                        if (ok && mounted && ctrl.assistants.isNotEmpty) {
-                          setState(() => _loadAssistant(ctrl.assistants.first));
-                        }
-                      },
-                    ),
-                ],
-              ),
-            ),
           ],
+        ),
+        const SizedBox(height: BistreSpacing.s16),
+        AssistantToolsSection(
+          value: _toolConfig,
+          globalTrustPreset: ctrl.settings.trustPreset,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onChanged: (next) => setState(() => _toolConfig = next),
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            vertical: BistreSpacing.s8,
+          ),
+          child: Wrap(
+            spacing: BistreSpacing.s8,
+            runSpacing: BistreSpacing.s8,
+            children: [
+              EngravedButton(
+                label: _creating
+                    ? l10n.t(L10nKey.settingsAssistantsCreateAction)
+                    : l10n.t(L10nKey.settingsAssistantsSaveAction),
+                primary: true,
+                onPressed: () => unawaited(_save()),
+              ),
+              if (!_creating && _selectedId != null)
+                EngravedButton(
+                  label: l10n.t(L10nKey.settingsAssistantsDuplicate),
+                  leading: BistreIcon(
+                    BistreUiIcon.copy,
+                    size: 13,
+                    color: theme.inkSecondary,
+                  ),
+                  onPressed: () async {
+                    final source = ctrl.assistants
+                        .where((a) => a.id == _selectedId)
+                        .firstOrNull;
+                    if (source == null) return;
+                    final ok = await ctrl.duplicateAssistant(
+                      source.id,
+                      l10n.t(
+                        L10nKey.settingsAssistantsCopyName,
+                        <String, Object?>{'name': source.name},
+                      ),
+                    );
+                    final copy = ctrl.activeAssistant;
+                    if (ok && mounted && copy != null) {
+                      setState(() => _loadAssistant(copy));
+                    }
+                  },
+                ),
+              if (!_creating &&
+                  _selectedId != null &&
+                  ctrl.assistants.length > 1)
+                EngravedButton(
+                  label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+                  leading: BistreIcon(
+                    BistreUiIcon.trash,
+                    size: 13,
+                    color: theme.statusErr,
+                  ),
+                  onPressed: () async {
+                    final ok = await ctrl.deleteAssistant(_selectedId!);
+                    if (ok && mounted && ctrl.assistants.isNotEmpty) {
+                      setState(() => _loadAssistant(ctrl.assistants.first));
+                    }
+                  },
+                ),
+            ],
+          ),
         ),
       ],
     );

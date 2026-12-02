@@ -223,13 +223,16 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   Widget _buildPopover(BuildContext context) {
     final theme = BistreTheme.of(context);
     final dir = Directionality.of(context);
+    final isPhone = MediaQuery.sizeOf(context).width < 720;
     return Stack(
       children: [
         Positioned.fill(
           child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
+            behavior: HitTestBehavior.opaque,
             onTap: _popover.hide,
-            child: const SizedBox.expand(),
+            child: isPhone
+                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
+                : const SizedBox.expand(),
           ),
         ),
         CompositedTransformFollower(

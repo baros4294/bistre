@@ -10,6 +10,7 @@ import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
+import '../../design/scroll_edge_fade.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
@@ -305,16 +306,13 @@ class _FolioComposerState extends State<FolioComposer> {
           ),
         );
 
-    Widget liveButton(bool compact) => EngravedButton(
-      label: compact ? '' : l10n.t(L10nKey.composerLiveVoicePill),
+    Widget liveButton(bool compact) => BistreIconButton(
+      icon: BistreUiIcon.audioLines,
+      size: 15,
+      dimension: 32,
+      active: ctrl.liveVoiceActive,
+      color: ctrl.liveVoiceActive ? theme.accentWax : theme.inkSecondary,
       semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-      compact: true,
-      primary: ctrl.liveVoiceActive,
-      leading: BistreIcon(
-        BistreUiIcon.audioLines,
-        size: 13,
-        color: ctrl.liveVoiceActive ? theme.onAccentWax : theme.accentBrass,
-      ),
       onPressed: () => unawaited(ctrl.toggleLiveVoiceSession()),
     );
 
@@ -358,63 +356,19 @@ class _FolioComposerState extends State<FolioComposer> {
         ];
 
     List<Widget> trailingFor(bool compact) => <Widget>[
-      if (ctrl.isStreaming) ...[
-        EngravedButton(
-          label: l10n.t(L10nKey.composerSteerNowAction),
-          compact: true,
-          onPressed: () => unawaited(_steerNow()),
-        ),
-        const SizedBox(width: 6),
-        EngravedButton(
-          label: l10n.t(L10nKey.composerQueueAction),
-          primary: true,
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.send,
-            size: 12,
-            color: theme.onAccentWax,
-          ),
-          onPressed: () => unawaited(_submit()),
-        ),
-        const SizedBox(width: 6),
-        EngravedButton(
-          label: l10n.t(L10nKey.chatActionStop),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.stop,
-            size: 12,
-            color: theme.inkPrimary,
-          ),
-          onPressed: () => unawaited(ctrl.cancelStreaming()),
-        ),
-      ] else ...[
-        BistreIconButton(
-          icon: BistreUiIcon.mic,
-          size: 14,
-          dimension: 30,
-          active: ctrl.dictatingActive,
-          color: ctrl.dictatingActive ? theme.accentWax : theme.inkSecondary,
-          semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-          onPressed: () => unawaited(_dictate()),
-        ),
-        if (BistreDesktopHost.canCaptureMic) ...[
-          const SizedBox(width: 4),
-          liveButton(compact),
-        ],
-        const SizedBox(width: 6),
-        // A quiet Send control: the message, not the button, is
-        // the focal point.
-        EngravedButton(
-          label: l10n.t(L10nKey.shellComposerSend),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.send,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed: () => unawaited(_submit()),
-        ),
-      ],
+      ComposerDesktopTrailingActions(
+        textController: _textController,
+        hasAttachments: ctrl.attachments.isNotEmpty,
+        streaming: ctrl.isStreaming,
+        dictating: ctrl.dictatingActive,
+        canCaptureMic: BistreDesktopHost.canCaptureMic,
+        liveVoiceActive: ctrl.liveVoiceActive,
+        onSend: () => unawaited(_submit()),
+        onSteerNow: () => unawaited(_steerNow()),
+        onStop: () => unawaited(ctrl.cancelStreaming()),
+        onDictate: () => unawaited(_dictate()),
+        onToggleLive: () => unawaited(ctrl.toggleLiveVoiceSession()),
+      ),
     ];
 
     // Phones keep one row: a + that opens a tray of the occasional controls, the conversation
@@ -489,11 +443,13 @@ class _FolioComposerState extends State<FolioComposer> {
           focusNode: widget.focusNode,
           placeholder: ctrl.isStreaming
               ? l10n.t(L10nKey.composerSteerPlaceholder)
-              : assistant != null
+              : assistant != null &&
+                    !(assistant.isBuiltin &&
+                        assistant.name.trim().toLowerCase() == 'default')
               ? l10n.t(L10nKey.composerPlaceholderAssistant, <String, Object?>{
                   'name': assistant.name,
                 })
-              : l10n.t(L10nKey.shellComposerPlaceholder),
+              : l10n.t(L10nKey.shellComposerMessageBistre),
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           onSubmitted: () => unawaited(_submit()),
@@ -869,10 +825,10 @@ class _FolioComposerState extends State<FolioComposer> {
                     ],
                     Padding(
                       padding: EdgeInsetsDirectional.fromSTEB(
-                        BistreSpacing.s16,
-                        phone ? 10 : 13,
-                        BistreSpacing.s16,
-                        phone ? 10 : BistreSpacing.s8,
+                        phone ? 10 : BistreSpacing.s16,
+                        phone ? 8 : 12,
+                        phone ? 10 : BistreSpacing.s16,
+                        phone ? 8 : BistreSpacing.s8,
                       ),
                       child: phone
                           ? Row(
@@ -934,57 +890,66 @@ class _FolioComposerState extends State<FolioComposer> {
                             )
                           : composerField,
                     ),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        10,
-                        0,
-                        10,
-                        10,
-                      ),
-                      child: phone
-                          ? DisclosureReveal(
-                              open: _trayOpen,
-                              child: Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  top: BistreSpacing.s4,
-                                ),
-                                child: Wrap(
-                                  spacing: BistreSpacing.s4,
-                                  runSpacing: BistreSpacing.s4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  // The tray has room: every control keeps its name, and
-                                  // the row wraps at large text.
-                                  children: [
-                                    ...leadingFor(false),
-                                    if (BistreDesktopHost.canCaptureMic)
-                                      liveButton(false),
-                                    if (ctrl.isStreaming)
-                                      EngravedButton(
-                                        label: l10n.t(
-                                          L10nKey.composerSteerNowAction,
-                                        ),
-                                        compact: true,
-                                        onPressed: () => unawaited(_steerNow()),
-                                      ),
+                    if (phone)
+                      DisclosureReveal(
+                        open: _trayOpen,
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            10,
+                            0,
+                            10,
+                            10,
+                          ),
+                          child: ScrollEdgeFade(
+                            axis: Axis.horizontal,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  ...leadingFor(false),
+                                  if (BistreDesktopHost.canCaptureMic) ...[
+                                    const SizedBox(width: 4),
+                                    liveButton(false),
                                   ],
-                                ),
+                                  if (ctrl.isStreaming) ...[
+                                    const SizedBox(width: 6),
+                                    EngravedButton(
+                                      label: l10n.t(
+                                        L10nKey.composerSteerNowAction,
+                                      ),
+                                      compact: true,
+                                      onPressed: () => unawaited(_steerNow()),
+                                    ),
+                                  ],
+                                ],
                               ),
-                            )
-                          : _ComposerToolbar(
-                              // The model decides which chips show (Thinking, Format).
-                              measureKey: (
-                                scale,
-                                l10n.activeLocale,
-                                ctrl.isStreaming,
-                                info?.writesText,
-                                info?.reasoning,
-                                info?.hasMediaChoices,
-                              ),
-                              gauge: gaugeFor,
-                              leading: leadingFor,
-                              trailing: trailingFor,
                             ),
-                    ),
+                          ),
+                        ),
+                      )
+                    else
+                      Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          10,
+                          0,
+                          10,
+                          10,
+                        ),
+                        child: _ComposerToolbar(
+                          // The model decides which chips show (Thinking, Format).
+                          measureKey: (
+                            scale,
+                            l10n.activeLocale,
+                            ctrl.isStreaming,
+                            info?.writesText,
+                            info?.reasoning,
+                            info?.hasMediaChoices,
+                          ),
+                          gauge: gaugeFor,
+                          leading: leadingFor,
+                          trailing: trailingFor,
+                        ),
+                      ),
                   ],
                 ),
               ),

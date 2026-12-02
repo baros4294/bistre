@@ -715,46 +715,56 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    // Quiet empty chat: one rubric-marked line (the header already names the model) at the top
-    // of the reading column; without a key, one setup card. Opening a new chat is a 100+/day
-    // action, so nothing animates in.
-    return SingleChildScrollView(
-      controller: _scrollController,
-      padding: const EdgeInsetsDirectional.fromSTEB(
-        0,
-        48,
-        0,
-        BistreSpacing.s16,
-      ),
-      child: _ReadingColumn(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DecoratedBox(
-              decoration: rubricMark(theme),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(
-                  BistreSpacing.s12,
-                  BistreSpacing.s4,
-                  BistreSpacing.s8,
-                  BistreSpacing.s4,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    InkText(
-                      l10n.t(L10nKey.chatEmptyIntro),
-                      role: InkTextRole.titleMedium,
+    // Quiet empty chat: one rubric-marked line optically centered in the viewport
+    // (collapsing smoothly to top-aligned scroll on short screens or open keyboards).
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        controller: _scrollController,
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          0,
+          BistreSpacing.s24,
+          0,
+          BistreSpacing.s16,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: (constraints.maxHeight - 40).clamp(0.0, double.infinity),
+          ),
+          child: Align(
+            alignment: const AlignmentDirectional(0, -0.18),
+            child: _ReadingColumn(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DecoratedBox(
+                    decoration: rubricMark(theme),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        BistreSpacing.s12,
+                        BistreSpacing.s4,
+                        BistreSpacing.s8,
+                        BistreSpacing.s4,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkText(
+                            l10n.t(L10nKey.chatEmptyIntro),
+                            role: InkTextRole.titleMedium,
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
+                  if (!ctrl.hasConfiguredProvider) ...[
+                    const SizedBox(height: BistreSpacing.s24),
+                    _ProviderSetupBanner(onOpenProviders: ctrl.openSettings),
                   ],
-                ),
+                ],
               ),
             ),
-            if (!ctrl.hasConfiguredProvider) ...[
-              const SizedBox(height: BistreSpacing.s24),
-              _ProviderSetupBanner(onOpenProviders: ctrl.openSettings),
-            ],
-          ],
+          ),
         ),
       ),
     );

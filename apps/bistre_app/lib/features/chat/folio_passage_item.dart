@@ -524,21 +524,6 @@ class _PassageItemState extends State<_PassageItem>
 
     return Row(
       children: [
-        if (usage.modelId.isNotEmpty) ...[
-          LabIcon(
-            iconSlug: usage.iconSlug.isNotEmpty
-                ? usage.iconSlug
-                : widget.activeProvider?.iconSlug,
-            customIconPath: widget.activeProvider?.customIconPath,
-            dialect: widget.activeProvider?.dialect,
-            providerName: usage.providerName.isNotEmpty
-                ? usage.providerName
-                : widget.activeProvider?.name,
-            modelId: usage.modelId,
-            size: 13,
-          ),
-          const SizedBox(width: 6),
-        ],
         Expanded(
           child: Align(
             alignment: AlignmentDirectional.centerStart,
@@ -607,34 +592,35 @@ class _PassageItemState extends State<_PassageItem>
         widget.prefs.showUserTimestamp && widget.node.createdAtMs > 0
         ? _formatClockTime(widget.node.createdAtMs)
         : null;
+    final showLeadingIcon = !isAssistant || widget.prefs.showModelIcon;
     return Row(
       children: [
-        if (isAssistant && !widget.prefs.showModelIcon)
-          const SizedBox.shrink()
-        else if (isAssistant)
-          LabIcon(
-            iconSlug: (usage != null && usage.iconSlug.isNotEmpty)
-                ? usage.iconSlug
-                : widget.activeProvider?.iconSlug,
-            customIconPath: widget.activeProvider?.customIconPath,
-            dialect: widget.activeProvider?.dialect,
-            providerName: (usage != null && usage.providerName.isNotEmpty)
-                ? usage.providerName
-                : widget.activeProvider?.name,
-            modelId: usage?.modelId,
-            size: 15,
-          )
-        else if (widget.prefs.showUserAvatar &&
-            widget.userAvatarPath.isNotEmpty)
-          UserAvatarThumb(
-            path: widget.userAvatarPath,
-            size: 18,
-            fallbackIcon: BistreUiIcon.edit,
-            fallbackColor: theme.accentBrass,
-          )
-        else
-          BistreIcon(BistreUiIcon.edit, size: 14, color: theme.accentBrass),
-        const SizedBox(width: BistreSpacing.s8),
+        if (showLeadingIcon) ...[
+          if (isAssistant)
+            LabIcon(
+              iconSlug: (usage != null && usage.iconSlug.isNotEmpty)
+                  ? usage.iconSlug
+                  : widget.activeProvider?.iconSlug,
+              customIconPath: widget.activeProvider?.customIconPath,
+              dialect: widget.activeProvider?.dialect,
+              providerName: (usage != null && usage.providerName.isNotEmpty)
+                  ? usage.providerName
+                  : widget.activeProvider?.name,
+              modelId: usage?.modelId,
+              size: 15,
+            )
+          else if (widget.prefs.showUserAvatar &&
+              widget.userAvatarPath.isNotEmpty)
+            UserAvatarThumb(
+              path: widget.userAvatarPath,
+              size: 18,
+              fallbackIcon: BistreUiIcon.user,
+              fallbackColor: theme.inkSecondary,
+            )
+          else
+            BistreIcon(BistreUiIcon.user, size: 14, color: theme.inkSecondary),
+          const SizedBox(width: BistreSpacing.s8),
+        ],
         // One line: the name, then the model label, which shortens first. The free room
         // stays before the actions, so they sit at the end of the row; when even a short
         // name cannot sit beside them (a phone at 200% text) they drop below it.

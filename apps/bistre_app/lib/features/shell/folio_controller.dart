@@ -20,7 +20,10 @@ import '../../platform/power_guard_host.dart';
 import '../chat/media_options_control.dart';
 import '../chat/plain_preview.dart';
 import '../chat/tool_timeline_view.dart';
+import 'assistant_tool_config.dart';
 import 'live_turn_notifier.dart';
+
+export 'assistant_tool_config.dart';
 
 part 'folio_controller_boot.dart';
 part 'folio_controller_catalog.dart';
@@ -945,6 +948,8 @@ class FolioController extends ChangeNotifier {
 
   Timer? _settingsSaveTimer;
   EngineSettings? _pendingQuietSettings;
+  final Map<String, AssistantToolConfig> _assistantTools =
+      <String, AssistantToolConfig>{};
 
   /// Replaces [_settings] from an authoritative reload, discarding any superseded debounced save.
   void _replaceSettings(EngineSettings next) {

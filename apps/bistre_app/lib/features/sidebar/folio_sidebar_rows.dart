@@ -380,14 +380,12 @@ class _QuietSidebarAction extends StatefulWidget {
     required this.label,
     required this.onTap,
     this.selected = false,
-    this.accentIcon = false,
   });
 
   final BistreUiIcon icon;
   final String label;
   final VoidCallback onTap;
   final bool selected;
-  final bool accentIcon;
 
   @override
   State<_QuietSidebarAction> createState() => _QuietSidebarActionState();
@@ -447,7 +445,7 @@ class _QuietSidebarActionState extends State<_QuietSidebarAction> {
                       BistreIcon(
                         widget.icon,
                         size: 15,
-                        color: widget.accentIcon || widget.selected
+                        color: widget.selected
                             ? theme.accentBrass
                             : theme.inkSecondary,
                       ),

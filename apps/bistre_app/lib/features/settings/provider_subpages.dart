@@ -293,7 +293,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                       unawaited(_persist(_cfg.copyWith(providerTools: v))),
                 ),
               ),
-            if (isAnthropic || wire == 'openai_responses')
+            if (isAnthropic || isGemini || wire == 'openai_responses')
               BistreSettingRow(
                 label: l10n.t(
                   L10nKey.settingsProviderPaidTools,

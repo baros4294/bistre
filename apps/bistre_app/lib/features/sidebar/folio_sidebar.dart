@@ -12,6 +12,7 @@ import '../../design/bistre_theme.dart';
 import '../../design/context_menu.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
+import '../../design/scroll_edge_fade.dart';
 import '../../design/smooth_scroll.dart';
 import '../../design/user_avatar_thumb.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -138,26 +139,51 @@ class _FolioSidebarState extends State<FolioSidebar> {
             children: [
               _buildBrandHeader(theme, l10n, ctrl),
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 10),
-                child: BistreSegmentedControl<SidebarTab>(
-                  expand: true,
-                  selected: ctrl.sidebarTab,
-                  onSelected: ctrl.setSidebarTab,
-                  options: <BistreSegmentedOption<SidebarTab>>[
-                    BistreSegmentedOption<SidebarTab>(
-                      value: SidebarTab.assistant,
-                      label: l10n.t(L10nKey.sidebarTabAssistant),
-                    ),
-                    BistreSegmentedOption<SidebarTab>(
-                      value: SidebarTab.chat,
-                      label: l10n.t(L10nKey.sidebarTabChat),
-                    ),
-                    BistreSegmentedOption<SidebarTab>(
-                      value: SidebarTab.pinned,
-                      label: l10n.t(L10nKey.sidebarTabPinned),
-                    ),
-                  ],
-                ),
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 12),
+                child: textScaleOf(context) >= 1.45
+                    ? ScrollEdgeFade(
+                        axis: Axis.horizontal,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: BistreSegmentedControl<SidebarTab>(
+                            selected: ctrl.sidebarTab,
+                            onSelected: ctrl.setSidebarTab,
+                            options: <BistreSegmentedOption<SidebarTab>>[
+                              BistreSegmentedOption<SidebarTab>(
+                                value: SidebarTab.assistant,
+                                label: l10n.t(L10nKey.sidebarTabAssistant),
+                              ),
+                              BistreSegmentedOption<SidebarTab>(
+                                value: SidebarTab.chat,
+                                label: l10n.t(L10nKey.sidebarTabChat),
+                              ),
+                              BistreSegmentedOption<SidebarTab>(
+                                value: SidebarTab.pinned,
+                                label: l10n.t(L10nKey.sidebarTabPinned),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : BistreSegmentedControl<SidebarTab>(
+                        expand: true,
+                        selected: ctrl.sidebarTab,
+                        onSelected: ctrl.setSidebarTab,
+                        options: <BistreSegmentedOption<SidebarTab>>[
+                          BistreSegmentedOption<SidebarTab>(
+                            value: SidebarTab.assistant,
+                            label: l10n.t(L10nKey.sidebarTabAssistant),
+                          ),
+                          BistreSegmentedOption<SidebarTab>(
+                            value: SidebarTab.chat,
+                            label: l10n.t(L10nKey.sidebarTabChat),
+                          ),
+                          BistreSegmentedOption<SidebarTab>(
+                            value: SidebarTab.pinned,
+                            label: l10n.t(L10nKey.sidebarTabPinned),
+                          ),
+                        ],
+                      ),
               ),
               if (ctrl.sidebarTab != SidebarTab.assistant)
                 Padding(
@@ -328,12 +354,16 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 ? () => unawaited(ctrl.deleteAssistant(assistant.id))
                 : null,
           ),
-        const SizedBox(height: 8),
-        _QuietSidebarAction(
-          icon: BistreUiIcon.plus,
+        const SizedBox(height: 10),
+        EngravedButton(
           label: l10n.t(L10nKey.sidebarAssistantNew),
-          accentIcon: true,
-          onTap: ctrl.openAssistantEditor,
+          compact: true,
+          leading: BistreIcon(
+            BistreUiIcon.plus,
+            size: 13,
+            color: theme.accentBrass,
+          ),
+          onPressed: ctrl.openAssistantEditor,
         ),
       ],
     );

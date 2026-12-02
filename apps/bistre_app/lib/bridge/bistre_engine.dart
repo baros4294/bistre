@@ -803,6 +803,10 @@ class FrbBistreEngineGateway
   );
 
   @override
+  Future<EngineSettings> resetUserSettings() async =>
+      _mapSettings(await frb.resetUserSettings());
+
+  @override
   Future<List<EngineStorageFileEntry>> listStorageFiles() async {
     final items = await frb.listStorageFiles();
     return [

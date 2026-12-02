@@ -9,6 +9,7 @@ import '../../design/ink_primitives.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/composer_tools_control.dart' show trustPresetDescriptionKey;
 import '../shell/folio_controller.dart';
 
 /// Safety & Budget Studio:
@@ -391,12 +392,13 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             ),
             const SizedBox(height: BistreSpacing.s24),
 
-            // Permissions (Off / Strict / Balanced / Sandbox)
+            // Tool access (No tools / Ask / Balanced / Allow all)
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPresetHeading),
               children: [
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsTrustPresetRowLabel),
+                  description: l10n.t(trustPresetDescriptionKey(s.trustPreset)),
                   trailing: BistreSegmentedControl<String>(
                     selected:
                         s.trustPreset == 'parchment' ||
@@ -409,7 +411,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                     options: <BistreSegmentedOption<String>>[
                       BistreSegmentedOption<String>(
                         value: 'off',
-                        label: l10n.t(L10nKey.settingsAgentPermOff),
+                        label: l10n.t(L10nKey.settingsTrustOffLabel),
                       ),
                       BistreSegmentedOption<String>(
                         value: 'strict',

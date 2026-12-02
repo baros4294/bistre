@@ -164,6 +164,7 @@ extension FolioBootActions on FolioController {
       await _loadCachedModelsForProviders();
       await _loadAgentWorkspaceConfig();
       await _loadExtendedKvPrefs();
+      await loadAllAssistantTools();
       unawaited(refreshLibrary());
       await _hydrateCustomFontsFromSettings();
       unawaited(_loadPendingUpdate());

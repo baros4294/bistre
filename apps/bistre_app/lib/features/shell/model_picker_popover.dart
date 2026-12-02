@@ -10,6 +10,7 @@ import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/popover_placement.dart';
 import '../../design/press_feedback.dart';
+import '../../design/scroll_edge_fade.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -179,13 +180,16 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         _providerFilter.isNotEmpty ||
         _vendorFilter.isNotEmpty;
 
+    final isPhone = MediaQuery.sizeOf(context).width < 720;
     return Stack(
       children: [
         Positioned.fill(
           child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
+            behavior: HitTestBehavior.opaque,
             onTap: widget.onDismiss,
-            child: const SizedBox.expand(),
+            child: isPhone
+                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
+                : const SizedBox.expand(),
           ),
         ),
         CompositedTransformFollower(
@@ -248,32 +252,38 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                         ),
                         const SizedBox(height: BistreSpacing.s8),
                       ],
-                      // Provider filter chips when >1 provider has models.
+                      // Provider filter chips in one horizontal row with edge fade.
                       if (providerCounts.length > 1) ...[
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            InkChip(
-                              label: l10n.t(L10nKey.chatModelAllProviders),
-                              selected: _providerFilter.isEmpty,
-                              onSelected: () => setState(() {
-                                _providerFilter = '';
-                                _vendorFilter = '';
-                              }),
+                        ScrollEdgeFade(
+                          axis: Axis.horizontal,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                InkChip(
+                                  label: l10n.t(L10nKey.chatModelAllProviders),
+                                  selected: _providerFilter.isEmpty,
+                                  onSelected: () => setState(() {
+                                    _providerFilter = '';
+                                    _vendorFilter = '';
+                                  }),
+                                ),
+                                for (final (id, name, _) in providerCounts) ...[
+                                  const SizedBox(width: 6),
+                                  InkChip(
+                                    label: name,
+                                    selected: _providerFilter == id,
+                                    onSelected: () => setState(() {
+                                      _providerFilter = _providerFilter == id
+                                          ? ''
+                                          : id;
+                                      _vendorFilter = '';
+                                    }),
+                                  ),
+                                ],
+                              ],
                             ),
-                            for (final (id, name, _) in providerCounts)
-                              InkChip(
-                                label: name,
-                                selected: _providerFilter == id,
-                                onSelected: () => setState(() {
-                                  _providerFilter = _providerFilter == id
-                                      ? ''
-                                      : id;
-                                  _vendorFilter = '';
-                                }),
-                              ),
-                          ],
+                          ),
                         ),
                         const SizedBox(height: BistreSpacing.s8),
                       ],
@@ -445,14 +455,15 @@ class _ModelOptionRowState extends State<_ModelOptionRow> {
             onTap: widget.onSelect,
             child: EaseDecoration(
               decoration: BoxDecoration(
-                color: widget.selected || _hovered ? theme.hoverTint : null,
+                color: widget.selected
+                    ? theme.accentBrass.withValues(alpha: 0.12)
+                    : _hovered
+                    ? theme.hoverTint
+                    : null,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: _focused || widget.selected
-                      ? theme.accentBrass
-                      : theme.borderHairline,
-                  width: _focused ? 1.8 : 1,
-                ),
+                border: _focused
+                    ? Border.all(color: theme.accentBrass, width: 1.8)
+                    : null,
               ),
               child: Padding(
                 padding: const EdgeInsetsDirectional.symmetric(
