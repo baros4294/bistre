@@ -480,19 +480,29 @@ extension FolioCatalogActions on FolioController {
 
   Future<void> saveCopyOf(ComposerAttachment attachment, String title) async {
     final ext = _extensionOf(attachment.name);
-    final dest = await BistreDesktopHost.saveLocalFile(
+    final outcome = await BistreFileTransferHost.saveFileWith(
       title: title,
       defaultName: attachment.name,
       filterLabel: ext.isEmpty ? attachment.name : ext.toUpperCase(),
       filterSpec: ext.isEmpty ? '*.*' : '*.$ext',
+      writeToPath: (dest) async {
+        try {
+          await File(attachment.path).copy(dest);
+          return true;
+        } on FileSystemException catch (e) {
+          _noteNonFatal('save_copy', e);
+          return false;
+        }
+      },
     );
-    if (dest == null || dest.isEmpty) return;
-    try {
-      await File(attachment.path).copy(dest);
-      showToast(L10nKey.viewerSaved, tone: ToastTone.ok);
-    } on FileSystemException catch (e) {
-      _noteNonFatal('save_copy', e);
-      showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+    switch (outcome) {
+      case SaveFileResult.saved:
+        showToast(L10nKey.viewerSaved, tone: ToastTone.ok);
+      case SaveFileResult.writeFailed:
+      case SaveFileResult.commitFailed:
+        showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+      case SaveFileResult.cancelled:
+        break;
     }
   }
 
@@ -532,18 +542,26 @@ extension FolioCatalogActions on FolioController {
     }
   }
 
-  Future<bool> backupDatabaseTo(String destPath) async {
+  Future<bool> backupDatabaseTo(
+    String destPath, {
+    bool notifySuccess = true,
+  }) async {
     try {
       await _gateway.backupDatabase(destPath);
-      showToast(L10nKey.toastBackupSaved);
+      if (notifySuccess) showToast(L10nKey.toastBackupSaved);
       return true;
     } catch (e) {
       _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
       return false;
     }
   }
 
-  /// Saves one code block to a file (native save dialog on desktop; on Android it is copied).
+  /// Saves one code block to a file via the OS save dialog (or copies when unavailable).
   Future<void> saveCodeBlock(
     String code,
     String language, {
@@ -555,18 +573,29 @@ extension FolioCatalogActions on FolioController {
       await copyText(code);
       return;
     }
-    final path = await BistreDesktopHost.saveLocalFile(
+    final outcome = await BistreFileTransferHost.saveFileWith(
       title: saveTitle,
       defaultName: 'snippet.$ext',
       filterLabel: saveTitle,
       filterSpec: '*.$ext',
+      writeToPath: (path) async {
+        try {
+          await File(path).writeAsString(code, flush: true);
+          return true;
+        } on FileSystemException catch (e) {
+          _noteNonFatal('save_code_block', e);
+          return false;
+        }
+      },
     );
-    if (path == null) return;
-    try {
-      await File(path).writeAsString(code, flush: true);
-      showToast(L10nKey.toastSettingsSaved);
-    } on FileSystemException catch (e) {
-      _noteNonFatal('save_code_block', e);
+    switch (outcome) {
+      case SaveFileResult.saved:
+        showToast(L10nKey.toastSettingsSaved);
+      case SaveFileResult.writeFailed:
+      case SaveFileResult.commitFailed:
+        showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+      case SaveFileResult.cancelled:
+        break;
     }
   }
 
@@ -603,19 +632,31 @@ extension FolioCatalogActions on FolioController {
       showToast(L10nKey.toastExported);
       return;
     }
-    final chosen = await BistreDesktopHost.saveLocalFile(
+    final outcome = await BistreFileTransferHost.saveFileWith(
       title: saveTitle,
       defaultName: defaultName,
       filterLabel: format == 'json' ? 'JSON' : 'Markdown',
       filterSpec: '*.$ext',
+      writeToPath: (chosen) async {
+        try {
+          await File(chosen).writeAsString(content);
+          return true;
+        } on FileSystemException catch (e) {
+          _noteNonFatal('export_active_thread', e);
+          return false;
+        }
+      },
     );
-    if (chosen == null || chosen.isEmpty) return;
-    try {
-      await File(chosen).writeAsString(content);
-      showToast(L10nKey.toastExported);
-    } on FileSystemException {
-      _lastDiagnosticKey = 'diag.export.failed';
-      _notify();
+    switch (outcome) {
+      case SaveFileResult.saved:
+        showToast(L10nKey.toastExported);
+      case SaveFileResult.writeFailed:
+      case SaveFileResult.commitFailed:
+        _lastDiagnosticKey = 'diag.export.failed';
+        showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+        _notify();
+      case SaveFileResult.cancelled:
+        break;
     }
   }
 

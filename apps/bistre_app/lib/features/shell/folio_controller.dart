@@ -13,6 +13,7 @@ import '../../design/bistre_theme.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/crash_recorder.dart';
 import '../../platform/desktop_host.dart';
+import '../../platform/file_transfer_host.dart';
 import '../../platform/font_manager.dart';
 import '../../platform/host_memory.dart';
 import '../../platform/power_guard_host.dart';

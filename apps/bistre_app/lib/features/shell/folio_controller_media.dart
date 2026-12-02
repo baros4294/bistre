@@ -183,6 +183,7 @@ extension FolioControllerMedia on FolioController {
   Future<bool> exportCurrentThreadToFile(
     String filePath, {
     required String format,
+    bool notifySuccess = true,
   }) async {
     final active = _activeThread;
     if (active == null) return false;
@@ -192,10 +193,15 @@ extension FolioControllerMedia on FolioController {
         format: format,
       );
       await File(filePath).writeAsString(text);
-      showToast(L10nKey.toastExported);
+      if (notifySuccess) showToast(L10nKey.toastExported);
       return true;
     } catch (e) {
       _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
       return false;
     }
   }
@@ -212,18 +218,31 @@ extension FolioControllerMedia on FolioController {
       return count;
     } catch (e) {
       _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
       return 0;
     }
   }
 
-  Future<bool> exportSettingsToFile(String filePath) async {
+  Future<bool> exportSettingsToFile(
+    String filePath, {
+    bool notifySuccess = true,
+  }) async {
     try {
       final jsonText = await _gateway.exportSettingsJson();
       await File(filePath).writeAsString(jsonText);
-      showToast(L10nKey.toastExported);
+      if (notifySuccess) showToast(L10nKey.toastExported);
       return true;
     } catch (e) {
       _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
       return false;
     }
   }
@@ -234,6 +253,7 @@ extension FolioControllerMedia on FolioController {
       raw = await File(filePath).readAsString();
     } catch (e) {
       _fail(e);
+      showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
       return false;
     }
     return importSettingsJson(raw);
@@ -268,6 +288,10 @@ extension FolioControllerMedia on FolioController {
         return false;
       }
       _lastDiagnosticKey = key;
+      showToast(
+        L10nKey.byKey[key] ?? L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
       _notify();
       return false;
     }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../app/shell_notifiers.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
@@ -10,7 +11,7 @@ import '../../design/press_feedback.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../../platform/desktop_host.dart';
+import '../../platform/file_transfer_host.dart';
 import '../shell/folio_controller.dart';
 
 part 'story_bible_tiles.dart';
@@ -44,16 +45,23 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
   Future<void> _exportCard(EngineCharacterCard card) async {
     final ctrl = widget.controller;
     if (card.avatarPath.isNotEmpty) {
-      final dest = await BistreDesktopHost.saveLocalFile(
+      final outcome = await BistreFileTransferHost.saveFileWith(
         title: BistreLocalizations.of(context).t(L10nKey.storyExportCard),
         defaultName: '${card.name.isEmpty ? 'card' : card.name}.png',
         filterLabel: 'PNG (*.png)',
         filterSpec: '*.png',
+        writeToPath: (dest) =>
+            ctrl.exportCharacterCardPng(card.id, dest, notifySuccess: false),
       );
-      if (dest != null && dest.isNotEmpty) {
-        await ctrl.exportCharacterCardPng(card.id, dest);
+      if (outcome == SaveFileResult.saved) {
+        ctrl.showToast(L10nKey.toastExported);
         return;
       }
+      if (outcome == SaveFileResult.commitFailed) {
+        ctrl.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+        return;
+      }
+      if (outcome == SaveFileResult.writeFailed) return;
     }
     await ctrl.exportCharacterCardToClipboard(card.id);
   }
