@@ -394,7 +394,8 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
         SystemUiOverlayStyle(
           statusBarColor: theme.bgCanvas.withValues(alpha: 0),
           statusBarIconBrightness: iconBrightness,
-          systemNavigationBarColor: theme.bgCanvas,
+          systemNavigationBarColor: theme.bgCanvas.withValues(alpha: 0),
+          systemNavigationBarContrastEnforced: false,
           systemNavigationBarIconBrightness: iconBrightness,
         ),
       );

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'bistre_icons.dart';
+import 'bistre_safe_area.dart';
 import 'bistre_theme.dart';
 import 'disclosure_reveal.dart';
 import 'ink_primitives.dart';
@@ -200,122 +201,15 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
                 child: ColoredBox(color: theme.scrim),
               ),
             ),
-            Align(
-              alignment: widget.alignment,
-              child: FadeTransition(
-                opacity: _fade,
-                child: ScaleTransition(scale: _scale, child: widget.child),
+            BistreSafeArea(
+              includeKeyboard: true,
+              child: Align(
+                alignment: widget.alignment,
+                child: FadeTransition(
+                  opacity: _fade,
+                  child: ScaleTransition(scale: _scale, child: widget.child),
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// RTL-aware slide-over sidebar drawer using GPU `SlideTransition` + `FadeTransition` scrim.
-class FolioDrawerFrame extends StatefulWidget {
-  const FolioDrawerFrame({
-    super.key,
-    required this.onDismiss,
-    required this.child,
-    this.reduceMotionOverride = false,
-  });
-
-  final VoidCallback onDismiss;
-  final Widget child;
-  final bool reduceMotionOverride;
-
-  @override
-  State<FolioDrawerFrame> createState() => _FolioDrawerFrameState();
-}
-
-class _FolioDrawerFrameState extends State<FolioDrawerFrame>
-    with SingleTickerProviderStateMixin {
-  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'drawer');
-  final FocusNode? _returnFocus = FocusManager.instance.primaryFocus;
-  late final AnimationController _controller;
-  late final Animation<double> _fade;
-  bool _started = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: BistreMotion.travelling,
-    );
-    _fade = CurvedAnimation(parent: _controller, curve: BistreMotion.easeOut);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    final dur = BistreMotion.panelDuration(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (dur == Duration.zero) {
-      _controller.value = 1.0;
-    } else {
-      _controller.duration = dur;
-      _controller.forward().ignore();
-    }
-  }
-
-  @override
-  void dispose() {
-    final back = _returnFocus;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = back?.context;
-      if (back != null && ctx != null && ctx.mounted && back.canRequestFocus) {
-        back.requestFocus();
-      }
-    });
-    _scope.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final slide = Tween<Offset>(
-      begin: Offset(isRtl ? 1.0 : -1.0, 0),
-      end: Offset.zero,
-    ).animate(_fade);
-
-    return FocusScope(
-      node: _scope,
-      autofocus: true,
-      child: Focus(
-        autofocus: true,
-        onKeyEvent: (_, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape) {
-            widget.onDismiss();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            FadeTransition(
-              opacity: _fade,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onDismiss,
-                child: ColoredBox(color: theme.scrim),
-              ),
-            ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: SlideTransition(position: slide, child: widget.child),
             ),
           ],
         ),
@@ -525,13 +419,14 @@ class FolioToastBanner extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final hasAction = actionLabel != null && onAction != null;
     final hasDismiss = onDismiss != null;
+    final safe = bistreDirectionalSafePadding(context, bottom: false);
     return Align(
       alignment: AlignmentDirectional.topCenter,
       child: Padding(
-        padding: const EdgeInsetsDirectional.only(
-          top: BistreSpacing.s12,
-          start: BistreSpacing.s16,
-          end: BistreSpacing.s16,
+        padding: EdgeInsetsDirectional.only(
+          top: safe.top + BistreSpacing.s12,
+          start: safe.start + BistreSpacing.s16,
+          end: safe.end + BistreSpacing.s16,
         ),
         child: FolioFadeSlide(
           beginOffset: const Offset(0, -0.45),

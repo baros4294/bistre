@@ -7,6 +7,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
+import '../../design/bistre_safe_area.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/context_menu.dart';
 import '../../design/ink_primitives.dart';
@@ -34,11 +35,13 @@ class FolioSidebar extends StatefulWidget {
     required this.controller,
     required this.onSelectThreadComplete,
     this.onCloseSidebar,
+    this.width,
   });
 
   final FolioController controller;
   final VoidCallback onSelectThreadComplete;
   final VoidCallback? onCloseSidebar;
+  final double? width;
 
   @override
   State<FolioSidebar> createState() => _FolioSidebarState();
@@ -123,118 +126,132 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final ctrl = widget.controller;
 
     return SizedBox(
-      width: textScaledWidth(context, BistreSpacing.sidebarWidth),
+      width:
+          widget.width ?? textScaledWidth(context, BistreSpacing.sidebarWidth),
       child: ColoredBox(
         color: theme.bgSurface,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildBrandHeader(theme, l10n, ctrl),
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 10),
-              child: BistreSegmentedControl<SidebarTab>(
-                expand: true,
-                selected: ctrl.sidebarTab,
-                onSelected: ctrl.setSidebarTab,
-                options: <BistreSegmentedOption<SidebarTab>>[
-                  BistreSegmentedOption<SidebarTab>(
-                    value: SidebarTab.assistant,
-                    label: l10n.t(L10nKey.sidebarTabAssistant),
-                  ),
-                  BistreSegmentedOption<SidebarTab>(
-                    value: SidebarTab.chat,
-                    label: l10n.t(L10nKey.sidebarTabChat),
-                  ),
-                  BistreSegmentedOption<SidebarTab>(
-                    value: SidebarTab.pinned,
-                    label: l10n.t(L10nKey.sidebarTabPinned),
-                  ),
-                ],
-              ),
-            ),
-            if (ctrl.sidebarTab != SidebarTab.assistant)
+        child: BistreSafeArea(
+          end: false,
+          includeKeyboard: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildBrandHeader(theme, l10n, ctrl),
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgCanvas.withValues(
-                      alpha: theme.isDark ? 0.55 : 0.65,
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 10),
+                child: BistreSegmentedControl<SidebarTab>(
+                  expand: true,
+                  selected: ctrl.sidebarTab,
+                  onSelected: ctrl.setSidebarTab,
+                  options: <BistreSegmentedOption<SidebarTab>>[
+                    BistreSegmentedOption<SidebarTab>(
+                      value: SidebarTab.assistant,
+                      label: l10n.t(L10nKey.sidebarTabAssistant),
                     ),
-                    borderRadius: BorderRadius.circular(9),
-                    border: _filterFocused
-                        ? Border.all(color: theme.accentBrass, width: 1.4)
-                        : Border.all(
-                            color: theme.borderHairline.withValues(alpha: 0.6),
-                          ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
-                    child: Row(
-                      children: [
-                        BistreIcon(
-                          BistreUiIcon.search,
-                          size: 13,
-                          color: theme.inkMuted,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: QuillInput(
-                            controller: _filterController,
-                            focusNode: _filterFocus,
-                            placeholder: l10n.t(
-                              L10nKey.sidebarFilterPlaceholder,
+                    BistreSegmentedOption<SidebarTab>(
+                      value: SidebarTab.chat,
+                      label: l10n.t(L10nKey.sidebarTabChat),
+                    ),
+                    BistreSegmentedOption<SidebarTab>(
+                      value: SidebarTab.pinned,
+                      label: l10n.t(L10nKey.sidebarTabPinned),
+                    ),
+                  ],
+                ),
+              ),
+              if (ctrl.sidebarTab != SidebarTab.assistant)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.bgCanvas.withValues(
+                        alpha: theme.isDark ? 0.55 : 0.65,
+                      ),
+                      borderRadius: BorderRadius.circular(9),
+                      border: _filterFocused
+                          ? Border.all(color: theme.accentBrass, width: 1.4)
+                          : Border.all(
+                              color: theme.borderHairline.withValues(
+                                alpha: 0.6,
+                              ),
                             ),
-                            maxLines: 1,
-                            submitOnEnter: false,
-                            frameless: true,
-                            onSubmitted: () {},
-                            onChanged: ctrl.setSidebarFilter,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        10,
+                        6,
+                        10,
+                        6,
+                      ),
+                      child: Row(
+                        children: [
+                          BistreIcon(
+                            BistreUiIcon.search,
+                            size: 13,
+                            color: theme.inkMuted,
                           ),
-                        ),
-                        if (_hasFilter)
-                          BistreIconButton(
-                            icon: BistreUiIcon.close,
-                            size: 12,
-                            dimension: 24,
-                            semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                            onPressed: _clearFilter,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: QuillInput(
+                              controller: _filterController,
+                              focusNode: _filterFocus,
+                              placeholder: l10n.t(
+                                L10nKey.sidebarFilterPlaceholder,
+                              ),
+                              maxLines: 1,
+                              submitOnEnter: false,
+                              frameless: true,
+                              onSubmitted: () {},
+                              onChanged: ctrl.setSidebarFilter,
+                            ),
                           ),
-                      ],
+                          if (_hasFilter)
+                            BistreIconButton(
+                              icon: BistreUiIcon.close,
+                              size: 12,
+                              dimension: 24,
+                              semanticsLabel: l10n.t(
+                                L10nKey.settingsClearSearch,
+                              ),
+                              onPressed: _clearFilter,
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            Expanded(
-              // Filter keystrokes rebuild only this list.
-              child: ListenableBuilder(
-                listenable: ctrl.sidebarFilterQuery,
-                builder: (context, _) => switch (ctrl.sidebarTab) {
-                  SidebarTab.assistant => SmoothScrollable(
-                    builder: (_, scroll) => SingleChildScrollView(
-                      controller: scroll,
-                      padding: _kListPadding,
-                      child: _buildAssistantsList(theme, l10n, ctrl),
+              Expanded(
+                // Filter keystrokes rebuild only this list.
+                child: ListenableBuilder(
+                  listenable: ctrl.sidebarFilterQuery,
+                  builder: (context, _) => switch (ctrl.sidebarTab) {
+                    SidebarTab.assistant => SmoothScrollable(
+                      builder: (_, scroll) => SingleChildScrollView(
+                        controller: scroll,
+                        padding: _kListPadding,
+                        child: _buildAssistantsList(theme, l10n, ctrl),
+                      ),
                     ),
-                  ),
-                  SidebarTab.chat => _buildGroupedChatsList(
-                    theme,
-                    l10n,
-                    ctrl,
-                    ctrl.filteredThreads,
-                    emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
-                    withProjects: true,
-                  ),
-                  SidebarTab.pinned => _buildPinnedCombinedList(
-                    theme,
-                    l10n,
-                    ctrl,
-                  ),
-                },
+                    SidebarTab.chat => _buildGroupedChatsList(
+                      theme,
+                      l10n,
+                      ctrl,
+                      ctrl.filteredThreads,
+                      emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
+                      withProjects: true,
+                    ),
+                    SidebarTab.pinned => _buildPinnedCombinedList(
+                      theme,
+                      l10n,
+                      ctrl,
+                    ),
+                  },
+                ),
               ),
-            ),
-            const FolioDivider(),
-            _buildQuietFooter(theme, l10n, ctrl),
-          ],
+              const FolioDivider(),
+              _buildQuietFooter(theme, l10n, ctrl),
+            ],
+          ),
         ),
       ),
     );

@@ -1035,6 +1035,7 @@ enum L10nKey {
   toastAssistantCreated('toast.assistant_created'),
   toastAssistantDeleted('toast.assistant_deleted'),
   toastAssistantUpdated('toast.assistant_updated'),
+  toastBackAgainToExit('toast.back_again_to_exit'),
   toastBackupSaved('toast.backup_saved'),
   toastBranched('toast.branched'),
   toastBroughtBack('toast.brought_back'),
