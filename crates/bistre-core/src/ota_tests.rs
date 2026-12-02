@@ -443,3 +443,76 @@ fn normalizes_owner_repo_and_github_release_urls() {
         "https://example.com/custom/manifest.json"
     );
 }
+
+#[tokio::test]
+async fn staging_emits_monotonic_progress_and_failed_on_mismatch() -> TestResult {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir()?;
+    let http = crate::providers::build_http_client()?;
+    let payload = vec![0xAB_u8; 4096];
+    let mut hasher = Sha256Stream::new();
+    hasher.update(&payload);
+    let digest = hasher.finalize_hex();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let payload_for_server = payload.clone();
+    let server = tokio::spawn(async move {
+        for _ in 0..2 {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0_u8; 2048];
+                let _read_res = sock.read(&mut buf).await;
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload_for_server.len()
+                );
+                let _w1 = sock.write_all(head.as_bytes()).await;
+                let _w2 = sock.write_all(&payload_for_server).await;
+            }
+        }
+    });
+
+    let good = VerifiedManifest {
+        latest_version: "1.3.0".to_owned(),
+        track: "track_b".to_owned(),
+        ownership_mode: "self_managed".to_owned(),
+        download_url: format!("http://{addr}/payload.bin"),
+        sha256_hex: digest,
+        download_size_bytes: payload.len() as u64,
+    };
+    let mut events = Vec::new();
+    let staged =
+        stage_update_artifact_with_progress(&http, dir.path(), &good, "1.2.0", 0, false, |p| {
+            events.push(p);
+        })
+        .await?;
+    assert!(Path::new(&staged).is_file());
+    assert_eq!(events.first().map(|e| e.phase), Some("downloading"));
+    assert!(events.iter().any(|e| e.phase == "verifying"));
+    assert_eq!(events.last().map(|e| e.phase), Some("ready"));
+    assert_eq!(
+        events.last().map(|e| e.downloaded_bytes),
+        Some(payload.len() as u64)
+    );
+    for w in events.windows(2) {
+        assert!(w[1].downloaded_bytes >= w[0].downloaded_bytes);
+    }
+
+    let bad = VerifiedManifest {
+        sha256_hex: "0".repeat(64),
+        ..good
+    };
+    let mut bad_events = Vec::new();
+    let err =
+        stage_update_artifact_with_progress(&http, dir.path(), &bad, "1.2.0", 0, false, |p| {
+            bad_events.push(p);
+        })
+        .await
+        .err()
+        .ok_or("hash mismatch must fail")?;
+    assert_eq!(err.detail_code.as_deref(), Some("ota_sha256_mismatch"));
+    assert_eq!(bad_events.last().map(|e| e.phase), Some("failed"));
+    server.await?;
+    Ok(())
+}

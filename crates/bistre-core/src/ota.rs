@@ -272,6 +272,14 @@ pub async fn stage_update_artifact(
         .await
 }
 
+/// Progress sample emitted while staging an OTA update payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateProgress {
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub phase: &'static str,
+}
+
 /// [`stage_update_artifact`] with explicit opt-in for reinstalling the exact running version.
 /// Older versions (downgrades) are always refused.
 pub async fn stage_update_artifact_with_mode(
@@ -282,6 +290,38 @@ pub async fn stage_update_artifact_with_mode(
     active_runs: u32,
     allow_reinstall: bool,
 ) -> BistreResult<String> {
+    stage_update_artifact_with_progress(
+        http,
+        data_dir,
+        check,
+        current_version,
+        active_runs,
+        allow_reinstall,
+        |_| {},
+    )
+    .await
+}
+
+/// Minimum interval between OTA download progress events unless percentage advances.
+const OTA_PROGRESS_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// [`stage_update_artifact_with_mode`] emitting throttled [`UpdateProgress`] samples.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Linear OTA download, progress emission, digest verification, and receipt commit."
+)]
+pub async fn stage_update_artifact_with_progress<F>(
+    http: &reqwest::Client,
+    data_dir: &Path,
+    check: &VerifiedManifest,
+    current_version: &str,
+    active_runs: u32,
+    allow_reinstall: bool,
+    mut on_progress: F,
+) -> BistreResult<String>
+where
+    F: FnMut(UpdateProgress),
+{
     // Only a strictly newer version (or exact same version on explicit reinstall) is ever staged.
     let version_ok = is_semver_newer(&check.latest_version, current_version)
         || (allow_reinstall
@@ -329,6 +369,16 @@ pub async fn stage_update_artifact_with_mode(
             "ota_payload_too_large",
         ));
     }
+    let total_bytes = if check.download_size_bytes > 0 {
+        check.download_size_bytes
+    } else {
+        resp.content_length().unwrap_or(0)
+    };
+    on_progress(UpdateProgress {
+        downloaded_bytes: 0,
+        total_bytes,
+        phase: "downloading",
+    });
 
     let staging_dir = data_dir
         .join("ota_staging")
@@ -343,6 +393,9 @@ pub async fn stage_update_artifact_with_mode(
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))?;
     let mut hasher = Sha256Stream::new();
     let mut written: u64 = 0;
+    let mut last_emitted_bytes: u64 = 0;
+    let mut last_emitted_pct: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
     let streamed: BistreResult<()> =
         async {
             while let Some(chunk) = resp.chunk().await.map_err(|_| {
@@ -359,6 +412,22 @@ pub async fn stage_update_artifact_with_mode(
                 file.write_all(&chunk).map_err(|_| {
                     BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write")
                 })?;
+                let pct = written
+                    .saturating_mul(100)
+                    .checked_div(total_bytes)
+                    .unwrap_or(0);
+                if last_emit.elapsed() >= OTA_PROGRESS_MIN_INTERVAL
+                    || (total_bytes > 0 && pct > last_emitted_pct)
+                {
+                    on_progress(UpdateProgress {
+                        downloaded_bytes: written,
+                        total_bytes,
+                        phase: "downloading",
+                    });
+                    last_emitted_bytes = written;
+                    last_emitted_pct = pct;
+                    last_emit = std::time::Instant::now();
+                }
             }
             file.sync_all().map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write")
@@ -367,6 +436,19 @@ pub async fn stage_update_artifact_with_mode(
         .await;
     drop(file);
     let verified = streamed.and_then(|()| {
+        let resolved_total = total_bytes.max(written);
+        if written != last_emitted_bytes {
+            on_progress(UpdateProgress {
+                downloaded_bytes: written,
+                total_bytes: resolved_total,
+                phase: "downloading",
+            });
+        }
+        on_progress(UpdateProgress {
+            downloaded_bytes: written,
+            total_bytes: resolved_total,
+            phase: "verifying",
+        });
         if check.download_size_bytes > 0 && written != check.download_size_bytes {
             return Err(BistreError::with_detail(
                 DiagnosticKey::OtaIntegrityFailed,
@@ -383,21 +465,46 @@ pub async fn stage_update_artifact_with_mode(
         }
     });
     if let Err(err) = verified {
+        on_progress(UpdateProgress {
+            downloaded_bytes: written,
+            total_bytes,
+            phase: "failed",
+        });
         if std::fs::remove_file(&partial_path).is_err() {
             tracing::debug!("could not remove unverified OTA partial payload");
         }
         return Err(err);
     }
-    std::fs::rename(&partial_path, &artifact_path)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))?;
+    if let Err(err) = std::fs::rename(&partial_path, &artifact_path)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))
+    {
+        on_progress(UpdateProgress {
+            downloaded_bytes: written,
+            total_bytes,
+            phase: "failed",
+        });
+        return Err(err);
+    }
     let artifact_str = artifact_path.to_string_lossy().into_owned();
-    write_staged_receipt(
+    if let Err(err) = write_staged_receipt(
         data_dir,
         &check.latest_version,
         &artifact_str,
         expected_sha,
         allow_reinstall,
-    )?;
+    ) {
+        on_progress(UpdateProgress {
+            downloaded_bytes: written,
+            total_bytes,
+            phase: "failed",
+        });
+        return Err(err);
+    }
+    on_progress(UpdateProgress {
+        downloaded_bytes: written,
+        total_bytes: total_bytes.max(written),
+        phase: "ready",
+    });
     Ok(artifact_str)
 }
 
