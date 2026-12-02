@@ -2,6 +2,15 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.2.1
+
+### Token speed, OTA download UX, thinking rendering, and daily QoL
+
+- Fixed token speed (`tok/s`) and elapsed duration accounting by replacing `RunActivity` (which discarded TTFT and thinking pauses over 5 s as sleep) with monotonic stream timing (`elapsed_ms`, `first_token_ms`, `decode_ms`, `output_chunks`, and dialect-aware `decode_tokens`). Multi-chunk replies now report standard decode speed `(decode_tokens - 1) / (decode_ms / 1000.0)` while accounting for Gemini additive `reasoning_tokens` and hidden server-side reasoning; single-chunk and non-streaming replies fall back to end-to-end throughput over wall `elapsed_ms`.
+- Added live OTA download and verification progress (`EngineEvent::UpdateDownloadProgress`) rendered via a GPU-composited `FolioProgressBar` in both the top banner and Settings > Updates & Storage, plus package size on the available update card and direct Install update actions in the top banner (persisting across restarts when staged) and completion toast.
+- Rendered compact Markdown and LaTeX inside `ReasoningBlock` and `ToolTimelineView` thinking rows, and added standard LaTeX `\(...\)` inline and `\[...\]` display delimiters across all chat messages and thinking blocks.
+- Added thinking-drawer auto-scroll while streaming (pausing when scrolled up), live elapsed thinking seconds, a Copy thinking button with check confirmation, inline check-icon feedback on message Copy buttons, and Markdown rendering for horizontal rules (`---`), `~~strikethrough~~`, and safe clickable `http(s)` links.
+
 ## v1.2.0
 
 ### Engine, storage, and wire protocol
