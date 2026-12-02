@@ -122,3 +122,21 @@ pub async fn raw_exchange(request_id: String) -> Result<Option<FfiRawExchange>, 
         truncated: r.truncated,
     }))
 }
+
+/// Returns the redacted in-memory diagnostic log lines from core.
+#[frb]
+pub async fn get_diagnostic_log() -> Result<String, String> {
+    current_engine()?
+        .diagnostic_log()
+        .await
+        .map_err(crate::dto_mapping::ffi_err)
+}
+
+/// Clears the in-memory diagnostic log buffer in core.
+#[frb]
+pub async fn clear_diagnostic_log() -> Result<(), String> {
+    current_engine()?
+        .clear_diagnostic_log()
+        .await
+        .map_err(crate::dto_mapping::ffi_err)
+}

@@ -224,6 +224,12 @@ abstract interface class BistreEngineGateway {
   /// core no longer keeps it.
   Future<EngineRawExchange?> rawExchange(String requestId);
 
+  /// Formatted, secret-redacted in-memory diagnostic log lines from core.
+  Future<String> getDiagnosticLog();
+
+  /// Clears the in-memory diagnostic log buffer in core.
+  Future<void> clearDiagnosticLog();
+
   /// Every file of the chat, newest first (all branches, loaded or not).
   Future<List<EngineChatFile>> listChatFiles(String threadId);
 
