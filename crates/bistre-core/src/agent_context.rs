@@ -124,6 +124,31 @@ fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
     text
 }
 
+fn effective_trust_preset_for_thread(storage: &StorageHandle, thread_id: &str) -> TrustPreset {
+    let assistant_overrides =
+        match crate::assistant_tools::load_thread_assistant_overrides(storage, Some(thread_id)) {
+            Ok(ov) => ov,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "assistant tool overrides unreadable; skipping workspace context"
+                );
+                None
+            }
+        };
+    assistant_overrides
+        .as_ref()
+        .and_then(|ov| ov.trust_preset)
+        .or_else(|| match storage.load_settings() {
+            Ok(s) => Some(s.trust_preset),
+            Err(err) => {
+                tracing::warn!(key = err.key.as_key(), "settings unreadable; tools off");
+                None
+            }
+        })
+        .unwrap_or(TrustPreset::Off)
+}
+
 /// Appends workspace instructions (`AGENTS.md` + `CLAUDE.md`), workspace skills index, and
 /// saved memory entries to `prompt` for non-Write chats.
 pub(crate) fn append_agent_prompt_context(
@@ -135,9 +160,7 @@ pub(crate) fn append_agent_prompt_context(
     if mode == ThreadMode::Write {
         return;
     }
-    let tools_on = storage
-        .load_settings()
-        .is_ok_and(|s| s.trust_preset != TrustPreset::Off);
+    let tools_on = effective_trust_preset_for_thread(storage, thread_id) != TrustPreset::Off;
 
     if tools_on {
         let roots = match crate::projects::workspace_roots_for(storage, Some(thread_id)) {

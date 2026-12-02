@@ -281,15 +281,16 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     }
     let mut obj = serde_json::Map::new();
     // Serialize `tools` FIRST for prompt-cache prefix stability (Spec 02).
-    if let Some(tools) = options.tools_wire
-        && !tools.is_empty()
-    {
+    let base_tools = options.tools_wire.unwrap_or(&[]);
+    if !base_tools.is_empty() || options.paid_tools.any() {
         let tools = crate::paid_tools::with_paid_tools(
             ProviderDialect::OpenAi,
             options.paid_tools,
-            tools.to_vec(),
+            base_tools.to_vec(),
         );
-        obj.insert("tools".to_owned(), Value::Array(tools));
+        if !tools.is_empty() {
+            obj.insert("tools".to_owned(), Value::Array(tools));
+        }
     }
     obj.insert("model".to_owned(), Value::String(model.to_owned()));
     obj.insert("input".to_owned(), Value::Array(input));
@@ -388,14 +389,19 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
         options.transient_images_b64,
     );
     let mut obj = serde_json::Map::new();
-    if let Some(tools) = options.tools_wire
-        && !tools.is_empty()
-    {
-        let mut all = tools.to_vec();
+    let base_tools = options.tools_wire.unwrap_or(&[]);
+    if !base_tools.is_empty() || options.provider_tools || options.paid_tools.any() {
+        let mut all = crate::paid_tools::with_paid_tools(
+            ProviderDialect::GoogleGemini,
+            options.paid_tools,
+            base_tools.to_vec(),
+        );
         if options.provider_tools {
             all.extend(provider_tools(ProviderDialect::GoogleGemini));
         }
-        obj.insert("tools".to_owned(), Value::Array(all));
+        if !all.is_empty() {
+            obj.insert("tools".to_owned(), Value::Array(all));
+        }
     }
     obj.insert("model".to_owned(), Value::String(model.to_owned()));
     if !system_prompt.trim().is_empty() {
@@ -461,13 +467,23 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
         options.transient_images_b64,
     );
     let mut obj = serde_json::Map::new();
-    if let Some(tools) = options.tools_wire
-        && !tools.is_empty()
-    {
-        let decls: Vec<Value> = tools
+    let base_tools = options.tools_wire.unwrap_or(&[]);
+    if !base_tools.is_empty() || options.provider_tools || options.paid_tools.any() {
+        let mut gc_tools: Vec<Value> = Vec::new();
+        if options.paid_tools.search {
+            gc_tools.push(json!({ "google_search": {} }));
+        }
+        if options.provider_tools {
+            gc_tools.push(json!({ "url_context": {} }));
+            gc_tools.push(json!({ "code_execution": {} }));
+        }
+        let decls: Vec<Value> = base_tools
             .iter()
             .filter_map(|t| {
                 let name = t.get("name")?.as_str()?;
+                if options.paid_tools.search && name == "web_search" {
+                    return None;
+                }
                 let description = t
                     .get("description")
                     .and_then(Value::as_str)
@@ -484,10 +500,10 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
             })
             .collect();
         if !decls.is_empty() {
-            obj.insert(
-                "tools".to_owned(),
-                json!([{ "functionDeclarations": decls }]),
-            );
+            gc_tools.push(json!({ "functionDeclarations": decls }));
+        }
+        if !gc_tools.is_empty() {
+            obj.insert("tools".to_owned(), Value::Array(gc_tools));
         }
     }
     if !system_prompt.trim().is_empty() {
@@ -609,9 +625,8 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     let cc = anthropic_cache_control(options.anthropic_cache_1h);
 
     let mut obj = serde_json::Map::new();
-    if let Some(tools) = options.tools_wire
-        && !tools.is_empty()
-    {
+    let base_tools = options.tools_wire.unwrap_or(&[]);
+    if !base_tools.is_empty() || options.provider_tools || options.paid_tools.any() {
         // The provider's `web_fetch` takes the name of Bistre's, which a request may hold
         // once; its tools go first so the cache mark stays on the last of Bistre's.
         let mut t_arr = if options.provider_tools {
@@ -622,7 +637,7 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         t_arr.extend(crate::paid_tools::with_paid_tools(
             ProviderDialect::Anthropic,
             options.paid_tools,
-            tools
+            base_tools
                 .iter()
                 .filter(|t| {
                     !options.provider_tools
@@ -631,10 +646,12 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
                 .cloned()
                 .collect(),
         ));
-        if let Some(last) = t_arr.last_mut().and_then(Value::as_object_mut) {
-            last.insert("cache_control".to_owned(), cc.clone());
+        if !t_arr.is_empty() {
+            if let Some(last) = t_arr.last_mut().and_then(Value::as_object_mut) {
+                last.insert("cache_control".to_owned(), cc.clone());
+            }
+            obj.insert("tools".to_owned(), Value::Array(t_arr));
         }
-        obj.insert("tools".to_owned(), Value::Array(t_arr));
     }
     obj.insert("model".to_owned(), Value::String(model.to_owned()));
     obj.insert("max_tokens".to_owned(), Value::from(max_tokens));

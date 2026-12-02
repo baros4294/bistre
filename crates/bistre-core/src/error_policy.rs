@@ -400,11 +400,29 @@ impl Http400Heal {
                 };
                 let before = tools.len();
                 tools.retain(|t| {
-                    t.get("type")
+                    let Some(map) = t.as_object() else {
+                        return false;
+                    };
+                    // Preserve Gemini generateContent function declarations.
+                    if map.contains_key("functionDeclarations") {
+                        return true;
+                    }
+                    // Strip Gemini generateContent built-in tool objects.
+                    if map.contains_key("google_search")
+                        || map.contains_key("url_context")
+                        || map.contains_key("code_execution")
+                    {
+                        return false;
+                    }
+                    map.get("type")
                         .and_then(Value::as_str)
                         .is_none_or(|ty| ty == "function")
                 });
-                tools.len() != before
+                let changed = tools.len() != before;
+                if changed && tools.is_empty() {
+                    obj.remove("tools");
+                }
+                changed
             }
             Self::StripSamplingParams => {
                 let mut changed =

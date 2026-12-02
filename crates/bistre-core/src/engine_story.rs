@@ -354,6 +354,27 @@ impl InProcessEngine {
         Ok((history, thread_mode, effective_system_prompt))
     }
 
+    fn resolve_inspect_tools(
+        &self,
+        thread_id: &str,
+        thread_mode: bistre_protocol::ThreadMode,
+        history: &[NodeRecord],
+    ) -> BistreResult<crate::agent_tools::ActiveToolCatalog> {
+        let mut catalog = crate::agent_tools::resolve_active_tool_catalog(
+            &self.storage,
+            Some(thread_id),
+            thread_mode,
+        )?;
+        crate::agent_tools::offer_turn_tools(
+            &mut catalog,
+            &self.storage,
+            thread_id,
+            thread_mode,
+            history,
+        );
+        Ok(catalog)
+    }
+
     /// Builds the exact credential-free wire request core would send for `thread_id` (plus
     /// optional unsent `draft`). Fails closed on invalid custom headers/body or missing provider.
     pub(crate) fn inspect_next_request_inner(
@@ -392,18 +413,7 @@ impl InProcessEngine {
         let reads = rates.and_then(|r| r.input_modalities);
         let (history, thread_mode, effective_system_prompt) =
             self.inspect_history(&thread, base_prompt, ctx_window, reads, draft)?;
-        let mut tool_catalog = crate::agent_tools::resolve_active_tool_catalog(
-            &self.storage,
-            Some(&thread.id),
-            thread_mode,
-        )?;
-        crate::agent_tools::offer_turn_tools(
-            &mut tool_catalog,
-            &self.storage,
-            &thread.id,
-            thread_mode,
-            &history,
-        );
+        let tool_catalog = self.resolve_inspect_tools(&thread.id, thread_mode, &history)?;
         let tools_wire = tool_catalog.wire_tools_for_dialect(wired.dialect);
         let tools_canonical = tool_catalog.canonical_json();
         let replay_ctx = crate::replay_policy::ReplayContext::new(
@@ -418,13 +428,13 @@ impl InProcessEngine {
             settings.provider_stateless_default,
             wired.use_server_state_cache,
         );
-        let chain = if prov_adv.use_stateful_chaining {
-            crate::replay_policy::chain_plan(&history, &replay_ctx, store_enabled)
-        } else {
-            None
-        };
+        let chain = prov_adv
+            .use_stateful_chaining
+            .then(|| crate::replay_policy::chain_plan(&history, &replay_ctx, store_enabled))
+            .flatten();
         let reply_prefill =
             crate::provider_prefs::load_thread_reply_prefill(&self.storage, thread_id);
+        let tools_enabled = tool_catalog.trust_preset != bistre_protocol::TrustPreset::Off;
         let opts = crate::providers::StreamRequestOptions {
             replay_ctx: Some(&replay_ctx),
             tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
@@ -449,13 +459,14 @@ impl InProcessEngine {
                 &self.storage,
                 thread_id,
                 &prov_adv,
-                !tools_wire.is_empty(),
+                tools_enabled,
             ),
             paid_tools: crate::paid_tools::paid_tools(
                 &prov_adv,
                 wired.dialect,
                 rates.as_ref(),
-                !tools_wire.is_empty(),
+                tools_enabled,
+                crate::turn_context::spending_capped(&self.storage, thread_id),
             ),
             ..crate::providers::StreamRequestOptions::default()
         };
