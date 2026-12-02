@@ -382,6 +382,8 @@ class FolioController extends ChangeNotifier {
   bool _checkingUpdates = false;
   bool _stagingUpdate = false;
   bool _installingUpdate = false;
+  final ValueNotifier<UpdateDownloadProgress?> updateDownloadProgress =
+      ValueNotifier<UpdateDownloadProgress?>(null);
   ComposerAttachment? _playingAttachment;
   String? _pendingUpdateVersion;
   bool _updateBannerDismissed = false;
@@ -976,6 +978,7 @@ class FolioController extends ChangeNotifier {
     sidebarFilterQuery.dispose();
     contextBreakdown.dispose();
     draftSavedState.dispose();
+    updateDownloadProgress.dispose();
     // The user deleted these chats; closing the app inside the Undo window must not bring
     // them back.
     unawaited(flushPendingDeletes());

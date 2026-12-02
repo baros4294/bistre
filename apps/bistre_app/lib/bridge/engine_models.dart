@@ -21,6 +21,10 @@ class NodeUsageMeta {
     this.thinkingText = '',
     this.thinkingDurationMs = 0,
     this.elapsedMs = 0,
+    this.decodeMs = 0,
+    this.decodeTokens = 0,
+    this.generatedOutputTokens = 0,
+    this.outputChunks = 0,
     this.requestId = '',
     this.compactedCount = 0,
     this.goalCheck = false,
@@ -46,6 +50,10 @@ class NodeUsageMeta {
   final String thinkingText;
   final int thinkingDurationMs;
   final int elapsedMs;
+  final int decodeMs;
+  final int decodeTokens;
+  final int generatedOutputTokens;
+  final int outputChunks;
   final String requestId;
   final int compactedCount;
 
@@ -57,9 +65,22 @@ class NodeUsageMeta {
 
   bool get hasTokens => inputTokens > 0 || outputTokens > 0;
   bool get hasThinking => thinkingText.trim().isNotEmpty;
-  double? get tokensPerSecond => elapsedMs > 0 && outputTokens > 0
-      ? outputTokens / (elapsedMs / 1000.0)
-      : null;
+
+  /// Industry-standard decode throughput (`1 / TPOT`) when multi-chunk streaming timing is
+  /// measurable (`decodeMs >= 50`, `decodeTokens >= 2`, `outputChunks >= 2`); otherwise falls
+  /// back to honest end-to-end throughput over wall `elapsedMs`.
+  double? get tokensPerSecond {
+    if (decodeMs >= 50 && decodeTokens >= 2 && outputChunks >= 2) {
+      return (decodeTokens - 1) / (decodeMs / 1000.0);
+    }
+    final generated = generatedOutputTokens > 0
+        ? generatedOutputTokens
+        : outputTokens;
+    if (elapsedMs > 0 && generated > 0) {
+      return generated / (elapsedMs / 1000.0);
+    }
+    return null;
+  }
 
   static NodeUsageMeta? tryParse(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
@@ -86,6 +107,11 @@ class NodeUsageMeta {
         thinkingDurationMs:
             (decoded['thinking_duration_ms'] as num?)?.toInt() ?? 0,
         elapsedMs: (decoded['elapsed_ms'] as num?)?.toInt() ?? 0,
+        decodeMs: (decoded['decode_ms'] as num?)?.toInt() ?? 0,
+        decodeTokens: (decoded['decode_tokens'] as num?)?.toInt() ?? 0,
+        generatedOutputTokens:
+            (decoded['generated_output_tokens'] as num?)?.toInt() ?? 0,
+        outputChunks: (decoded['output_chunks'] as num?)?.toInt() ?? 0,
         requestId: decoded['request_id'] as String? ?? '',
         compactedCount: (decoded['compacted_count'] as num?)?.toInt() ?? 0,
         goalCheck: decoded['goal_check'] as bool? ?? false,

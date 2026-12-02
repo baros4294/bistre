@@ -539,3 +539,45 @@ class EngineInspectedRequest {
   final List<(String, String)> headers;
   final String bodyJson;
 }
+
+/// Live OTA update download and verification progress emitted by Rust core.
+class UpdateDownloadProgress {
+  const UpdateDownloadProgress({
+    required this.version,
+    required this.downloadedBytes,
+    required this.totalBytes,
+    required this.phase,
+  });
+
+  final String version;
+  final int downloadedBytes;
+  final int totalBytes;
+  final String phase;
+
+  bool get isDownloading => phase == 'downloading';
+  bool get isVerifying => phase == 'verifying';
+  bool get isReady => phase == 'ready';
+  bool get isFailed => phase == 'failed';
+
+  /// Determinate progress fraction `0.0..1.0` when `totalBytes > 0`, else `null`.
+  double? get fraction {
+    if (totalBytes <= 0) return null;
+    return (downloadedBytes / totalBytes).clamp(0.0, 1.0);
+  }
+
+  /// Human-readable byte count (`B`, `KB`, `MB`, `GB`) using binary 1024 units.
+  static String formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    const kb = 1024.0;
+    const mb = kb * 1024.0;
+    const gb = mb * 1024.0;
+    if (bytes < mb) return '${(bytes / kb).toStringAsFixed(1)} KB';
+    if (bytes < gb) return '${(bytes / mb).toStringAsFixed(1)} MB';
+    return '${(bytes / gb).toStringAsFixed(2)} GB';
+  }
+}
+
+final class UpdateDownloadProgressEvent extends BistreEvent {
+  const UpdateDownloadProgressEvent(this.progress);
+  final UpdateDownloadProgress progress;
+}

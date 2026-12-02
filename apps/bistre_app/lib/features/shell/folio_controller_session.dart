@@ -162,6 +162,9 @@ extension FolioSessionActions on FolioController {
         }
       case LocalePackVerifiedEvent():
         _notify();
+      case UpdateDownloadProgressEvent():
+        // Leaf-only update: zero shell rebuilds while downloading chunks.
+        updateDownloadProgress.value = event.progress;
       case EventsLaggedEvent():
         final threadId = _activeThread?.id;
         if (threadId != null) unawaited(_refreshAfterRun(threadId));

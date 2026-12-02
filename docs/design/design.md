@@ -119,7 +119,7 @@ Animation never delays an action: the action fires on the event, and motion only
   - Settings category changes cross-fade smoothly via `FolioFadeSlide`.
 - Overlays, banners, and pills:
   - modals, menus, and popovers fade and rise in over `arriving`, and leave over `leaving`.
-  - Slim top update/status banners (`FolioTopBanner`) reveal beneath the header via `DisclosureReveal`.
+  - Slim top update/status banners (`FolioTopBanner`) reveal beneath the header via `DisclosureReveal`, optionally carrying a GPU-composited `FolioProgressBar` along the bottom edge.
   - Floating pills (centered top toasts `• <message> [Action] ×`, Jump to latest) pop in from half their height, scale 0.90 to 1 and fade, on a brisk spring (stiffness 580).
   - Side drawers slide over `travelling`.
 - State changes: selection, toggle, chip, and accent colours cross-fade over `travelling` (`EaseDecoration` in the button, chip, icon-button, and switch primitives); progress and token counters ease to their new value.

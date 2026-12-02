@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_icons.dart';
+import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/smooth_scroll.dart';
@@ -292,6 +294,16 @@ class _UpdatesStorageSettingsViewState
                                     color: theme.inkPrimary,
                                   ),
                                 ),
+                                if (check.downloadSizeBytes > 0) ...[
+                                  InkText(
+                                    UpdateDownloadProgress.formatBytes(
+                                      check.downloadSizeBytes,
+                                    ),
+                                    role: InkTextRole.captionMeta,
+                                    color: theme.inkMuted,
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
                                 if (check.signatureVerified)
                                   WaxSealBadge(
                                     label: l10n.t(
@@ -320,17 +332,84 @@ class _UpdatesStorageSettingsViewState
                             if (ctrl.pendingUpdateVersion !=
                                 check.latestVersion) ...[
                               const SizedBox(height: 10),
-                              EngravedButton(
-                                label: ctrl.stagingUpdate
-                                    ? l10n.t(L10nKey.settingsOtaStaging)
-                                    : l10n.t(L10nKey.settingsOtaDownloadStage),
-                                primary: true,
-                                compact: true,
-                                onPressed: ctrl.stagingUpdate
-                                    ? null
-                                    : () => unawaited(
+                              ValueListenableBuilder<UpdateDownloadProgress?>(
+                                valueListenable: ctrl.updateDownloadProgress,
+                                builder: (context, progress, _) {
+                                  if (!ctrl.stagingUpdate && progress == null) {
+                                    return EngravedButton(
+                                      label: l10n.t(
+                                        L10nKey.settingsOtaDownloadStage,
+                                      ),
+                                      primary: true,
+                                      compact: true,
+                                      onPressed: () => unawaited(
                                         ctrl.stageAvailableUpdate(),
                                       ),
+                                    );
+                                  }
+                                  final sample =
+                                      progress ??
+                                      UpdateDownloadProgress(
+                                        version: check.latestVersion,
+                                        downloadedBytes: 0,
+                                        totalBytes: check.downloadSizeBytes,
+                                        phase: 'downloading',
+                                      );
+                                  final label = sample.isVerifying
+                                      ? l10n.t(
+                                          L10nKey.settingsOtaVerifying,
+                                          <String, Object?>{
+                                            'version': sample.version,
+                                          },
+                                        )
+                                      : sample.totalBytes > 0
+                                      ? l10n.t(
+                                          L10nKey
+                                              .settingsOtaDownloadingProgress,
+                                          <String, Object?>{
+                                            'version': sample.version,
+                                            'percent':
+                                                '${((sample.downloadedBytes * 100) ~/ sample.totalBytes).clamp(0, 100)}',
+                                            'downloaded':
+                                                UpdateDownloadProgress.formatBytes(
+                                                  sample.downloadedBytes,
+                                                ),
+                                            'total':
+                                                UpdateDownloadProgress.formatBytes(
+                                                  sample.totalBytes,
+                                                ),
+                                          },
+                                        )
+                                      : l10n.t(
+                                          L10nKey.settingsOtaDownloadingBytes,
+                                          <String, Object?>{
+                                            'version': sample.version,
+                                            'downloaded':
+                                                UpdateDownloadProgress.formatBytes(
+                                                  sample.downloadedBytes,
+                                                ),
+                                          },
+                                        );
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      InkText(
+                                        label,
+                                        role: InkTextRole.captionMeta,
+                                        color: theme.inkSecondary,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      FolioProgressBar(
+                                        progress: sample.isVerifying
+                                            ? -1
+                                            : (sample.fraction ?? -1),
+                                        reduceMotionOverride:
+                                            ctrl.settings.reduceMotionOverride,
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                             ],
                           ],

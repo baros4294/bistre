@@ -257,6 +257,7 @@ BistreEvent _mapEvent(frb.FfiEngineEvent e) => switch (e.kind) {
   'host_action_requested' => _mapHostActionRequested(e.payloadJson),
   'tool_approval_requested' => _mapToolApprovalRequested(e.payloadJson),
   'tool_execution_updated' => _mapToolExecutionUpdated(e.payloadJson),
+  'update_download_progress' => _mapUpdateDownloadProgress(e.payloadJson),
   _ => UnknownEngineEvent(e.kind),
 };
 
@@ -323,6 +324,18 @@ BistreEvent _mapHostActionRequested(String? raw) {
     threadId: m['thread_id'] as String? ?? '',
     runId: m['run_id'] as String? ?? '',
     actionJson: m['action_json'] as String? ?? '{}',
+  );
+}
+
+BistreEvent _mapUpdateDownloadProgress(String? raw) {
+  final m = _decodeMap(raw);
+  return UpdateDownloadProgressEvent(
+    UpdateDownloadProgress(
+      version: m['version'] as String? ?? '',
+      downloadedBytes: (m['downloaded_bytes'] as num?)?.toInt() ?? 0,
+      totalBytes: (m['total_bytes'] as num?)?.toInt() ?? 0,
+      phase: m['phase'] as String? ?? 'downloading',
+    ),
   );
 }
 

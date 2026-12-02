@@ -299,7 +299,11 @@ extension FolioCatalogActions on FolioController {
   // --- OTA Updates & Storage Management ---
 
   bool get showUpdateBanner =>
-      (_updateCheck?.updateAvailable ?? false) && !_updateBannerDismissed;
+      ((_updateCheck?.updateAvailable ?? false) ||
+          _stagingUpdate ||
+          _installingUpdate ||
+          _pendingUpdateVersion != null) &&
+      !_updateBannerDismissed;
 
   void dismissUpdateBanner() {
     if (_updateBannerDismissed) return;
@@ -341,9 +345,19 @@ extension FolioCatalogActions on FolioController {
   Future<void> _stageUpdateImpl({required bool reinstall}) async {
     final check = _updateCheck;
     if (check == null || _stagingUpdate) return;
+    final targetVersion = reinstall
+        ? check.currentVersion
+        : check.latestVersion;
     _stagingUpdate = true;
+    _updateBannerDismissed = false;
     _lastOtaDiagnostic = null;
     _lastOtaDetail = null;
+    updateDownloadProgress.value = UpdateDownloadProgress(
+      version: targetVersion,
+      downloadedBytes: 0,
+      totalBytes: check.downloadSizeBytes,
+      phase: 'downloading',
+    );
     _notify();
     try {
       if (reinstall) {
@@ -351,15 +365,21 @@ extension FolioCatalogActions on FolioController {
       } else {
         await _gateway.stageUpdate(check.latestVersion);
       }
-      _pendingUpdateVersion = reinstall
-          ? check.currentVersion
-          : check.latestVersion;
+      _pendingUpdateVersion = targetVersion;
       _stagingUpdate = false;
-      showToast(L10nKey.toastUpdateStaged);
+      _updateBannerDismissed = false;
+      updateDownloadProgress.value = null;
+      showToast(
+        L10nKey.toastUpdateStaged,
+        actionKey: L10nKey.settingsOtaInstall,
+        onAction: () => unawaited(installUpdate()),
+        duration: const Duration(seconds: 8),
+      );
       _notify();
     } catch (e) {
       // The reason goes to Updates; the banner's download gets a way there.
       _stagingUpdate = false;
+      updateDownloadProgress.value = null;
       _lastOtaDiagnostic = FolioController.extractDiagnosticKey(e);
       _lastOtaDetail = FolioController.extractDiagnosticDetail(e);
       showToast(

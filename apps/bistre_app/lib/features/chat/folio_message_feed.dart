@@ -440,6 +440,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       modelId: ctrl.activeModelId,
                       buffer: turn?.text ?? '',
                       thinkingBuffer: turn?.thinking ?? '',
+                      thinkingStartedAtMs: turn?.thinkingStartedAtMs,
                       toolActivities: liveToolRows,
                       layoutMode: ctrl.layoutMode,
                       prefs: ctrl.uiPrefs,
@@ -493,6 +494,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       withThinking: ctrl.uiPrefs.showThinkingCards,
                     ),
                     collapsed: true,
+                    renderMath: ctrl.uiPrefs.renderMathFormulas,
+                    onCopyCode: (code) => unawaited(ctrl.copyText(code)),
                     onRewindCheckpoint: (cpId) =>
                         unawaited(ctrl.rewindCheckpoint(cpId)),
                   ),

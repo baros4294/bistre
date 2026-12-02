@@ -208,6 +208,7 @@ class _StreamingPassageCard extends StatelessWidget {
     required this.modelId,
     required this.buffer,
     this.thinkingBuffer = '',
+    this.thinkingStartedAtMs,
     this.toolActivities = const <ToolActivityEntry>[],
     required this.layoutMode,
     this.prefs = const UiDisplayPrefs(),
@@ -226,6 +227,7 @@ class _StreamingPassageCard extends StatelessWidget {
   final String modelId;
   final String buffer;
   final String thinkingBuffer;
+  final int? thinkingStartedAtMs;
   final List<ToolActivityEntry> toolActivities;
   final FolioLayoutMode layoutMode;
   final UiDisplayPrefs prefs;
@@ -275,15 +277,21 @@ class _StreamingPassageCard extends StatelessWidget {
           const SizedBox(height: 10),
           ReasoningBlock(
             thinkingText: thinkingBuffer,
+            thinkingStartedAtMs: thinkingStartedAtMs,
             isStreaming: buffer.isEmpty,
             onQuoteIntoComposer: onQuoteThinking,
+            onCopyCode: onCopyCode,
             autoCollapse: prefs.autoCollapseThinking,
+            renderMath: prefs.renderMathFormulas,
+            foldCodeBlocks: prefs.autoCollapseCodeBlocks,
           ),
         ],
         if (shownTools.isNotEmpty) ...[
           const SizedBox(height: 6),
           ToolTimelineView(
             entries: shownTools,
+            renderMath: prefs.renderMathFormulas,
+            onCopyCode: onCopyCode,
             onApproveOnce: onApproveToolOnce,
             onApproveChat: onApproveToolChat,
             onDeny: onDenyTool,

@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_icons.dart';
@@ -8,41 +12,83 @@ import '../../design/press_feedback.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'markdown_folio_view.dart';
 
 /// Collapsible editorial thinking/reasoning hairline drawer (`Thinking · 3.8s`)
-/// supporting live streaming expansion and 1-click quoting into the composer.
+/// supporting Markdown/LaTeX rendering, live streaming auto-follow and elapsed timer,
+/// 1-click copy, and quoting into the composer.
 class ReasoningBlock extends StatefulWidget {
   const ReasoningBlock({
     super.key,
     required this.thinkingText,
     this.durationMs = 0,
+    this.thinkingStartedAtMs,
     this.isStreaming = false,
     this.onQuoteIntoComposer,
+    this.onCopyThinking,
+    this.onCopyCode,
     this.autoCollapse = true,
+    this.renderMath = true,
+    this.foldCodeBlocks = false,
   });
 
   final String thinkingText;
   final int durationMs;
+  final int? thinkingStartedAtMs;
   final bool isStreaming;
   final ValueChanged<String>? onQuoteIntoComposer;
+  final ValueChanged<String>? onCopyThinking;
+  final ValueChanged<String>? onCopyCode;
 
   /// Settings > Appearance: fold the thinking once the reply arrives (and keep finished
   /// thinking folded). Off keeps it open.
   final bool autoCollapse;
+  final bool renderMath;
+  final bool foldCodeBlocks;
 
   @override
   State<ReasoningBlock> createState() => _ReasoningBlockState();
 }
 
-class _ReasoningBlockState extends State<ReasoningBlock> {
+class _ReasoningBlockState extends State<ReasoningBlock>
+    with SingleTickerProviderStateMixin {
   bool _expanded = false;
   bool _hovered = false;
   bool _focused = false;
+  bool _copied = false;
+  bool _followTail = true;
+  int _liveSeconds = 0;
+  Timer? _copiedReset;
+  Ticker? _ticker;
+  final SmoothScrollController _scrollController = SmoothScrollController();
 
   @override
   void initState() {
     super.initState();
     _expanded = widget.isStreaming || !widget.autoCollapse;
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    final shouldTick = widget.isStreaming && widget.thinkingStartedAtMs != null;
+    if (shouldTick) {
+      _updateLiveSeconds();
+      _ticker ??= createTicker((_) => _updateLiveSeconds());
+      if (!_ticker!.isActive) unawaited(_ticker!.start());
+    } else {
+      _ticker?.stop();
+    }
+  }
+
+  void _updateLiveSeconds() {
+    final startedAt = widget.thinkingStartedAtMs;
+    if (startedAt == null) return;
+    final secs = ((DateTime.now().millisecondsSinceEpoch - startedAt) / 1000)
+        .floor();
+    final clamped = secs < 0 ? 0 : secs;
+    if (clamped != _liveSeconds && mounted) {
+      setState(() => _liveSeconds = clamped);
+    }
   }
 
   @override
@@ -59,6 +105,50 @@ class _ReasoningBlockState extends State<ReasoningBlock> {
       // Collapse gently once final prose arrives so reading canvas stays calm.
       _expanded = false;
     }
+    if (oldWidget.isStreaming != widget.isStreaming ||
+        oldWidget.thinkingStartedAtMs != widget.thinkingStartedAtMs) {
+      _syncTicker();
+    }
+    if (widget.isStreaming &&
+        _expanded &&
+        _followTail &&
+        widget.thinkingText.length > oldWidget.thinkingText.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients || !_followTail) return;
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _copiedReset?.cancel();
+    _ticker?.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _copyThinking() {
+    final text = widget.thinkingText.trim();
+    if (text.isEmpty) return;
+    if (widget.onCopyThinking != null) {
+      widget.onCopyThinking!(text);
+    } else {
+      unawaited(Clipboard.setData(ClipboardData(text: text)));
+    }
+    _copiedReset?.cancel();
+    setState(() => _copied = true);
+    _copiedReset = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  void _copyCode(String code) {
+    if (widget.onCopyCode != null) {
+      widget.onCopyCode!(code);
+    } else {
+      unawaited(Clipboard.setData(ClipboardData(text: code)));
+    }
   }
 
   static String _formatSeconds(int ms) {
@@ -74,9 +164,14 @@ class _ReasoningBlockState extends State<ReasoningBlock> {
         ? l10n.t(L10nKey.chatThinkingSeconds, <String, Object?>{
             'seconds': _formatSeconds(widget.durationMs),
           })
-        : l10n.t(L10nKey.chatThinkingLabel);
+        : (widget.isStreaming && _liveSeconds > 0
+              ? l10n.t(L10nKey.chatThinkingSeconds, <String, Object?>{
+                  'seconds': '$_liveSeconds',
+                })
+              : l10n.t(L10nKey.chatThinkingLabel));
 
-    final hasText = widget.thinkingText.trim().isNotEmpty;
+    final trimmed = widget.thinkingText.trim();
+    final hasText = trimmed.isNotEmpty;
     // Quiet `> Thought 2.4s` disclosure on the trailing edge above the reply; expanding
     // shows a tinted panel whose content fades in (the size snaps; layout never animates).
     final toggle = Semantics(
@@ -175,34 +270,64 @@ class _ReasoningBlockState extends State<ReasoningBlock> {
                     children: [
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxHeight: 240),
-                        child: SmoothScrollable(
-                          builder: (_, scroll) => SingleChildScrollView(
-                            controller: scroll,
-                            child: InkText(
-                              widget.thinkingText.trim(),
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkSecondary,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (note) {
+                            if (note.metrics.maxScrollExtent <= 0) return false;
+                            final dist =
+                                note.metrics.maxScrollExtent -
+                                note.metrics.pixels;
+                            _followTail = dist <= 24;
+                            return false;
+                          },
+                          child: SingleChildScrollView(
+                            controller: _scrollController,
+                            child: MarkdownFolioView(
+                              markdown: trimmed,
+                              compact: true,
+                              renderMath: widget.renderMath,
+                              foldCodeBlocks: widget.foldCodeBlocks,
+                              onCopyCode: _copyCode,
                             ),
                           ),
                         ),
                       ),
-                      if (widget.onQuoteIntoComposer != null) ...[
-                        const SizedBox(height: 4),
-                        // An icon like the reply's Reply action; its name is in the
-                        // hover hint and the screen-reader label.
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: BistreIconButton(
-                            icon: BistreUiIcon.reply,
-                            size: 13,
-                            dimension: 28,
-                            semanticsLabel: l10n.t(L10nKey.chatQuoteThinking),
-                            onPressed: () => widget.onQuoteIntoComposer!(
-                              widget.thinkingText.trim(),
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            BistreIconButton(
+                              icon: _copied
+                                  ? BistreUiIcon.check
+                                  : BistreUiIcon.copy,
+                              size: 13,
+                              dimension: 28,
+                              active: _copied,
+                              color: _copied ? theme.accentBrass : null,
+                              semanticsLabel: l10n.t(
+                                _copied
+                                    ? L10nKey.chatActionCopied
+                                    : L10nKey.chatCopyThinking,
+                              ),
+                              onPressed: _copyThinking,
                             ),
-                          ),
+                            if (widget.onQuoteIntoComposer != null) ...[
+                              const SizedBox(width: 2),
+                              BistreIconButton(
+                                icon: BistreUiIcon.reply,
+                                size: 13,
+                                dimension: 28,
+                                semanticsLabel: l10n.t(
+                                  L10nKey.chatQuoteThinking,
+                                ),
+                                onPressed: () =>
+                                    widget.onQuoteIntoComposer!(trimmed),
+                              ),
+                            ],
+                          ],
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),

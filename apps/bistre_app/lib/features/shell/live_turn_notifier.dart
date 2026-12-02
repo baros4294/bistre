@@ -11,18 +11,25 @@ class LiveTurn {
     required this.nodeId,
     this.text = '',
     this.thinking = '',
+    this.thinkingStartedAtMs,
   });
 
   final String threadId;
   final String nodeId;
   final String text;
   final String thinking;
+  final int? thinkingStartedAtMs;
 
-  LiveTurn copyWith({String? text, String? thinking}) => LiveTurn(
+  LiveTurn copyWith({
+    String? text,
+    String? thinking,
+    int? thinkingStartedAtMs,
+  }) => LiveTurn(
     threadId: threadId,
     nodeId: nodeId,
     text: text ?? this.text,
     thinking: thinking ?? this.thinking,
+    thinkingStartedAtMs: thinkingStartedAtMs ?? this.thinkingStartedAtMs,
   );
 }
 
@@ -71,7 +78,13 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   void seed({required String text, required String thinking}) {
     final turn = value;
     if (turn == null || (text.isEmpty && thinking.isEmpty)) return;
-    value = turn.copyWith(text: text, thinking: thinking);
+    value = turn.copyWith(
+      text: text,
+      thinking: thinking,
+      thinkingStartedAtMs:
+          turn.thinkingStartedAtMs ??
+          (thinking.isNotEmpty ? DateTime.now().millisecondsSinceEpoch : null),
+    );
   }
 
   /// Appends a text delta when it belongs to the active live turn (`threadId` and optional `nodeId`).
@@ -124,6 +137,11 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     value = turn.copyWith(
       text: '${turn.text}$_pendingText',
       thinking: '${turn.thinking}$_pendingThinking',
+      thinkingStartedAtMs:
+          turn.thinkingStartedAtMs ??
+          (_pendingThinking.isNotEmpty
+              ? DateTime.now().millisecondsSinceEpoch
+              : null),
     );
     _pendingText = '';
     _pendingThinking = '';
@@ -153,6 +171,11 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     value = turn.copyWith(
       text: '${turn.text}$_pendingText',
       thinking: '${turn.thinking}$_pendingThinking',
+      thinkingStartedAtMs:
+          turn.thinkingStartedAtMs ??
+          (_pendingThinking.isNotEmpty
+              ? DateTime.now().millisecondsSinceEpoch
+              : null),
     );
     _pendingText = '';
     _pendingThinking = '';
@@ -180,6 +203,9 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
         text: '${turn.text}${_pendingText.substring(0, textCount)}',
         thinking:
             '${turn.thinking}${_pendingThinking.substring(0, thinkCount)}',
+        thinkingStartedAtMs:
+            turn.thinkingStartedAtMs ??
+            (thinkCount > 0 ? DateTime.now().millisecondsSinceEpoch : null),
       );
       _pendingText = _pendingText.substring(textCount);
       _pendingThinking = _pendingThinking.substring(thinkCount);
