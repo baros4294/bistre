@@ -948,14 +948,14 @@
       "placeholders": {}
     },
     "settings.trust.preset_heading": {
-      "message": "صلاحيات الأدوات",
+      "message": "وصول الأدوات",
       "context": "Heading for tool approval presets",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.trust.parchment": {
-      "message": "صارم",
+      "message": "استئذان",
       "context": "Ask before any file edit or command",
       "tone": "concise_action",
       "max_chars": 28,
@@ -969,7 +969,7 @@
       "placeholders": {}
     },
     "settings.trust.unchained": {
-      "message": "معزول",
+      "message": "سماح للكل",
       "context": "Auto-run inside isolated sandbox",
       "tone": "concise_action",
       "max_chars": 28,
@@ -8117,6 +8117,144 @@
       "context": "Action button copying reasoning text to the clipboard",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.assistant.tools_inherit": {
+      "message": "عام",
+      "context": "Option indicating a tool setting inherits the global default",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "toast.read_aloud_unavailable": {
+      "message": "لا يوجد صوت نظام متاح للقراءة بصوت عال",
+      "context": "Toast shown when OS text-to-speech has no voice available",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "toast.settings_reset": {
+      "message": "تمت إعادة الإعدادات إلى الافتراضي",
+      "context": "Toast shown after resetting user settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.trust.desc_off": {
+      "message": "دردشة فقط. الأدوات والبحث في الويب متوقفة.",
+      "context": "Description of No tools preset",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.assistant.tools_custom_toggle": {
+      "message": "إعدادات أدوات مخصصة",
+      "context": "Toggle enabling per-assistant tool overrides",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.tools.paused_by_trust_off": {
+      "message": "متوقف مؤقتا ما دامت الأدوات متوقفة",
+      "context": "Note shown under Web search when No tools is active",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.storage.reset_settings_hint": {
+      "message": "يعيد ضبط التفضيلات والمساعدين والأوامر والذكريات والاختصارات مع إبقاء المحادثات ومفاتيح API.",
+      "context": "Description of Reset user settings",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "settings.trust.desc_strict": {
+      "message": "يطلب إذنك قبل كل إجراء للأدوات.",
+      "context": "Description of Ask tool access preset",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.trust.desc_guided": {
+      "message": "القراءة والبحث تلقائيان؛ التعديل والأوامر بإذنك.",
+      "context": "Description of Balanced tool access preset",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.assistant.tools_heading": {
+      "message": "الأدوات والوكيل",
+      "context": "Section heading in assistant editor for per-assistant tool settings",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.storage.reset_settings_action": {
+      "message": "إعادة التعيين",
+      "context": "Button for resetting user settings (first press)",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "shell.composer.message_bistre": {
+      "message": "راسل Bistre...",
+      "context": "Composer placeholder when using the built-in default assistant",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.trust.desc_sandbox": {
+      "message": "يشغل الأدوات المفعلة تلقائيا دون استئذان.",
+      "context": "Description of Allow all tool access preset",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.storage.reset_settings_confirm": {
+      "message": "اضغط مجددا لإعادة التعيين",
+      "context": "Button for resetting user settings (second press confirms)",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistant.tools_custom_hint": {
+      "message": "تجاوز وصول الأدوات والبحث في الويب والأذونات العامة لهذا المساعد.",
+      "context": "Description under Custom tool settings toggle",
+      "tone": "calm_editorial",
+      "max_chars": 128,
+      "placeholders": {}
+    },
+    "settings.storage.reset_settings": {
+      "message": "إعادة تعيين إعدادات المستخدم",
+      "context": "Storage setting row title for resetting non-provider user settings",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.tools.assistant_override_badge": {
+      "message": "إعدادات مخصصة لـ {assistant}",
+      "context": "Caption in Tools popover when active assistant overrides global tool settings",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "assistant": {
+          "type": "string",
+          "example": "Rust Architect"
+        }
+      }
+    },
+    "settings.trust.off_label": {
+      "message": "بلا أدوات",
+      "context": "Tool access preset that disables all tools",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.tools.reset_to_global": {
+      "message": "استخدام العام",
+      "context": "Action to clear per-assistant tool overrides",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     }
   }

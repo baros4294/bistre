@@ -74,7 +74,8 @@ enum BistreUiIcon {
   wrap('wrap'),
   mic('mic'),
   volume('volume'),
-  audioLines('audio_lines');
+  audioLines('audio_lines'),
+  user('user');
 
   const BistreUiIcon(this.fileStem);
   final String fileStem;
@@ -621,9 +622,42 @@ class LabIcon extends StatelessWidget {
   }
 }
 
-/// Renders an assistant's avatar: user-chosen `emoji:<grapheme>` (scoped exception in
-/// `docs/design/design.md` §1 & §3.5), a matching offline `.vec` [LabIcon], or the default
-/// [BistreUiIcon.assistant] vector glyph.
+/// Curated 24x24 editorial vector preset icons for assistants (`preset:<slug>`).
+enum AssistantPresetIcon {
+  quill('quill', 'Quill'),
+  code('code', 'Code'),
+  compass('compass', 'Compass'),
+  flask('flask', 'Research'),
+  book('book', 'Scholar'),
+  palette('palette', 'Design'),
+  owl('owl', 'Advisor'),
+  leaf('leaf', 'Calm'),
+  bolt('bolt', 'Fast'),
+  scales('scales', 'Analyst'),
+  globe('globe', 'World'),
+  spark('spark', 'Spark');
+
+  const AssistantPresetIcon(this.slug, this.label);
+  final String slug;
+  final String label;
+
+  String get storedSlug => '${AssistantIcon.presetPrefix}$slug';
+  String get assetPath => 'assets/icons/assistants/$slug.vec';
+
+  static AssistantPresetIcon? fromStored(String raw) {
+    final trimmed = raw.trim().toLowerCase();
+    if (!trimmed.startsWith(AssistantIcon.presetPrefix)) return null;
+    final stem = trimmed.substring(AssistantIcon.presetPrefix.length).trim();
+    for (final item in values) {
+      if (item.slug == stem) return item;
+    }
+    return null;
+  }
+}
+
+/// Renders an assistant's avatar: curated `preset:<slug>` editorial `.vec`, user-chosen
+/// `emoji:<grapheme>` (scoped exception in `docs/design/design.md` §1 & §3.5), a matching
+/// offline `.vec` [LabIcon], or the default [BistreUiIcon.assistant] vector glyph.
 class AssistantIcon extends StatelessWidget {
   const AssistantIcon({
     super.key,
@@ -632,6 +666,7 @@ class AssistantIcon extends StatelessWidget {
     this.color,
   });
 
+  static const String presetPrefix = 'preset:';
   static const String emojiPrefix = 'emoji:';
 
   static String? emojiFromSlug(String slug) {
@@ -647,6 +682,15 @@ class AssistantIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final preset = AssistantPresetIcon.fromStored(iconSlug);
+    if (preset != null) {
+      return EngravedIcon(
+        assetPath: preset.assetPath,
+        semanticsLabel: '',
+        size: size,
+        color: color ?? BistreTheme.of(context).inkSecondary,
+      );
+    }
     final emoji = emojiFromSlug(iconSlug);
     if (emoji != null) {
       return SizedBox.square(

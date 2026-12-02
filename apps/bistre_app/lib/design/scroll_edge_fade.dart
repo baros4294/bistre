@@ -7,9 +7,14 @@ import 'bistre_theme.dart';
 /// (DESIGN §1.2). The fade follows the scroll position and disappears at each end; nothing
 /// moves or resizes.
 class ScrollEdgeFade extends StatefulWidget {
-  const ScrollEdgeFade({super.key, required this.child});
+  const ScrollEdgeFade({
+    super.key,
+    required this.child,
+    this.axis = Axis.vertical,
+  });
 
   final Widget child;
+  final Axis axis;
 
   @override
   State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
@@ -23,7 +28,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   bool _moreAfter = false;
 
   bool _onMetrics(ScrollMetrics m) {
-    if (m.axis != Axis.vertical) return false;
+    if (m.axis != widget.axis) return false;
     final before = m.pixels > m.minScrollExtent + 0.5;
     final after = m.pixels < m.maxScrollExtent - 0.5;
     if (before != _moreBefore || after != _moreAfter) {
@@ -42,6 +47,8 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final dir = Directionality.of(context);
+    final horizontal = widget.axis == Axis.horizontal;
     final listener = NotificationListener<ScrollMetricsNotification>(
       onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
       child: NotificationListener<ScrollNotification>(
@@ -56,12 +63,15 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (rect) {
-        final stop = rect.height <= 0
-            ? 0.0
-            : (_extentPx / rect.height).clamp(0.0, 0.5);
+        final span = horizontal ? rect.width : rect.height;
+        final stop = span <= 0 ? 0.0 : (_extentPx / span).clamp(0.0, 0.5);
         return LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+          begin: horizontal
+              ? AlignmentDirectional.centerStart.resolve(dir)
+              : AlignmentDirectional.topCenter.resolve(dir),
+          end: horizontal
+              ? AlignmentDirectional.centerEnd.resolve(dir)
+              : AlignmentDirectional.bottomCenter.resolve(dir),
           colors: <Color>[
             _moreBefore ? clear : solid,
             solid,

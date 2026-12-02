@@ -40,6 +40,7 @@ class _UpdatesStorageSettingsViewState
 
   /// First click on Delete all chats asks; the second deletes.
   bool _confirmingDeleteAll = false;
+  bool _confirmingResetSettings = false;
   bool _confirmingErase = false;
 
   @override
@@ -743,6 +744,34 @@ class _UpdatesStorageSettingsViewState
                       },
                     ),
                   ),
+                // Reset user settings immediately (keeps chats and provider API keys).
+                BistreSettingRow(
+                  label: l10n.t(L10nKey.settingsStorageResetSettings),
+                  description: l10n.t(L10nKey.settingsStorageResetSettingsHint),
+                  trailing: EngravedButton(
+                    label: l10n.t(
+                      _confirmingResetSettings
+                          ? L10nKey.settingsStorageResetSettingsConfirm
+                          : L10nKey.settingsStorageResetSettingsAction,
+                    ),
+                    compact: true,
+                    leading: BistreIcon(
+                      BistreUiIcon.refresh,
+                      size: 13,
+                      color: _confirmingResetSettings
+                          ? theme.statusErr
+                          : theme.inkMuted,
+                    ),
+                    onPressed: () {
+                      if (!_confirmingResetSettings) {
+                        setState(() => _confirmingResetSettings = true);
+                        return;
+                      }
+                      setState(() => _confirmingResetSettings = false);
+                      unawaited(ctrl.resetUserSettings());
+                    },
+                  ),
+                ),
                 // Erase everything: marked now, done when Bistre next starts (an open
                 // database cannot be erased); two presses, and it can be withdrawn until then.
                 BistreSettingRow(

@@ -392,6 +392,7 @@ class _UpdateTopBanner extends StatelessWidget {
           actionLabel: actionLabel,
           onAction: onAction,
           actionEnabled: actionEnabled,
+          actionPrimary: pending != null,
           dismissLabel: l10n.t(L10nKey.shellDismiss),
           onDismiss: ctrl.stagingUpdate || ctrl.installingUpdate
               ? null

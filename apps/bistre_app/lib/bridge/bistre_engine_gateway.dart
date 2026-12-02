@@ -138,6 +138,7 @@ abstract interface class BistreEngineGateway {
     String rawJson, {
     bool allowLoosening = false,
   });
+  Future<EngineSettings> resetUserSettings();
   Future<List<EngineStorageFileEntry>> listStorageFiles();
   Future<bool> deleteStorageFile(String relPath);
   Future<int> cleanUnusedStorageFiles();

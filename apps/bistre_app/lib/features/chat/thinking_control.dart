@@ -4,11 +4,11 @@ import '../../design/bistre_controls.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
-import '../../design/hover_hint.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/popover_placement.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'composer_phone_controls.dart';
 
 /// Thinking effort stops, in slider order. The stored value is the setting key core parses
 /// (`ReasoningEffort::parse`); `default` lets the model decide and sends nothing.
@@ -96,36 +96,45 @@ class ThinkingEffortPicker extends StatelessWidget {
         ),
         if (levels.length > 1) ...[
           const SizedBox(height: BistreSpacing.s8),
-          BistreSlider(
-            // Unset, the thumb rests mid-track: its place claims no level.
-            value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
-            min: 0,
-            max: (levels.length - 1).toDouble(),
-            unset: at < 0,
-            valueLabel: l10n.t(
-              at < 0 ? thinkingLabelKey(value) : levels[at].$2,
+          Opacity(
+            opacity: at < 0 ? 0.48 : 1.0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                BistreSlider(
+                  // Unset, the thumb rests mid-track: its place claims no level.
+                  value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
+                  min: 0,
+                  max: (levels.length - 1).toDouble(),
+                  unset: at < 0,
+                  valueLabel: l10n.t(
+                    at < 0 ? thinkingLabelKey(value) : levels[at].$2,
+                  ),
+                  reduceMotionOverride: reduceMotionOverride,
+                  semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
+                  onChanged: (v) {
+                    final i = v.round().clamp(0, levels.length - 1);
+                    if (i != at) onChanged(levels[i].$1);
+                  },
+                ),
+                Row(
+                  children: [
+                    InkText(
+                      l10n.t(L10nKey.chatThinkingFaster),
+                      role: InkTextRole.captionMeta,
+                      color: theme.inkMuted,
+                    ),
+                    const Spacer(),
+                    InkText(
+                      l10n.t(L10nKey.chatThinkingThorough),
+                      role: InkTextRole.captionMeta,
+                      color: theme.inkMuted,
+                    ),
+                  ],
+                ),
+              ],
             ),
-            reduceMotionOverride: reduceMotionOverride,
-            semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
-            onChanged: (v) {
-              final i = v.round().clamp(0, levels.length - 1);
-              if (i != at) onChanged(levels[i].$1);
-            },
-          ),
-          Row(
-            children: [
-              InkText(
-                l10n.t(L10nKey.chatThinkingFaster),
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
-              const Spacer(),
-              InkText(
-                l10n.t(L10nKey.chatThinkingThorough),
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
-            ],
           ),
         ],
       ],
@@ -187,20 +196,21 @@ class _ThinkingControlState extends State<ThinkingControl> {
     BistreLocalizationController l10n,
     String level,
     String full,
-  ) => HoverHint(
-    message: l10n.t(L10nKey.chatThinkingHint),
-    child: EngravedButton(
+  ) {
+    final active = thinkingLabelKey(widget.value) != L10nKey.chatEffortAuto;
+    return ComposerGhostChip(
       label: widget.compact ? level : full,
-      semanticsLabel: widget.compact ? full : null,
-      compact: true,
+      semanticsLabel: widget.compact ? full : l10n.t(L10nKey.chatThinkingHint),
+      active: active,
       leading: BistreIcon(
         BistreUiIcon.think,
-        size: 13,
-        color: theme.inkSecondary,
+        size: 14,
+        color: active ? theme.accentBrass : theme.inkSecondary,
       ),
       onPressed: _popover.toggle,
-    ),
-  );
+    );
+  }
+
   Widget _buildPopover(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
@@ -211,13 +221,16 @@ class _ThinkingControlState extends State<ThinkingControl> {
       width: width,
       alignStart: true,
     );
+    final isPhone = MediaQuery.sizeOf(context).width < 720;
     return Stack(
       children: [
         Positioned.fill(
           child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
+            behavior: HitTestBehavior.opaque,
             onTap: _popover.hide,
-            child: const SizedBox.expand(),
+            child: isPhone
+                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
+                : const SizedBox.expand(),
           ),
         ),
         CompositedTransformFollower(
@@ -249,13 +262,13 @@ class _ThinkingControlState extends State<ThinkingControl> {
                             role: InkTextRole.labelStrong,
                           ),
                         ),
-                        // Auto and Adaptive show on their chip; a level shows here.
-                        if (isThinkingLevel(widget.value))
-                          InkText(
-                            l10n.t(thinkingLabelKey(widget.value)),
-                            role: InkTextRole.captionMeta,
-                            color: theme.accentBrass,
-                          ),
+                        InkText(
+                          l10n.t(thinkingLabelKey(widget.value)),
+                          role: InkTextRole.captionMeta,
+                          color: isThinkingLevel(widget.value)
+                              ? theme.accentBrass
+                              : theme.inkMuted,
+                        ),
                       ],
                     ),
                     const SizedBox(height: BistreSpacing.s8),

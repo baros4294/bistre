@@ -221,12 +221,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                             label: ctrl.workspaceFolders.isEmpty
                                 ? l10n.t(L10nKey.settingsAgentChooseFolder)
                                 : l10n.t(L10nKey.settingsAgentAddFolder),
-                            primary: true,
                             compact: true,
                             leading: BistreIcon(
                               BistreUiIcon.folder,
                               size: 13,
-                              color: theme.onAccentWax,
+                              color: theme.inkSecondary,
                             ),
                             onPressed: () async {
                               final picked =

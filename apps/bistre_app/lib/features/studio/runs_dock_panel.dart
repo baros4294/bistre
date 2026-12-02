@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/scroll_edge_fade.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -81,20 +82,28 @@ class RunsDockPanel extends StatelessWidget {
                 ],
               ),
             ),
+            const FolioDivider(),
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
-              // Every tab stays in view: the row wraps instead of clipping.
-              child: Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  for (final tab in _tabs)
-                    InkChip(
-                      label: l10n.t(tab.$2),
-                      selected: activeTab == tab.$1,
-                      onSelected: () => controller.setStudioTab(tab.$1),
-                    ),
-                ],
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+              // Single horizontal strip with edge fade so tabs never wrap an orphan row.
+              child: ScrollEdgeFade(
+                axis: Axis.horizontal,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < _tabs.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 4),
+                        InkChip(
+                          label: l10n.t(_tabs[i].$2),
+                          selected: activeTab == _tabs[i].$1,
+                          onSelected: () =>
+                              controller.setStudioTab(_tabs[i].$1),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
             const FolioDivider(),

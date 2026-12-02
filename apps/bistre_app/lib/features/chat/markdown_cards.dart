@@ -706,8 +706,11 @@ class _InlineRichTextState extends State<_InlineRichText> {
                   theme.accentBrass,
                   config: theme.typography,
                 ).copyWith(
-                  backgroundColor: theme.bgSurface,
+                  backgroundColor: theme.bgSurface.withValues(
+                    alpha: theme.isDark ? 0.65 : 0.90,
+                  ),
                   fontSize: inlineCodeSize,
+                  fontStyle: FontStyle.normal,
                 ),
           ),
         );

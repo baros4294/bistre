@@ -79,6 +79,10 @@ Future<FfiAppSettings> importSettingsJson({
   allowLoosening: allowLoosening,
 );
 
+/// Resets all non-provider user settings back to defaults while keeping chats and providers.
+Future<FfiAppSettings> resetUserSettings() =>
+    BistreRustLib.instance.api.crateApiMediaResetUserSettings();
+
 /// Lists files stored inside Bistre's local data directory.
 Future<List<FfiStorageFileEntry>> listStorageFiles() =>
     BistreRustLib.instance.api.crateApiMediaListStorageFiles();
@@ -166,6 +170,15 @@ Future<void> linuxOpenWebLink({required String url}) =>
 /// Opens an existing local folder in the Linux file manager (`xdg-open`), run contained by core.
 Future<void> linuxOpenFolder({required String path}) =>
     BistreRustLib.instance.api.crateApiMediaLinuxOpenFolder(path: path);
+
+/// Reads `text` aloud on Linux through the first installed synthesizer (`spd-say`, `espeak-ng`,
+/// `espeak`), run contained by core. Returns `false` when no synthesizer is installed.
+Future<bool> linuxSpeakTextAloud({required String text}) =>
+    BistreRustLib.instance.api.crateApiMediaLinuxSpeakTextAloud(text: text);
+
+/// Stops any active Linux read-aloud synthesizer process immediately.
+Future<void> linuxStopSpeaking() =>
+    BistreRustLib.instance.api.crateApiMediaLinuxStopSpeaking();
 
 /// User-selected file attachment passed from Flutter composer to Rust core.
 class FfiAttachmentInput {

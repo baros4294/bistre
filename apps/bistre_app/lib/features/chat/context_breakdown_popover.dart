@@ -144,9 +144,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
     final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit);
     final free = limit == null ? 0 : math.max(0, limit - used - reserve);
+    final reserveColor = theme.inkMuted.withValues(alpha: 0.28);
     final bar = <(int, Color)>[
       for (final c in sent) (c.tokens, _colorFor(theme, c.kind)),
-      if (reserve > 0) (reserve, theme.borderHairline.withValues(alpha: 0.9)),
+      if (reserve > 0) (reserve, reserveColor),
       if (free > 0) (free, theme.borderHairline),
     ];
     final barTotal = bar.fold<int>(0, (sum, r) => sum + r.$1);
@@ -314,11 +315,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                 : null,
           ),
         if (reserve > 0)
-          row(
-            l10n.t(L10nKey.chatContextCatReserve),
-            reserve,
-            theme.borderHairline.withValues(alpha: 0.9),
-          ),
+          row(l10n.t(L10nKey.chatContextCatReserve), reserve, reserveColor),
         if (limit != null)
           row(l10n.t(L10nKey.chatContextCatFree), free, theme.borderHairline),
         if (notSent.isNotEmpty) ...[

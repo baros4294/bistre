@@ -6,14 +6,23 @@ import '../../design/bistre_controls.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
-import '../../design/hover_hint.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/popover_placement.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
 import 'composer_folder_button.dart';
+import 'composer_phone_controls.dart';
 import 'content_direction.dart';
+
+L10nKey trustPresetDescriptionKey(String preset) => switch (preset) {
+  'off' => L10nKey.settingsTrustDescOff,
+  'strict' ||
+  'parchment' ||
+  'parchment_safe' => L10nKey.settingsTrustDescStrict,
+  'unchained_sandbox' => L10nKey.settingsTrustDescSandbox,
+  _ => L10nKey.settingsTrustDescGuided,
+};
 
 /// Composer `Tools` chip opening an above-anchor popover for workspace status, web search,
 /// stateless privacy mode, and optional reply prefill.
@@ -55,9 +64,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    final effectivePreset = ctrl.effectiveTrustPreset;
+    final toolsOff = effectivePreset == 'off';
+    final webSearch = ctrl.effectiveWebSearchEndpoint;
     final hasActiveTool =
-        ctrl.workspaceRootPath.isNotEmpty ||
-        ctrl.webSearchEndpoint.isNotEmpty ||
+        (!toolsOff &&
+            (ctrl.workspaceRootPath.isNotEmpty || webSearch.isNotEmpty)) ||
         ctrl.replyPrefill.isNotEmpty ||
         ctrl.activeThreadMode != 'chat';
     final label = l10n.t(L10nKey.chatToolsButton);
@@ -67,47 +79,40 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       overlayBuilder: _buildPopover,
       child: CompositedTransformTarget(
         link: _link,
-        // The hint names an icon-only button; a labelled one says it already.
-        child: _hintWhenCompact(
-          label,
-          EngravedButton(
-            label: widget.compact ? '' : label,
-            semanticsLabel: label,
-            compact: true,
-            leading: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                BistreIcon(
-                  BistreUiIcon.terminal,
-                  size: 13,
-                  color: hasActiveTool ? theme.accentBrass : theme.inkSecondary,
-                ),
-                if (hasActiveTool) ...[
-                  const SizedBox(width: 4),
-                  SizedBox.square(
-                    dimension: 6,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: theme.accentBrass,
-                        shape: BoxShape.circle,
-                      ),
+        child: ComposerGhostChip(
+          label: widget.compact ? '' : label,
+          semanticsLabel: label,
+          active: hasActiveTool,
+          leading: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              BistreIcon(
+                BistreUiIcon.terminal,
+                size: 14,
+                color: hasActiveTool ? theme.accentBrass : theme.inkSecondary,
+              ),
+              if (hasActiveTool) ...[
+                const SizedBox(width: 4),
+                SizedBox.square(
+                  dimension: 6,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.accentBrass,
+                      shape: BoxShape.circle,
                     ),
                   ),
-                ],
+                ),
               ],
-            ),
-            onPressed: () {
-              _prefillCtrl.text = ctrl.replyPrefill;
-              _popover.toggle();
-            },
+            ],
           ),
+          onPressed: () {
+            _prefillCtrl.text = ctrl.replyPrefill;
+            _popover.toggle();
+          },
         ),
       ),
     );
   }
-
-  Widget _hintWhenCompact(String label, Widget button) =>
-      widget.compact ? HoverHint(message: label, child: button) : button;
 
   Widget _buildPopover(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -115,9 +120,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     final dir = Directionality.of(context);
     final ctrl = widget.controller;
     final workspace = ctrl.workspaceRootPath;
-    final webSearch = ctrl.webSearchEndpoint;
+    final effectivePreset = ctrl.effectiveTrustPreset;
+    final toolsOff = effectivePreset == 'off';
+    final webSearch = ctrl.effectiveWebSearchEndpoint;
+    final asst = ctrl.activeAssistant;
+    final hasOverride = ctrl.activeAssistantHasToolOverrides;
+    final isPhone = MediaQuery.sizeOf(context).width < 720;
 
-    final maxPopoverWidth = PopoverPlacement.popoverWidthFor(context, 392);
+    final maxPopoverWidth = PopoverPlacement.popoverWidthFor(context, 412);
     final minPopoverWidth = maxPopoverWidth < 340.0 ? maxPopoverWidth : 340.0;
     final shift = PopoverPlacement.popoverShiftFor(
       this.context,
@@ -129,9 +139,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       children: [
         Positioned.fill(
           child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
+            behavior: HitTestBehavior.opaque,
             onTap: _popover.hide,
-            child: const SizedBox.expand(),
+            child: isPhone
+                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
+                : const SizedBox.expand(),
           ),
         ),
         CompositedTransformFollower(
@@ -216,30 +228,50 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                       const FolioDivider(),
                       const SizedBox(height: BistreSpacing.s8),
                     ],
-                    // 2. Tool permissions quick switch (Off / Strict / Balanced / Sandbox)
-                    InkText(
-                      l10n.t(L10nKey.settingsTrustPresetHeading),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
+                    // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkText(
+                            l10n.t(L10nKey.settingsTrustPresetHeading),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkSecondary,
+                          ),
+                        ),
+                        if (hasOverride && asst != null)
+                          EngravedButton(
+                            label: l10n.t(L10nKey.chatToolsResetToGlobal),
+                            compact: true,
+                            onPressed: () => unawaited(
+                              ctrl.saveAssistantTools(
+                                asst.id,
+                                AssistantToolConfig.empty,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
+                    if (hasOverride && asst != null) ...[
+                      const SizedBox(height: 2),
+                      InkText(
+                        l10n.t(
+                          L10nKey.chatToolsAssistantOverrideBadge,
+                          <String, Object?>{'assistant': asst.name},
+                        ),
+                        role: InkTextRole.captionMeta,
+                        color: theme.accentBrass,
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     BistreSegmentedControl<String>(
                       expand: true,
-                      selected:
-                          ctrl.settings.trustPreset == 'parchment' ||
-                              ctrl.settings.trustPreset == 'parchment_safe'
-                          ? 'strict'
-                          : ctrl.settings.trustPreset,
-                      onSelected: (v) => unawaited(
-                        ctrl.updateSettings(
-                          ctrl.settings.copyWith(trustPreset: v),
-                          quiet: true,
-                        ),
-                      ),
+                      selected: effectivePreset,
+                      onSelected: (v) =>
+                          unawaited(ctrl.setEffectiveTrustPreset(v)),
                       options: <BistreSegmentedOption<String>>[
                         BistreSegmentedOption<String>(
                           value: 'off',
-                          label: l10n.t(L10nKey.settingsAgentPermOff),
+                          label: l10n.t(L10nKey.settingsTrustOffLabel),
                         ),
                         BistreSegmentedOption<String>(
                           value: 'strict',
@@ -254,6 +286,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                           label: l10n.t(L10nKey.settingsTrustUnchained),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 5),
+                    InkText(
+                      l10n.t(trustPresetDescriptionKey(effectivePreset)),
+                      role: InkTextRole.captionMeta,
+                      color: theme.inkMuted,
                     ),
                     const SizedBox(height: BistreSpacing.s8),
                     const FolioDivider(),
@@ -290,30 +328,37 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                     ),
                     const SizedBox(height: BistreSpacing.s8),
                     // 4. Web search toggle (DuckDuckGo keyless default or configured endpoint)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StatusRow(
-                            icon: BistreUiIcon.globe,
-                            label: l10n.t(L10nKey.chatToolsWebSearch),
-                            detail: webSearch.isNotEmpty
-                                ? (webSearch == 'duckduckgo'
-                                      ? l10n.t(L10nKey.settingsAgentWebDdg)
-                                      : webSearch)
-                                : null,
-                            active: webSearch.isNotEmpty,
+                    Opacity(
+                      opacity: toolsOff ? 0.65 : 1.0,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _StatusRow(
+                              icon: BistreUiIcon.globe,
+                              label: l10n.t(L10nKey.chatToolsWebSearch),
+                              detail: toolsOff && webSearch.isNotEmpty
+                                  ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
+                                  : webSearch.isNotEmpty
+                                  ? (webSearch == 'duckduckgo'
+                                        ? l10n.t(L10nKey.settingsAgentWebDdg)
+                                        : webSearch)
+                                  : null,
+                              active: !toolsOff && webSearch.isNotEmpty,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        BistreSwitch(
-                          value: webSearch.isNotEmpty,
-                          semanticsLabel: l10n.t(L10nKey.chatToolsWebSearch),
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          onChanged: (on) => unawaited(
-                            ctrl.setWebSearchEndpoint(on ? 'duckduckgo' : ''),
+                          const SizedBox(width: 6),
+                          BistreSwitch(
+                            value: webSearch.isNotEmpty,
+                            semanticsLabel: l10n.t(L10nKey.chatToolsWebSearch),
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            onChanged: (on) => unawaited(
+                              ctrl.setEffectiveWebSearchEndpoint(
+                                on ? 'duckduckgo' : '',
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: BistreSpacing.s8),
                     const FolioDivider(),
