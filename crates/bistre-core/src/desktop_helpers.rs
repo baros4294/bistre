@@ -6,11 +6,12 @@
 //! an option.
 
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 
-use crate::process_util::{find_on_path, no_window_command, run_bounded};
+use crate::process_util::{find_on_path, no_window_command, run_bounded, spawn_contained};
 
 /// The folder picker waits for the user, but never forever.
 pub const PICKER_TIMEOUT: Duration = Duration::from_secs(600);
@@ -271,6 +272,114 @@ pub async fn clipboard_attachments() -> BistreResult<ClipboardAttachments> {
     Ok(ClipboardAttachments::default())
 }
 
+/// Longest reply read aloud by a Linux speech synthesizer (in characters).
+pub const MAX_SPEAK_CHARS: usize = 4_000;
+/// Hard ceiling on one read-aloud invocation so a hung synthesizer is always reaped.
+pub const SPEAK_TIMEOUT: Duration = Duration::from_mins(15);
+
+static ACTIVE_SPEECH_CANCEL: OnceLock<Mutex<Option<tokio::sync::oneshot::Sender<()>>>> =
+    OnceLock::new();
+
+fn speech_cancel_slot() -> &'static Mutex<Option<tokio::sync::oneshot::Sender<()>>> {
+    ACTIVE_SPEECH_CANCEL.get_or_init(|| Mutex::new(None))
+}
+
+fn clip_speech(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .take(MAX_SPEAK_CHARS)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Linux speech synthesizers tried in order; `--` ends options so text starting with `-` is
+/// spoken rather than parsed as a flag.
+#[must_use]
+pub fn speak_commands(text: &str) -> [(&'static str, Vec<String>); 3] {
+    let spoken = clip_speech(text);
+    [
+        (
+            "spd-say",
+            vec!["--wait".to_owned(), "--".to_owned(), spoken.clone()],
+        ),
+        ("espeak-ng", vec!["--".to_owned(), spoken.clone()]),
+        ("espeak", vec!["--".to_owned(), spoken]),
+    ]
+}
+
+/// Stops any active Linux read-aloud process immediately.
+pub fn stop_speaking() {
+    let cancel = lock_or_recover(speech_cancel_slot(), "speech_cancel").take();
+    if let Some(tx) = cancel
+        && tx.send(()).is_err()
+    {
+        tracing::debug!("linux speech process had already ended before cancel");
+    }
+}
+
+/// Speaks `text` on Linux using the first installed synthesizer (`spd-say`, `espeak-ng`, `espeak`),
+/// contained with whole-tree kill on stop or timeout. Returns `Ok(false)` when no synthesizer is
+/// installed on `PATH`.
+pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
+    let spoken = clip_speech(text);
+    if spoken.is_empty() {
+        return Ok(true);
+    }
+    stop_speaking();
+    let Some((program, args)) = speak_commands(&spoken)
+        .into_iter()
+        .find(|(prog, _)| find_on_path(prog).is_some())
+    else {
+        tracing::info!("no linux speech synthesizer (spd-say, espeak-ng, espeak) on PATH");
+        return Ok(false);
+    };
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    let previous = lock_or_recover(speech_cancel_slot(), "speech_cancel").replace(cancel_tx);
+    if let Some(prev) = previous
+        && prev.send(()).is_err()
+    {
+        tracing::debug!("prior linux speech process already finished");
+    }
+    let mut cmd = no_window_command(program);
+    cmd.args(&args);
+    let (mut child, guard) = spawn_contained(&mut cmd).map_err(|err| {
+        BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            format!("speech_spawn_failed:{err}"),
+        )
+    })?;
+    let finished = tokio::select! {
+        res = child.wait() => {
+            match res {
+                Ok(status) => Ok(status.success()),
+                Err(err) => Err(BistreError::with_detail(
+                    DiagnosticKey::InternalError,
+                    format!("speech_wait_failed:{err}"),
+                )),
+            }
+        }
+        _ = cancel_rx => {
+            if !guard.kill_tree()
+                && let Err(err) = child.start_kill()
+            {
+                tracing::debug!(error = %err, "speech child kill after exit");
+            }
+            Ok(true)
+        }
+        () = tokio::time::sleep(SPEAK_TIMEOUT) => {
+            if !guard.kill_tree()
+                && let Err(err) = child.start_kill()
+            {
+                tracing::debug!(error = %err, "speech child kill on timeout");
+            }
+            Ok(false)
+        }
+    };
+    drop(guard);
+    finished
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +477,17 @@ file://other-host/etc/passwd
             Some("--title=Choose --directory")
         );
         assert_eq!(k[1], "Choose --directory");
+    }
+
+    #[test]
+    fn speak_commands_end_options_before_text() {
+        let cmds = speak_commands("--rate=99 hello\u{7}");
+        assert_eq!(cmds[0].0, "spd-say");
+        assert_eq!(cmds[0].1, ["--wait", "--", "--rate=99 hello"]);
+        assert_eq!(cmds[1].0, "espeak-ng");
+        assert_eq!(cmds[1].1, ["--", "--rate=99 hello"]);
+        assert_eq!(cmds[2].0, "espeak");
+        assert_eq!(cmds[2].1, ["--", "--rate=99 hello"]);
     }
 
     #[tokio::test]
