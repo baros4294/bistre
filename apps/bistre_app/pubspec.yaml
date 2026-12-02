@@ -1,7 +1,7 @@
 name: bistre_app
 description: Bistre cross-platform Sepia Book AI client (pure package:flutter/widgets.dart).
 publish_to: none
-version: 1.2.2+11
+version: 1.3.0+12
 resolution: workspace
 
 environment:
@@ -32,6 +32,7 @@ flutter:
     - assets/l10n/
     - assets/icons/
     - assets/icons/ui/
+    - assets/icons/assistants/
     - assets/icons/labs/
     # Registered lazily on the first math block (lib/design/math_font_gate.dart).
     - assets/fonts/noto-sans-math-regular.ttf
