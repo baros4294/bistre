@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../app/shell_notifiers.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_icons.dart';
@@ -10,7 +11,7 @@ import '../../design/ink_primitives.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../../platform/desktop_host.dart';
+import '../../platform/file_transfer_host.dart';
 import '../shell/folio_controller.dart';
 
 /// Dedicated World Book & Character Cards settings tab:
@@ -140,17 +141,27 @@ class _WorldbookCardsSettingsViewState
                             dimension: 28,
                             semanticsLabel: l10n.t(L10nKey.storyExportCharx),
                             onPressed: () async {
-                              final dest = await BistreDesktopHost.saveLocalFile(
-                                title: l10n.t(L10nKey.storyExportCharx),
-                                defaultName:
-                                    '${card.name.trim().isEmpty ? 'card' : card.name.trim()}.charx',
-                                filterLabel: 'Character Archive (*.charx)',
-                                filterSpec: '*.charx',
-                              );
-                              if (dest != null && dest.isNotEmpty) {
-                                await ctrl.exportCharacterCardCharx(
-                                  card.id,
-                                  dest,
+                              final outcome =
+                                  await BistreFileTransferHost.saveFileWith(
+                                    title: l10n.t(L10nKey.storyExportCharx),
+                                    defaultName:
+                                        '${card.name.trim().isEmpty ? 'card' : card.name.trim()}.charx',
+                                    filterLabel: 'Character Archive (*.charx)',
+                                    filterSpec: '*.charx',
+                                    writeToPath: (dest) =>
+                                        ctrl.exportCharacterCardCharx(
+                                          card.id,
+                                          dest,
+                                          notifySuccess: false,
+                                        ),
+                                  );
+                              if (outcome == SaveFileResult.saved) {
+                                ctrl.showToast(L10nKey.toastExported);
+                              } else if (outcome ==
+                                  SaveFileResult.commitFailed) {
+                                ctrl.showToast(
+                                  L10nKey.diagStorageIoError,
+                                  tone: ToastTone.error,
                                 );
                               }
                             },

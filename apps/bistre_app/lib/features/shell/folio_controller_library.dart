@@ -166,12 +166,22 @@ extension FolioLibrary on FolioController {
   }
 
   /// Writes every chat with its files to a zip at [destPath].
-  Future<void> exportChatsZip(String destPath) async {
+  Future<bool> exportChatsZip(
+    String destPath, {
+    bool notifySuccess = true,
+  }) async {
     try {
       await _gateway.exportChatsZip(destPath);
-      showToast(L10nKey.toastExported);
+      if (notifySuccess) showToast(L10nKey.toastExported);
+      return true;
     } catch (e) {
       _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+      return false;
     }
   }
 
@@ -185,29 +195,56 @@ extension FolioLibrary on FolioController {
       _notify();
     } catch (e) {
       _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
     }
   }
 
   /// Saves the character card [cardId] as a PNG card at [destPath].
-  Future<void> exportCharacterCardPng(String cardId, String destPath) async {
+  Future<bool> exportCharacterCardPng(
+    String cardId,
+    String destPath, {
+    bool notifySuccess = true,
+  }) async {
     try {
       await _gateway.exportCharacterCardPng(cardId: cardId, destPath: destPath);
-      showToast(L10nKey.toastExported);
+      if (notifySuccess) showToast(L10nKey.toastExported);
+      return true;
     } catch (e) {
       _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+      return false;
     }
   }
 
   /// Saves the character card [cardId] as a `.charx` zip archive at [destPath].
-  Future<void> exportCharacterCardCharx(String cardId, String destPath) async {
+  Future<bool> exportCharacterCardCharx(
+    String cardId,
+    String destPath, {
+    bool notifySuccess = true,
+  }) async {
     try {
       await _gateway.exportCharacterCardCharx(
         cardId: cardId,
         destPath: destPath,
       );
-      showToast(L10nKey.toastExported);
+      if (notifySuccess) showToast(L10nKey.toastExported);
+      return true;
     } catch (e) {
       _fail(e);
+      showToast(
+        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+            L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+      return false;
     }
   }
 

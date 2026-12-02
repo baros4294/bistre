@@ -312,8 +312,9 @@ class BistreDesktopHost {
   }
 
   /// Whether this platform has the native open and save file dialogs (Windows
-  /// `IFileDialog`, Linux GTK); elsewhere [pickLocalFile] and [saveLocalFile] return null.
-  static bool get canSaveFiles => Platform.isWindows || Platform.isLinux;
+  /// `IFileDialog`, Linux GTK, Android SAF); elsewhere [pickLocalFile] and [saveLocalFile] return null.
+  static bool get canSaveFiles =>
+      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
 
   /// Opens a native OS file picker for local fonts (`.ttf`/`.otf`) or custom icons.
   static Future<String?> pickLocalFile({

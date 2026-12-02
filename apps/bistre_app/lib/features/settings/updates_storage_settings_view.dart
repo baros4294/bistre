@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../app/shell_notifiers.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_icons.dart';
@@ -12,6 +13,7 @@ import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
+import '../../platform/file_transfer_host.dart';
 import '../../platform/power_guard_host.dart';
 import '../shell/folio_controller.dart';
 
@@ -90,40 +92,67 @@ class _UpdatesStorageSettingsViewState
 
   Future<void> _backupDatabase() async {
     final l10n = BistreLocalizations.of(context);
-    final chosen = await BistreDesktopHost.saveLocalFile(
+    final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.settingsStorageBackupDb),
       defaultName: 'bistre-backup.sqlite3',
       filterLabel: 'SQLite Database',
       filterSpec: '*.sqlite3',
+      writeToPath: (path) =>
+          widget.controller.backupDatabaseTo(path, notifySuccess: false),
     );
-    if (chosen == null || chosen.isEmpty) return;
-    await widget.controller.backupDatabaseTo(chosen);
+    if (outcome == SaveFileResult.saved) {
+      widget.controller.showToast(L10nKey.toastBackupSaved);
+    } else if (outcome == SaveFileResult.commitFailed) {
+      widget.controller.showToast(
+        L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+    }
   }
 
   Future<void> _exportCurrentChat(String format) async {
     final l10n = BistreLocalizations.of(context);
     final ext = format == 'markdown' ? 'md' : 'json';
-    final chosen = await BistreDesktopHost.saveLocalFile(
+    final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.settingsStorageExportCurrent),
       defaultName: 'bistre-chat.$ext',
       filterLabel: ext == 'md' ? 'Markdown (*.md)' : 'JSON (*.json)',
       filterSpec: '*.$ext',
+      writeToPath: (path) => widget.controller.exportCurrentThreadToFile(
+        path,
+        format: format,
+        notifySuccess: false,
+      ),
     );
-    if (chosen == null || chosen.isEmpty) return;
-    await widget.controller.exportCurrentThreadToFile(chosen, format: format);
+    if (outcome == SaveFileResult.saved) {
+      widget.controller.showToast(L10nKey.toastExported);
+    } else if (outcome == SaveFileResult.commitFailed) {
+      widget.controller.showToast(
+        L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+    }
   }
 
   Future<void> _exportAllChats() async {
     final l10n = BistreLocalizations.of(context);
     // Every chat with the files its messages carry, as one zip import reads back.
-    final chosen = await BistreDesktopHost.saveLocalFile(
+    final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.settingsStorageExportAll),
       defaultName: 'bistre-chats.zip',
       filterLabel: 'Zip (*.zip)',
       filterSpec: '*.zip',
+      writeToPath: (path) =>
+          widget.controller.exportChatsZip(path, notifySuccess: false),
     );
-    if (chosen == null || chosen.isEmpty) return;
-    await widget.controller.exportChatsZip(chosen);
+    if (outcome == SaveFileResult.saved) {
+      widget.controller.showToast(L10nKey.toastExported);
+    } else if (outcome == SaveFileResult.commitFailed) {
+      widget.controller.showToast(
+        L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+    }
   }
 
   Future<void> _importChats() async {
@@ -143,14 +172,22 @@ class _UpdatesStorageSettingsViewState
 
   Future<void> _exportSettings() async {
     final l10n = BistreLocalizations.of(context);
-    final chosen = await BistreDesktopHost.saveLocalFile(
+    final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.settingsStorageExportSettings),
       defaultName: 'bistre-settings.json',
       filterLabel: 'JSON (*.json)',
       filterSpec: '*.json',
+      writeToPath: (path) =>
+          widget.controller.exportSettingsToFile(path, notifySuccess: false),
     );
-    if (chosen == null || chosen.isEmpty) return;
-    await widget.controller.exportSettingsToFile(chosen);
+    if (outcome == SaveFileResult.saved) {
+      widget.controller.showToast(L10nKey.toastExported);
+    } else if (outcome == SaveFileResult.commitFailed) {
+      widget.controller.showToast(
+        L10nKey.diagStorageIoError,
+        tone: ToastTone.error,
+      );
+    }
   }
 
   Future<void> _importSettings() async {

@@ -22,6 +22,7 @@ import androidx.core.view.WindowCompat
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -31,6 +32,10 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pendingFolderResult: MethodChannel.Result? = null
+    private var pendingPickFileResult: MethodChannel.Result? = null
+    private var pendingSaveFileResult: MethodChannel.Result? = null
+    private var pendingSaveDefaultName: String = "bistre-export.bin"
+    private val pendingExportUris = ConcurrentHashMap<String, Uri>()
     private var pendingVoiceResult: MethodChannel.Result? = null
     private var pendingTtsResult: MethodChannel.Result? = null
     private var ttsEngine: TextToSpeech? = null
@@ -52,6 +57,8 @@ class MainActivity : FlutterActivity() {
         // `obtainDataKey` and `DynamicLibrary.open` complete without cold-start stalls.
         prewarmedVaultKey = ioExecutor.submit(Callable {
             ensureTlsVerifierInitialized(appContext)
+            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
+            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
             runCatching { VaultKeyStore.obtainDataKey(appContext) }
         })
     }
@@ -86,6 +93,48 @@ class MainActivity : FlutterActivity() {
                     cb.success(resolveTreeUriPath(uri) ?: uri.toString())
                 } else {
                     cb.success(null)
+                }
+            }
+            return
+        }
+        if (requestCode == REQ_PICK_FILE) {
+            val cb = pendingPickFileResult
+            pendingPickFileResult = null
+            if (cb != null) {
+                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+                if (uri == null) {
+                    cb.success(null)
+                } else {
+                    val appContext = applicationContext
+                    ioExecutor.execute {
+                        val path = SharedFiles.copyUriToNamedCacheFile(
+                            appContext,
+                            uri,
+                            SharedFiles.SAF_PICKED_DIR,
+                        )
+                        mainHandler.post { cb.success(path) }
+                    }
+                }
+            }
+            return
+        }
+        if (requestCode == REQ_SAVE_FILE) {
+            val cb = pendingSaveFileResult
+            val defaultName = pendingSaveDefaultName
+            pendingSaveFileResult = null
+            if (cb != null) {
+                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+                if (uri == null) {
+                    cb.success(null)
+                } else {
+                    val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
+                    if (staged == null) {
+                        runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+                        cb.success(null)
+                    } else {
+                        pendingExportUris[staged.absolutePath] = uri
+                        cb.success(staged.absolutePath)
+                    }
                 }
             }
             return
@@ -258,6 +307,64 @@ class MainActivity : FlutterActivity() {
                             pendingFolderResult = null
                             result.success(null)
                         }
+                }
+                "pickLocalFile" -> {
+                    pendingPickFileResult?.success(null)
+                    pendingPickFileResult = result
+                    val filterSpec = call.argument<String>("filterSpec").orEmpty()
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = resolvePickMimeType(filterSpec)
+                    }
+                    runCatching { startActivityForResult(intent, REQ_PICK_FILE) }
+                        .onFailure {
+                            pendingPickFileResult = null
+                            result.success(null)
+                        }
+                }
+                "saveLocalFile" -> {
+                    pendingSaveFileResult?.success(null)
+                    pendingSaveFileResult = result
+                    val defaultName = call.argument<String>("defaultName")
+                        ?.trim()
+                        ?.ifEmpty { "bistre-export.bin" }
+                        ?: "bistre-export.bin"
+                    val filterSpec = call.argument<String>("filterSpec").orEmpty()
+                    pendingSaveDefaultName = defaultName
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = resolveSaveMimeType(defaultName, filterSpec)
+                        putExtra(Intent.EXTRA_TITLE, defaultName)
+                    }
+                    runCatching { startActivityForResult(intent, REQ_SAVE_FILE) }
+                        .onFailure {
+                            pendingSaveFileResult = null
+                            result.success(null)
+                        }
+                }
+                "commitSavedFile" -> {
+                    val path = call.argument<String>("path").orEmpty()
+                    val targetUri = pendingExportUris.remove(path)
+                    if (path.isEmpty() || targetUri == null) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    val appContext = applicationContext
+                    ioExecutor.execute {
+                        val ok = SharedFiles.commitExportFile(appContext, File(path), targetUri)
+                        mainHandler.post { result.success(ok) }
+                    }
+                }
+                "discardSavedFile" -> {
+                    val path = call.argument<String>("path").orEmpty()
+                    val targetUri = pendingExportUris.remove(path)
+                    ioExecutor.execute {
+                        if (path.isNotEmpty()) SharedFiles.cleanupExportFile(File(path))
+                        if (targetUri != null) {
+                            runCatching { DocumentsContract.deleteDocument(contentResolver, targetUri) }
+                        }
+                        mainHandler.post { result.success(true) }
+                    }
                 }
                 "dictateVoiceOnce" -> {
                     pendingVoiceResult?.success(null)
@@ -551,6 +658,48 @@ class MainActivity : FlutterActivity() {
         private const val REQ_PICK_FOLDER = 42941
         private const val REQ_VOICE_INPUT = 42942
         private const val REQ_PLAY_VIDEO = 42943
+        private const val REQ_PICK_FILE = 42944
+        private const val REQ_SAVE_FILE = 42945
+
+        private val IMAGE_ONLY_EXTS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
+
+        /**
+         * Returns `image/*` only when every requested extension is an image. Document, archive,
+         * font, and database pickers use `*/*` so Android file managers never gray out `.json`,
+         * `.zip`, `.sqlite3`, `.charx`, `.md`, or `.ttf` files served with generic MIME types.
+         */
+        private fun resolvePickMimeType(filterSpec: String): String {
+            val exts = filterSpec
+                .split(';', ',', ' ')
+                .map { it.trim().lowercase(Locale.ROOT).removePrefix("*.") }
+                .filter { it.isNotEmpty() && it != "*" }
+            return if (exts.isNotEmpty() && exts.all { it in IMAGE_ONLY_EXTS }) {
+                "image/*"
+            } else {
+                "*/*"
+            }
+        }
+
+        private fun resolveSaveMimeType(defaultName: String, filterSpec: String): String {
+            val ext = defaultName.substringAfterLast('.', "").lowercase(Locale.ROOT).ifEmpty {
+                filterSpec
+                    .split(';', ',', ' ')
+                    .map { it.trim().lowercase(Locale.ROOT).removePrefix("*.") }
+                    .firstOrNull { it.isNotEmpty() && it != "*" }
+                    .orEmpty()
+            }
+            return when (ext) {
+                "json" -> "application/json"
+                "md", "markdown" -> "text/markdown"
+                "txt" -> "text/plain"
+                "zip", "charx" -> "application/zip"
+                "png" -> "image/png"
+                "jpg", "jpeg" -> "image/jpeg"
+                "webp" -> "image/webp"
+                "sqlite3", "db" -> "application/x-sqlite3"
+                else -> "application/octet-stream"
+            }
+        }
 
         @Volatile
         private var activePowerChannel: MethodChannel? = null
