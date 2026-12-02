@@ -108,7 +108,7 @@ pub(crate) struct StreamState {
     pub(crate) last_token_at: Option<std::time::Instant>,
     pub(crate) output_chunks: u32,
     pub(crate) thinking_started: Option<std::time::Instant>,
-    pub(crate) terminal_seen: bool,
+    pub(crate) terminal: crate::finish::StreamTerminal,
     anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
     openai_calls_by_item: BTreeMap<String, OpenAiToolAcc>,
     chat_calls_by_index: BTreeMap<usize, OpenAiToolAcc>,
@@ -179,7 +179,7 @@ impl StreamState {
         T: FnMut(&str) + Send,
     {
         if payload.trim() == "[DONE]" {
-            self.terminal_seen = true;
+            self.terminal.mark_hard();
             return;
         }
         // Each frame is parsed once; every reader below works on this value.
@@ -187,7 +187,10 @@ impl StreamState {
             return;
         };
         if crate::wire_parse::is_terminal_frame(dialect, &val) {
-            self.terminal_seen = true;
+            self.terminal.mark_soft();
+        }
+        if crate::wire_parse::is_hard_terminal_frame(dialect, &val) {
+            self.terminal.mark_hard();
         }
         crate::wire_parse::merge_usage_of_frame(dialect, &val, &mut self.out.usage);
         {
@@ -196,7 +199,7 @@ impl StreamState {
             if let Some(finish) = crate::finish::finish_of_frame(dialect, &val) {
                 if matches!(finish, crate::finish::FinishKind::Error { .. }) {
                     self.out.error_reason = crate::finish::provider_reason(payload);
-                    self.terminal_seen = true;
+                    self.terminal.mark_soft();
                 }
                 // An error is never overwritten by a later "stop" (it is the real ending).
                 if !matches!(
@@ -763,6 +766,8 @@ impl StreamState {
         }
         if let Some(outputs) = val
             .pointer("/interaction/outputs")
+            .or_else(|| val.pointer("/interaction/steps"))
+            .or_else(|| val.get("steps"))
             .and_then(Value::as_array)
         {
             for out_item in outputs {

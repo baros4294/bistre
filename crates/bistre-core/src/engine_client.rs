@@ -229,6 +229,10 @@ pub trait EngineClient: Send + Sync {
         &self,
         request_id: String,
     ) -> BoxFuture<'_, BistreResult<Option<crate::raw_exchange::RawExchange>>>;
+    /// Formatted, secret-redacted in-memory diagnostic log lines from core.
+    fn diagnostic_log(&self) -> BoxFuture<'_, BistreResult<String>>;
+    /// Clears the in-memory diagnostic log buffer.
+    fn clear_diagnostic_log(&self) -> BoxFuture<'_, BistreResult<()>>;
     /// Regenerate whose reply follows `guidance`; empty guidance is a plain Regenerate.
     fn regenerate_reply_guided(
         &self,

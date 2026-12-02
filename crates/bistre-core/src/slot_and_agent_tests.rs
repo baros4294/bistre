@@ -358,6 +358,94 @@ pub(crate) async fn wallet_local_first_routes_background_tasks_to_local_provider
     Ok(())
 }
 
+/// Title generation turns reasoning off, budgets 256 output tokens (for models with a minimal
+/// thinking floor), follows the chat's provider/model override when no global default is set,
+/// and errors visibly when the provider returns empty text instead of silently leaving the old title.
+#[tokio::test]
+pub(crate) async fn title_generation_disables_reasoning_uses_256_tokens_and_rejects_empty_reply()
+-> TestResult {
+    use crate::InProcessEngine;
+    use crate::test_support::Scripted;
+
+    let dir = tempfile::tempdir()?;
+    let srv = MockServer::start(vec![
+        Scripted::sse(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Clear Title\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+        ),
+        Scripted::sse(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"thinking only\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n",
+        ),
+    ])
+    .await?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let p_other = engine
+        .create_provider(
+            "Other".to_owned(),
+            ProviderDialect::CustomOpenAi,
+            "https://unused.invalid/v1".to_owned(),
+            "other-m".to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("k".to_owned()),
+        )
+        .await?;
+    let p_chat = engine
+        .create_provider(
+            "ChatProv".to_owned(),
+            ProviderDialect::CustomOpenAi,
+            format!("{}/v1", srv.base()),
+            "chat-m".to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("k".to_owned()),
+        )
+        .await?;
+    let mut settings = engine.load_settings().await?;
+    settings.wallet_local_first = false;
+    settings.active_provider_id = p_other.id;
+    settings.active_model_id = "other-m".to_owned();
+    engine.save_settings(settings).await?;
+
+    let thread = engine
+        .create_thread(None, "New chat".to_owned(), ThreadMode::Chat, None, None)
+        .await?;
+    engine
+        .update_thread(
+            thread.id.clone(),
+            bistre_protocol::ThreadPatch {
+                provider_id_override: Some(Some(p_chat.id)),
+                model_id_override: Some(Some("override-m".to_owned())),
+                ..bistre_protocol::ThreadPatch::default()
+            },
+        )
+        .await?;
+    engine
+        .append_node(
+            thread.id.clone(),
+            None,
+            bistre_protocol::NodeRole::User,
+            "Hello world".to_owned(),
+            None,
+        )
+        .await?;
+
+    let updated = engine.generate_thread_title(thread.id.clone()).await?;
+    assert_eq!(updated.title, "Clear Title");
+
+    // Second call returns reasoning only (empty visible text): must return an error, not Ok.
+    let err = engine.generate_thread_title(thread.id).await;
+    assert!(err.is_err(), "empty title output must fail visibly");
+
+    let recorded = srv.finish().await;
+    assert_eq!(recorded.len(), 2);
+    let body: serde_json::Value = serde_json::from_slice(&recorded[0].body)?;
+    assert_eq!(body["model"], "override-m");
+    assert_eq!(body["max_tokens"], 256);
+    assert_eq!(body["reasoning_effort"], "none");
+    Ok(())
+}
+
 /// The request inspector returns core's real serialized wire request without credentials
 /// (even under query auth) and fails closed on invalid custom headers.
 #[tokio::test]

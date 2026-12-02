@@ -281,6 +281,19 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<Option<raw_exchange::RawExchange>>> {
         Box::pin(async move { Ok(raw_exchange::get(&request_id)) })
     }
+
+    /// Formatted, secret-redacted in-memory diagnostic log lines from core.
+    pub fn diagnostic_log(&self) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async move { Ok(crate::diag_log::snapshot_text()) })
+    }
+
+    /// Clears the in-memory diagnostic log buffer.
+    pub fn clear_diagnostic_log(&self) -> BoxFuture<'_, BistreResult<()>> {
+        Box::pin(async move {
+            crate::diag_log::clear();
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]

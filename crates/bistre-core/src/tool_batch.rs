@@ -508,6 +508,11 @@ pub(crate) async fn execute_tool_batch(
 
         match exec_res {
             Ok(out) => {
+                crate::diag_log::record(
+                    if out.ok { "info" } else { "warn" },
+                    "tool",
+                    &format!("name={} ok={} duration_ms={duration_ms}", call.name, out.ok),
+                );
                 let spilled =
                     spill_off_worker(&services.data_dir, &call.call_id, &out.output_text).await;
                 if out.ok {
@@ -562,6 +567,16 @@ pub(crate) async fn execute_tool_batch(
                 );
             }
             Err(err) => {
+                crate::diag_log::record(
+                    "warn",
+                    "tool",
+                    &format!(
+                        "name={} err={} detail={} duration_ms={duration_ms}",
+                        call.name,
+                        err.key.as_key(),
+                        err.detail_code.as_deref().unwrap_or("")
+                    ),
+                );
                 let err_text = format!("Tool `{}` failed: {err}", call.name);
                 if let Some(ref st) = step_rec {
                     note_write(

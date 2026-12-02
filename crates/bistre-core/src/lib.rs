@@ -28,6 +28,7 @@ pub mod daemon_serve;
 mod data_wipe;
 pub mod delegate;
 pub mod desktop_helpers;
+pub(crate) mod diag_log;
 pub mod durability;
 pub mod effort_levels;
 mod engine_grounding;

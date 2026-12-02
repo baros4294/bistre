@@ -9,6 +9,17 @@ use tokio::sync::broadcast;
 
 /// Broadcasts `ev`. A broadcast send fails only when no UI is subscribed, which is not an error.
 pub(crate) fn emit(events_tx: &broadcast::Sender<EngineEvent>, ev: EngineEvent) {
+    if let EngineEvent::DiagnosticRaised { key, detail_code } = &ev {
+        crate::diag_log::record(
+            "warn",
+            "diag",
+            &format!(
+                "key={} detail={}",
+                key.as_key(),
+                detail_code.as_deref().unwrap_or("")
+            ),
+        );
+    }
     if events_tx.send(ev).is_err() {
         tracing::trace!("engine event had no subscribers");
     }
