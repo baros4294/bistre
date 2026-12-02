@@ -166,6 +166,8 @@ macro_rules! with_engine_rpc_table {
                 objective: String,
             ) -> Option<crate::goal::ThreadGoal>;
             Reply fn raw_exchange(request_id: String) -> Option<crate::raw_exchange::RawExchange>;
+            Reply fn diagnostic_log() -> String;
+            Reply fn clear_diagnostic_log() -> ();
             Work fn regenerate_reply_guided(
                 thread_id: String,
                 user_node_id: String,

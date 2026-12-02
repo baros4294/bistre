@@ -56,6 +56,7 @@ pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
                 // Only reasoning made before the newest compaction lost its prefix.
                 let stale = made_before_compaction(compaction_at, node);
                 let mut parts: Vec<Value> = Vec::new();
+                let mut emitted_sigs: HashSet<String> = HashSet::new();
                 if let Some(ctx) = replay_ctx {
                     for blk in safe_reasoning_blocks_for_target(&meta, ctx, stale) {
                         if let ReasoningBlock::GeminiThought {
@@ -63,6 +64,7 @@ pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
                             signature: Some(sig),
                         } = blk
                         {
+                            emitted_sigs.insert(sig.clone());
                             parts.push(json!({
                                 "type": "thought",
                                 "summary": text,
@@ -87,23 +89,29 @@ pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
                 for call in &meta.tool_calls {
                     if let Some(wire_id) = ids.call(idx, &call.call_id) {
                         let args_val = replay_tool_input(&call.arguments_json);
-                        let sig = replay_ctx.map_or(
-                            crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS,
-                            |ctx| {
-                                gemini_function_call_signature(
-                                    call,
-                                    meta.origin.as_ref(),
-                                    ctx,
-                                    stale,
-                                )
-                            },
-                        );
+                        // Interactions `function_call` has no `thought_signature` field; verified
+                        // signatures travel on a preceding `thought` item instead.
+                        if let Some(ctx) = replay_ctx {
+                            let sig = gemini_function_call_signature(
+                                call,
+                                meta.origin.as_ref(),
+                                ctx,
+                                stale,
+                            );
+                            if sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS
+                                && emitted_sigs.insert(sig.to_owned())
+                            {
+                                parts.push(json!({
+                                    "type": "thought",
+                                    "signature": sig,
+                                }));
+                            }
+                        }
                         parts.push(json!({
                             "type": "function_call",
                             "id": wire_id,
                             "name": call.name,
                             "arguments": args_val,
-                            "thought_signature": sig,
                         }));
                     }
                 }
@@ -135,6 +143,76 @@ pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
         }
     }
     out
+}
+
+/// Converts a Gemini Interactions `turn_list` (`[{role, content}]`) into a steps-based
+/// `step_list` (`user_input`, `thought`, `function_call`, `function_result`, `model_output`).
+/// Returns `false` if `input` is already step-formatted or empty.
+pub(crate) fn convert_gemini_turn_list_to_step_list(input: &mut Vec<Value>) -> bool {
+    let has_turns = input
+        .iter()
+        .any(|item| item.get("role").is_some() && item.get("type").is_none());
+    if !has_turns {
+        return false;
+    }
+    let mut steps: Vec<Value> = Vec::with_capacity(input.len());
+    for item in input.drain(..) {
+        let Some(role) = item.get("role").and_then(Value::as_str) else {
+            steps.push(item);
+            continue;
+        };
+        let parts = item
+            .get("content")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if role == "model" {
+            let mut pending_out: Vec<Value> = Vec::new();
+            for part in parts {
+                let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
+                if matches!(kind, "thought" | "function_call") {
+                    if !pending_out.is_empty() {
+                        steps.push(json!({
+                            "type": "model_output",
+                            "content": core::mem::take(&mut pending_out),
+                        }));
+                    }
+                    steps.push(part);
+                } else {
+                    pending_out.push(part);
+                }
+            }
+            if !pending_out.is_empty() {
+                steps.push(json!({
+                    "type": "model_output",
+                    "content": pending_out,
+                }));
+            }
+        } else {
+            let mut pending_in: Vec<Value> = Vec::new();
+            for part in parts {
+                if part.get("type").and_then(Value::as_str) == Some("function_result") {
+                    if !pending_in.is_empty() {
+                        steps.push(json!({
+                            "type": "user_input",
+                            "content": core::mem::take(&mut pending_in),
+                        }));
+                    }
+                    steps.push(part);
+                } else {
+                    pending_in.push(part);
+                }
+            }
+            if !pending_in.is_empty() {
+                steps.push(json!({
+                    "type": "user_input",
+                    "content": pending_in,
+                }));
+            }
+        }
+    }
+    *input = steps;
+    true
 }
 
 fn encode_gemini_interactions_atts<S: std::hash::BuildHasher>(

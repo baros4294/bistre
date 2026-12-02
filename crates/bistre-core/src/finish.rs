@@ -7,6 +7,35 @@
 use bistre_protocol::ProviderDialect;
 use serde_json::Value;
 
+/// Stream termination progress: `Soft` allows trailing usage frames; `Hard` ends the SSE read loop.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamTerminal {
+    #[default]
+    Open,
+    Soft,
+    Hard,
+}
+
+impl StreamTerminal {
+    pub(crate) const fn is_seen(self) -> bool {
+        !matches!(self, Self::Open)
+    }
+
+    pub(crate) const fn is_hard(self) -> bool {
+        matches!(self, Self::Hard)
+    }
+
+    pub(crate) fn mark_soft(&mut self) {
+        if matches!(self, Self::Open) {
+            *self = Self::Soft;
+        }
+    }
+
+    pub(crate) fn mark_hard(&mut self) {
+        *self = Self::Hard;
+    }
+}
+
 /// Longest provider-written error detail kept.
 pub const MAX_REASON_CHARS: usize = 200;
 
@@ -156,8 +185,11 @@ pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKi
             .and_then(Value::as_str)
             .and_then(from_gemini_reason)
             .or_else(|| {
-                (val.get("event_type").and_then(Value::as_str) == Some("interaction.completed"))
-                    .then_some(FinishKind::Stop)
+                matches!(
+                    val.get("event_type").and_then(Value::as_str),
+                    Some("interaction.completed" | "interaction.complete")
+                )
+                .then_some(FinishKind::Stop)
             }),
     }
 }

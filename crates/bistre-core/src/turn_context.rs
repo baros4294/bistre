@@ -620,6 +620,14 @@ pub(crate) fn finish_run(
     } else {
         RunStatus::Completed
     };
+    crate::diag_log::record(
+        if failed_key.is_some() { "warn" } else { "info" },
+        "run",
+        &format!(
+            "finished status={final_status:?} steps={step_index} failed_key={}",
+            failed_key.as_deref().unwrap_or("none")
+        ),
+    );
     let final_update = storage.update_agent_run(
         run_id.to_owned(),
         AgentRunUpdate {

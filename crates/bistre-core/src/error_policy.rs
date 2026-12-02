@@ -64,12 +64,26 @@ const OVERFLOW_MARKERS: [&str; 7] = [
     "too many tokens",
     "request_too_large",
 ];
-const TRANSIENT_MARKERS: [&str; 5] = [
+const TRANSIENT_MARKERS: [&str; 7] = [
     "overloaded",
     "temporarily",
-    "try again",
+    "try again later",
+    "try again in",
+    "please try again later",
     "server is busy",
     "capacity",
+];
+/// Markers that prove an HTTP 400 is a deterministic client/schema rejection even when the
+/// provider appends generic advice like "Change the request as described, then try again."
+const CLIENT_ERROR_MARKERS: [&str; 8] = [
+    "unknown parameter",
+    "invalid argument",
+    "change the request",
+    "change the model",
+    "choose another model",
+    "not available for this model",
+    "step_list",
+    "turn_list",
 ];
 
 fn scan(body: &str) -> String {
@@ -92,7 +106,7 @@ pub fn classify_http_failure(status: u16, body: &str) -> FailureKind {
         429 => FailureKind::RateLimited,
         404 => FailureKind::NotFound,
         408 | 409 | 425 => FailureKind::Transient,
-        400 if has(&TRANSIENT_MARKERS) => FailureKind::Transient,
+        400 if has(&TRANSIENT_MARKERS) && !has(&CLIENT_ERROR_MARKERS) => FailureKind::Transient,
         400 | 405..=412 | 414..=428 => FailureKind::BadRequest,
         _ => FailureKind::Transient,
     }
@@ -226,6 +240,7 @@ pub fn may_retry_stream(full_text: &str, tool_calls_emitted: usize) -> bool {
 /// Ordered HTTP 400 heal steps (first applicable step wins).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Http400Heal {
+    ConvertGeminiTurnsToSteps,
     StripOpaqueThoughtSignatures,
     StripContextManagement,
     StripReplyPrefill,
@@ -263,6 +278,7 @@ impl Http400Heal {
     /// Stable detail code reported with `DiagnosticKey::ProviderRequestHealed`.
     pub const fn code(self) -> &'static str {
         match self {
+            Self::ConvertGeminiTurnsToSteps => "heal_gemini_step_list",
             Self::StripOpaqueThoughtSignatures => "heal_strip_thought_signatures",
             Self::StripContextManagement => "heal_strip_context_management",
             Self::StripReplyPrefill => "heal_strip_reply_prefill",
@@ -290,6 +306,10 @@ impl Http400Heal {
             return false;
         };
         match self {
+            Self::ConvertGeminiTurnsToSteps => obj
+                .get_mut("input")
+                .and_then(Value::as_array_mut)
+                .is_some_and(crate::wire_history_gemini::convert_gemini_turn_list_to_step_list),
             Self::StripOpaqueThoughtSignatures => strip_opaque_thought_signatures(obj),
             Self::StripContextManagement => obj.remove("context_management").is_some(),
             Self::StripReplyPrefill => {
@@ -458,15 +478,25 @@ impl Http400Heal {
 /// when a provider rejects a stale or prefix-mismatched signature with HTTP 400.
 fn strip_opaque_thought_signatures(obj: &mut serde_json::Map<String, Value>) -> bool {
     let mut changed = false;
-    // OpenAI Responses: remove `type == "reasoning"` items from `input`.
+    // OpenAI Responses (`type == "reasoning"`) and Gemini Interactions `step_list` (`type == "thought"`).
     if let Some(input) = obj.get_mut("input").and_then(Value::as_array_mut) {
         let before = input.len();
-        input.retain(|item| item.get("type").and_then(Value::as_str) != Some("reasoning"));
+        input.retain(|item| {
+            !matches!(
+                item.get("type").and_then(Value::as_str),
+                Some("reasoning" | "thought")
+            )
+        });
         if input.len() != before {
             changed = true;
         }
-        // Gemini Interactions: strip `thought` parts and `signature` fields from `input[*].content[*]`.
+        // Gemini Interactions: strip `thought` parts and `signature` fields from `input[*]` and `input[*].content[*]`.
         for turn in input.iter_mut() {
+            if let Some(t_obj) = turn.as_object_mut() {
+                changed |= t_obj.remove("signature").is_some();
+                changed |= t_obj.remove("thought_signature").is_some();
+                changed |= t_obj.remove("thoughtSignature").is_some();
+            }
             if let Some(parts) = turn.get_mut("content").and_then(Value::as_array_mut) {
                 let p_before = parts.len();
                 parts.retain(|p| p.get("type").and_then(Value::as_str) != Some("thought"));
@@ -625,6 +655,12 @@ pub fn apply_next_heal_for_dialect(
     error_body: &str,
 ) -> Option<Http400Heal> {
     let lower = scan(error_body);
+    if dialect == bistre_protocol::ProviderDialect::GoogleGemini
+        && (lower.contains("step_list") || lower.contains("steps-based"))
+        && Http400Heal::ConvertGeminiTurnsToSteps.apply(body)
+    {
+        return Some(Http400Heal::ConvertGeminiTurnsToSteps);
+    }
     if (lower.contains("signature")
         || lower.contains("encrypted_content")
         || lower.contains("thought_signature")

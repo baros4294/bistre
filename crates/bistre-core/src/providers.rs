@@ -225,6 +225,38 @@ async fn read_error_body(mut resp: reqwest::Response) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
+/// Builds one authenticated `reqwest::RequestBuilder` without mutating `wire.url`.
+fn build_attempt_request(
+    client: &reqwest::Client,
+    wire: &WireRequest,
+    key: Option<&str>,
+) -> BistreResult<reqwest::RequestBuilder> {
+    let mut headers = wire.headers.clone();
+    match (wire.auth, key) {
+        (AuthMode::Native, Some(key)) => {
+            crate::credentials::apply_auth_header(wire.dialect, key, &mut headers)?;
+        }
+        (AuthMode::Bearer, Some(key)) => {
+            crate::credentials::apply_auth_header(
+                ProviderDialect::CustomOpenAi,
+                key,
+                &mut headers,
+            )?;
+        }
+        (AuthMode::Query, _) | (_, None) => {}
+    }
+    let mut url = reqwest::Url::parse(&wire.url)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
+    if let (AuthMode::Query, Some(key)) = (wire.auth, key) {
+        url.query_pairs_mut().append_pair("key", key);
+    }
+    let mut req = client.request(wire.method.clone(), url).headers(headers);
+    if let Some(body) = &wire.body {
+        req = req.json(body);
+    }
+    Ok(req)
+}
+
 /// The single provider dispatch path: key rotation + failover, heal ladder, downgrade, and
 /// typed failures carrying server retry hints. Notices are appended for the UI.
 pub async fn dispatch(
@@ -238,32 +270,17 @@ pub async fn dispatch(
     let mut heal_cursor = 0_usize;
     let mut heals = 0_usize;
     loop {
-        let mut headers = wire.headers.clone();
-        let key = order.get(key_idx).copied();
-        match (wire.auth, key) {
-            (AuthMode::Native, Some(key)) => {
-                crate::credentials::apply_auth_header(wire.dialect, key, &mut headers)?;
-            }
-            (AuthMode::Bearer, Some(key)) => {
-                crate::credentials::apply_auth_header(
-                    ProviderDialect::CustomOpenAi,
-                    key,
-                    &mut headers,
-                )?;
-            }
-            (AuthMode::Query, _) | (_, None) => {}
-        }
-        // A query key is added to this attempt's URL only; `wire.url` stays credential-free.
-        let mut url = reqwest::Url::parse(&wire.url)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
-        if let (AuthMode::Query, Some(key)) = (wire.auth, key) {
-            url.query_pairs_mut().append_pair("key", key);
-        }
-        let mut req = client.request(wire.method.clone(), url).headers(headers);
-        if let Some(body) = &wire.body {
-            req = req.json(body);
-        }
-        let resp = req.send().await.map_err(|_| {
+        let req = build_attempt_request(client, &wire, order.get(key_idx).copied())?;
+        let resp = req.send().await.map_err(|err| {
+            crate::diag_log::record(
+                "warn",
+                "http",
+                &format!(
+                    "connect failed dialect={} url={} err={err}",
+                    wire.dialect.as_str(),
+                    crate::diag_log::sanitize_url(&wire.url)
+                ),
+            );
             BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "connect")
         })?;
         let status = resp.status().as_u16();
@@ -282,7 +299,17 @@ pub async fn dispatch(
         let resp_headers = resp.headers().clone();
         let body_text = read_error_body(resp).await;
         let kind = classify_http_failure(status, &body_text);
-        if status == 400
+        let reason_preview: String = body_text.chars().take(280).collect();
+        crate::diag_log::record(
+            "warn",
+            "http",
+            &format!(
+                "status={status} kind={kind:?} dialect={} url={} body={reason_preview}",
+                wire.dialect.as_str(),
+                crate::diag_log::sanitize_url(&wire.url)
+            ),
+        );
+        if matches!(status, 400 | 422)
             && kind == FailureKind::BadRequest
             && heals < MAX_HTTP_400_HEALS
             && let Some(body) = wire.body.as_mut()
@@ -306,7 +333,12 @@ pub async fn dispatch(
             } else {
                 heal.code().to_owned()
             };
-            notices.push((DiagnosticKey::ProviderRequestHealed, code));
+            notices.push((DiagnosticKey::ProviderRequestHealed, code.clone()));
+            crate::diag_log::record(
+                "info",
+                "heal",
+                &format!("applied={code} dialect={}", wire.dialect.as_str()),
+            );
             continue;
         }
         // Downgrade Gemini Interactions -> streamGenerateContent (400/404/405/422/501) or
@@ -317,6 +349,15 @@ pub async fn dispatch(
             _ => false,
         };
         if allow_fallback && let Some(fallback) = wire.fallback.take() {
+            crate::diag_log::record(
+                "info",
+                "http",
+                &format!(
+                    "fallback from={} to={} after status={status}",
+                    crate::diag_log::sanitize_url(&wire.url),
+                    crate::diag_log::sanitize_url(&fallback.url)
+                ),
+            );
             wire = *fallback;
             heal_cursor = 0;
             heals = 0;
@@ -740,6 +781,9 @@ where
             for payload in payloads {
                 state.handle_payload(provider.dialect, &payload, &mut on_delta, &mut on_thinking);
             }
+            if state.terminal.is_hard() {
+                break;
+            }
         }
         for payload in sse.finish() {
             state.handle_payload(provider.dialect, &payload, &mut on_delta, &mut on_thinking);
@@ -777,7 +821,7 @@ where
             state.out.interrupted = true;
         }
 
-        if !state.out.cancelled && !state.terminal_seen {
+        if !state.out.cancelled && !state.terminal.is_seen() {
             if state.out.full_text.is_empty()
                 && state.out.thinking_text.is_empty()
                 && state.out.tool_calls.is_empty()

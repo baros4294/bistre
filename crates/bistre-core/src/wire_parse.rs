@@ -106,43 +106,7 @@ pub fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
             }
             None
         }
-        ProviderDialect::GoogleGemini => {
-            if val.get("event_type").and_then(Value::as_str) == Some("step.delta")
-                && val
-                    .get("delta")
-                    .and_then(|d| d.get("type"))
-                    .and_then(Value::as_str)
-                    == Some("text")
-                && let Some(text) = val
-                    .get("delta")
-                    .and_then(|d| d.get("text"))
-                    .and_then(Value::as_str)
-            {
-                return Some(text.to_owned());
-            }
-            // Transparent legacy generateContent SSE & plain-JSON format.
-            // Strictly skip `"thought": true` parts so internal thoughts never leak into `full_text`.
-            let parts = val
-                .get("candidates")?
-                .get(0)?
-                .get("content")?
-                .get("parts")?
-                .as_array()?;
-            let mut combined = String::new();
-            for p in parts {
-                if p.get("thought").and_then(Value::as_bool) == Some(true) {
-                    continue;
-                }
-                if let Some(t) = p.get("text").and_then(Value::as_str) {
-                    combined.push_str(t);
-                }
-            }
-            if combined.is_empty() {
-                None
-            } else {
-                Some(combined)
-            }
-        }
+        ProviderDialect::GoogleGemini => extract_gemini_delta(val),
         ProviderDialect::Anthropic => {
             if val.get("type").and_then(Value::as_str) == Some("content_block_delta")
                 && val
@@ -177,6 +141,66 @@ pub fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
         }
         ProviderDialect::CustomOpenAi => extract_openai_chat_delta(val),
     }
+}
+
+fn extract_gemini_delta(val: &Value) -> Option<String> {
+    if val.get("event_type").and_then(Value::as_str) == Some("step.delta")
+        && val
+            .get("delta")
+            .and_then(|d| d.get("type"))
+            .and_then(Value::as_str)
+            == Some("text")
+        && let Some(text) = val
+            .get("delta")
+            .and_then(|d| d.get("text"))
+            .and_then(Value::as_str)
+    {
+        return Some(text.to_owned());
+    }
+    if let Some(steps) = val
+        .pointer("/interaction/steps")
+        .or_else(|| val.get("steps"))
+        .and_then(Value::as_array)
+    {
+        let mut combined = String::new();
+        for step in steps {
+            if step.get("type").and_then(Value::as_str) != Some("model_output") {
+                continue;
+            }
+            if let Some(parts) = step.get("content").and_then(Value::as_array) {
+                for p in parts {
+                    if p.get("type").and_then(Value::as_str) == Some("text")
+                        && let Some(t) = p.get("text").and_then(Value::as_str)
+                    {
+                        combined.push_str(t);
+                    }
+                }
+            } else if let Some(t) = step.get("text").and_then(Value::as_str) {
+                combined.push_str(t);
+            }
+        }
+        if !combined.is_empty() {
+            return Some(combined);
+        }
+    }
+    // Transparent legacy generateContent SSE & plain-JSON format.
+    // Strictly skip `"thought": true` parts so internal thoughts never leak into `full_text`.
+    let parts = val
+        .get("candidates")?
+        .get(0)?
+        .get("content")?
+        .get("parts")?
+        .as_array()?;
+    let mut combined = String::new();
+    for p in parts {
+        if p.get("thought").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        if let Some(t) = p.get("text").and_then(Value::as_str) {
+            combined.push_str(t);
+        }
+    }
+    (!combined.is_empty()).then_some(combined)
 }
 
 fn extract_openai_chat_delta(val: &Value) -> Option<String> {
@@ -511,7 +535,7 @@ pub fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
         ProviderDialect::GoogleGemini => {
             matches!(
                 val.get("event_type").and_then(Value::as_str),
-                Some("interaction.completed" | "error")
+                Some("interaction.completed" | "interaction.complete" | "error")
             ) || val
                 .get("candidates")
                 .and_then(|c| c.get(0))
@@ -519,5 +543,33 @@ pub fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
                 .is_some_and(|f| !f.is_null())
         }
         ProviderDialect::CustomOpenAi => chat_finished(),
+    }
+}
+
+/// Returns `true` for unambiguous end-of-stream frames after which no further SSE frames
+/// (including trailing usage frames) can arrive, so keep-alive proxies cannot stall EOF reads.
+pub(crate) fn is_hard_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
+    if val.get("error").is_some_and(Value::is_object)
+        && val
+            .get("type")
+            .and_then(Value::as_str)
+            .is_none_or(|t| t == "error")
+    {
+        return true;
+    }
+    match dialect {
+        ProviderDialect::OpenAi => matches!(
+            val.get("type").and_then(Value::as_str),
+            Some("response.completed" | "response.incomplete" | "response.failed" | "error")
+        ),
+        ProviderDialect::Anthropic => matches!(
+            val.get("type").and_then(Value::as_str),
+            Some("message_stop" | "error")
+        ),
+        ProviderDialect::GoogleGemini => matches!(
+            val.get("event_type").and_then(Value::as_str),
+            Some("interaction.completed" | "interaction.complete" | "error")
+        ),
+        ProviderDialect::CustomOpenAi => false,
     }
 }

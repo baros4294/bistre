@@ -403,3 +403,153 @@ fn transient_screenshots_attach_to_all_provider_dialects() {
         "iVBORw0KGgo="
     );
 }
+
+#[test]
+fn gemini_interactions_function_call_omits_thought_signature_and_converts_to_step_list() {
+    use crate::error_policy::{
+        FailureKind, Http400Heal, apply_next_heal_for_dialect, classify_http_failure,
+    };
+    use crate::replay_policy::{ReplayContext, TurnOriginMeta, blake3_short_hash};
+
+    let origin = TurnOriginMeta {
+        dialect: ProviderDialect::GoogleGemini,
+        provider_id: "g".to_owned(),
+        model_id: "m".to_owned(),
+        system_hash: blake3_short_hash(""),
+        tools_hash: blake3_short_hash(""),
+    };
+    let calls = json!({
+        "origin": origin,
+        "tool_calls": [{
+            "call_id": "call_1",
+            "name": "web_search",
+            "arguments_json": r#"{"query":"bistre"}"#,
+            "thought_signature": "sig_live_1"
+        }]
+    });
+    let result = json!({
+        "tool_result": { "call_id": "call_1", "name": "web_search", "is_error": false }
+    });
+    let history = vec![
+        rec("u1", NodeRole::User, "Search bistre", None, 1),
+        rec("a1", NodeRole::Assistant, "", Some(calls), 2),
+        rec("t1", NodeRole::Tool, "Result line", Some(result), 3),
+    ];
+    let ctx = ReplayContext::new(ProviderDialect::GoogleGemini, "g", "m", "", "", Some("t"));
+    let turns = build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), Some(&ctx), 0);
+    // Verified signature goes on a preceding `thought` block, never on `function_call`.
+    assert_eq!(turns[1]["content"][0]["type"], "thought");
+    assert_eq!(turns[1]["content"][0]["signature"], "sig_live_1");
+    assert_eq!(turns[1]["content"][1]["type"], "function_call");
+    assert!(turns[1]["content"][1].get("thought_signature").is_none());
+
+    // Without replay_ctx (or without a signature), never emit the generateContent bypass sentinel.
+    let no_ctx_turns =
+        build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), None, 0);
+    assert_eq!(no_ctx_turns[1]["content"][0]["type"], "function_call");
+    assert!(
+        no_ctx_turns[1]["content"][0]
+            .get("thought_signature")
+            .is_none()
+    );
+
+    // Deterministic 400 errors ending in "then try again." must stay BadRequest (never Transient).
+    let err_sig = "A selected setting isn't available for this model. Unknown parameter 'thought_signature' at 'input[3].content[0]'. Change the model settings or choose another model, then try again.";
+    assert_eq!(classify_http_failure(400, err_sig), FailureKind::BadRequest);
+    let err_steps = "The model couldn't process this request. When using the steps-based API version, use step_list input format instead of turn_list. Change the request as described, then try again.";
+    assert_eq!(
+        classify_http_failure(400, err_steps),
+        FailureKind::BadRequest
+    );
+
+    // The targeted Gemini heal rewrites turn_list into step_list.
+    let mut body = json!({ "model": "m", "input": turns });
+    let mut cursor = 0;
+    let heal = apply_next_heal_for_dialect(
+        ProviderDialect::GoogleGemini,
+        &mut body,
+        &mut cursor,
+        err_steps,
+    );
+    assert_eq!(heal, Some(Http400Heal::ConvertGeminiTurnsToSteps));
+    let steps = body["input"].as_array().map_or(&[][..], Vec::as_slice);
+    let types: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s.get("type").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        types,
+        ["user_input", "thought", "function_call", "function_result"]
+    );
+}
+
+#[tokio::test]
+async fn gemini_interactions_step_list_heal_and_keep_alive_terminal_stream_exit()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    use bistre_protocol::GenerationParams;
+
+    use crate::providers::{build_http_client, stream_completion};
+    use crate::test_support::{MockServer, Scripted, ScriptedBody, keys, provider, user_turn};
+
+    let err_400 = json!({
+        "error": {
+            "message": "The model couldn't process this request. When using the steps-based API version, use step_list input format instead of turn_list. Change the request as described, then try again."
+        }
+    });
+    let terminal_sse = "data: {\"event_type\":\"interaction.complete\",\"interaction\":{\"id\":\"i_steps_1\",\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"Healed steps reply\"}]}]}}\n\n";
+    let server = MockServer::start(vec![
+        Scripted::json(400, &err_400),
+        // Hold the socket open after the hard terminal SSE frame to prove streaming exits
+        // immediately instead of stalling until the 90 s idle timeout.
+        Scripted {
+            status: 200,
+            headers: vec![("Content-Type".to_owned(), "text/event-stream".to_owned())],
+            body: ScriptedBody::PartialThenHang(terminal_sse.as_bytes().to_vec()),
+        },
+    ])
+    .await?;
+
+    let profile = provider(ProviderDialect::GoogleGemini, server.base());
+    let http = build_http_client()?;
+    let cancel = AtomicBool::new(false);
+    let started = Instant::now();
+    let out = tokio::time::timeout(
+        Duration::from_secs(5),
+        stream_completion(
+            &http,
+            &profile,
+            &keys(&["test-key"]),
+            "gemini-test",
+            "",
+            &user_turn("Hello steps"),
+            GenerationParams::default(),
+            false,
+            &cancel,
+            |_| {},
+        ),
+    )
+    .await??;
+    let elapsed = started.elapsed();
+    assert_eq!(out.full_text, "Healed steps reply");
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "stream should exit immediately on interaction.complete, took {elapsed:?}"
+    );
+    assert!(
+        out.notices
+            .iter()
+            .any(|(_, detail)| detail == "heal_gemini_step_list"),
+        "expected heal_gemini_step_list notice, got {:?}",
+        out.notices
+    );
+
+    let recorded = server.finish().await;
+    assert_eq!(recorded.len(), 2);
+    let second_body = recorded[1].body_json()?;
+    assert_eq!(second_body["input"][0]["type"], "user_input");
+    assert_eq!(second_body["input"][0]["content"][0]["text"], "Hello steps");
+    Ok(())
+}

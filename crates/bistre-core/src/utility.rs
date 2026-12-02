@@ -164,61 +164,14 @@ impl InProcessEngine {
         {
             (local.clone(), local.default_model.trim().to_owned())
         } else {
-            let thread = match thread_id {
-                Some(tid) => self.storage.get_thread(tid)?,
-                None => None,
-            };
-            let requested_pid = (!defaults.global_provider_id.trim().is_empty())
-                .then(|| defaults.global_provider_id.trim().to_owned())
-                .or_else(|| {
-                    (!settings.active_provider_id.trim().is_empty())
-                        .then(|| settings.active_provider_id.trim().to_owned())
-                })
-                .or_else(|| {
-                    thread
-                        .as_ref()
-                        .and_then(|t| t.provider_id_override.clone())
-                        .filter(|s| !s.trim().is_empty())
-                });
-            let selected = requested_pid
-                .as_deref()
-                .and_then(|pid| {
-                    profiles
-                        .iter()
-                        .find(|p| p.id == pid && is_usable(p))
-                        .cloned()
-                })
-                .or_else(|| profiles.iter().find(|p| is_usable(p)).cloned())
-                .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
-            let m = if !follow_global && !slot_model.is_empty() {
-                slot_model.to_owned()
-            } else if !defaults.global_model_id.trim().is_empty()
-                && (defaults.global_provider_id.is_empty()
-                    || defaults.global_provider_id == selected.id)
-            {
-                defaults.global_model_id.trim().to_owned()
-            } else if !settings.active_model_id.trim().is_empty()
-                && (settings.active_provider_id.is_empty()
-                    || settings.active_provider_id == selected.id)
-            {
-                settings.active_model_id.trim().to_owned()
-            } else if let Some(tm) = thread
-                .as_ref()
-                .filter(|t| {
-                    t.provider_id_override
-                        .as_deref()
-                        .map(str::trim)
-                        .is_none_or(|pid| pid.is_empty() || pid == selected.id)
-                })
-                .and_then(|t| t.model_id_override.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                tm.to_owned()
-            } else {
-                selected.default_model.trim().to_owned()
-            };
-            (selected, m)
+            self.resolve_fallback_utility_target(
+                &settings,
+                &defaults,
+                &profiles,
+                follow_global,
+                slot_model,
+                thread_id,
+            )?
         };
 
         let model = if model_hint.trim().is_empty() {
@@ -236,6 +189,101 @@ impl InProcessEngine {
         let adv = load_provider_advanced(&self.storage, &selected.id);
         let wired = adv.speaking(&selected);
         Ok((wired, keys, model, adv))
+    }
+
+    fn resolve_fallback_utility_target(
+        &self,
+        settings: &bistre_protocol::AppSettings,
+        defaults: &DefaultModelsPrefs,
+        profiles: &[ProviderProfile],
+        follow_global: bool,
+        slot_model: &str,
+        thread_id: Option<&str>,
+    ) -> BistreResult<(ProviderProfile, String)> {
+        let is_usable =
+            |p: &ProviderProfile| p.is_enabled && (!p.requires_api_key() || p.has_api_key);
+        let thread = match thread_id {
+            Some(tid) => self.storage.get_thread(tid)?,
+            None => None,
+        };
+        let assistant = match thread.as_ref() {
+            Some(t) => self
+                .storage
+                .list_assistants()?
+                .into_iter()
+                .find(|a| a.id == t.assistant_id),
+            None => None,
+        };
+        // When no explicit global provider is configured, follow the chat's own target
+        // (thread override -> assistant default -> active global provider) so background
+        // title/summary requests use the same working provider as the chat.
+        let requested_pid = (!defaults.global_provider_id.trim().is_empty())
+            .then(|| defaults.global_provider_id.trim().to_owned())
+            .or_else(|| {
+                thread
+                    .as_ref()
+                    .and_then(|t| t.provider_id_override.clone())
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .or_else(|| {
+                assistant
+                    .as_ref()
+                    .map(|a| a.default_provider_id.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+            })
+            .or_else(|| {
+                (!settings.active_provider_id.trim().is_empty())
+                    .then(|| settings.active_provider_id.trim().to_owned())
+            });
+        let selected = requested_pid
+            .as_deref()
+            .and_then(|pid| {
+                profiles
+                    .iter()
+                    .find(|p| p.id == pid && is_usable(p))
+                    .cloned()
+            })
+            .or_else(|| profiles.iter().find(|p| is_usable(p)).cloned())
+            .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
+        let m = if !follow_global && !slot_model.is_empty() {
+            slot_model.to_owned()
+        } else if !defaults.global_model_id.trim().is_empty()
+            && (defaults.global_provider_id.is_empty()
+                || defaults.global_provider_id == selected.id)
+        {
+            defaults.global_model_id.trim().to_owned()
+        } else if let Some(tm) = thread
+            .as_ref()
+            .filter(|t| {
+                t.provider_id_override
+                    .as_deref()
+                    .map(str::trim)
+                    .is_none_or(|pid| pid.is_empty() || pid == selected.id)
+            })
+            .and_then(|t| t.model_id_override.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            tm.to_owned()
+        } else if let Some(am) = assistant
+            .as_ref()
+            .filter(|a| {
+                let pid = a.default_provider_id.trim();
+                pid.is_empty() || pid == selected.id
+            })
+            .map(|a| a.default_model_id.trim())
+            .filter(|s| !s.is_empty())
+        {
+            am.to_owned()
+        } else if !settings.active_model_id.trim().is_empty()
+            && (settings.active_provider_id.is_empty()
+                || settings.active_provider_id == selected.id)
+        {
+            settings.active_model_id.trim().to_owned()
+        } else {
+            selected.default_model.trim().to_owned()
+        };
+        Ok((selected, m))
     }
 
     fn reserve_utility_spend(
@@ -329,7 +377,12 @@ impl InProcessEngine {
             temperature_milli: None,
             max_output_tokens: Some(max_output_tokens),
             top_p_milli: None,
-            reasoning_effort: ReasoningEffort::ModelDefault,
+            // Title generation must not burn its small output cap on hidden reasoning.
+            reasoning_effort: if slot == UtilitySlot::Title {
+                ReasoningEffort::Off
+            } else {
+                ReasoningEffort::ModelDefault
+            },
         };
         let opts = providers::StreamRequestOptions {
             store: false,
@@ -438,13 +491,50 @@ impl InProcessEngine {
 
         let defaults = load_default_models(&self.storage);
         let prompt = title_prompt(&defaults.title_prompt_template);
-        let out = self
-            .run_utility_completion(UtilitySlot::Title, Some(thread_id), prompt, &exchange, 64)
-            .await?;
+        // 256 tokens leaves room for models with a mandatory minimal thinking floor.
+        let out = match self
+            .run_utility_completion(UtilitySlot::Title, Some(thread_id), prompt, &exchange, 256)
+            .await
+        {
+            Ok(out) => out,
+            Err(err) => {
+                crate::diag_log::record(
+                    "warn",
+                    "title",
+                    &format!(
+                        "generate failed key={} detail={}",
+                        err.key.as_key(),
+                        err.detail_code.as_deref().unwrap_or("")
+                    ),
+                );
+                return Err(err);
+            }
+        };
         let clean = sanitize_generated_title(&out.text);
         if clean.is_empty() {
-            return Ok(thread);
+            crate::diag_log::record(
+                "warn",
+                "title",
+                &format!(
+                    "empty title returned by dialect={} model={}",
+                    out.provider.dialect.as_str(),
+                    out.model_id
+                ),
+            );
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderRequestFailed,
+                "empty_title",
+            ));
         }
+        crate::diag_log::record(
+            "info",
+            "title",
+            &format!(
+                "generated via dialect={} model={}",
+                out.provider.dialect.as_str(),
+                out.model_id
+            ),
+        );
         self.storage.update_thread(
             thread_id.to_owned(),
             ThreadPatch {
