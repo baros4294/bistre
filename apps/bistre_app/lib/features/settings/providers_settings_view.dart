@@ -25,9 +25,14 @@ part 'providers_settings_rows.dart';
 /// - Authentic full-color offline LabIcon catalog + custom local PNG/WebP icon upload.
 /// - Unified "+ Add provider" templates + custom OpenAI-compatible endpoints.
 class ProvidersSettingsView extends StatefulWidget {
-  const ProvidersSettingsView({super.key, required this.controller});
+  const ProvidersSettingsView({
+    super.key,
+    required this.controller,
+    this.onRegisterBackHandler,
+  });
 
   final FolioController controller;
+  final void Function(bool Function()? handler)? onRegisterBackHandler;
 
   @override
   State<ProvidersSettingsView> createState() => _ProvidersSettingsViewState();
@@ -79,6 +84,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    widget.onRegisterBackHandler?.call(_handleSubpageBack);
     _syncSelection();
   }
 
@@ -89,7 +95,23 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
     }
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleSubpageBack);
+    }
     _syncSelection();
+  }
+
+  bool _handleSubpageBack() {
+    if (!mounted) return false;
+    if (_subpage != 'main') {
+      setState(() {
+        _subpage = 'main';
+        _editingModelId = null;
+      });
+      return true;
+    }
+    return false;
   }
 
   void _onControllerChanged() {
@@ -101,6 +123,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
 
   @override
   void dispose() {
+    widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
     _nameCtrl.dispose();
     _apiKeyCtrl.dispose();

@@ -19,6 +19,12 @@ mixin _MobileSettings on State<SettingsWorkspace> {
       : widget.controller.settingsTab;
   double _dragDx = 0;
 
+  /// Registered by the active Settings page (e.g. Provider sub-pages) for back stepping.
+  void _registerSubpageBack(bool Function()? handler);
+
+  /// Full back step delegated to `_SettingsWorkspaceState`.
+  bool _handleBack();
+
   /// Set by the workspace on every layout; back steps only apply to the phone layout.
   bool wideLayout = true;
 
@@ -94,42 +100,23 @@ mixin _MobileSettings on State<SettingsWorkspace> {
 
     final header = ColoredBox(
       color: theme.bgSurface,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s12,
-          vertical: 10,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (pageEntry != null && stackTitle)
-              Wrap(
-                spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s8,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  EngravedButton(
-                    label: l10n.t(L10nKey.settingsTitle),
-                    compact: true,
-                    leading: BistreIcon(
-                      BistreUiIcon.chevronStart,
-                      size: 13,
-                      color: theme.inkSecondary,
-                    ),
-                    onPressed: () => setState(() => _mobilePage = null),
-                  ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.settingsChat),
-                    compact: true,
-                    onPressed: ctrl.closeSettings,
-                  ),
-                ],
-              )
-            else
-              Row(
-                children: [
-                  if (pageEntry != null) ...[
+      child: BistreSafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: BistreSpacing.s12,
+            vertical: 10,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (pageEntry != null && stackTitle)
+                Wrap(
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
                     EngravedButton(
                       label: l10n.t(L10nKey.settingsTitle),
                       compact: true,
@@ -140,83 +127,114 @@ mixin _MobileSettings on State<SettingsWorkspace> {
                       ),
                       onPressed: () => setState(() => _mobilePage = null),
                     ),
-                    const SizedBox(width: BistreSpacing.s8),
-                    Expanded(child: _pageTitle(theme, l10n, pageEntry)),
-                  ] else ...[
-                    BistreIcon(
-                      BistreUiIcon.settings,
-                      size: 17,
-                      color: theme.accentBrass,
+                    EngravedButton(
+                      label: l10n.t(L10nKey.settingsChat),
+                      compact: true,
+                      onPressed: ctrl.closeSettings,
                     ),
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    if (pageEntry != null) ...[
+                      EngravedButton(
+                        label: l10n.t(L10nKey.settingsTitle),
+                        compact: true,
+                        leading: BistreIcon(
+                          BistreUiIcon.chevronStart,
+                          size: 13,
+                          color: theme.inkSecondary,
+                        ),
+                        onPressed: () => setState(() => _mobilePage = null),
+                      ),
+                      const SizedBox(width: BistreSpacing.s8),
+                      Expanded(child: _pageTitle(theme, l10n, pageEntry)),
+                    ] else ...[
+                      BistreIcon(
+                        BistreUiIcon.settings,
+                        size: 17,
+                        color: theme.accentBrass,
+                      ),
+                      const SizedBox(width: BistreSpacing.s8),
+                      Expanded(
+                        child: InkText(
+                          l10n.t(L10nKey.settingsTitle),
+                          role: InkTextRole.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                     const SizedBox(width: BistreSpacing.s8),
+                    EngravedButton(
+                      label: l10n.t(L10nKey.settingsChat),
+                      compact: true,
+                      onPressed: ctrl.closeSettings,
+                    ),
+                  ],
+                ),
+              if (pageEntry != null && stackTitle) ...[
+                const SizedBox(height: BistreSpacing.s8),
+                _pageTitle(theme, l10n, pageEntry),
+              ],
+              if (page == null) ...[
+                const SizedBox(height: BistreSpacing.s8),
+                Row(
+                  children: [
                     Expanded(
-                      child: InkText(
-                        l10n.t(L10nKey.settingsTitle),
-                        role: InkTextRole.titleMedium,
+                      child: QuillInput(
+                        controller: _mobileQuery,
+                        focusNode: _mobileQueryFocus,
+                        placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
                         maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        compact: true,
+                        submitOnEnter: false,
+                        onSubmitted: () {},
+                        onChanged: (_) => setState(() {}),
                       ),
                     ),
+                    if (_mobileQuery.text.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      BistreIconButton(
+                        icon: BistreUiIcon.close,
+                        semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                        onPressed: () => setState(_mobileQuery.clear),
+                      ),
+                    ],
                   ],
-                  const SizedBox(width: BistreSpacing.s8),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.settingsChat),
-                    compact: true,
-                    onPressed: ctrl.closeSettings,
-                  ),
-                ],
-              ),
-            if (pageEntry != null && stackTitle) ...[
-              const SizedBox(height: BistreSpacing.s8),
-              _pageTitle(theme, l10n, pageEntry),
+                ),
+              ],
             ],
-            if (page == null) ...[
-              const SizedBox(height: BistreSpacing.s8),
-              Row(
-                children: [
-                  Expanded(
-                    child: QuillInput(
-                      controller: _mobileQuery,
-                      focusNode: _mobileQueryFocus,
-                      placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                      maxLines: 1,
-                      compact: true,
-                      submitOnEnter: false,
-                      onSubmitted: () {},
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                  if (_mobileQuery.text.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                      onPressed: () => setState(_mobileQuery.clear),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
 
     final Widget body;
     if (page != null) {
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (ctrl.highlightedSettingKey != null &&
-              ctrl.highlightedSettingKey!.isNotEmpty)
-            _HighlightedSettingBanner(
-              label: ctrl.highlightedSettingKey!,
-              onDismiss: ctrl.clearHighlightedSetting,
-            ),
-          Expanded(child: _buildActivePage(ctrl, page)),
-        ],
+      body = BistreSafeArea(
+        top: false,
+        includeKeyboard: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (ctrl.highlightedSettingKey != null &&
+                ctrl.highlightedSettingKey!.isNotEmpty)
+              _HighlightedSettingBanner(
+                label: ctrl.highlightedSettingKey!,
+                onDismiss: ctrl.clearHighlightedSetting,
+              ),
+            Expanded(child: _buildActivePage(ctrl, page)),
+          ],
+        ),
       );
     } else {
+      final safeBody = bistreDirectionalSafePadding(
+        context,
+        top: false,
+        includeKeyboard: true,
+      );
       final visible = [
         for (final t in _kSettingsTabs)
           if (_tabMatches(l10n, t, q)) t,
@@ -224,7 +242,12 @@ mixin _MobileSettings on State<SettingsWorkspace> {
       body = SmoothScrollable(
         builder: (_, scroll) => SingleChildScrollView(
           controller: scroll,
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
+          padding: EdgeInsetsDirectional.fromSTEB(
+            BistreSpacing.s12 + safeBody.start,
+            BistreSpacing.s12,
+            BistreSpacing.s12 + safeBody.end,
+            BistreSpacing.s12 + safeBody.bottom,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -269,7 +292,7 @@ mixin _MobileSettings on State<SettingsWorkspace> {
             onHorizontalDragUpdate: (d) =>
                 _dragDx += rtl ? -d.delta.dx : d.delta.dx,
             onHorizontalDragEnd: (_) {
-              if (_dragDx > 72 && !stepBack()) ctrl.closeSettings();
+              if (_dragDx > 72) _handleBack();
               _dragDx = 0;
             },
             child: FolioFadeSlide(
@@ -305,7 +328,10 @@ mixin _MobileSettings on State<SettingsWorkspace> {
 
   Widget _buildActivePage(FolioController ctrl, SettingsTab tab) {
     return switch (tab) {
-      SettingsTab.providers => ProvidersSettingsView(controller: ctrl),
+      SettingsTab.providers => ProvidersSettingsView(
+        controller: ctrl,
+        onRegisterBackHandler: _registerSubpageBack,
+      ),
       SettingsTab.defaultModels => DefaultModelsSettingsView(controller: ctrl),
       SettingsTab.assistants => AssistantsSettingsView(controller: ctrl),
       SettingsTab.projects => ProjectsSettingsView(controller: ctrl),

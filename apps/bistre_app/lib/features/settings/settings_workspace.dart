@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
+import '../../design/bistre_safe_area.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
@@ -59,35 +60,56 @@ _kSettingsTabs = <(SettingsTab, L10nKey, BistreUiIcon)>[
 /// text) use the compact phone layout (`settings_mobile.dart`): a card list of pages,
 /// one page at a time, with Android back and a start-edge swipe stepping back.
 class SettingsWorkspace extends StatefulWidget {
-  const SettingsWorkspace({super.key, required this.controller});
+  const SettingsWorkspace({
+    super.key,
+    required this.controller,
+    this.onRegisterBackHandler,
+  });
 
   final FolioController controller;
+  final void Function(bool Function()? handler)? onRegisterBackHandler;
 
   @override
   State<SettingsWorkspace> createState() => _SettingsWorkspaceState();
 }
 
 class _SettingsWorkspaceState extends State<SettingsWorkspace>
-    with WidgetsBindingObserver, _MobileSettings {
+    with _MobileSettings {
   FolioController get controller => widget.controller;
+  bool Function()? _subpageBack;
+
+  void _registerSubpageBack(bool Function()? handler) {
+    _subpageBack = handler;
+  }
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    widget.onRegisterBackHandler?.call(_handleBack);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleBack);
+    }
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    widget.onRegisterBackHandler?.call(null);
+    _subpageBack = null;
     disposeMobile();
     super.dispose();
   }
 
-  /// Android back order: clear the search, then leave the page, then close Settings.
+  /// Android back order: active sub-page, mobile search, mobile page, then close Settings.
   @override
-  Future<bool> didPopRoute() async {
+  bool _handleBack() {
     if (!mounted) return false;
+    if (_subpageBack?.call() == true) return true;
     if (stepBack()) return true;
     controller.closeSettings();
     return true;
@@ -129,34 +151,48 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                             color: theme.bgSurface.withValues(
                               alpha: theme.isDark ? 0.55 : 0.65,
                             ),
-                            child: _SearchableSettingsNav(
-                              tabs: _kSettingsTabs,
-                              selected: ctrl.settingsTab,
-                              onSelected: ctrl.openSettingsAt,
+                            child: BistreSafeArea(
+                              top: false,
+                              end: false,
+                              includeKeyboard: true,
+                              child: _SearchableSettingsNav(
+                                tabs: _kSettingsTabs,
+                                selected: ctrl.settingsTab,
+                                onSelected: ctrl.openSettingsAt,
+                              ),
                             ),
                           ),
                         ),
                         const FolioDivider(vertical: true),
                       ],
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (ctrl.highlightedSettingKey != null &&
-                                ctrl.highlightedSettingKey!.isNotEmpty)
-                              _HighlightedSettingBanner(
-                                label: ctrl.highlightedSettingKey!,
-                                onDismiss: ctrl.clearHighlightedSetting,
+                        child: BistreSafeArea(
+                          top: false,
+                          start: false,
+                          includeKeyboard: true,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (ctrl.highlightedSettingKey != null &&
+                                  ctrl.highlightedSettingKey!.isNotEmpty)
+                                _HighlightedSettingBanner(
+                                  label: ctrl.highlightedSettingKey!,
+                                  onDismiss: ctrl.clearHighlightedSetting,
+                                ),
+                              Expanded(
+                                child: FolioFadeSlide(
+                                  key: ValueKey<SettingsTab>(ctrl.settingsTab),
+                                  beginOffset: const Offset(0, 0.012),
+                                  reduceMotionOverride:
+                                      ctrl.reduceMotionOverride,
+                                  child: _buildActivePage(
+                                    ctrl,
+                                    ctrl.settingsTab,
+                                  ),
+                                ),
                               ),
-                            Expanded(
-                              child: FolioFadeSlide(
-                                key: ValueKey<SettingsTab>(ctrl.settingsTab),
-                                beginOffset: const Offset(0, 0.012),
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                                child: _buildActivePage(ctrl, ctrl.settingsTab),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -187,39 +223,42 @@ class _SettingsTopBar extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return ColoredBox(
       color: theme.bgCanvas,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s16,
-          vertical: 10,
-        ),
-        child: Row(
-          children: [
-            EngravedButton(
-              label: backLabel,
-              compact: true,
-              leading: BistreIcon(
-                BistreUiIcon.arrowBack,
-                size: 14,
-                color: theme.inkPrimary,
+      child: BistreSafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: BistreSpacing.s16,
+            vertical: 10,
+          ),
+          child: Row(
+            children: [
+              EngravedButton(
+                label: backLabel,
+                compact: true,
+                leading: BistreIcon(
+                  BistreUiIcon.arrowBack,
+                  size: 14,
+                  color: theme.inkPrimary,
+                ),
+                onPressed: onBack,
               ),
-              onPressed: onBack,
-            ),
-            const SizedBox(width: 14),
-            SizedBox(
-              height: 18,
-              width: 1,
-              child: ColoredBox(color: theme.borderHairline),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: InkText(
-                title,
-                role: InkTextRole.titleMedium,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              const SizedBox(width: 14),
+              SizedBox(
+                height: 18,
+                width: 1,
+                child: ColoredBox(color: theme.borderHairline),
               ),
-            ),
-          ],
+              const SizedBox(width: 14),
+              Expanded(
+                child: InkText(
+                  title,
+                  role: InkTextRole.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

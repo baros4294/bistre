@@ -11,6 +11,7 @@ import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/hover_hint.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/interactive_sidebar_host.dart';
 import '../../design/press_feedback.dart';
 import '../../design/sidebar_slide_reveal.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -40,58 +41,6 @@ import 'tab_switcher_modal.dart';
 
 part 'folio_shell_parts.dart';
 
-class _TogglePaletteIntent extends Intent {
-  const _TogglePaletteIntent();
-}
-
-class _NewFolioIntent extends Intent {
-  const _NewFolioIntent();
-}
-
-class _ToggleSidebarIntent extends Intent {
-  const _ToggleSidebarIntent();
-}
-
-class _OpenSettingsIntent extends Intent {
-  const _OpenSettingsIntent();
-}
-
-class _OpenShortcutsIntent extends Intent {
-  const _OpenShortcutsIntent();
-}
-
-class _ToggleSearchIntent extends Intent {
-  const _ToggleSearchIntent();
-}
-
-class _ToggleThemeIntent extends Intent {
-  const _ToggleThemeIntent();
-}
-
-class _ToggleLayoutIntent extends Intent {
-  const _ToggleLayoutIntent();
-}
-
-class _EscapeIntent extends Intent {
-  const _EscapeIntent();
-}
-
-class _JumpPromptIntent extends Intent {
-  const _JumpPromptIntent();
-}
-
-class _StopReplyIntent extends Intent {
-  const _StopReplyIntent();
-}
-
-class _NextTabIntent extends Intent {
-  const _NextTabIntent();
-}
-
-class _PrevTabIntent extends Intent {
-  const _PrevTabIntent();
-}
-
 /// Studio Atelier native desktop & mobile workspace:
 /// - Workspace Mode: Left `FolioSidebar` (`268px`) + Minimal `44px` Header +
 ///   `FolioMessageFeed` + `FolioComposer` + collapsible end `ChatInspectorDrawer` (`312px`) under the header
@@ -107,17 +56,21 @@ class FolioShellScreen extends StatefulWidget {
   State<FolioShellScreen> createState() => _FolioShellScreenState();
 }
 
-class _FolioShellScreenState extends State<FolioShellScreen>
-    with WidgetsBindingObserver {
+class _FolioShellScreenState extends State<FolioShellScreen> {
+  static const Duration _kBackExitWindow = Duration(seconds: 2);
+
   final FocusNode _composerFocus = FocusNode();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final FolioOverlayController _providerPopoverCtrl = FolioOverlayController();
   final LayerLink _providerPillLink = LayerLink();
+  final InteractiveSidebarController _mobileSidebarCtrl =
+      InteractiveSidebarController();
 
   /// The model pill, so the picker can keep itself inside the window on a phone.
   final GlobalKey _providerPillKey = GlobalKey();
-  bool _narrowDrawerOpen = false;
+  bool Function()? _settingsBackHandler;
+  DateTime? _lastRootBackAt;
   bool _isWideViewport = true;
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
@@ -125,7 +78,6 @@ class _FolioShellScreenState extends State<FolioShellScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     BistreDesktopHost.attachQuickEntryListener(_onQuickEntry);
   }
 
@@ -138,12 +90,27 @@ class _FolioShellScreenState extends State<FolioShellScreen>
     if (mounted) _composerFocus.requestFocus();
   }
 
-  /// Android back: the innermost open layer closes first; with nothing open, the app exits
-  /// as usual. Settings runs its own back steps (`settings_workspace.dart`), so it is left to them.
-  @override
-  Future<bool> didPopRoute() async {
+  void _registerSettingsBackHandler(bool Function()? handler) {
+    _settingsBackHandler = handler;
+  }
+
+  /// Intercepts system Back (Android 3-button and gesture) via `PopScope(canPop: false)`.
+  /// Steps through Settings sub-pages, overlays, and mobile sidebar before requiring a
+  /// second press within 2 s on the root chat screen to exit.
+  void _handleBackNavigation() {
+    if (!mounted) return;
     final ctrl = widget.controller;
-    if (!mounted || ctrl.settingsOpen) return false;
+    if (ctrl.bootState != BootState.ready) {
+      unawaited(SystemNavigator.pop());
+      return;
+    }
+    if (ctrl.settingsOpen) {
+      _lastRootBackAt = null;
+      if (_settingsBackHandler?.call() != true) {
+        ctrl.closeSettings();
+      }
+      return;
+    }
     if (ctrl.previewingAttachment != null) {
       ctrl.closeAttachmentPreview();
     } else if (ctrl.inspectingTurnNode != null) {
@@ -163,19 +130,29 @@ class _FolioShellScreenState extends State<FolioShellScreen>
     } else if (ctrl.inspectorOpen) {
       ctrl.toggleInspector();
     } else if (ctrl.searchPanelOpen) {
+      _searchController.clear();
       ctrl.toggleSearchPanel();
-    } else if (!_isWideViewport && _narrowDrawerOpen) {
-      setState(() => _narrowDrawerOpen = false);
+    } else if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening) {
+      _mobileSidebarCtrl.close();
     } else {
-      return false;
+      final now = DateTime.now();
+      final last = _lastRootBackAt;
+      if (last != null && now.difference(last) <= _kBackExitWindow) {
+        _lastRootBackAt = null;
+        unawaited(SystemNavigator.pop());
+        return;
+      }
+      _lastRootBackAt = now;
+      ctrl.showToast(L10nKey.toastBackAgainToExit, duration: _kBackExitWindow);
+      return;
     }
-    return true;
+    _lastRootBackAt = null;
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     BistreDesktopHost.detachQuickEntryListener(_onQuickEntry);
+    _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
@@ -186,7 +163,7 @@ class _FolioShellScreenState extends State<FolioShellScreen>
     if (_isWideViewport) {
       widget.controller.toggleSidebar();
     } else {
-      setState(() => _narrowDrawerOpen = !_narrowDrawerOpen);
+      _mobileSidebarCtrl.toggle();
     }
   }
 
@@ -228,8 +205,8 @@ class _FolioShellScreenState extends State<FolioShellScreen>
       _providerPopoverCtrl.hide();
       return;
     }
-    if (_narrowDrawerOpen) {
-      setState(() => _narrowDrawerOpen = false);
+    if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening) {
+      _mobileSidebarCtrl.close();
       return;
     }
     if (ctrl.searchPanelOpen) {
@@ -282,401 +259,416 @@ class _FolioShellScreenState extends State<FolioShellScreen>
     final theme = BistreTheme.of(context);
     final ctrl = widget.controller;
 
-    return ListenableBuilder(
-      listenable: ctrl,
-      builder: (context, _) {
-        switch (ctrl.bootState) {
-          case BootState.loading:
-            // A plain page until settings load, so default theme and the setup screen never
-            // flash before the user's own state appears.
-            return ColoredBox(color: theme.bgCanvas);
-          case BootState.failed:
-            return _BootFailedPage(
-              diagnosticKey: ctrl.lastDiagnosticKey,
-              onRetry: () => unawaited(ctrl.retryBootstrap()),
-            );
-          case BootState.ready:
-            break;
-        }
-        return Shortcuts(
-          shortcuts: _shortcutsFor(ctrl),
-          child: Actions(
-            actions: <Type, Action<Intent>>{
-              _TogglePaletteIntent: CallbackAction<_TogglePaletteIntent>(
-                onInvoke: (_) {
-                  ctrl.toggleCommandPalette();
-                  return null;
-                },
-              ),
-              _NewFolioIntent: CallbackAction<_NewFolioIntent>(
-                onInvoke: (_) {
-                  unawaited(ctrl.createNewFolio());
-                  return null;
-                },
-              ),
-              _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
-                onInvoke: (_) {
-                  _toggleSidebarAdaptive();
-                  return null;
-                },
-              ),
-              _OpenSettingsIntent: CallbackAction<_OpenSettingsIntent>(
-                onInvoke: (_) {
-                  ctrl.openSettings();
-                  return null;
-                },
-              ),
-              _OpenShortcutsIntent: CallbackAction<_OpenShortcutsIntent>(
-                onInvoke: (_) {
-                  ctrl.openSettings(SettingsTab.shortcuts);
-                  return null;
-                },
-              ),
-              _ToggleSearchIntent: CallbackAction<_ToggleSearchIntent>(
-                onInvoke: (_) {
-                  _toggleSearch();
-                  return null;
-                },
-              ),
-              _StopReplyIntent: CallbackAction<_StopReplyIntent>(
-                onInvoke: (_) {
-                  if (ctrl.isStreaming) unawaited(ctrl.cancelStreaming());
-                  return null;
-                },
-              ),
-              _JumpPromptIntent: CallbackAction<_JumpPromptIntent>(
-                onInvoke: (_) {
-                  ctrl.openSessionTree(onlyUserPrompts: true);
-                  return null;
-                },
-              ),
-              _ToggleThemeIntent: CallbackAction<_ToggleThemeIntent>(
-                onInvoke: (_) {
-                  ctrl.toggleTheme();
-                  return null;
-                },
-              ),
-              _ToggleLayoutIntent: CallbackAction<_ToggleLayoutIntent>(
-                onInvoke: (_) {
-                  ctrl.toggleLayoutMode();
-                  return null;
-                },
-              ),
-              _EscapeIntent: CallbackAction<_EscapeIntent>(
-                onInvoke: (_) {
-                  _handleEscape();
-                  return null;
-                },
-              ),
-              _NextTabIntent: CallbackAction<_NextTabIntent>(
-                onInvoke: (_) {
-                  unawaited(ctrl.cycleTab(1));
-                  return null;
-                },
-              ),
-              _PrevTabIntent: CallbackAction<_PrevTabIntent>(
-                onInvoke: (_) {
-                  unawaited(ctrl.cycleTab(-1));
-                  return null;
-                },
-              ),
-            },
-            child: FocusScope(
-              autofocus: true,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 740;
-                  final canDockInspector = constraints.maxWidth >= 1060;
-                  _isWideViewport = isWide;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBackNavigation();
+      },
+      child: ListenableBuilder(
+        listenable: ctrl,
+        builder: (context, _) {
+          switch (ctrl.bootState) {
+            case BootState.loading:
+              // A plain page until settings load, so default theme and the setup screen never
+              // flash before the user's own state appears.
+              return ColoredBox(color: theme.bgCanvas);
+            case BootState.failed:
+              return _BootFailedPage(
+                diagnosticKey: ctrl.lastDiagnosticKey,
+                onRetry: () => unawaited(ctrl.retryBootstrap()),
+              );
+            case BootState.ready:
+              break;
+          }
+          return Shortcuts(
+            shortcuts: _shortcutsFor(ctrl),
+            child: Actions(
+              actions: <Type, Action<Intent>>{
+                _TogglePaletteIntent: CallbackAction<_TogglePaletteIntent>(
+                  onInvoke: (_) {
+                    ctrl.toggleCommandPalette();
+                    return null;
+                  },
+                ),
+                _NewFolioIntent: CallbackAction<_NewFolioIntent>(
+                  onInvoke: (_) {
+                    unawaited(ctrl.createNewFolio());
+                    return null;
+                  },
+                ),
+                _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
+                  onInvoke: (_) {
+                    _toggleSidebarAdaptive();
+                    return null;
+                  },
+                ),
+                _OpenSettingsIntent: CallbackAction<_OpenSettingsIntent>(
+                  onInvoke: (_) {
+                    ctrl.openSettings();
+                    return null;
+                  },
+                ),
+                _OpenShortcutsIntent: CallbackAction<_OpenShortcutsIntent>(
+                  onInvoke: (_) {
+                    ctrl.openSettings(SettingsTab.shortcuts);
+                    return null;
+                  },
+                ),
+                _ToggleSearchIntent: CallbackAction<_ToggleSearchIntent>(
+                  onInvoke: (_) {
+                    _toggleSearch();
+                    return null;
+                  },
+                ),
+                _StopReplyIntent: CallbackAction<_StopReplyIntent>(
+                  onInvoke: (_) {
+                    if (ctrl.isStreaming) unawaited(ctrl.cancelStreaming());
+                    return null;
+                  },
+                ),
+                _JumpPromptIntent: CallbackAction<_JumpPromptIntent>(
+                  onInvoke: (_) {
+                    ctrl.openSessionTree(onlyUserPrompts: true);
+                    return null;
+                  },
+                ),
+                _ToggleThemeIntent: CallbackAction<_ToggleThemeIntent>(
+                  onInvoke: (_) {
+                    ctrl.toggleTheme();
+                    return null;
+                  },
+                ),
+                _ToggleLayoutIntent: CallbackAction<_ToggleLayoutIntent>(
+                  onInvoke: (_) {
+                    ctrl.toggleLayoutMode();
+                    return null;
+                  },
+                ),
+                _EscapeIntent: CallbackAction<_EscapeIntent>(
+                  onInvoke: (_) {
+                    _handleEscape();
+                    return null;
+                  },
+                ),
+                _NextTabIntent: CallbackAction<_NextTabIntent>(
+                  onInvoke: (_) {
+                    unawaited(ctrl.cycleTab(1));
+                    return null;
+                  },
+                ),
+                _PrevTabIntent: CallbackAction<_PrevTabIntent>(
+                  onInvoke: (_) {
+                    unawaited(ctrl.cycleTab(-1));
+                    return null;
+                  },
+                ),
+              },
+              child: FocusScope(
+                autofocus: true,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 740;
+                    final canDockInspector = constraints.maxWidth >= 1060;
+                    _isWideViewport = isWide;
 
-                  final messageFeed = FolioMessageFeed(
-                    controller: ctrl,
-                    onReplyToPassage: (content) {
-                      ctrl.replyToPassage(content);
-                      _composerFocus.requestFocus();
-                    },
-                    onSelectSearchHit: (hit) {
-                      _searchController.clear();
-                      if (ctrl.searchPanelOpen) {
-                        ctrl.toggleSearchPanel();
-                      }
-                      unawaited(ctrl.revealNode(hit.threadId, hit.nodeId));
-                    },
-                  );
-                  final isWriteMode = ctrl.activeThreadMode == 'write';
-                  final workspaceBody = isWriteMode
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            RoleplayControlsBar(controller: ctrl),
-                            Expanded(
-                              child: ctrl.manuscriptViewActive
-                                  ? ManuscriptCanvas(controller: ctrl)
-                                  : messageFeed,
-                            ),
-                          ],
-                        )
-                      : messageFeed;
+                    final messageFeed = FolioMessageFeed(
+                      controller: ctrl,
+                      onReplyToPassage: (content) {
+                        ctrl.replyToPassage(content);
+                        _composerFocus.requestFocus();
+                      },
+                      onSelectSearchHit: (hit) {
+                        _searchController.clear();
+                        if (ctrl.searchPanelOpen) {
+                          ctrl.toggleSearchPanel();
+                        }
+                        unawaited(ctrl.revealNode(hit.threadId, hit.nodeId));
+                      },
+                    );
+                    final isWriteMode = ctrl.activeThreadMode == 'write';
+                    final workspaceBody = isWriteMode
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              RoleplayControlsBar(controller: ctrl),
+                              Expanded(
+                                child: ctrl.manuscriptViewActive
+                                    ? ManuscriptCanvas(controller: ctrl)
+                                    : messageFeed,
+                              ),
+                            ],
+                          )
+                        : messageFeed;
 
-                  final topBanner = _UpdateTopBanner(controller: ctrl);
+                    final topBanner = _UpdateTopBanner(controller: ctrl);
 
-                  final crashBanner = FolioTopBanner(
-                    visible: ctrl.pendingCrashReport != null,
-                    icon: BistreUiIcon.info,
-                    message: l10n.t(L10nKey.shellCrashBanner),
-                    actionLabel: l10n.t(L10nKey.shellCrashCopy),
-                    onAction: () => unawaited(ctrl.copyCrashReport()),
-                    dismissLabel: l10n.t(L10nKey.shellDismiss),
-                    onDismiss: ctrl.dismissCrashReport,
-                  );
+                    final crashBanner = FolioTopBanner(
+                      visible: ctrl.pendingCrashReport != null,
+                      icon: BistreUiIcon.info,
+                      message: l10n.t(L10nKey.shellCrashBanner),
+                      actionLabel: l10n.t(L10nKey.shellCrashCopy),
+                      onAction: () => unawaited(ctrl.copyCrashReport()),
+                      dismissLabel: l10n.t(L10nKey.shellDismiss),
+                      onDismiss: ctrl.dismissCrashReport,
+                    );
 
-                  final workspace = Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: workspaceBody),
-                      if (!(isWriteMode && ctrl.manuscriptViewActive))
-                        FolioComposer(
-                          controller: ctrl,
-                          focusNode: _composerFocus,
-                        ),
-                    ],
-                  );
-
-                  final runsDock = RunsDockPanel(
-                    controller: ctrl,
-                    storyTabBuilder: (_) => StoryBiblePanel(controller: ctrl),
-                    promptTabBuilder: (_) =>
-                        PromptInspectorPanel(controller: ctrl),
-                  );
-
-                  // The header spans the chat and its side panes, so opening the inspector or
-                  // Studio never moves New chat, Studio and Settings (DESIGN §6).
-                  // The inspector and Studio slide in like the sidebar: the chat takes its
-                  // final width once per toggle instead of re-laying out every frame.
-                  Widget trailingDock(bool open, Widget pane, Widget child) =>
-                      SidebarDock(
-                        open: open,
-                        trailing: true,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        sidebar: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [const FolioDivider(vertical: true), pane],
-                        ),
-                        child: child,
-                      );
-                  final chatPanes = Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: workspace),
-                      if (canDockInspector && ctrl.splitViewOpen) ...[
-                        const FolioDivider(vertical: true),
-                        Expanded(child: SplitSecondaryPane(controller: ctrl)),
-                      ],
-                    ],
-                  );
-                  final panes = canDockInspector
-                      ? trailingDock(
-                          ctrl.studioPaneOpen,
-                          runsDock,
-                          trailingDock(
-                            ctrl.inspectorOpen,
-                            ChatInspectorDrawer(controller: ctrl),
-                            chatPanes,
-                          ),
-                        )
-                      : chatPanes;
-                  final mainArea = BistreScaffold(
-                    header: Column(
-                      mainAxisSize: MainAxisSize.min,
+                    final workspace = Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildHeader(theme, l10n, ctrl, isWide: isWide),
-                        crashBanner,
-                        topBanner,
+                        Expanded(child: workspaceBody),
+                        if (!(isWriteMode && ctrl.manuscriptViewActive))
+                          FolioComposer(
+                            controller: ctrl,
+                            focusNode: _composerFocus,
+                          ),
                       ],
-                    ),
-                    body: panes,
-                    footer: const SizedBox.shrink(),
-                  );
-                  // The docked sidebar listens to its own leaf ValueNotifier so desktop toggling
-                  // slides smoothly with 0 shell rebuilds.
-                  final baseLayout = ColoredBox(
-                    color: theme.bgCanvas,
-                    child: isWide
-                        ? ValueListenableBuilder<bool>(
-                            valueListenable: ctrl.sidebarOpenNotifier,
-                            child: mainArea,
-                            builder: (context, open, child) => SidebarDock(
-                              open: open,
-                              reduceMotionOverride: ctrl.reduceMotionOverride,
-                              sidebar: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  FolioSidebar(
-                                    controller: ctrl,
-                                    onSelectThreadComplete: () {},
-                                  ),
-                                  const FolioDivider(vertical: true),
-                                ],
-                              ),
-                              child: child!,
+                    );
+
+                    final runsDock = RunsDockPanel(
+                      controller: ctrl,
+                      storyTabBuilder: (_) => StoryBiblePanel(controller: ctrl),
+                      promptTabBuilder: (_) =>
+                          PromptInspectorPanel(controller: ctrl),
+                    );
+
+                    // The header spans the chat and its side panes, so opening the inspector or
+                    // Studio never moves New chat, Studio and Settings (DESIGN §6).
+                    // The inspector and Studio slide in like the sidebar: the chat takes its
+                    // final width once per toggle instead of re-laying out every frame.
+                    Widget trailingDock(bool open, Widget pane, Widget child) =>
+                        SidebarDock(
+                          open: open,
+                          trailing: true,
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          sidebar: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const FolioDivider(vertical: true),
+                              pane,
+                            ],
+                          ),
+                          child: child,
+                        );
+                    final chatPanes = Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: workspace),
+                        if (canDockInspector && ctrl.splitViewOpen) ...[
+                          const FolioDivider(vertical: true),
+                          Expanded(child: SplitSecondaryPane(controller: ctrl)),
+                        ],
+                      ],
+                    );
+                    final panes = canDockInspector
+                        ? trailingDock(
+                            ctrl.studioPaneOpen,
+                            runsDock,
+                            trailingDock(
+                              ctrl.inspectorOpen,
+                              ChatInspectorDrawer(controller: ctrl),
+                              chatPanes,
                             ),
                           )
-                        : mainArea,
-                  );
-
-                  // Modals and drawers hide the occluded background from screen readers.
-                  final modalOpen =
-                      !ctrl.settingsOpen &&
-                      ((!isWide && _narrowDrawerOpen) ||
-                          (!canDockInspector &&
-                              (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
-                          ctrl.commandPaletteOpen ||
-                          ctrl.tabSwitcherOpen ||
-                          ctrl.sessionTreeOpen ||
-                          ctrl.pinnedPanelOpen ||
-                          ctrl.inspectingTurnNode != null ||
-                          ctrl.previewingAttachment != null);
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (ctrl.settingsOpen)
-                        SettingsWorkspace(controller: ctrl)
-                      else
-                        // DESIGN §7: what a modal covers is hidden from screen readers and Tab.
-                        ExcludeSemantics(
-                          excluding: modalOpen,
-                          child: ExcludeFocus(
-                            excluding: modalOpen,
-                            child: baseLayout,
-                          ),
-                        ),
-                      if (!ctrl.settingsOpen && !isWide && _narrowDrawerOpen)
-                        FolioDrawerFrame(
-                          onDismiss: () =>
-                              setState(() => _narrowDrawerOpen = false),
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          child: FolioSidebar(
-                            controller: ctrl,
-                            onSelectThreadComplete: () =>
-                                setState(() => _narrowDrawerOpen = false),
-                            onCloseSidebar: () =>
-                                setState(() => _narrowDrawerOpen = false),
-                          ),
-                        ),
-                      if (!ctrl.settingsOpen &&
-                          !canDockInspector &&
-                          ctrl.inspectorOpen)
-                        FolioModalBackdrop(
-                          onDismiss: ctrl.toggleInspector,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: ChatInspectorDrawer(controller: ctrl),
-                        ),
-                      if (!ctrl.settingsOpen &&
-                          !canDockInspector &&
-                          ctrl.studioPaneOpen)
-                        FolioModalBackdrop(
-                          onDismiss: ctrl.toggleStudioPane,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: runsDock,
-                        ),
-                      if (ctrl.commandPaletteOpen)
-                        CommandPalette(
-                          controller: ctrl,
-                          onTriggerSearch: _openSearchAndFocus,
-                        ),
-                      if (ctrl.tabSwitcherOpen)
-                        TabSwitcherModal(
-                          controller: ctrl,
-                          isWide: isWide,
-                          onClose: ctrl.closeTabSwitcher,
-                        ),
-                      if (ctrl.sessionTreeOpen)
-                        SessionTreeOverlay(
-                          controller: ctrl,
-                          onlyUserPrompts: ctrl.sessionTreePromptsOnly,
-                          onClose: ctrl.closeSessionTree,
-                        ),
-                      if (ctrl.pinnedPanelOpen)
-                        PinnedRepliesModal(
-                          controller: ctrl,
-                          onClose: ctrl.closePinnedPanel,
-                        ),
-                      if (ctrl.inspectingTurnNode case final inspected?)
-                        TurnDetailsModal(
-                          node: inspected,
-                          controller: ctrl,
-                          onClose: ctrl.closeTurnDetails,
-                        ),
-                      if (ctrl.previewingAttachment case final previewAtt?)
-                        AttachmentViewerModal(
-                          attachment: previewAtt,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          onClose: ctrl.closeAttachmentPreview,
-                          onOpenFolder: ctrl.canOpenFolderOf(previewAtt)
-                              ? () => unawaited(ctrl.openFolderOf(previewAtt))
-                              : null,
-                          onOpenInApp: ctrl.canOpenInAppOf(previewAtt)
-                              ? () => unawaited(ctrl.openInAppOf(previewAtt))
-                              : null,
-                          onSaveCopy: ctrl.canSaveCopyOf(previewAtt)
-                              ? () => unawaited(
-                                  ctrl.saveCopyOf(
-                                    previewAtt,
-                                    l10n.t(L10nKey.viewerSaveCopy),
-                                  ),
-                                )
-                              : null,
-                          onCopyPicture: ctrl.canCopyPictureOf(previewAtt)
-                              ? () => unawaited(ctrl.copyPictureOf(previewAtt))
-                              : null,
-                          onPlay: ctrl.canPlayOf(previewAtt)
-                              ? () => unawaited(ctrl.playOf(previewAtt))
-                              : null,
-                          onStop: ctrl.canPlayOf(previewAtt)
-                              ? () => unawaited(ctrl.stopPlayback())
-                              : null,
-                          onCopied: () => ctrl.showToast(L10nKey.toastCopied),
-                        ),
-                      // Only the toast rebuilds when a notice shows or hides.
-                      ValueListenableBuilder<ToastMessage?>(
-                        valueListenable: ctrl.toast,
-                        builder: (context, toast, _) => toast == null
-                            ? const SizedBox.shrink()
-                            : FolioToastBanner(
-                                key: ValueKey<Object>(
-                                  Object.hash(toast.key, toast.args?.length),
-                                ),
-                                message: l10n.t(
-                                  toast.key,
-                                  toast.args ?? const <String, Object?>{},
-                                ),
-                                dotColor: switch (toast.tone) {
-                                  ToastTone.ok => theme.statusOk,
-                                  ToastTone.error => theme.statusErr,
-                                  ToastTone.info => theme.accentBrass,
-                                },
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                                actionLabel: toast.actionKey == null
-                                    ? null
-                                    : l10n.t(toast.actionKey!),
-                                onAction: toast.onAction,
-                                dismissLabel: l10n.t(L10nKey.shellDismiss),
-                                onDismiss: ctrl.dismissToast,
-                              ),
+                        : chatPanes;
+                    final mainArea = BistreScaffold(
+                      header: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildHeader(theme, l10n, ctrl, isWide: isWide),
+                          crashBanner,
+                          topBanner,
+                        ],
                       ),
-                    ],
-                  );
-                },
+                      body: panes,
+                      footer: const SizedBox.shrink(),
+                    );
+                    // Modals and overlays hide the occluded background from screen readers.
+                    final modalOpen =
+                        !ctrl.settingsOpen &&
+                        ((!canDockInspector &&
+                                (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
+                            ctrl.commandPaletteOpen ||
+                            ctrl.tabSwitcherOpen ||
+                            ctrl.sessionTreeOpen ||
+                            ctrl.pinnedPanelOpen ||
+                            ctrl.inspectingTurnNode != null ||
+                            ctrl.previewingAttachment != null);
+                    // The docked sidebar listens to its own leaf ValueNotifier so desktop toggling
+                    // slides smoothly with 0 shell rebuilds; mobile uses the 1:1 live-peek host.
+                    final baseLayout = ColoredBox(
+                      color: theme.bgCanvas,
+                      child: isWide
+                          ? ValueListenableBuilder<bool>(
+                              valueListenable: ctrl.sidebarOpenNotifier,
+                              child: mainArea,
+                              builder: (context, open, child) => SidebarDock(
+                                open: open,
+                                reduceMotionOverride: ctrl.reduceMotionOverride,
+                                sidebar: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    FolioSidebar(
+                                      controller: ctrl,
+                                      onSelectThreadComplete: () {},
+                                    ),
+                                    const FolioDivider(vertical: true),
+                                  ],
+                                ),
+                                child: child!,
+                              ),
+                            )
+                          : InteractiveSidebarHost(
+                              controller: _mobileSidebarCtrl,
+                              gestureEnabled: !ctrl.settingsOpen && !modalOpen,
+                              reduceMotionOverride: ctrl.reduceMotionOverride,
+                              sidebar: FolioSidebar(
+                                controller: ctrl,
+                                width: double.infinity,
+                                onSelectThreadComplete:
+                                    _mobileSidebarCtrl.close,
+                                onCloseSidebar: _mobileSidebarCtrl.close,
+                              ),
+                              child: ColoredBox(
+                                color: theme.bgCanvas,
+                                child: mainArea,
+                              ),
+                            ),
+                    );
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (ctrl.settingsOpen)
+                          SettingsWorkspace(
+                            controller: ctrl,
+                            onRegisterBackHandler: _registerSettingsBackHandler,
+                          )
+                        else
+                          // DESIGN §7: what a modal covers is hidden from screen readers and Tab.
+                          ExcludeSemantics(
+                            excluding: modalOpen,
+                            child: ExcludeFocus(
+                              excluding: modalOpen,
+                              child: baseLayout,
+                            ),
+                          ),
+                        if (!ctrl.settingsOpen &&
+                            !canDockInspector &&
+                            ctrl.inspectorOpen)
+                          FolioModalBackdrop(
+                            onDismiss: ctrl.toggleInspector,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: ChatInspectorDrawer(controller: ctrl),
+                          ),
+                        if (!ctrl.settingsOpen &&
+                            !canDockInspector &&
+                            ctrl.studioPaneOpen)
+                          FolioModalBackdrop(
+                            onDismiss: ctrl.toggleStudioPane,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: runsDock,
+                          ),
+                        if (ctrl.commandPaletteOpen)
+                          CommandPalette(
+                            controller: ctrl,
+                            onTriggerSearch: _openSearchAndFocus,
+                          ),
+                        if (ctrl.tabSwitcherOpen)
+                          TabSwitcherModal(
+                            controller: ctrl,
+                            isWide: isWide,
+                            onClose: ctrl.closeTabSwitcher,
+                          ),
+                        if (ctrl.sessionTreeOpen)
+                          SessionTreeOverlay(
+                            controller: ctrl,
+                            onlyUserPrompts: ctrl.sessionTreePromptsOnly,
+                            onClose: ctrl.closeSessionTree,
+                          ),
+                        if (ctrl.pinnedPanelOpen)
+                          PinnedRepliesModal(
+                            controller: ctrl,
+                            onClose: ctrl.closePinnedPanel,
+                          ),
+                        if (ctrl.inspectingTurnNode case final inspected?)
+                          TurnDetailsModal(
+                            node: inspected,
+                            controller: ctrl,
+                            onClose: ctrl.closeTurnDetails,
+                          ),
+                        if (ctrl.previewingAttachment case final previewAtt?)
+                          AttachmentViewerModal(
+                            attachment: previewAtt,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            onClose: ctrl.closeAttachmentPreview,
+                            onOpenFolder: ctrl.canOpenFolderOf(previewAtt)
+                                ? () => unawaited(ctrl.openFolderOf(previewAtt))
+                                : null,
+                            onOpenInApp: ctrl.canOpenInAppOf(previewAtt)
+                                ? () => unawaited(ctrl.openInAppOf(previewAtt))
+                                : null,
+                            onSaveCopy: ctrl.canSaveCopyOf(previewAtt)
+                                ? () => unawaited(
+                                    ctrl.saveCopyOf(
+                                      previewAtt,
+                                      l10n.t(L10nKey.viewerSaveCopy),
+                                    ),
+                                  )
+                                : null,
+                            onCopyPicture: ctrl.canCopyPictureOf(previewAtt)
+                                ? () =>
+                                      unawaited(ctrl.copyPictureOf(previewAtt))
+                                : null,
+                            onPlay: ctrl.canPlayOf(previewAtt)
+                                ? () => unawaited(ctrl.playOf(previewAtt))
+                                : null,
+                            onStop: ctrl.canPlayOf(previewAtt)
+                                ? () => unawaited(ctrl.stopPlayback())
+                                : null,
+                            onCopied: () => ctrl.showToast(L10nKey.toastCopied),
+                          ),
+                        // Only the toast rebuilds when a notice shows or hides.
+                        ValueListenableBuilder<ToastMessage?>(
+                          valueListenable: ctrl.toast,
+                          builder: (context, toast, _) => toast == null
+                              ? const SizedBox.shrink()
+                              : FolioToastBanner(
+                                  key: ValueKey<Object>(
+                                    Object.hash(toast.key, toast.args?.length),
+                                  ),
+                                  message: l10n.t(
+                                    toast.key,
+                                    toast.args ?? const <String, Object?>{},
+                                  ),
+                                  dotColor: switch (toast.tone) {
+                                    ToastTone.ok => theme.statusOk,
+                                    ToastTone.error => theme.statusErr,
+                                    ToastTone.info => theme.accentBrass,
+                                  },
+                                  reduceMotionOverride:
+                                      ctrl.reduceMotionOverride,
+                                  actionLabel: toast.actionKey == null
+                                      ? null
+                                      : l10n.t(toast.actionKey!),
+                                  onAction: toast.onAction,
+                                  dismissLabel: l10n.t(L10nKey.shellDismiss),
+                                  onDismiss: ctrl.dismissToast,
+                                ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -713,11 +705,16 @@ class _FolioShellScreenState extends State<FolioShellScreen>
               // search, and the palette live in the composer, Ctrl+K, and shortcuts.
               final leading = <Widget>[
                 // The one sidebar toggle, always first in the header, open or closed.
-                ValueListenableBuilder<bool>(
-                  valueListenable: ctrl.sidebarOpenNotifier,
-                  builder: (_, open, _) => BistreIconButton(
+                ListenableBuilder(
+                  listenable: Listenable.merge(<Listenable>[
+                    ctrl.sidebarOpenNotifier,
+                    _mobileSidebarCtrl.openNotifier,
+                  ]),
+                  builder: (_, _) => BistreIconButton(
                     icon: BistreUiIcon.sidebar,
-                    active: isWide && open,
+                    active: isWide
+                        ? ctrl.sidebarOpenNotifier.value
+                        : _mobileSidebarCtrl.openNotifier.value,
                     semanticsLabel: l10n.t(L10nKey.sidebarToggle),
                     onPressed: _toggleSidebarAdaptive,
                   ),

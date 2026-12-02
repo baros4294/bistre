@@ -1,5 +1,57 @@
 part of 'folio_shell_screen.dart';
 
+class _TogglePaletteIntent extends Intent {
+  const _TogglePaletteIntent();
+}
+
+class _NewFolioIntent extends Intent {
+  const _NewFolioIntent();
+}
+
+class _ToggleSidebarIntent extends Intent {
+  const _ToggleSidebarIntent();
+}
+
+class _OpenSettingsIntent extends Intent {
+  const _OpenSettingsIntent();
+}
+
+class _OpenShortcutsIntent extends Intent {
+  const _OpenShortcutsIntent();
+}
+
+class _ToggleSearchIntent extends Intent {
+  const _ToggleSearchIntent();
+}
+
+class _ToggleThemeIntent extends Intent {
+  const _ToggleThemeIntent();
+}
+
+class _ToggleLayoutIntent extends Intent {
+  const _ToggleLayoutIntent();
+}
+
+class _EscapeIntent extends Intent {
+  const _EscapeIntent();
+}
+
+class _JumpPromptIntent extends Intent {
+  const _JumpPromptIntent();
+}
+
+class _StopReplyIntent extends Intent {
+  const _StopReplyIntent();
+}
+
+class _NextTabIntent extends Intent {
+  const _NextTabIntent();
+}
+
+class _PrevTabIntent extends Intent {
+  const _PrevTabIntent();
+}
+
 /// Compact header tab counter badge shown on narrow screens (`TopEditorialBar`,
 /// Compact tab switcher badge shown when `> 1` tab is open or any
 /// background chat is streaming.

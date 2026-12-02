@@ -7561,6 +7561,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "toast.back_again_to_exit": {
+      "message": "اضغط رجوع مرة أخرى للخروج",
+      "context": "Toast shown on mobile when pressing Back on the root chat screen before exiting the app",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "studio.files.all": {
       "message": "الكل",
       "context": "Files tab filter: every file of the chat",
