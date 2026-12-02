@@ -110,7 +110,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(ctrl.settings.trustPreset, 'strict');
 
-      final offFinder = find.text(l10n.t(L10nKey.settingsAgentPermOff));
+      final offFinder = find.text(l10n.t(L10nKey.settingsTrustOffLabel));
       await tester.ensureVisible(offFinder);
       await tester.tap(offFinder);
       await tester.pumpAndSettle();

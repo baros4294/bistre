@@ -24,7 +24,7 @@ void main() {
     );
     final tools = tester.getCenter(find.byType(ComposerToolsControl));
     final send = tester.getCenter(
-      find.text(shell.t(L10nKey.shellComposerSend)),
+      find.bySemanticsLabel(shell.t(L10nKey.shellComposerSend)),
     );
     return (tools, send);
   }
@@ -106,7 +106,9 @@ void main() {
     });
     expect(find.text(full), findsOneWidget);
     expect(
-      tester.getCenter(find.text(shell.t(L10nKey.shellComposerSend))).dy,
+      tester
+          .getCenter(find.bySemanticsLabel(shell.t(L10nKey.shellComposerSend)))
+          .dy,
       closeTo(tester.getCenter(find.text(full)).dy, 4),
     );
   });
@@ -121,7 +123,9 @@ void main() {
     });
     expect(find.text(full), findsOneWidget);
     expect(
-      tester.getCenter(find.text(shell.t(L10nKey.shellComposerSend))).dy,
+      tester
+          .getCenter(find.bySemanticsLabel(shell.t(L10nKey.shellComposerSend)))
+          .dy,
       closeTo(tester.getCenter(find.text(full)).dy, 4),
     );
   });
@@ -139,7 +143,11 @@ void main() {
       });
       expect(find.text(full), findsOneWidget);
       expect(
-        tester.getCenter(find.text(shell.t(L10nKey.shellComposerSend))).dy,
+        tester
+            .getCenter(
+              find.bySemanticsLabel(shell.t(L10nKey.shellComposerSend)),
+            )
+            .dy,
         closeTo(tester.getCenter(find.text(full)).dy, 4),
       );
       await tester.pump(const Duration(seconds: 9));

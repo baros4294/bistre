@@ -129,7 +129,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Strictly ONE "Add API Key" button when unconfigured (zero duplicates in header or sidebar!).
-      expect(find.text('Send'), findsOneWidget);
+      expect(find.bySemanticsLabel('Send'), findsOneWidget);
       expect(find.text('Connect an AI provider'), findsOneWidget);
       expect(find.text('Add API Key'), findsOneWidget);
 
@@ -200,7 +200,7 @@ void main() {
         'Xin chào từ Bistre: مرحبا',
       );
       await tester.pump();
-      await tester.tap(find.text('Send'));
+      await tester.tap(find.bySemanticsLabel('Send'));
       await tester.pumpAndSettle();
       expect(find.text('Reply draft #1'), findsOneWidget);
       expect(find.text('fn main() {}'), findsOneWidget);
