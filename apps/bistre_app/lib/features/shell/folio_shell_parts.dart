@@ -404,3 +404,79 @@ class _UpdateTopBanner extends StatelessWidget {
     );
   }
 }
+
+/// Editable chat title with inline Regenerate title and Pin controls in the top header.
+class _HeaderTitleRow extends StatelessWidget {
+  const _HeaderTitleRow({required this.active, required this.controller});
+
+  final EngineThread? active;
+  final FolioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final thread = active;
+    final hasMessages = controller.visibleBranchNodes.isNotEmpty;
+    return Row(
+      children: [
+        InlineTitleEditor(
+          // One editor per chat (and per Settings visit): switching ends
+          // an edit without saving it into the next chat.
+          key: ValueKey<String>('${thread?.id}|${controller.settingsOpen}'),
+          title: thread?.title ?? '',
+          placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
+          onRename: (next) {
+            if (thread != null) {
+              unawaited(controller.renameThread(thread.id, next));
+            }
+          },
+          displayBuilder: (context, startEditing) => Flexible(
+            child: _HeaderPressable(
+              semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+              cursor: SystemMouseCursors.text,
+              onPressed: thread != null ? startEditing : null,
+              child: OwnDirection(
+                text: thread?.title ?? '',
+                child: InkText(
+                  thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
+                  role: InkTextRole.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (thread != null && hasMessages) ...[
+          const SizedBox(width: 2),
+          BistreIconButton(
+            icon: BistreUiIcon.refresh,
+            size: 14,
+            color: controller.isGeneratingTitle(thread.id)
+                ? theme.accentBrass
+                : theme.inkMuted,
+            semanticsLabel: l10n.t(L10nKey.threadRegenerateTitle),
+            onPressed:
+                controller.isStreaming ||
+                    controller.isGeneratingTitle(thread.id)
+                ? null
+                : () => unawaited(controller.regenerateThreadTitle(thread.id)),
+          ),
+        ],
+        if (thread != null && (thread.isPinned || hasMessages)) ...[
+          const SizedBox(width: 2),
+          BistreIconButton(
+            icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+            size: 15,
+            color: thread.isPinned ? theme.accentBrass : theme.inkMuted,
+            semanticsLabel: thread.isPinned
+                ? l10n.t(L10nKey.threadUnpin)
+                : l10n.t(L10nKey.threadPin),
+            onPressed: () => unawaited(controller.togglePinThread(thread.id)),
+          ),
+        ],
+      ],
+    );
+  }
+}

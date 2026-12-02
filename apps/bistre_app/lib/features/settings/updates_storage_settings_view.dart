@@ -16,6 +16,7 @@ import '../../platform/desktop_host.dart';
 import '../../platform/file_transfer_host.dart';
 import '../../platform/power_guard_host.dart';
 import '../shell/folio_controller.dart';
+import 'diagnostic_log_card.dart';
 
 /// Updates & Local Storage Studio:
 /// - Real zero-telemetry Track-A/B OTA update checks + offline Ed25519 signature verification
@@ -811,6 +812,7 @@ class _UpdatesStorageSettingsViewState
                           },
                         ),
                 ),
+                DiagnosticLogCard(controller: ctrl),
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsStorageFileManagerTitle),
                   trailing: EngravedButton(

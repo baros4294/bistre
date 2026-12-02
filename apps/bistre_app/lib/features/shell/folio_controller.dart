@@ -175,7 +175,9 @@ class FolioController extends ChangeNotifier {
   /// Background refresh failures never interrupt the user; they are logged with their
   /// diagnostic key instead of being swallowed.
   void _noteNonFatal(String where, Object error) {
-    debugPrint('[bistre] non-fatal $where: ${extractDiagnosticKey(error)}');
+    final key = extractDiagnosticKey(error);
+    _recordUiLog('warn', where, key);
+    debugPrint('[bistre] non-fatal $where: $key');
   }
 
   FolioController({

@@ -5723,6 +5723,48 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.storage.app_log_clear": {
+      "message": "Xóa",
+      "context": "Button clearing the in-memory app debug log",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_copy": {
+      "message": "Sao chép nhật ký",
+      "context": "Button copying the redacted app debug log to the clipboard",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_hide": {
+      "message": "Ẩn nhật ký",
+      "context": "Button collapsing the app debug log preview",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_hint": {
+      "message": "Các yêu cầu, công cụ và lỗi gần đây (đã bỏ khóa API), sẵn sàng sao chép khi báo lỗi.",
+      "context": "Helper text describing what the copyable app log includes and omits",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_show": {
+      "message": "Xem nhật ký",
+      "context": "Button expanding the app debug log preview",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_title": {
+      "message": "Nhật ký ứng dụng",
+      "context": "Row label for the redacted copyable app log in Settings > Updates & Storage",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.storage.chats_data_label": {
       "message": "Cuộc trò chuyện",
       "context": "Row label for chat export and import buttons",

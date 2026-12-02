@@ -74,9 +74,12 @@ extension FolioThreadActions on FolioController {
 
     _startingRuns.add(active.id);
     _lastDiagnosticKey = null;
+    final visible = visibleBranchNodes;
+    final willAutoTitle = visible.isEmpty && isDefaultThreadTitle(active.title);
+    // Register before sending so a fast reply cannot finish before the flag is set.
+    if (willAutoTitle) _autoTitledThreads.add(active.id);
     _notify();
     try {
-      final visible = visibleBranchNodes;
       final parentId = visible.isEmpty ? null : visible.last.id;
       final committed = fileAttachments.isNotEmpty
           ? await _gateway.sendAndStreamReplyWithAttachments(
@@ -91,19 +94,20 @@ extension FolioThreadActions on FolioController {
               userContent: fullPrompt,
             );
 
-      if (visible.isEmpty && isDefaultThreadTitle(active.title)) {
+      if (willAutoTitle) {
         final rawTitleSource = body.isNotEmpty
             ? body
             : (fileAttachments.isNotEmpty ? fileAttachments.first.name : '');
         final derived = rawTitleSource.replaceAll(RegExp(r'\s+'), ' ').trim();
         final shortTitle = clipText(derived, 44).trim();
         if (shortTitle.isNotEmpty) {
-          _autoTitledThreads.add(active.id);
           final renamed = await _gateway.updateThread(
             threadId: active.id,
             title: shortTitle,
           );
           if (_isStillOn(active.id, generation)) _activeThread = renamed;
+        } else {
+          _autoTitledThreads.remove(active.id);
         }
       }
 
@@ -122,6 +126,7 @@ extension FolioThreadActions on FolioController {
       return true;
     } catch (e) {
       _startingRuns.remove(active.id);
+      if (willAutoTitle) _autoTitledThreads.remove(active.id);
       _fail(e);
       return false;
     }
@@ -160,6 +165,8 @@ extension FolioThreadActions on FolioController {
     String threadId, {
     bool quiet = false,
   }) async {
+    if (!_chatState.generatingTitleThreads.add(threadId)) return;
+    _notify();
     try {
       final updated = await _gateway.generateThreadTitle(threadId);
       if (_disposed) return;
@@ -167,13 +174,15 @@ extension FolioThreadActions on FolioController {
       if (_activeThread?.id == updated.id) _activeThread = updated;
       _walletSpendMicros = await _gateway.getWalletSpendMicros();
       _walletDailySpendMicros = await _gateway.getWalletDailySpendMicros();
-      _notify();
     } catch (e) {
       if (!quiet) {
         _fail(e);
       } else {
         _noteNonFatal('auto_title', e);
       }
+    } finally {
+      _chatState.generatingTitleThreads.remove(threadId);
+      if (!_disposed) _notify();
     }
   }
 

@@ -2,6 +2,8 @@ part of 'folio_controller.dart';
 
 /// The open chat's left-out messages and goal, and the side question shown beside it.
 class _ChatActionState {
+  static const int maxUiLogEntries = 128;
+
   Set<String> excluded = const <String>{};
   EngineThreadGoal? goal;
 
@@ -10,6 +12,12 @@ class _ChatActionState {
   String sideQuestion = '';
   String? sideAnswer;
   bool sideBusy = false;
+
+  /// Thread ids whose title is currently being generated.
+  final Set<String> generatingTitleThreads = <String>{};
+
+  /// Bounded in-memory UI diagnostic log lines (redacted, oldest first).
+  final List<String> uiLogEntries = <String>[];
 }
 
 /// Chat actions beside the runs: leaving messages out of the context, a reply edited as a
@@ -165,5 +173,86 @@ extension FolioChatActions on FolioController {
       _noteNonFatal('raw_exchange', e);
       return null;
     }
+  }
+
+  /// Whether a title regeneration request is currently running for [threadId].
+  bool isGeneratingTitle(String threadId) =>
+      _chatState.generatingTitleThreads.contains(threadId);
+
+  /// Appends one secret-redacted UI diagnostic line to the in-memory ring buffer.
+  void _recordUiLog(String level, String category, String message) {
+    final now = _clock().toUtc();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final ss = now.second.toString().padLeft(2, '0');
+    final ms = now.millisecond.toString().padLeft(3, '0');
+    final clean = CrashRecorder.redactSecrets(message)
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (clean.isEmpty) return;
+    final capped = clean.length > 512 ? '${clean.substring(0, 512)}...' : clean;
+    final entries = _chatState.uiLogEntries;
+    if (entries.length >= _ChatActionState.maxUiLogEntries) {
+      entries.removeAt(0);
+    }
+    entries.add('$hh:$mm:$ss.$ms [ui] [$level] $category: $capped');
+  }
+
+  /// Builds a redacted, copyable plain-text debug report combining environment info, core
+  /// operational logs, and UI diagnostic logs (never API keys or chat prose).
+  Future<String> buildDebugLogReport() async {
+    String coreLog = '';
+    try {
+      coreLog = await _gateway.getDiagnosticLog();
+    } catch (e) {
+      coreLog =
+          '[core log unavailable: ${FolioController.extractDiagnosticKey(e)}]';
+    }
+    final prov = activeProvider;
+    final buf = StringBuffer()
+      ..writeln('Bistre app log (secrets and chat messages omitted)')
+      ..writeln(
+        'version=${_health?.coreVersion ?? 'unknown'} '
+        'os=${Platform.operatingSystem} '
+        'schema=${_storageStats?.schemaVersion ?? 0} '
+        'wal=${_storageStats?.walModeActive ?? false} '
+        'daemon=${_powerStatus.daemonConnected}',
+      )
+      ..writeln(
+        'provider_dialect=${prov?.dialect ?? 'none'} '
+        'model=${activeModelId.isEmpty ? 'none' : activeModelId} '
+        'trust=${_settings.trustPreset} '
+        'mode=${activeThread?.mode ?? 'none'}',
+      );
+    if (coreLog.trim().isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln('--- core ---')
+        ..writeln(coreLog.trim());
+    }
+    if (_chatState.uiLogEntries.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln('--- ui ---')
+        ..writeln(_chatState.uiLogEntries.join('\n'));
+    }
+    return CrashRecorder.redactSecrets(buf.toString().trim());
+  }
+
+  /// Copies the redacted debug log report to the system clipboard.
+  Future<void> copyDebugLog() async {
+    final report = await buildDebugLogReport();
+    await copyText(report);
+  }
+
+  /// Clears both the core and UI in-memory diagnostic logs.
+  Future<void> clearDebugLog() async {
+    _chatState.uiLogEntries.clear();
+    try {
+      await _gateway.clearDiagnosticLog();
+    } catch (e) {
+      _noteNonFatal('clear_debug_log', e);
+    }
+    _notify();
   }
 }
