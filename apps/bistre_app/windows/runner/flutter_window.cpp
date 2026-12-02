@@ -357,16 +357,19 @@ void FlutterWindow::SpeakText(
     voice_->SetInterest(interest, interest);
     voice_->SetNotifyWindowMessage(GetHandle(), kSpeechEventMsg, 0, 0);
   }
+  ULONG stream_num = 0;
   if (FAILED(voice_->Speak(text.c_str(),
                            SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML,
-                           nullptr))) {
+                           &stream_num))) {
     result->Success(flutter::EncodableValue(false));
     return;
   }
+  active_speech_stream_ = stream_num;
   pending_speech_ = std::move(result);
 }
 
 void FlutterWindow::StopSpeaking() {
+  active_speech_stream_ = 0;
   if (voice_ != nullptr) {
     voice_->Speak(nullptr, SPF_PURGEBEFORESPEAK, nullptr);
   }
@@ -943,7 +946,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         ULONG fetched = 0;
         // Only end-of-stream events are asked for; their parameters own no memory.
         while (SUCCEEDED(voice_->GetEvents(1, &event, &fetched)) && fetched == 1) {
-          if (event.eEventId == SPEI_END_INPUT_STREAM && pending_speech_) {
+          if (event.eEventId == SPEI_END_INPUT_STREAM && pending_speech_ &&
+              (active_speech_stream_ == 0 ||
+               event.ulStreamNum == active_speech_stream_)) {
+            active_speech_stream_ = 0;
             pending_speech_->Success(flutter::EncodableValue(true));
             pending_speech_.reset();
           }

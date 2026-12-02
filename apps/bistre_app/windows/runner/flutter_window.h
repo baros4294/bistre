@@ -94,6 +94,7 @@ class FlutterWindow : public Win32Window {
   WAVEFORMATEX out_format_{};
   std::vector<std::unique_ptr<PlayChunk>> play_queue_;
   ISpVoice* voice_ = nullptr;  // Released in OnDestroy.
+  ULONG active_speech_stream_ = 0;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_speech_;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_dictation_;
   uint64_t dictation_generation_ = 0;

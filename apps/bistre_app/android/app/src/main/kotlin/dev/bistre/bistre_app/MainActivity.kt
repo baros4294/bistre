@@ -38,6 +38,10 @@ class MainActivity : FlutterActivity() {
     private val pendingExportUris = ConcurrentHashMap<String, Uri>()
     private var pendingVoiceResult: MethodChannel.Result? = null
     private var pendingTtsResult: MethodChannel.Result? = null
+    private var activeUtteranceId: String? = null
+    private var pendingInitText: String? = null
+    private var pendingInitUtteranceId: String? = null
+    private var pendingWavResult: MethodChannel.Result? = null
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: Boolean = false
     private var mediaPlayer: MediaPlayer? = null
@@ -391,21 +395,30 @@ class MainActivity : FlutterActivity() {
                     completePendingTts(true)
                     pendingTtsResult = result
                     val utteranceId = "bistre_tts_${System.nanoTime()}"
+                    activeUtteranceId = utteranceId
                     val trimmed = text.take(3500)
                     if (ttsEngine == null) {
-                        val engineRef = TextToSpeech(this) { status ->
+                        pendingInitText = trimmed
+                        pendingInitUtteranceId = utteranceId
+                        val engineRef = TextToSpeech(applicationContext) { status ->
                             mainHandler.post {
+                                val queuedText = pendingInitText
+                                val queuedId = pendingInitUtteranceId
+                                pendingInitText = null
+                                pendingInitUtteranceId = null
                                 if (status == TextToSpeech.SUCCESS) {
                                     ttsReady = true
-                                    ttsEngine?.language = Locale.getDefault()
-                                    val queued = ttsEngine?.speak(
-                                        trimmed,
-                                        TextToSpeech.QUEUE_FLUSH,
-                                        null,
-                                        utteranceId,
-                                    )
-                                    if (queued != TextToSpeech.SUCCESS) {
-                                        completePendingTts(false)
+                                    configureTtsLanguage(ttsEngine)
+                                    if (queuedText != null && queuedId != null && queuedId == activeUtteranceId) {
+                                        val queued = ttsEngine?.speak(
+                                            queuedText,
+                                            TextToSpeech.QUEUE_FLUSH,
+                                            null,
+                                            queuedId,
+                                        )
+                                        if (queued != TextToSpeech.SUCCESS) {
+                                            completePendingTts(false)
+                                        }
                                     }
                                 } else {
                                     ttsReady = false
@@ -419,22 +432,31 @@ class MainActivity : FlutterActivity() {
                             object : UtteranceProgressListener() {
                                 override fun onStart(id: String?) {}
                                 override fun onDone(id: String?) {
-                                    mainHandler.post { completePendingTts(true) }
+                                    mainHandler.post {
+                                        if (id == activeUtteranceId) completePendingTts(true)
+                                    }
                                 }
                                 @Deprecated("Deprecated in Java")
                                 override fun onError(id: String?) {
-                                    mainHandler.post { completePendingTts(false) }
+                                    mainHandler.post {
+                                        if (id == activeUtteranceId) completePendingTts(false)
+                                    }
                                 }
                                 override fun onError(id: String?, errorCode: Int) {
-                                    mainHandler.post { completePendingTts(false) }
+                                    mainHandler.post {
+                                        if (id == activeUtteranceId) completePendingTts(false)
+                                    }
                                 }
                                 override fun onStop(id: String?, interrupted: Boolean) {
-                                    mainHandler.post { completePendingTts(true) }
+                                    mainHandler.post {
+                                        if (id == activeUtteranceId) completePendingTts(true)
+                                    }
                                 }
                             },
                         )
                         ttsEngine = engineRef
                     } else if (ttsReady) {
+                        configureTtsLanguage(ttsEngine)
                         val queued = ttsEngine?.speak(
                             trimmed,
                             TextToSpeech.QUEUE_FLUSH,
@@ -445,7 +467,9 @@ class MainActivity : FlutterActivity() {
                             completePendingTts(false)
                         }
                     } else {
-                        completePendingTts(false)
+                        // Initialization is still in progress: keep only the latest utterance.
+                        pendingInitText = trimmed
+                        pendingInitUtteranceId = utteranceId
                     }
                 }
                 "playMediaFile" -> {
@@ -459,47 +483,65 @@ class MainActivity : FlutterActivity() {
                 }
                 "playWavBytes" -> {
                     val bytes = call.argument<ByteArray>("bytes")
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        val cache = cacheDir
-                        ioExecutor.execute {
-                            val tmp = runCatching {
-                                File.createTempFile("bistre_audio_", ".wav", cache).apply {
-                                    writeBytes(bytes)
-                                }
-                            }.getOrNull() ?: return@execute
-                            mainHandler.post {
-                                releaseMediaPlayerAndTemp()
-                                currentTempWav = tmp
-                                runCatching {
-                                    mediaPlayer = MediaPlayer().apply {
-                                        setDataSource(tmp.absolutePath)
-                                        setOnPreparedListener { it.start() }
-                                        setOnCompletionListener {
-                                            it.release()
-                                            if (mediaPlayer === it) mediaPlayer = null
-                                            if (currentTempWav === tmp) currentTempWav = null
-                                            tmp.delete()
-                                        }
-                                        setOnErrorListener { player, _, _ ->
-                                            player.release()
-                                            if (mediaPlayer === player) mediaPlayer = null
-                                            if (currentTempWav === tmp) currentTempWav = null
-                                            tmp.delete()
-                                            mediaPlaybackFailed()
-                                            true
-                                        }
-                                        prepareAsync()
+                    val waitForCompletion = call.argument<Boolean>("waitForCompletion") ?: false
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.success(true)
+                        return@setMethodCallHandler
+                    }
+                    completePendingWav(true)
+                    if (waitForCompletion) {
+                        pendingWavResult = result
+                    } else {
+                        result.success(true)
+                    }
+                    val cache = cacheDir
+                    ioExecutor.execute {
+                        val tmp = runCatching {
+                            File.createTempFile("bistre_audio_", ".wav", cache).apply {
+                                writeBytes(bytes)
+                            }
+                        }.getOrNull()
+                        if (tmp == null) {
+                            mainHandler.post { completePendingWav(false) }
+                            return@execute
+                        }
+                        mainHandler.post {
+                            releaseMediaPlayerAndTemp(completePending = false)
+                            currentTempWav = tmp
+                            runCatching {
+                                mediaPlayer = MediaPlayer().apply {
+                                    setDataSource(tmp.absolutePath)
+                                    setOnPreparedListener { it.start() }
+                                    setOnCompletionListener {
+                                        it.release()
+                                        if (mediaPlayer === it) mediaPlayer = null
+                                        if (currentTempWav === tmp) currentTempWav = null
+                                        tmp.delete()
+                                        completePendingWav(true)
                                     }
-                                }.onFailure {
-                                    if (currentTempWav === tmp) currentTempWav = null
-                                    tmp.delete()
+                                    setOnErrorListener { player, _, _ ->
+                                        player.release()
+                                        if (mediaPlayer === player) mediaPlayer = null
+                                        if (currentTempWav === tmp) currentTempWav = null
+                                        tmp.delete()
+                                        mediaPlaybackFailed()
+                                        completePendingWav(false)
+                                        true
+                                    }
+                                    prepareAsync()
                                 }
+                            }.onFailure {
+                                if (currentTempWav === tmp) currentTempWav = null
+                                tmp.delete()
+                                completePendingWav(false)
                             }
                         }
                     }
-                    result.success(true)
                 }
                 "stopAudioPlayback" -> {
+                    activeUtteranceId = null
+                    pendingInitText = null
+                    pendingInitUtteranceId = null
                     runCatching { ttsEngine?.stop() }
                     completePendingTts(true)
                     releaseMediaPlayerAndTemp()
@@ -550,13 +592,33 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    private fun configureTtsLanguage(engine: TextToSpeech?) {
+        if (engine == null) return
+        val result = engine.setLanguage(Locale.getDefault())
+        if (result == TextToSpeech.LANG_MISSING_DATA ||
+            result == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            engine.setLanguage(Locale.US)
+        }
+    }
+
     private fun completePendingTts(ok: Boolean) {
+        activeUtteranceId = null
         val cb = pendingTtsResult
         pendingTtsResult = null
         cb?.success(ok)
     }
 
-    private fun releaseMediaPlayerAndTemp() {
+    private fun completePendingWav(ok: Boolean) {
+        val cb = pendingWavResult
+        pendingWavResult = null
+        cb?.success(ok)
+    }
+
+    private fun releaseMediaPlayerAndTemp(completePending: Boolean = true) {
+        if (completePending) {
+            completePendingWav(true)
+        }
         runCatching { mediaPlayer?.release() }
         mediaPlayer = null
         val tmp = currentTempWav
