@@ -1,9 +1,10 @@
 //! Provider and assistant catalog repository (`impl StorageHandle`).
 
 use super::{
-    AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_TOPIC, DiagnosticKey,
-    OptionalExtension, ProviderDialect, ProviderPatch, ProviderProfile, StorageHandle, ThreadMode,
-    Uuid, map_sqlite_err, now_unix_ms, opt_i64_to_u32, params,
+    AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
+    DEFAULT_TOPIC, DEFAULT_WORKSPACE_ID, DiagnosticKey, KV_APP_SETTINGS_KEY, OptionalExtension,
+    ProviderDialect, ProviderPatch, ProviderProfile, StorageHandle, ThreadMode, Uuid,
+    map_sqlite_err, now_unix_ms, opt_i64_to_u32, params,
 };
 
 impl StorageHandle {
@@ -438,6 +439,162 @@ impl StorageHandle {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             tx.commit().map_err(map_sqlite_err)
+        })
+    }
+
+    /// Inserts or replaces an assistant by `id` (used by settings bundle import).
+    pub fn upsert_assistant_record(
+        &self,
+        mut assistant: AssistantRecord,
+    ) -> BistreResult<AssistantRecord> {
+        let clean_id = assistant.id.trim().to_owned();
+        let clean_name = assistant.name.trim().to_owned();
+        if clean_id.is_empty() || clean_name.is_empty() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "empty_assistant_name",
+            ));
+        }
+        assistant.id = clean_id;
+        assistant.name = clean_name;
+        assistant.role_subtitle = assistant.role_subtitle.trim().to_string();
+        assistant.system_prompt = assistant.system_prompt.trim().to_string();
+        assistant.badge_code = normalize_badge(&assistant.badge_code, &assistant.name);
+        assistant.icon_slug = normalize_assistant_icon(&assistant.icon_slug)?;
+        assistant.default_provider_id = assistant.default_provider_id.trim().to_string();
+        assistant.default_model_id = assistant.default_model_id.trim().to_string();
+        if assistant.created_at_ms <= 0 {
+            assistant.created_at_ms = now_unix_ms();
+        }
+        self.write(move |conn| {
+            conn.execute(
+                "INSERT INTO assistants (
+                    id, name, role_subtitle, system_prompt, default_mode, badge_code,
+                    icon_slug, default_provider_id, default_model_id,
+                    temperature_milli, max_output_tokens, top_p_milli,
+                    is_builtin, created_at_ms
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    role_subtitle = excluded.role_subtitle,
+                    system_prompt = excluded.system_prompt,
+                    default_mode = excluded.default_mode,
+                    badge_code = excluded.badge_code,
+                    icon_slug = excluded.icon_slug,
+                    default_provider_id = excluded.default_provider_id,
+                    default_model_id = excluded.default_model_id,
+                    temperature_milli = excluded.temperature_milli,
+                    max_output_tokens = excluded.max_output_tokens,
+                    top_p_milli = excluded.top_p_milli",
+                params![
+                    assistant.id,
+                    assistant.name,
+                    assistant.role_subtitle,
+                    assistant.system_prompt,
+                    assistant.default_mode.as_str(),
+                    assistant.badge_code,
+                    assistant.icon_slug,
+                    assistant.default_provider_id,
+                    assistant.default_model_id,
+                    assistant.temperature_milli.map(i64::from),
+                    assistant.max_output_tokens.map(i64::from),
+                    assistant.top_p_milli.map(i64::from),
+                    i64::from(assistant.is_builtin),
+                    assistant.created_at_ms,
+                ],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(assistant)
+        })
+    }
+
+    /// Resets all non-provider user settings to factory defaults in one transaction while
+    /// keeping chat history and configured provider profiles/keys intact.
+    pub fn reset_user_settings_tables(&self) -> BistreResult<AppSettings> {
+        let mut defaults = AppSettings::default();
+        match self.load_settings() {
+            Ok(current) => {
+                defaults.active_provider_id = current.active_provider_id;
+                defaults.active_model_id = current.active_model_id;
+            }
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "corrupt settings row cleared during user settings reset"
+                );
+            }
+        }
+        let encoded = serde_json::to_string(&defaults).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
+        })?;
+        self.write(move |conn| {
+            const EXACT_KEYS: &[&str] = &[
+                "settings.ui_prefs",
+                "settings.default_models",
+                "settings.history_message_limit",
+                "settings.media_options",
+                "settings.prompt_presets",
+                "agent.web_search",
+                "agent.web_tools_enabled",
+                "agent.tool_permissions",
+                "agent.mcp_servers",
+                "agent.workspace_root",
+                "agent.workspace_folders",
+                "user.avatar_path",
+            ];
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            for key in EXACT_KEYS {
+                tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
+                    .map_err(map_sqlite_err)?;
+            }
+            for pattern in [
+                "assistant_greeting:%",
+                "assistant.tools:%",
+                "mcp.tools_cache:%",
+                "mcp.http_era:%",
+            ] {
+                tx.execute("DELETE FROM kv_meta WHERE key LIKE ?1", [pattern])
+                    .map_err(map_sqlite_err)?;
+            }
+            tx.execute(
+                "UPDATE threads SET assistant_id = ?1",
+                [DEFAULT_ASSISTANT_ID],
+            )
+            .map_err(map_sqlite_err)?;
+            tx.execute("DELETE FROM assistants", [])
+                .map_err(map_sqlite_err)?;
+            crate::schema::ensure_default_assistant_if_empty(&tx)?;
+            tx.execute(
+                "UPDATE threads SET workspace_id = ?1",
+                [DEFAULT_WORKSPACE_ID],
+            )
+            .map_err(map_sqlite_err)?;
+            tx.execute(
+                "DELETE FROM workspaces WHERE id != ?1",
+                [DEFAULT_WORKSPACE_ID],
+            )
+            .map_err(map_sqlite_err)?;
+            for table in [
+                "memory_entries",
+                "cron_jobs",
+                "character_cards",
+                "user_personas",
+                "story_entries",
+                "regex_rules",
+            ] {
+                tx.execute(&format!("DELETE FROM {table}"), [])
+                    .map_err(map_sqlite_err)?;
+            }
+            tx.execute(
+                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![KV_APP_SETTINGS_KEY, encoded],
+            )
+            .map_err(map_sqlite_err)?;
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(defaults)
         })
     }
 }

@@ -129,6 +129,7 @@ macro_rules! with_engine_rpc_table {
             Work fn import_threads_json(raw_json: String) -> u32;
             Reply fn export_settings_json() -> String;
             Reply fn import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings;
+            Reply fn reset_user_settings() -> AppSettings;
             Reply fn list_storage_files() -> Vec<StorageFileEntry>;
             Reply fn delete_storage_file(rel_path: String) -> bool;
             Work fn clean_unused_storage_files() -> u64;

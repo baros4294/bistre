@@ -100,6 +100,15 @@ object VaultKeyStore {
         }.onFailure {
             Log.w("Bistre", "could not delete Keystore alias during erase: ${it.javaClass.simpleName}")
         }
+        clearCacheDir(context.cacheDir)
+        context.externalCacheDir?.let { clearCacheDir(it) }
+    }
+
+    private fun clearCacheDir(dir: File) {
+        dir.listFiles()?.forEach { child ->
+            runCatching { child.deleteRecursively() }
+                .onFailure { Log.w("Bistre", "could not delete cache entry during erase: ${child.name}") }
+        }
     }
 
     private fun loadOrCreateKek(): SecretKey {

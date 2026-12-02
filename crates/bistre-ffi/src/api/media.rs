@@ -200,6 +200,16 @@ pub async fn import_settings_json(
     Ok(map_settings(saved))
 }
 
+/// Resets all non-provider user settings back to defaults while keeping chats and providers.
+#[frb]
+pub async fn reset_user_settings() -> Result<FfiAppSettings, String> {
+    let reset = current_engine()?
+        .reset_user_settings()
+        .await
+        .map_err(ffi_err)?;
+    Ok(map_settings(reset))
+}
+
 /// Lists files stored inside Bistre's local data directory.
 #[frb]
 pub async fn list_storage_files() -> Result<Vec<FfiStorageFileEntry>, String> {
@@ -348,4 +358,20 @@ pub async fn linux_open_folder(path: String) -> Result<(), String> {
     bistre_core::desktop_helpers::open_folder(&path)
         .await
         .map_err(ffi_err)
+}
+
+/// Reads `text` aloud on Linux through the first installed synthesizer (`spd-say`, `espeak-ng`,
+/// `espeak`), run contained by core. Returns `false` when no synthesizer is installed.
+#[frb]
+pub async fn linux_speak_text_aloud(text: String) -> Result<bool, String> {
+    bistre_core::desktop_helpers::speak_text_aloud(&text)
+        .await
+        .map_err(ffi_err)
+}
+
+/// Stops any active Linux read-aloud synthesizer process immediately.
+#[frb]
+pub async fn linux_stop_speaking() -> Result<(), String> {
+    bistre_core::desktop_helpers::stop_speaking();
+    Ok(())
 }

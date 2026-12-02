@@ -393,6 +393,10 @@ impl InProcessEngine {
         Box::pin(async move { self.import_settings_json_inner(&raw_json, allow_loosening) })
     }
 
+    pub fn reset_user_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>> {
+        Box::pin(async move { self.reset_user_settings_inner() })
+    }
+
     pub fn list_storage_files(&self) -> BoxFuture<'_, BistreResult<Vec<StorageFileEntry>>> {
         Box::pin(async move { self.list_storage_files_inner() })
     }

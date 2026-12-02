@@ -65,10 +65,46 @@ Filename: "{app}\bistre_app.exe"; Description: "{cm:LaunchProgram,Bistre}"; Flag
 Filename: "{app}\bistre_app.exe"; Flags: nowait; Check: WizardSilent
 
 [Code]
+function HasUninstallSwitch(const Name: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), Name) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: string;
+  ShouldPurge: Boolean;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Bistre');
+    DataDir := ExpandConstant('{localappdata}\Bistre');
+    if DirExists(DataDir) then
+    begin
+      ShouldPurge := HasUninstallSwitch('/PURGEDATA');
+      if (not ShouldPurge) and (not UninstallSilent) then
+      begin
+        ShouldPurge :=
+          MsgBox(
+            'Also delete your Bistre settings, chats, and saved API keys in ' + DataDir + '?',
+            mbConfirmation,
+            MB_YESNO or MB_DEFBUTTON2
+          ) = IDYES;
+      end;
+      if ShouldPurge then
+      begin
+        DelTree(DataDir, True, True, True);
+      end;
+    end;
   end;
 end;
