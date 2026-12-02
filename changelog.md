@@ -2,6 +2,16 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.3.1
+
+### Tool-turn reliability, chat title generation, mobile message map, and in-app debug log
+
+- Fixed runs stalling after `web_search` and other tool calls on Gemini Interactions endpoints: stopped placing `thought_signature` inside Interactions `function_call` items (sending verified same-origin signatures on a preceding `thought` item instead), added an HTTP 400/422 `turn_list` to `step_list` self-heal (`heal_gemini_step_list`), narrowed transient HTTP 400 markers so schema errors ending with "then try again" heal or fail fast instead of entering a backoff retry loop, accepted `interaction.complete` alongside `interaction.completed` and `steps` JSON payloads, and ended SSE streams immediately on hard terminal frames instead of waiting on keep-alive sockets.
+- Fixed chat title generation on reasoning models and per-chat model overrides: disabled reasoning (`ReasoningEffort::Off`) with a 256-token budget for title requests, resolved the chat's own provider/model override before the global default, surfaced empty-title failures instead of silently succeeding, and eliminated the auto-title race during streaming.
+- Added inline Regenerate title buttons beside Pin in the chat header (for non-empty chats) and inside sidebar chat row actions so desktop and touch users can regenerate titles directly.
+- Fixed the `MessageNavRail` Message Map popover overflowing past the leading viewport edge on phones by clamping width, horizontal offset, and vertical offset to viewport safe areas and keyboard insets in LTR and RTL, and filtered internal tool-call and tool-result nodes out of the map entries.
+- Added a secret-redacted, in-memory `App log` (`diag_log.rs` + `DiagnosticLogCard`) in Settings > Updates & Storage with one-tap `Copy log`, collapsible selectable preview (`Show log` / `Hide log`), `Refresh`, and `Clear` for faster bug reporting.
+
 ## v1.3.0
 
 ### Read aloud, tool access, settings portability, and clean uninstall
