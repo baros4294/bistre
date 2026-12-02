@@ -10,32 +10,42 @@ use serde_json::{Value, json};
 /// The provider's tools billed per call that a request sends.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PaidTools {
-    /// Anthropic `web_search` or `OpenAI` Responses `web_search`.
+    /// Anthropic `web_search`, `OpenAI` Responses `web_search`, or Gemini `google_search`.
     pub search: bool,
     /// `OpenAI` Responses `code_interpreter`.
     pub code: bool,
 }
 
-/// The paid tools a request sends: turned on, beside Bistre's tools, and only where the
-/// catalog prices each call, so its fee can be counted after the reply (an unpriced tool is
-/// never sent). A spending limit does not hold them back: the user turned them on knowing a
-/// reply can pass it (Spec 06).
+impl PaidTools {
+    /// Whether any paid provider tool is active on this request.
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.search || self.code
+    }
+}
+
+/// The paid tools a request sends: turned on when tools are permitted (`trust_preset != Off`).
+/// While a spending cap applies, only tools priced in the catalog are sent so their fee can be
+/// checked; when spending is unlimited, an explicit user toggle works on unpriced models too.
 pub(crate) fn paid_tools(
     prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
     dialect: ProviderDialect,
     rates: Option<&crate::registry::ModelRates>,
-    bistre_tools_sent: bool,
+    tools_permitted: bool,
+    spending_capped: bool,
 ) -> PaidTools {
     let on = prov_adv.paid_provider_tools
-        && bistre_tools_sent
+        && tools_permitted
         && matches!(
             dialect,
-            ProviderDialect::OpenAi | ProviderDialect::Anthropic
+            ProviderDialect::OpenAi | ProviderDialect::Anthropic | ProviderDialect::GoogleGemini
         );
-    let priced = |r: fn(&crate::registry::ModelRates) -> Option<i64>| rates.and_then(r).is_some();
+    let allowed = |r: fn(&crate::registry::ModelRates) -> Option<i64>| {
+        !spending_capped || rates.and_then(r).is_some()
+    };
     PaidTools {
-        search: on && priced(|r| r.per_search_micros),
-        code: on && dialect == ProviderDialect::OpenAi && priced(|r| r.per_code_session_micros),
+        search: on && allowed(|r| r.per_search_micros),
+        code: on && dialect == ProviderDialect::OpenAi && allowed(|r| r.per_code_session_micros),
     }
 }
 
@@ -60,6 +70,7 @@ pub(crate) fn with_paid_tools(
                 "name": "web_search",
                 "max_uses": MAX_PROVIDER_SEARCHES,
             }),
+            ProviderDialect::GoogleGemini => json!({ "type": "google_search" }),
             _ => json!({ "type": "web_search" }),
         });
     }
@@ -96,37 +107,125 @@ mod tests {
         let mut adv = ProviderAdvancedPrefs::default();
         let rates = priced();
         assert_eq!(
-            paid_tools(&adv, ProviderDialect::OpenAi, Some(&rates), true),
+            paid_tools(&adv, ProviderDialect::OpenAi, Some(&rates), true, true),
             PaidTools::default()
         );
         adv.paid_provider_tools = true;
         assert_eq!(
-            paid_tools(&adv, ProviderDialect::OpenAi, Some(&rates), true),
+            paid_tools(&adv, ProviderDialect::OpenAi, Some(&rates), true, true),
             PaidTools {
                 search: true,
                 code: true
             }
         );
         assert_eq!(
-            paid_tools(&adv, ProviderDialect::Anthropic, Some(&rates), true),
+            paid_tools(&adv, ProviderDialect::Anthropic, Some(&rates), true, true),
             PaidTools {
                 search: true,
                 code: false
             }
         );
         assert_eq!(
-            paid_tools(&adv, ProviderDialect::GoogleGemini, Some(&rates), true),
+            paid_tools(
+                &adv,
+                ProviderDialect::GoogleGemini,
+                Some(&rates),
+                true,
+                true
+            ),
+            PaidTools {
+                search: true,
+                code: false
+            }
+        );
+        assert_eq!(
+            paid_tools(&adv, ProviderDialect::OpenAi, Some(&rates), false, true),
             PaidTools::default()
         );
         assert_eq!(
-            paid_tools(&adv, ProviderDialect::OpenAi, Some(&rates), false),
-            PaidTools::default()
-        );
-        assert_eq!(
-            paid_tools(&adv, ProviderDialect::OpenAi, None, true),
+            paid_tools(&adv, ProviderDialect::OpenAi, None, true, true),
             PaidTools::default(),
-            "an unpriced call is never sent"
+            "an unpriced call is never sent while a spending limit is set"
         );
+        assert_eq!(
+            paid_tools(&adv, ProviderDialect::GoogleGemini, None, true, false),
+            PaidTools {
+                search: true,
+                code: false
+            },
+            "unlimited spending honors explicit toggle on unpriced custom models"
+        );
+    }
+
+    #[test]
+    fn gemini_native_and_paid_tools_emit_without_function_tools_and_heal_strips_cleanly() {
+        let options = StreamRequestOptions {
+            tools_wire: None,
+            provider_tools: true,
+            paid_tools: PaidTools {
+                search: true,
+                code: false,
+            },
+            ..StreamRequestOptions::default()
+        };
+        let req = crate::request_body::build_stream_request_full(
+            ProviderDialect::GoogleGemini,
+            "https://generativelanguage.googleapis.com",
+            "m",
+            "",
+            &crate::test_support::user_turn("latest rust release?"),
+            GenerationParams::default(),
+            false,
+            None,
+            &HashMap::<String, String>::new(),
+            &options,
+        );
+        let interactions_tools = req
+            .body
+            .as_ref()
+            .and_then(|b| b.get("tools"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            interactions_tools
+                .iter()
+                .any(|t| t["type"] == "google_search")
+        );
+        assert!(
+            interactions_tools
+                .iter()
+                .any(|t| t["type"] == "url_context")
+        );
+
+        let mut gc_body = req
+            .fallback
+            .as_ref()
+            .and_then(|f| f.body.clone())
+            .unwrap_or(Value::Null);
+        let gc_tools = gc_body["tools"].as_array().cloned().unwrap_or_default();
+        assert!(gc_tools.iter().any(|t| t.get("google_search").is_some()));
+        assert!(gc_tools.iter().any(|t| t.get("url_context").is_some()));
+
+        assert!(crate::error_policy::Http400Heal::StripBuiltinTools.apply(&mut gc_body));
+        assert!(
+            gc_body.get("tools").is_none(),
+            "empty tools array must be removed after stripping built-ins"
+        );
+
+        let mut usage = UsageMetrics::default();
+        crate::wire_parse::merge_usage_of_frame(
+            ProviderDialect::GoogleGemini,
+            &json!({
+                "candidates": [{
+                    "groundingMetadata": {
+                        "webSearchQueries": ["rust release", "rust 1.90"]
+                    }
+                }]
+            }),
+            &mut usage,
+        );
+        assert_eq!(usage.web_searches, 2);
     }
 
     fn tools_of(dialect: ProviderDialect, paid: PaidTools) -> Vec<String> {

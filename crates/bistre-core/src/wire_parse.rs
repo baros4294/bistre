@@ -426,6 +426,14 @@ pub fn merge_usage_of_frame(dialect: ProviderDialect, val: &Value, usage: &mut U
             }
         }
         ProviderDialect::GoogleGemini => {
+            if let Some(queries) = val
+                .pointer("/candidates/0/groundingMetadata/webSearchQueries")
+                .or_else(|| val.pointer("/candidates/0/grounding_metadata/web_search_queries"))
+                .and_then(Value::as_array)
+            {
+                let count = u64::try_from(queries.len()).unwrap_or(u64::MAX);
+                usage.web_searches = usage.web_searches.max(count);
+            }
             let u = val
                 .get("usageMetadata")
                 .or_else(|| val.get("usage_metadata"))

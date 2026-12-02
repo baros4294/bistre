@@ -217,8 +217,11 @@ pub(crate) async fn execute_tool_batch(
                     chat_granted
                         || (risk == ToolRiskTier::Tier0ReadOnly
                             && catalog.trust_preset != TrustPreset::Strict)
-                        || (risk == ToolRiskTier::Tier1ReversibleEdit
-                            && catalog.trust_preset == TrustPreset::UnchainedSandbox)
+                        || (matches!(
+                            risk,
+                            ToolRiskTier::Tier1ReversibleEdit
+                                | ToolRiskTier::Tier2ExternalSideEffect
+                        ) && catalog.trust_preset == TrustPreset::UnchainedSandbox)
                 }
             }
         };

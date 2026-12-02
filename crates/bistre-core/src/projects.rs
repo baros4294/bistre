@@ -29,10 +29,11 @@ fn project_of(storage: &StorageHandle, thread_id: &str) -> BistreResult<Option<P
 }
 
 /// The folders a chat's tools work in: its project's folder when the project has one, else
-/// the folders the app has open. With no chat (`None`), the app's folders.
-pub(crate) fn workspace_roots_for(
+/// an assistant's workspace folder override when set, else the folders the app has open.
+pub(crate) fn workspace_roots_for_with_override(
     storage: &StorageHandle,
     thread_id: Option<&str>,
+    assistant_workspace_root: Option<&str>,
 ) -> BistreResult<Vec<PathBuf>> {
     if let Some(id) = thread_id
         && let Some(project) = project_of(storage, id)?
@@ -40,7 +41,31 @@ pub(crate) fn workspace_roots_for(
     {
         return Ok(vec![PathBuf::from(project.folder_path.trim())]);
     }
+    if let Some(root) = crate::assistant_tools::sanitize_workspace_root(assistant_workspace_root) {
+        return Ok(vec![root]);
+    }
     Ok(crate::agent_context::load_workspace_roots(storage))
+}
+
+/// The folders a chat's tools work in: its project's folder when the project has one, else
+/// the folders the app has open. With no chat (`None`), the app's folders.
+pub(crate) fn workspace_roots_for(
+    storage: &StorageHandle,
+    thread_id: Option<&str>,
+) -> BistreResult<Vec<PathBuf>> {
+    let assistant_root =
+        match crate::assistant_tools::load_thread_assistant_overrides(storage, thread_id) {
+            Ok(Some(ov)) => ov.workspace_root,
+            Ok(None) => None,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "assistant tool overrides unreadable; skipping workspace folders"
+                );
+                return Ok(Vec::new());
+            }
+        };
+    workspace_roots_for_with_override(storage, thread_id, assistant_root.as_deref())
 }
 
 /// The chat's project instructions under their heading, as a reply sends them; `None`

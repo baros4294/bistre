@@ -76,6 +76,8 @@ pub struct ActiveToolCatalog {
     pub permissions: HashMap<String, ToolPermission>,
     /// Effective trust preset.
     pub trust_preset: TrustPreset,
+    /// Resolved web search endpoint (`None` when web search is disabled).
+    pub web_search_endpoint: Option<String>,
     /// The permission map could not be read: only Tier-0 reads may run.
     pub policy_unreadable: bool,
     /// Read-only Plan mode: only Tier-0 reads may run, whatever tool the model calls
@@ -93,6 +95,7 @@ impl Default for ActiveToolCatalog {
             workspace_roots: Vec::new(),
             permissions: HashMap::new(),
             trust_preset: TrustPreset::Off,
+            web_search_endpoint: None,
             policy_unreadable: false,
             read_only: false,
         }
@@ -300,6 +303,38 @@ pub(crate) fn offer_turn_tools(
     crate::goal::offer(catalog, storage, thread_id, mode);
 }
 
+fn apply_assistant_overrides(
+    storage: &StorageHandle,
+    thread_id: Option<&str>,
+    permissions: &mut HashMap<String, ToolPermission>,
+    policy_unreadable: &mut bool,
+) -> Option<crate::assistant_tools::AssistantToolOverrides> {
+    let overrides =
+        match crate::assistant_tools::load_thread_assistant_overrides(storage, thread_id) {
+            Ok(ov) => ov,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    detail = err.detail_code.as_deref().unwrap_or_default(),
+                    "assistant tool overrides unreadable; only read-only tools run"
+                );
+                *policy_unreadable = true;
+                None
+            }
+        };
+    if let Some(ov) = overrides.as_ref() {
+        for (k, v) in &ov.tool_permissions {
+            let perm = ToolPermission::parse(v);
+            permissions.insert(k.clone(), perm);
+            let canonical = normalize_tool_permission_key(k);
+            if canonical != k {
+                permissions.insert(canonical.to_owned(), perm);
+            }
+        }
+    }
+    overrides
+}
+
 /// Builds the active tool catalog for a run step from settings, workspace binding,
 /// `agent.tool_permissions`, and enabled MCP servers (with automatic `mcp_schema` deferral past 6).
 pub fn resolve_active_tool_catalog(
@@ -308,7 +343,7 @@ pub fn resolve_active_tool_catalog(
     thread_mode: ThreadMode,
 ) -> BistreResult<ActiveToolCatalog> {
     let settings = storage.load_settings()?;
-    let (permissions, policy_unreadable) = match load_tool_permissions(storage) {
+    let (mut permissions, mut policy_unreadable) = match load_tool_permissions(storage) {
         Ok(map) => (map, false),
         Err(err) => {
             tracing::warn!(
@@ -319,7 +354,13 @@ pub fn resolve_active_tool_catalog(
             (HashMap::new(), true)
         }
     };
-    if settings.trust_preset == TrustPreset::Off {
+    let assistant_overrides =
+        apply_assistant_overrides(storage, thread_id, &mut permissions, &mut policy_unreadable);
+    let effective_trust_preset = assistant_overrides
+        .as_ref()
+        .and_then(|ov| ov.trust_preset)
+        .unwrap_or(settings.trust_preset);
+    if effective_trust_preset == TrustPreset::Off {
         return Ok(ActiveToolCatalog {
             trust_preset: TrustPreset::Off,
             permissions,
@@ -328,10 +369,26 @@ pub fn resolve_active_tool_catalog(
         });
     }
 
-    let workspace_roots = crate::projects::workspace_roots_for(storage, thread_id)?;
+    let workspace_roots = crate::projects::workspace_roots_for_with_override(
+        storage,
+        thread_id,
+        assistant_overrides
+            .as_ref()
+            .and_then(|ov| ov.workspace_root.as_deref()),
+    )?;
     let workspace_root = workspace_roots.first().cloned();
     let has_workspace = workspace_root.is_some();
-    let web_search_on = crate::agent_context::resolve_web_search_endpoint(storage)?.is_some();
+    let web_search_endpoint = match assistant_overrides
+        .as_ref()
+        .and_then(|ov| ov.web_search_endpoint.as_deref())
+    {
+        Some(raw) => {
+            let clean = raw.trim();
+            (!clean.is_empty()).then(|| clean.to_owned())
+        }
+        None => crate::agent_context::resolve_web_search_endpoint(storage)?,
+    };
+    let web_search_on = web_search_endpoint.is_some();
 
     let mut schemas = crate::utility_tools::collect_builtin_schemas(
         storage,
@@ -393,7 +450,8 @@ pub fn resolve_active_tool_catalog(
         workspace_root,
         workspace_roots,
         permissions,
-        trust_preset: settings.trust_preset,
+        trust_preset: effective_trust_preset,
+        web_search_endpoint,
         policy_unreadable,
         read_only: thread_mode == ThreadMode::Plan,
     })
@@ -580,10 +638,9 @@ async fn dispatch_single_tool(
                 .and_then(Value::as_u64)
                 .and_then(|v| usize::try_from(v).ok())
                 .unwrap_or(6);
-            let endpoint =
-                crate::agent_context::resolve_web_search_endpoint(storage)?.ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "web_search_off")
-                })?;
+            let endpoint = catalog.web_search_endpoint.clone().ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "web_search_off")
+            })?;
             tool_web_search_with_endpoint(&services.web, query, max_results, &endpoint).await
         }
         "skill_load" => {
