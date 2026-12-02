@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -595,6 +597,148 @@ class FolioToastBanner extends StatelessWidget {
   }
 }
 
+/// Vsync-driven determinate or indeterminate hairline progress bar.
+/// Pass [progress] in `0.0..1.0` for determinate progress, or `null` / `< 0` for indeterminate.
+/// Snaps cleanly without animation when system or user Reduce motion is active.
+class FolioProgressBar extends StatefulWidget {
+  const FolioProgressBar({
+    super.key,
+    required this.progress,
+    this.color,
+    this.height = 2.5,
+    this.reduceMotionOverride = false,
+  });
+
+  final double? progress;
+  final Color? color;
+  final double height;
+  final bool reduceMotionOverride;
+
+  @override
+  State<FolioProgressBar> createState() => _FolioProgressBarState();
+}
+
+class _FolioProgressBarState extends State<FolioProgressBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  double _from = 0;
+  double _to = 0;
+  bool _reduceMotion = false;
+
+  bool get _isIndeterminate => widget.progress == null || widget.progress! < 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = _isIndeterminate ? 0.0 : widget.progress!.clamp(0.0, 1.0);
+    _from = initial;
+    _to = initial;
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+      value: 1,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncMotion(oldProgress: widget.progress);
+  }
+
+  @override
+  void didUpdateWidget(covariant FolioProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncMotion(oldProgress: oldWidget.progress);
+  }
+
+  double get _currentDeterminate =>
+      _from + (_to - _from) * Curves.easeOutCubic.transform(_controller.value);
+
+  void _syncMotion({required double? oldProgress}) {
+    _reduceMotion =
+        widget.reduceMotionOverride || MediaQuery.disableAnimationsOf(context);
+    if (_isIndeterminate) {
+      if (_reduceMotion) {
+        if (_controller.isAnimating) _controller.stop();
+      } else {
+        _controller.duration = const Duration(milliseconds: 1200);
+        if (!_controller.isAnimating) unawaited(_controller.repeat());
+      }
+      return;
+    }
+    final target = widget.progress!.clamp(0.0, 1.0);
+    final wasIndeterminate = oldProgress == null || oldProgress < 0;
+    if (_reduceMotion || wasIndeterminate) {
+      _controller.stop();
+      _from = target;
+      _to = target;
+      _controller.value = 1;
+      return;
+    }
+    if ((target - _to).abs() > 0.0001) {
+      _from = _currentDeterminate;
+      _to = target;
+      _controller.duration = const Duration(milliseconds: 140);
+      unawaited(_controller.forward(from: 0));
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final fill = widget.color ?? theme.accentBrass;
+    return SizedBox(
+      height: widget.height,
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: theme.borderHairline),
+        child: ClipRect(
+          child: _isIndeterminate
+              ? (_reduceMotion
+                    ? Align(
+                        alignment: AlignmentDirectional.center,
+                        child: FractionallySizedBox(
+                          widthFactor: 0.35,
+                          heightFactor: 1.0,
+                          child: ColoredBox(color: fill),
+                        ),
+                      )
+                    : AnimatedBuilder(
+                        animation: _controller,
+                        builder: (context, child) {
+                          final x = -1.35 + 2.7 * _controller.value;
+                          return Align(
+                            alignment: AlignmentDirectional(x, 0),
+                            child: child,
+                          );
+                        },
+                        child: FractionallySizedBox(
+                          widthFactor: 0.30,
+                          heightFactor: 1.0,
+                          child: ColoredBox(color: fill),
+                        ),
+                      ))
+              : AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, child) => Transform.scale(
+                    scaleX: _currentDeterminate.clamp(0.0, 1.0),
+                    alignment: AlignmentDirectional.centerStart,
+                    child: child,
+                  ),
+                  child: SizedBox.expand(child: ColoredBox(color: fill)),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Slim top notification bar tucked directly under the workspace header
 /// (for OTA update notices and non-blocking workspace recovery banners).
 class FolioTopBanner extends StatelessWidget {
@@ -605,9 +749,12 @@ class FolioTopBanner extends StatelessWidget {
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.actionEnabled = true,
     this.dismissLabel,
     this.onDismiss,
     this.accentColor,
+    this.progress,
+    this.reduceMotionOverride = false,
   });
 
   final bool visible;
@@ -615,9 +762,14 @@ class FolioTopBanner extends StatelessWidget {
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final bool actionEnabled;
   final String? dismissLabel;
   final VoidCallback? onDismiss;
   final Color? accentColor;
+
+  /// Optional bottom progress bar: `0.0..1.0` determinate, `< 0` indeterminate, `null` hidden.
+  final double? progress;
+  final bool reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -648,13 +800,14 @@ class FolioTopBanner extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (actionLabel != null && onAction != null) ...[
+                    if (actionLabel != null &&
+                        (onAction != null || !actionEnabled)) ...[
                       const SizedBox(width: 10),
                       EngravedButton(
                         label: actionLabel!,
                         primary: true,
                         compact: true,
-                        onPressed: onAction,
+                        onPressed: actionEnabled ? onAction : null,
                       ),
                     ],
                     if (onDismiss != null) ...[
@@ -670,7 +823,14 @@ class FolioTopBanner extends StatelessWidget {
                   ],
                 ),
               ),
-              const FolioDivider(),
+              if (progress != null)
+                FolioProgressBar(
+                  progress: progress,
+                  color: accent,
+                  reduceMotionOverride: reduceMotionOverride,
+                )
+              else
+                const FolioDivider(),
             ],
           ),
         ),

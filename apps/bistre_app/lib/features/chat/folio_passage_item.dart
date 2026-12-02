@@ -128,14 +128,26 @@ class _PassageItemState extends State<_PassageItem>
 
   /// Settings > Confirm before regenerating: the first press arms Regenerate.
   bool _regenerateArmed = false;
+  bool _copiedMessage = false;
+  Timer? _copiedReset;
   final TextEditingController _editCtrl = TextEditingController();
   final FocusNode _editFocus = FocusNode();
 
   @override
   void dispose() {
+    _copiedReset?.cancel();
     _editCtrl.dispose();
     _editFocus.dispose();
     super.dispose();
+  }
+
+  void _copyMessage() {
+    widget.onCopy();
+    _copiedReset?.cancel();
+    setState(() => _copiedMessage = true);
+    _copiedReset = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copiedMessage = false);
+    });
   }
 
   /// An open inline edit keeps its card alive, so scrolling it out of view (with the
@@ -203,7 +215,10 @@ class _PassageItemState extends State<_PassageItem>
                   thinkingText: usage.thinkingText,
                   durationMs: usage.thinkingDurationMs,
                   onQuoteIntoComposer: widget.onQuoteThinking,
+                  onCopyCode: widget.onCopyCode,
                   autoCollapse: widget.prefs.autoCollapseThinking,
+                  renderMath: widget.prefs.renderMathFormulas,
+                  foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
                 ),
               if (!isAssistant && !widget.prefs.renderUserMarkdown)
                 _collapsedIfLong(
@@ -808,11 +823,17 @@ class _PassageItemState extends State<_PassageItem>
                 onPressed: _startEdit,
               ),
             BistreIconButton(
-              icon: BistreUiIcon.copy,
+              icon: _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
               size: 14,
               dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-              onPressed: widget.onCopy,
+              active: _copiedMessage,
+              color: _copiedMessage ? theme.accentBrass : null,
+              semanticsLabel: l10n.t(
+                _copiedMessage
+                    ? L10nKey.chatActionCopied
+                    : L10nKey.chatActionCopy,
+              ),
+              onPressed: _copyMessage,
             ),
             if (widget.onSpeak != null)
               BistreIconButton(

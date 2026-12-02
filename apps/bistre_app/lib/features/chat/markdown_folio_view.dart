@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_icons.dart';
@@ -12,6 +13,7 @@ import '../../design/line_selection.dart';
 import '../../design/math_font_gate.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../../platform/desktop_host.dart';
 import 'code_syntax_highlighter.dart';
 import 'code_wrap_scope.dart';
 import 'content_direction.dart';
@@ -31,9 +33,11 @@ class MarkdownFolioView extends StatelessWidget {
     required this.markdown,
     required this.onCopyCode,
     this.onSaveCode,
+    this.onOpenLink,
     this.editorialDialogueStyling = false,
     this.renderMath = true,
     this.foldCodeBlocks = false,
+    this.compact = false,
   });
 
   final String markdown;
@@ -41,13 +45,19 @@ class MarkdownFolioView extends StatelessWidget {
 
   /// Saves a code block to a file (`code`, `language`); hidden when null.
   final void Function(String code, String language)? onSaveCode;
+
+  /// Optional link opener override (defaults to [BistreDesktopHost.openWebLink]).
+  final ValueChanged<String>? onOpenLink;
   final bool editorialDialogueStyling;
 
-  /// Settings > Appearance: off shows `$…$` and `$$…$$` exactly as written.
+  /// Settings > Appearance: off shows `$…$`, `$$…$$`, `\(...\)`, and `\[...\]` as written.
   final bool renderMath;
 
   /// Settings > Appearance: code blocks start folded.
   final bool foldCodeBlocks;
+
+  /// Secondary-ink compact typography and tighter rhythm (used inside thinking drawers).
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +66,7 @@ class MarkdownFolioView extends StatelessWidget {
     final direction = parsed.direction;
     Widget blocks(BuildContext context) => _MdDisplay(
       renderMath: renderMath,
+      onOpenLink: onOpenLink,
       child: direction == null
           ? _buildBlocks(context, parsed.blocks)
           : Directionality(
@@ -76,6 +87,8 @@ class MarkdownFolioView extends StatelessWidget {
 
   Widget _buildBlocks(BuildContext context, List<_MdBlock> blocks) {
     final theme = BistreTheme.of(context);
+    final codeGap = compact ? BistreSpacing.s8 : BistreSpacing.s12;
+    final bodyGap = compact ? BistreSpacing.s4 : BistreSpacing.s8;
 
     return LineSelection(
       child: Column(
@@ -86,8 +99,8 @@ class MarkdownFolioView extends StatelessWidget {
               SizedBox(
                 height:
                     blocks[i] is _MdCodeBlock || blocks[i - 1] is _MdCodeBlock
-                    ? BistreSpacing.s12
-                    : BistreSpacing.s8,
+                    ? codeGap
+                    : bodyGap,
               ),
             _buildBlock(context, theme, blocks[i]),
           ],
@@ -102,16 +115,25 @@ class MarkdownFolioView extends StatelessWidget {
     _MdBlock block,
   ) {
     final typo = theme.typography;
+    final proseStyle = compact
+        ? BistreTypography.bodyCompact(theme.inkSecondary, config: typo)
+        : BistreTypography.bodyProse(theme.inkPrimary, config: typo);
     return switch (block) {
       _MdHeading() => Padding(
         padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s4),
         child: InkText(
           block.text,
-          role: block.level <= 2
-              ? InkTextRole.titleMedium
-              : InkTextRole.labelStrong,
-          color: theme.inkPrimary,
+          role: compact
+              ? InkTextRole.labelStrong
+              : (block.level <= 2
+                    ? InkTextRole.titleMedium
+                    : InkTextRole.labelStrong),
+          color: compact ? theme.inkSecondary : theme.inkPrimary,
         ),
+      ),
+      _MdRule() => const Padding(
+        padding: EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s4),
+        child: FolioDivider(),
       ),
       _MdQuote() => DecoratedBox(
         decoration: BoxDecoration(
@@ -146,7 +168,7 @@ class MarkdownFolioView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 22,
+              width: compact ? 18 : 22,
               child: InkText(
                 block.marker,
                 role: InkTextRole.labelStrong,
@@ -154,13 +176,7 @@ class MarkdownFolioView extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: _InlineRichText(
-                text: block.text,
-                baseStyle: BistreTypography.bodyProse(
-                  theme.inkPrimary,
-                  config: typo,
-                ),
-              ),
+              child: _InlineRichText(text: block.text, baseStyle: proseStyle),
             ),
           ],
         ),
@@ -178,7 +194,11 @@ class MarkdownFolioView extends StatelessWidget {
       _MdMathBlock() =>
         renderMath
             ? MathFolioView(latex: block.latex, onCopyLatex: onCopyCode)
-            : InkText(_typedMath(block.latex), color: theme.inkPrimary),
+            : InkText(
+                _typedMath(block.latex),
+                role: compact ? InkTextRole.bodyCompact : InkTextRole.bodyProse,
+                color: compact ? theme.inkSecondary : theme.inkPrimary,
+              ),
       _MdTable() => _GfmTableCard(
         headers: block.headers,
         alignments: block.alignments,
@@ -188,7 +208,7 @@ class MarkdownFolioView extends StatelessWidget {
       ),
       _MdParagraph() => _InlineRichText(
         text: block.text,
-        baseStyle: BistreTypography.bodyProse(theme.inkPrimary, config: typo),
+        baseStyle: proseStyle,
         editorialDialogueStyling: editorialDialogueStyling,
       ),
     };
@@ -259,9 +279,15 @@ class MarkdownFolioView extends StatelessWidget {
 
   static final RegExp _tableRulePattern = RegExp(r'^:?-{2,}:?$');
   static final RegExp _headingPattern = RegExp(r'^(#{1,3})\s+(.*)$');
+  static final RegExp _rulePattern = RegExp(r'^([-*_])(?:\s*\1){2,}\s*$');
   static final RegExp _bulletPattern = RegExp(r'^[-*]\s+(.*)$');
   static final RegExp _numberedPattern = RegExp(r'^(\d+\.)\s+(.*)$');
   static final RegExp _listStartPattern = RegExp(r'^([-*]|\d+\.)\s+');
+
+  static bool _containsMathDelimiter(String source, [int start = 0]) =>
+      source.contains(r'$', start) ||
+      source.contains(r'\(', start) ||
+      source.contains(r'\[', start);
 
   /// Constant-time prefix probe for monotonically growing streams (checks head, midpoint, and
   /// boundary tail instead of scanning 80+ KB every delta frame).
@@ -303,7 +329,8 @@ class MarkdownFolioView extends StatelessWidget {
         ),
       ];
       final hasMath =
-          memo.doc.hasMath || source.contains(r'$', memo.source.length);
+          memo.doc.hasMath ||
+          _containsMathDelimiter(source, memo.source.length);
       final doc = _ParsedDoc(blocks, memo.doc.direction, hasMath);
       _openFenceMemos[i] = _OpenFenceMemo(source, doc, memo.codeStart);
       return doc;
@@ -318,7 +345,7 @@ class MarkdownFolioView extends StatelessWidget {
     final doc = _ParsedDoc(
       blocks,
       contentDirection(source),
-      source.contains(r'$'),
+      _containsMathDelimiter(source),
     );
     // A growing reply replaces its previous frame instead of adding a near-copy.
     if (_parsedBlocks.isNotEmpty) {
@@ -395,6 +422,40 @@ class MarkdownFolioView extends StatelessWidget {
           i++;
         }
         blocks.add(_MdMathBlock(latex: mathLines.join('\n').trim()));
+        continue;
+      }
+
+      if (trimmed.startsWith(r'\[')) {
+        if (trimmed.length > 4 && trimmed.endsWith(r'\]')) {
+          blocks.add(
+            _MdMathBlock(
+              latex: trimmed.substring(2, trimmed.length - 2).trim(),
+            ),
+          );
+          i++;
+          continue;
+        }
+        final mathLines = <String>[];
+        final firstRest = trimmed.substring(2).trim();
+        if (firstRest.isNotEmpty) mathLines.add(firstRest);
+        i++;
+        while (i < lines.length && !lines[i].trim().endsWith(r'\]')) {
+          mathLines.add(lines[i]);
+          i++;
+        }
+        if (i < lines.length) {
+          final tail = lines[i].trim();
+          final beforeClose = tail.substring(0, tail.length - 2).trim();
+          if (beforeClose.isNotEmpty) mathLines.add(beforeClose);
+          i++;
+        }
+        blocks.add(_MdMathBlock(latex: mathLines.join('\n').trim()));
+        continue;
+      }
+
+      if (_rulePattern.hasMatch(trimmed)) {
+        blocks.add(const _MdRule());
+        i++;
         continue;
       }
 
@@ -490,6 +551,8 @@ class MarkdownFolioView extends StatelessWidget {
         if (next.isEmpty ||
             next.startsWith('```') ||
             next.startsWith(r'$$') ||
+            next.startsWith(r'\[') ||
+            _rulePattern.hasMatch(next) ||
             next.startsWith('#') ||
             next.startsWith('>') ||
             (next.contains('|') &&
@@ -525,6 +588,10 @@ final class _OpenFenceMemo {
 
 sealed class _MdBlock {
   const _MdBlock();
+}
+
+final class _MdRule extends _MdBlock {
+  const _MdRule();
 }
 
 final class _MdHeading extends _MdBlock {

@@ -246,3 +246,108 @@ class _HeaderPressableState extends State<_HeaderPressable> {
     );
   }
 }
+
+/// Top OTA banner covering all lifecycle phases: available, downloading (with live progress bar),
+/// verifying, ready to install (one-click Install button), and installing.
+class _UpdateTopBanner extends StatelessWidget {
+  const _UpdateTopBanner({required this.controller});
+
+  final FolioController controller;
+
+  static String progressLabel(
+    BistreLocalizationController l10n,
+    UpdateDownloadProgress p,
+  ) {
+    if (p.isVerifying) {
+      return l10n.t(L10nKey.settingsOtaVerifying, <String, Object?>{
+        'version': p.version,
+      });
+    }
+    final dl = UpdateDownloadProgress.formatBytes(p.downloadedBytes);
+    if (p.totalBytes > 0) {
+      final pct = ((p.downloadedBytes * 100) ~/ p.totalBytes).clamp(0, 100);
+      return l10n.t(L10nKey.settingsOtaDownloadingProgress, <String, Object?>{
+        'version': p.version,
+        'percent': '$pct',
+        'downloaded': dl,
+        'total': UpdateDownloadProgress.formatBytes(p.totalBytes),
+      });
+    }
+    return l10n.t(L10nKey.settingsOtaDownloadingBytes, <String, Object?>{
+      'version': p.version,
+      'downloaded': dl,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = controller;
+    final reduceMotion = ctrl.settings.reduceMotionOverride;
+
+    return ValueListenableBuilder<UpdateDownloadProgress?>(
+      valueListenable: ctrl.updateDownloadProgress,
+      builder: (context, progress, _) {
+        final check = ctrl.updateCheck;
+        final pending = ctrl.pendingUpdateVersion;
+        final visible = ctrl.showUpdateBanner;
+
+        String message = '';
+        String? actionLabel;
+        VoidCallback? onAction;
+        bool actionEnabled = true;
+        double? barProgress;
+        BistreUiIcon icon = BistreUiIcon.download;
+
+        if (ctrl.installingUpdate) {
+          message = l10n.t(L10nKey.settingsOtaInstalling);
+          actionLabel = l10n.t(L10nKey.settingsOtaInstalling);
+          actionEnabled = false;
+          barProgress = -1;
+        } else if (ctrl.stagingUpdate ||
+            (progress != null &&
+                (progress.isDownloading || progress.isVerifying))) {
+          final sample =
+              progress ??
+              UpdateDownloadProgress(
+                version: check?.latestVersion ?? '',
+                downloadedBytes: 0,
+                totalBytes: check?.downloadSizeBytes ?? 0,
+                phase: 'downloading',
+              );
+          message = progressLabel(l10n, sample);
+          barProgress = sample.isVerifying ? -1 : (sample.fraction ?? -1);
+        } else if (pending != null) {
+          icon = BistreUiIcon.check;
+          message = l10n.t(L10nKey.settingsOtaStagedReady, <String, Object?>{
+            'version': pending,
+          });
+          actionLabel = l10n.t(L10nKey.settingsOtaInstall);
+          actionEnabled = !ctrl.hasAnyActiveRun;
+          onAction = () => unawaited(ctrl.installUpdate());
+        } else if (check != null && check.updateAvailable) {
+          message = l10n.t(L10nKey.settingsUpdatesAvailable, <String, Object?>{
+            'version': check.latestVersion,
+          });
+          actionLabel = l10n.t(L10nKey.settingsUpdatesStage);
+          onAction = () => unawaited(ctrl.stageAvailableUpdate());
+        }
+
+        return FolioTopBanner(
+          visible: visible && message.isNotEmpty,
+          icon: icon,
+          message: message,
+          actionLabel: actionLabel,
+          onAction: onAction,
+          actionEnabled: actionEnabled,
+          dismissLabel: l10n.t(L10nKey.shellDismiss),
+          onDismiss: ctrl.stagingUpdate || ctrl.installingUpdate
+              ? null
+              : ctrl.dismissUpdateBanner,
+          progress: barProgress,
+          reduceMotionOverride: reduceMotion,
+        );
+      },
+    );
+  }
+}

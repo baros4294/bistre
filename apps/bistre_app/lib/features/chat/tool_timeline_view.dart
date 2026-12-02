@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_icons.dart';
@@ -9,6 +12,7 @@ import '../../design/press_feedback.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'markdown_folio_view.dart';
 
 /// Immutable representation of a workspace or MCP tool activity row inside a run.
 class ToolActivityEntry {
@@ -202,12 +206,16 @@ class ToolTimelineView extends StatefulWidget {
     this.onStop,
     this.onRewindCheckpoint,
     this.collapsed = false,
+    this.renderMath = true,
+    this.onCopyCode,
   });
 
   final List<ToolActivityEntry> entries;
 
   /// Starts folded (finished steps in a committed reply); a pending approval still opens it.
   final bool collapsed;
+  final bool renderMath;
+  final ValueChanged<String>? onCopyCode;
   final ValueChanged<String>? onApproveOnce;
   final ValueChanged<String>? onApproveChat;
   final ValueChanged<String>? onDeny;
@@ -248,6 +256,8 @@ class _ToolTimelineViewState extends State<ToolTimelineView> {
         child: _ToolActivityRow(
           key: ValueKey<String>(rows.first.id),
           entry: rows.first,
+          renderMath: widget.renderMath,
+          onCopyCode: widget.onCopyCode,
           onApproveOnce: widget.onApproveOnce,
           onApproveChat: widget.onApproveChat,
           onDeny: widget.onDeny,
@@ -335,6 +345,8 @@ class _ToolTimelineViewState extends State<ToolTimelineView> {
                       _ToolActivityRow(
                         key: ValueKey<String>(rows[i].id),
                         entry: rows[i],
+                        renderMath: widget.renderMath,
+                        onCopyCode: widget.onCopyCode,
                         onApproveOnce: widget.onApproveOnce,
                         onApproveChat: widget.onApproveChat,
                         onDeny: widget.onDeny,
@@ -357,6 +369,8 @@ class _ToolActivityRow extends StatefulWidget {
   const _ToolActivityRow({
     super.key,
     required this.entry,
+    this.renderMath = true,
+    this.onCopyCode,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -365,6 +379,8 @@ class _ToolActivityRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
+  final bool renderMath;
+  final ValueChanged<String>? onCopyCode;
   final ValueChanged<String>? onApproveOnce;
   final ValueChanged<String>? onApproveChat;
   final ValueChanged<String>? onDeny;
@@ -623,13 +639,24 @@ class _ToolActivityRowState extends State<_ToolActivityRow> {
                             child: SmoothScrollable(
                               builder: (_, scroll) => SingleChildScrollView(
                                 controller: scroll,
-                                child: InkText(
-                                  entry.outputText.trim(),
-                                  role: entry.toolName == kThinkingRow
-                                      ? InkTextRole.bodyCompact
-                                      : InkTextRole.codeBlock,
-                                  color: theme.inkSecondary,
-                                ),
+                                child: entry.toolName == kThinkingRow
+                                    ? MarkdownFolioView(
+                                        markdown: entry.outputText.trim(),
+                                        compact: true,
+                                        renderMath: widget.renderMath,
+                                        onCopyCode:
+                                            widget.onCopyCode ??
+                                            (code) => unawaited(
+                                              Clipboard.setData(
+                                                ClipboardData(text: code),
+                                              ),
+                                            ),
+                                      )
+                                    : InkText(
+                                        entry.outputText.trim(),
+                                        role: InkTextRole.codeBlock,
+                                        color: theme.inkSecondary,
+                                      ),
                               ),
                             ),
                           ),

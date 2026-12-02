@@ -599,7 +599,7 @@ const int kCodeChunkLines = 8;
 TextSpan _highlightCode(String source, BistreThemeData theme) =>
     highlightCodeSpans(source, theme);
 
-class _InlineRichText extends StatelessWidget {
+class _InlineRichText extends StatefulWidget {
   const _InlineRichText({
     required this.text,
     required this.baseStyle,
@@ -611,13 +611,16 @@ class _InlineRichText extends StatelessWidget {
   final bool editorialDialogueStyling;
 
   static final RegExp _tokenPattern = RegExp(
-    r'(`[^`]+`|\$[^$\n]+\$|\*\*[^*]+\*\*|\*[^*]+\*)',
+    r'(`[^`]+`|\\\([^\n]+?\\\)|\$[^$\n]+\$|\*\*[^*]+\*\*|~~[^~\n]+~~|\[[^\]\n]+\]\([^\s)\n]+\)|\*[^*]+\*)',
   );
   static final RegExp _dialogueTokenPattern = RegExp(
-    r'(`[^`]+`|\$[^$\n]+\$|\*\*[^*]+\*\*|\*[^*]+\*|"[^"\n]+")',
+    r'(`[^`]+`|\\\([^\n]+?\\\)|\$[^$\n]+\$|\*\*[^*]+\*\*|~~[^~\n]+~~|\[[^\]\n]+\]\([^\s)\n]+\)|\*[^*]+\*|"[^"\n]+")',
   );
   static final RegExp _kLeadingCurrency = RegExp(r'^\d[\d.,]*\s');
   static final RegExp _kMathOperator = RegExp(r'[\\^_=+\-*/<>()]');
+  static final RegExp _kMarkdownLink = RegExp(
+    r'^\[([^\]\n]+)\]\(([^\s)\n]+)\)$',
+  );
 
   /// Guards inline `$...$` against plain currency prices like `$10 to $20` while keeping
   /// genuine TeX math (`$x^2 + 1$`, `$\alpha$`, `$2^n$`).
@@ -644,12 +647,38 @@ class _InlineRichText extends StatelessWidget {
   }
 
   @override
+  State<_InlineRichText> createState() => _InlineRichTextState();
+}
+
+class _InlineRichTextState extends State<_InlineRichText> {
+  final List<TapGestureRecognizer> _linkRecognizers = <TapGestureRecognizer>[];
+
+  void _disposeRecognizers() {
+    for (final rec in _linkRecognizers) {
+      rec.dispose();
+    }
+    _linkRecognizers.clear();
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    _disposeRecognizers();
     final theme = BistreTheme.of(context);
+    final text = widget.text;
+    final baseStyle = widget.baseStyle;
+    final editorialDialogueStyling = widget.editorialDialogueStyling;
+    final rendersMath = _MdDisplay.rendersMath(context);
+    final onOpenLink = _MdDisplay.linkOpener(context);
     final spans = <InlineSpan>[];
     final pattern = editorialDialogueStyling
-        ? _dialogueTokenPattern
-        : _tokenPattern;
+        ? _InlineRichText._dialogueTokenPattern
+        : _InlineRichText._tokenPattern;
     var cursor = 0;
 
     while (cursor < text.length) {
@@ -683,9 +712,31 @@ class _InlineRichText extends StatelessWidget {
           ),
         );
         cursor = end;
+      } else if (raw.startsWith(r'\(') &&
+          raw.endsWith(r'\)') &&
+          raw.length > 4) {
+        final inner = raw.substring(2, raw.length - 2).trim();
+        if (inner.isNotEmpty && rendersMath) {
+          spans.add(
+            TextSpan(
+              text: MathFolioView.renderInlineUnicode(inner),
+              style: baseStyle.copyWith(
+                fontFamily: MathFontGate.family,
+                color: theme.inkPrimary,
+              ),
+            ),
+          );
+        } else {
+          spans.add(TextSpan(text: raw));
+        }
+        cursor = end;
       } else if (raw.startsWith(r'$') && raw.endsWith(r'$')) {
-        if (_isInlineMathCandidate(text, _AbsoluteMatch(start, end), raw) &&
-            _MdDisplay.rendersMath(context)) {
+        if (_InlineRichText._isInlineMathCandidate(
+              text,
+              _AbsoluteMatch(start, end),
+              raw,
+            ) &&
+            rendersMath) {
           final renderedMath = MathFolioView.renderInlineUnicode(
             raw.substring(1, raw.length - 1),
           );
@@ -714,6 +765,48 @@ class _InlineRichText extends StatelessWidget {
             style: baseStyle.copyWith(fontWeight: FontWeight.w600),
           ),
         );
+        cursor = end;
+      } else if (raw.startsWith('~~') &&
+          raw.endsWith('~~') &&
+          raw.length >= 4) {
+        spans.add(
+          TextSpan(
+            text: raw.substring(2, raw.length - 2),
+            style: baseStyle.copyWith(decoration: TextDecoration.lineThrough),
+          ),
+        );
+        cursor = end;
+      } else if (raw.startsWith('[')) {
+        final linkMatch = _InlineRichText._kMarkdownLink.firstMatch(raw);
+        final label = linkMatch?.group(1);
+        final rawUrl = linkMatch?.group(2);
+        final safeUrl = rawUrl != null
+            ? BistreDesktopHost.webLink(rawUrl)
+            : null;
+        if (label != null && safeUrl != null) {
+          final rec = TapGestureRecognizer()
+            ..onTap = () {
+              if (onOpenLink != null) {
+                onOpenLink(safeUrl);
+              } else {
+                unawaited(BistreDesktopHost.openWebLink(safeUrl));
+              }
+            };
+          _linkRecognizers.add(rec);
+          spans.add(
+            TextSpan(
+              text: label,
+              recognizer: rec,
+              style: baseStyle.copyWith(
+                color: theme.accentBrass,
+                decoration: TextDecoration.underline,
+                decorationColor: theme.accentBrass,
+              ),
+            ),
+          );
+        } else {
+          spans.add(TextSpan(text: raw));
+        }
         cursor = end;
       } else if (raw.startsWith('*') && raw.endsWith('*') && raw.length >= 2) {
         spans.add(
@@ -781,15 +874,23 @@ String _typedMath(String latex) => '\$\$$latex\$\$';
 
 /// Display settings shared by every block of one [MarkdownFolioView].
 class _MdDisplay extends InheritedWidget {
-  const _MdDisplay({required this.renderMath, required super.child});
+  const _MdDisplay({
+    required this.renderMath,
+    this.onOpenLink,
+    required super.child,
+  });
 
   final bool renderMath;
+  final ValueChanged<String>? onOpenLink;
 
   static bool rendersMath(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_MdDisplay>()?.renderMath ??
       true;
 
+  static ValueChanged<String>? linkOpener(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MdDisplay>()?.onOpenLink;
+
   @override
   bool updateShouldNotify(_MdDisplay oldWidget) =>
-      renderMath != oldWidget.renderMath;
+      renderMath != oldWidget.renderMath || onOpenLink != oldWidget.onOpenLink;
 }

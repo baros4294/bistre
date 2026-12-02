@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/shell_notifiers.dart';
+import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
@@ -417,23 +418,7 @@ class _FolioShellScreenState extends State<FolioShellScreen>
                         )
                       : messageFeed;
 
-                  final updateCheck = ctrl.updateCheck;
-                  final topBanner = FolioTopBanner(
-                    visible: ctrl.showUpdateBanner && updateCheck != null,
-                    icon: BistreUiIcon.download,
-                    message: updateCheck == null
-                        ? ''
-                        : l10n.t(
-                            L10nKey.settingsUpdatesAvailable,
-                            <String, Object?>{
-                              'version': updateCheck.latestVersion,
-                            },
-                          ),
-                    actionLabel: l10n.t(L10nKey.settingsUpdatesStage),
-                    onAction: () => unawaited(ctrl.stageAvailableUpdate()),
-                    dismissLabel: l10n.t(L10nKey.shellDismiss),
-                    onDismiss: ctrl.dismissUpdateBanner,
-                  );
+                  final topBanner = _UpdateTopBanner(controller: ctrl);
 
                   final crashBanner = FolioTopBanner(
                     visible: ctrl.pendingCrashReport != null,

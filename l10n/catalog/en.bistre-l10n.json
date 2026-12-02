@@ -8052,6 +8052,65 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "settings.ota.downloading_progress": {
+      "message": "Downloading v{version} · {percent}% ({downloaded} / {total})",
+      "context": "Banner and Updates progress label showing download percentage and byte counts",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {
+        "version": {
+          "type": "string",
+          "example": "1.2.1"
+        },
+        "percent": {
+          "type": "string",
+          "example": "42"
+        },
+        "downloaded": {
+          "type": "string",
+          "example": "18.4 MB"
+        },
+        "total": {
+          "type": "string",
+          "example": "43.2 MB"
+        }
+      }
+    },
+    "settings.ota.downloading_bytes": {
+      "message": "Downloading v{version} ({downloaded})",
+      "context": "Banner and Updates progress label when total update size is unknown",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "version": {
+          "type": "string",
+          "example": "1.2.1"
+        },
+        "downloaded": {
+          "type": "string",
+          "example": "18.4 MB"
+        }
+      }
+    },
+    "settings.ota.verifying": {
+      "message": "Verifying v{version}",
+      "context": "Banner and Updates progress label while verifying update checksum and signature",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "version": {
+          "type": "string",
+          "example": "1.2.1"
+        }
+      }
+    },
+    "chat.copy_thinking": {
+      "message": "Copy thinking",
+      "context": "Action button copying reasoning text to the clipboard",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
     }
   }
 }
