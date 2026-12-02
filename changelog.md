@@ -2,6 +2,22 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.3.0
+
+### Read aloud, tool access, settings portability, and clean uninstall
+
+- Fixed Read aloud on Android (`TTS_SERVICE` manifest query, `TextToSpeech` async initialization queue, locale fallback, utterance completion filtering, and `playWavBytes` completion tracking), fixed rapid-restart SAPI stream filtering on Windows, added contained Linux read aloud (`spd-say`, `espeak-ng`, `espeak`), and stripped Markdown before speaking with an unavailable notice when no voice engine exists.
+- Renamed tool presets to `Tool access` (`No tools`, `Ask`, `Balanced`, `Allow all`) with live descriptions; updated `Allow all` to auto-approve Tier 0, Tier 1, and Tier 2 calls while keeping `computer_use`, blocked calls, and explicit per-tool `Ask`/`Off` overrides enforced; added per-assistant tool overrides (`trust_preset`, web search, workspace folder, per-tool permissions) and auto-lifted `No tools` to `Balanced` when enabling Web search.
+- Decoupled provider native and paid tools from `tools_wire` onto `trust_preset != TrustPreset::Off`, added Gemini `google_search` grounding (`generateContent` and Interactions) with `webSearchQueries` counting and `StripBuiltinTools` healing, and allowed explicit paid-tool toggles on unpriced models when no spending limit is set.
+- Upgraded settings export/import to a version 2 non-provider bundle covering settings, UI prefs, shortcuts, default models, history limit, media options, assistants with greetings and tool overrides, prompt presets, projects, agent web search/permissions/non-secret MCP definitions, memories, installed skills, schedules, and world book/cards while excluding providers, URLs, API keys, vault secrets, local paths, and chats; added two-press `Reset user settings` (preserving chats and providers).
+- Added interactive user-data purge confirmation (defaulting to No, plus `/PURGEDATA`) during Windows uninstall (skipped on silent OTA updates) and cleared Android `cacheDir` and `externalCacheDir` on device erase.
+
+### UI polish, icons, and touch hints
+
+- Added 12 editorial `.vec` assistant preset icons (`AssistantPresetIcon`) alongside system emoji support, plus a dedicated `user.vec` avatar icon.
+- Replaced text Send/Stop buttons with a circular icon-only action (`ComposerCircleAction`), switched Mic and Live to icon-only buttons, moved Tools and Thinking to borderless ghost chips, optically centered the phone composer bar with a single-row scrollable `+` tray, and used `Message Bistre...` for the default assistant.
+- Added 500 ms touch long-press tooltips above controls without triggering tap (`HoverHint`), optically centered empty chats, removed duplicate footer model icons, flattened tool timelines with auto-expanded approval diffs, dimmed the Thinking slider when Auto/Adaptive is chosen, added phone backdrop scrims and single-row provider chip scrolling to the model picker, and aligned Studio and Inspector headers.
+
 ## v1.2.1
 
 ### Token speed, OTA download UX, thinking rendering, and daily QoL
