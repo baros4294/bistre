@@ -728,64 +728,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          InlineTitleEditor(
-                            // One editor per chat (and per Settings visit): switching ends
-                            // an edit without saving it into the next chat.
-                            key: ValueKey<String>(
-                              '${active?.id}|${ctrl.settingsOpen}',
-                            ),
-                            title: active?.title ?? '',
-                            placeholder: l10n.t(
-                              L10nKey.threadRenamePlaceholder,
-                            ),
-                            onRename: (next) {
-                              if (active != null) {
-                                unawaited(ctrl.renameThread(active.id, next));
-                              }
-                            },
-                            displayBuilder: (context, startEditing) => Flexible(
-                              child: _HeaderPressable(
-                                semanticsLabel: l10n.t(
-                                  L10nKey.threadRenamePlaceholder,
-                                ),
-                                cursor: SystemMouseCursors.text,
-                                onPressed: active != null ? startEditing : null,
-                                child: OwnDirection(
-                                  text: active?.title ?? '',
-                                  child: InkText(
-                                    active?.title ??
-                                        l10n.t(L10nKey.shellThreadDefaultTitle),
-                                    role: InkTextRole.titleMedium,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (active != null &&
-                              (active.isPinned ||
-                                  ctrl.visibleBranchNodes.isNotEmpty)) ...[
-                            const SizedBox(width: 4),
-                            BistreIconButton(
-                              icon: active.isPinned
-                                  ? BistreUiIcon.pinFilled
-                                  : BistreUiIcon.pin,
-                              size: 15,
-                              color: active.isPinned
-                                  ? theme.accentBrass
-                                  : theme.inkMuted,
-                              semanticsLabel: active.isPinned
-                                  ? l10n.t(L10nKey.threadUnpin)
-                                  : l10n.t(L10nKey.threadPin),
-                              onPressed: () =>
-                                  unawaited(ctrl.togglePinThread(active.id)),
-                            ),
-                          ],
-                        ],
-                      ),
+                      _HeaderTitleRow(active: active, controller: ctrl),
                       // The one model picker: `model on Provider ▾` under the title.
                       if (hasProvider && activeProv != null)
                         FolioOverlay(

@@ -5723,6 +5723,48 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.storage.app_log_clear": {
+      "message": "مسح",
+      "context": "Button clearing the in-memory app debug log",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_copy": {
+      "message": "نسخ السجل",
+      "context": "Button copying the redacted app debug log to the clipboard",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_hide": {
+      "message": "إخفاء السجل",
+      "context": "Button collapsing the app debug log preview",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_hint": {
+      "message": "الطلبات والأدوات والأخطاء الأخيرة مع إزالة المفاتيح، جاهزة للنسخ عند الإبلاغ عن مشكلة.",
+      "context": "Helper text describing what the copyable app log includes and omits",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_show": {
+      "message": "عرض السجل",
+      "context": "Button expanding the app debug log preview",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.storage.app_log_title": {
+      "message": "سجل التطبيق",
+      "context": "Row label for the redacted copyable app log in Settings > Updates & Storage",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.storage.chats_data_label": {
       "message": "المحادثات",
       "context": "Row label for chat export and import buttons",

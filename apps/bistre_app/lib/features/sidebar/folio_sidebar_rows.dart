@@ -165,6 +165,7 @@ class _ThreadListTile extends StatefulWidget {
     required this.runState,
     required this.isSelected,
     required this.isConfirmingDelete,
+    required this.isGeneratingTitle,
     required this.subtitle,
     required this.onTap,
     required this.onTogglePin,
@@ -179,6 +180,7 @@ class _ThreadListTile extends StatefulWidget {
   final ThreadRunState runState;
   final bool isSelected;
   final bool isConfirmingDelete;
+  final bool isGeneratingTitle;
   final String? subtitle;
   final VoidCallback onTap;
   final VoidCallback onTogglePin;
@@ -339,6 +341,20 @@ class _ThreadListTileState extends State<_ThreadListTile> {
                             dimension: 24,
                             semanticsLabel: l10n.t(L10nKey.threadRename),
                             onPressed: widget.onRename,
+                          ),
+                          BistreIconButton(
+                            icon: BistreUiIcon.refresh,
+                            size: 13,
+                            dimension: 24,
+                            color: widget.isGeneratingTitle
+                                ? theme.accentBrass
+                                : theme.inkMuted,
+                            semanticsLabel: l10n.t(
+                              L10nKey.threadRegenerateTitle,
+                            ),
+                            onPressed: widget.isGeneratingTitle
+                                ? null
+                                : widget.onRegenerateTitle,
                           ),
                           BistreIconButton(
                             icon: BistreUiIcon.trash,

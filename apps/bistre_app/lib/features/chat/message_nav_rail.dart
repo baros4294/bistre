@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -7,10 +9,12 @@ import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/hover_hint.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/popover_placement.dart';
 import '../../design/press_feedback.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'committed_tool_steps.dart';
 
 /// Floating vertical message navigation rail on the trailing edge of the conversation feed:
 /// `Jump to top`, `Previous turn`, `Next turn`, `Jump to latest`, and `Conversation map`
@@ -42,8 +46,14 @@ class MessageNavRail extends StatefulWidget {
 }
 
 class _MessageNavRailState extends State<MessageNavRail> {
+  static const double _preferredMaxWidth = 340;
+  static const double _minBesideRailWidth = 200;
+  static const double _preferredMaxHeight = 420;
+  static const double _railGap = 10;
+
   final FolioOverlayController _mapOverlay = FolioOverlayController();
   final LayerLink _mapLink = LayerLink();
+  final GlobalKey _railKey = GlobalKey();
   final TextEditingController _filterCtrl = TextEditingController();
   final FocusNode _filterFocus = FocusNode();
   bool _promptsOnly = false;
@@ -56,21 +66,98 @@ class _MessageNavRailState extends State<MessageNavRail> {
     super.dispose();
   }
 
-  List<(int, EngineNode)> _filteredEntries() {
-    final q = _filterCtrl.text.trim().toLowerCase();
-    final out = <(int, EngineNode)>[];
+  /// Visible conversation turns in [widget.nodes], excluding internal tool-call and tool-result
+  /// nodes. Each tuple holds `(nodeIndexInWidgetNodes, visibleTurnNumber, node)`.
+  List<(int, int, EngineNode)> _visibleTurns() {
+    final out = <(int, int, EngineNode)>[];
+    var turnNum = 0;
     for (var i = 0; i < widget.nodes.length; i++) {
       final n = widget.nodes[i];
-      if (_promptsOnly && n.role != 'user') continue;
-      if (q.isNotEmpty && !n.content.toLowerCase().contains(q)) continue;
-      out.add((i, n));
+      if (isToolStepNode(n)) continue;
+      turnNum++;
+      out.add((i, turnNum, n));
     }
     return out;
   }
 
+  List<(int, int, EngineNode)> _filteredEntries(
+    List<(int, int, EngineNode)> visible,
+  ) {
+    final q = _filterCtrl.text.trim().toLowerCase();
+    final out = <(int, int, EngineNode)>[];
+    for (final entry in visible) {
+      final (_, _, n) = entry;
+      if (_promptsOnly && n.role != 'user') continue;
+      if (q.isNotEmpty && !n.content.toLowerCase().contains(q)) continue;
+      out.add(entry);
+    }
+    return out;
+  }
+
+  ({double width, double maxHeight, Offset offset}) _popoverGeometry(
+    BuildContext context,
+    TextDirection dir,
+  ) {
+    final media = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+    final rtl = dir == TextDirection.rtl;
+    const margin = PopoverPlacement.margin;
+    final safeMinX = math.max(margin, pad.left + margin);
+    final safeMaxX = math.max(
+      safeMinX,
+      media.width - math.max(margin, pad.right + margin),
+    );
+    final fullW = math.max(0.0, safeMaxX - safeMinX);
+    final safeMinY = pad.top + margin;
+    final safeMaxY = math.max(
+      safeMinY,
+      media.height - math.max(pad.bottom, insets.bottom) - margin,
+    );
+    final availH = math.max(120.0, safeMaxY - safeMinY);
+    final maxH = math.min(_preferredMaxHeight, availH);
+    final baseDx = rtl ? _railGap : -_railGap;
+
+    final anchorCtx = _railKey.currentContext;
+    final box = anchorCtx?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) {
+      return (
+        width: math.min(_preferredMaxWidth, fullW),
+        maxHeight: maxH,
+        offset: Offset(baseDx, 0),
+      );
+    }
+
+    final origin = box.localToGlobal(Offset.zero);
+    final railStart = origin.dx;
+    final railEnd = railStart + box.size.width;
+    final spaceBesideRail = rtl
+        ? safeMaxX - (railEnd + _railGap)
+        : railStart - _railGap - safeMinX;
+    final width = spaceBesideRail >= _minBesideRailWidth
+        ? math.min(_preferredMaxWidth, spaceBesideRail)
+        : math.min(_preferredMaxWidth, fullW);
+
+    final placedMinX = rtl ? railEnd + _railGap : railStart - _railGap - width;
+    final clampedMinX = placedMinX.clamp(
+      safeMinX,
+      math.max(safeMinX, safeMaxX - width),
+    );
+    final dx = baseDx + (clampedMinX - placedMinX);
+
+    final railCenterY = origin.dy + box.size.height / 2;
+    final halfH = maxH / 2;
+    final clampedCenterY = safeMaxY - safeMinY >= maxH
+        ? railCenterY.clamp(safeMinY + halfH, safeMaxY - halfH)
+        : (safeMinY + safeMaxY) / 2;
+    final dy = clampedCenterY - railCenterY;
+
+    return (width: width, maxHeight: maxH, offset: Offset(dx, dy));
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (widget.nodes.length < 2) return const SizedBox.shrink();
+    if (_visibleTurns().length < 2) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final showRail = widget.visible || _mapOverlay.isShowing;
@@ -87,6 +174,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
           controller: _mapOverlay,
           overlayBuilder: _buildMapPopover,
           child: CompositedTransformTarget(
+            key: _railKey,
             link: _mapLink,
             child: FolioSurface(
               tone: FolioTone.elevated,
@@ -171,13 +259,15 @@ class _MessageNavRailState extends State<MessageNavRail> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final dir = Directionality.of(context);
-    final entries = _filteredEntries();
+    final visible = _visibleTurns();
+    final entries = _filteredEntries(visible);
     if (_selectedRow >= entries.length) {
       _selectedRow = entries.isEmpty ? 0 : entries.length - 1;
     }
+    final geom = _popoverGeometry(context, dir);
 
     final mapTitle =
-        '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${widget.nodes.length})';
+        '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
     return Stack(
       children: [
         Positioned.fill(
@@ -192,7 +282,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
           showWhenUnlinked: false,
           targetAnchor: AlignmentDirectional.centerStart.resolve(dir),
           followerAnchor: AlignmentDirectional.centerEnd.resolve(dir),
-          offset: Offset(dir == TextDirection.rtl ? 10 : -10, 0),
+          offset: geom.offset,
           child: Focus(
             onKeyEvent: (_, event) {
               if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -229,10 +319,10 @@ class _MessageNavRailState extends State<MessageNavRail> {
               beginOffset: const Offset(0.04, 0),
               reduceMotionOverride: widget.reduceMotionOverride,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minWidth: 280,
-                  maxWidth: 340,
-                  maxHeight: 420,
+                constraints: BoxConstraints(
+                  minWidth: geom.width,
+                  maxWidth: geom.width,
+                  maxHeight: geom.maxHeight,
                 ),
                 child: FolioSurface(
                   tone: FolioTone.elevated,
@@ -247,6 +337,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             child: InkText(
                               mapTitle,
                               role: InkTextRole.labelStrong,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           InkChip(
@@ -303,9 +395,10 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                   shrinkWrap: true,
                                   itemCount: entries.length,
                                   itemBuilder: (context, rowIdx) {
-                                    final (nodeIdx, node) = entries[rowIdx];
+                                    final (nodeIdx, visibleNum, node) =
+                                        entries[rowIdx];
                                     final isUser = node.role == 'user';
-                                    final turnNum = '#${nodeIdx + 1}';
+                                    final turnNum = '#$visibleNum';
                                     final rawPreview = node.content
                                         .replaceAll('\n', ' ')
                                         .trim();

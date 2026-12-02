@@ -701,6 +701,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
       runState: ctrl.threadRunState(thread.id),
       isSelected: isSelected,
       isConfirmingDelete: isConfirmingDelete,
+      isGeneratingTitle: ctrl.isGeneratingTitle(thread.id),
       subtitle: subtitle,
       onTap: () {
         setState(() => _pendingDeleteThreadId = null);

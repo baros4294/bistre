@@ -5,7 +5,9 @@ part of 'folio_controller.dart';
 extension FolioSessionActions on FolioController {
   /// A user action failed: [error]'s diagnostic key becomes the notice.
   void _fail(Object error) {
-    _lastDiagnosticKey = FolioController.extractDiagnosticKey(error);
+    final key = FolioController.extractDiagnosticKey(error);
+    _lastDiagnosticKey = key;
+    _recordUiLog('error', 'action', '$key ($error)');
     _notify();
   }
 
@@ -113,6 +115,11 @@ extension FolioSessionActions on FolioController {
               .firstMatch(event.detailCode ?? '')
               ?.group(1);
         }
+        _recordUiLog(
+          'warn',
+          'event_diag',
+          '${event.key} ${event.detailCode ?? ''}'.trim(),
+        );
         _notify();
       case LiveVoiceStateEvent():
         _handleLiveVoiceStateEvent(event);
@@ -166,6 +173,7 @@ extension FolioSessionActions on FolioController {
         // Leaf-only update: zero shell rebuilds while downloading chunks.
         updateDownloadProgress.value = event.progress;
       case EventsLaggedEvent():
+        _recordUiLog('warn', 'event_bus', 'events_lagged');
         final threadId = _activeThread?.id;
         if (threadId != null) unawaited(_refreshAfterRun(threadId));
         unawaited(_reconcileLiveRuns());
@@ -202,6 +210,11 @@ extension FolioSessionActions on FolioController {
         active ? _reloadActiveNodes(threadId) : Future<void>.value(),
       ).wait;
       _threads = _withoutPendingDeletes(threads);
+      final activeId = _activeThread?.id;
+      if (activeId != null) {
+        final refreshed = _threads.where((t) => t.id == activeId).firstOrNull;
+        if (refreshed != null) _activeThread = refreshed;
+      }
       _walletSpendMicros = spend;
       _walletDailySpendMicros = dailySpend;
       _health = health;

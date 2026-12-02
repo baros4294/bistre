@@ -936,11 +936,12 @@ class _FolioComposerState extends State<FolioComposer> {
                           10,
                         ),
                         child: _ComposerToolbar(
-                          // The model decides which chips show (Thinking, Format).
+                          // The model decides which chips show (Thinking, Format). Streaming
+                          // stays out of the key so starting a reply never bounces the toolbar
+                          // back through form 0 -> 1 -> 2 across the first streaming frames.
                           measureKey: (
                             scale,
                             l10n.activeLocale,
-                            ctrl.isStreaming,
                             info?.writesText,
                             info?.reasoning,
                             info?.hasMediaChoices,
