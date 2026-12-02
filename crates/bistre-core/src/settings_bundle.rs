@@ -1,0 +1,846 @@
+//! Complete non-provider settings export, import, and reset (v2 bundle + legacy v1 compatibility).
+//!
+//! Exports every portable user setting outside provider setup (providers, server URLs, API keys,
+//! and provider advanced configs stay covered by provider share codes; vault secrets, local paths,
+//! and chat history are never exported).
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use bistre_protocol::{
+    AppSettings, AssistantRecord, BistreError, BistreResult, CharacterCardRecord, CronJobRecord,
+    DiagnosticKey, MemoryEntryRecord, ProjectRecord, RegexRuleRecord, StoryEntryRecord,
+    TrustPreset, UserPersonaRecord,
+};
+use bistre_storage::StorageHandle;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
+use crate::chat_extras::GREETING_KEY_PREFIX;
+use crate::import_policy::is_windows_unc_path;
+use crate::mcp::McpServerConfig;
+use crate::storage_files::MAX_IMPORT_JSON_BYTES;
+
+const BUNDLE_VERSION: u32 = 2;
+const MAX_ASSISTANTS: usize = 200;
+const MAX_PROJECTS: usize = 200;
+const MAX_MEMORIES: usize = 1_000;
+const MAX_APP_SKILLS: usize = 200;
+const MAX_SKILL_MD_BYTES: usize = 256 * 1024;
+const MAX_SCHEDULES: usize = 200;
+const MAX_CARDS_OR_RULES: usize = 500;
+const MAX_STORY_ENTRIES: usize = 2_000;
+const MAX_MCP_SERVERS: usize = 100;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct SettingsBundleV2 {
+    version: u32,
+    settings: AppSettings,
+    ui_prefs: Option<Value>,
+    default_models: Option<Value>,
+    history_message_limit: Option<String>,
+    media_options: Option<Value>,
+    assistants: Vec<ExportedAssistant>,
+    prompt_presets: Option<Value>,
+    projects: Vec<ProjectRecord>,
+    agent: ExportedAgentSettings,
+    memories: Vec<MemoryEntryRecord>,
+    app_skills: Vec<ExportedAppSkill>,
+    schedules: Vec<CronJobRecord>,
+    worldbook_and_cards: ExportedWorldbook,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportedAssistant {
+    #[serde(flatten)]
+    record: AssistantRecord,
+    #[serde(default)]
+    opening_message: String,
+    #[serde(default)]
+    tool_overrides: Option<AssistantToolOverrides>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ExportedAgentSettings {
+    web_search: Option<String>,
+    web_tools_enabled: Option<String>,
+    tool_permissions: Option<Value>,
+    mcp_servers: Vec<McpServerConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportedAppSkill {
+    slug: String,
+    skill_md: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ExportedWorldbook {
+    character_cards: Vec<CharacterCardRecord>,
+    user_personas: Vec<UserPersonaRecord>,
+    story_entries: Vec<StoryEntryRecord>,
+    regex_rules: Vec<RegexRuleRecord>,
+}
+
+fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {
+    let Some(raw) = storage.get_kv_meta(key)? else {
+        return Ok(None);
+    };
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    Ok(serde_json::from_str::<Value>(&raw).ok())
+}
+
+fn export_assistants(storage: &StorageHandle) -> BistreResult<Vec<ExportedAssistant>> {
+    let mut assistants = Vec::new();
+    for record in storage.list_assistants()?.into_iter().take(MAX_ASSISTANTS) {
+        let opening_message = storage
+            .get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", record.id))?
+            .unwrap_or_default();
+        let mut tool_overrides =
+            match crate::assistant_tools::load_assistant_tool_overrides(storage, &record.id) {
+                Ok(ov) => ov,
+                Err(err) => {
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        assistant_id = %record.id,
+                        "skipping corrupt assistant tool overrides on export"
+                    );
+                    None
+                }
+            };
+        if let Some(ov) = tool_overrides.as_mut() {
+            ov.workspace_root = None;
+        }
+        assistants.push(ExportedAssistant {
+            record,
+            opening_message,
+            tool_overrides,
+        });
+    }
+    Ok(assistants)
+}
+
+fn export_worldbook(storage: &StorageHandle) -> BistreResult<ExportedWorldbook> {
+    let character_cards = storage
+        .list_character_cards()?
+        .into_iter()
+        .take(MAX_CARDS_OR_RULES)
+        .map(|mut c| {
+            c.avatar_path.clear();
+            c
+        })
+        .collect();
+    let user_personas = storage
+        .list_user_personas()?
+        .into_iter()
+        .take(MAX_CARDS_OR_RULES)
+        .map(|mut p| {
+            p.avatar_path.clear();
+            p
+        })
+        .collect();
+    let story_entries = storage
+        .list_story_entries(None)?
+        .into_iter()
+        .take(MAX_STORY_ENTRIES)
+        .collect();
+    let regex_rules = storage
+        .list_regex_rules()?
+        .into_iter()
+        .take(MAX_CARDS_OR_RULES)
+        .collect();
+    Ok(ExportedWorldbook {
+        character_cards,
+        user_personas,
+        story_entries,
+        regex_rules,
+    })
+}
+
+/// Exports every non-provider user setting as a portable v2 JSON bundle (zero secrets or provider rows).
+pub fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
+    let mut settings = storage.load_settings()?;
+    // Provider selection belongs to provider setup; keep portable fields clean.
+    settings.active_provider_id.clear();
+    settings.active_model_id.clear();
+    scrub_settings_paths(&mut settings);
+
+    let assistants = export_assistants(storage)?;
+    let projects = storage
+        .list_projects()?
+        .into_iter()
+        .take(MAX_PROJECTS)
+        .map(|mut p| {
+            p.folder_path.clear();
+            p
+        })
+        .collect();
+    let mcp_servers = read_mcp_servers(storage)?
+        .into_iter()
+        .take(MAX_MCP_SERVERS)
+        .collect();
+    let agent = ExportedAgentSettings {
+        web_search: storage.get_kv_meta("agent.web_search")?,
+        web_tools_enabled: storage.get_kv_meta("agent.web_tools_enabled")?,
+        tool_permissions: read_json_kv(storage, "agent.tool_permissions")?,
+        mcp_servers,
+    };
+    let memories = storage
+        .list_memory_entries(None)?
+        .into_iter()
+        .take(MAX_MEMORIES)
+        .collect();
+    let app_skills = storage.db_path().parent().map_or_default(|dir| {
+        crate::skill_install::list_skill_sources(dir, MAX_APP_SKILLS, MAX_SKILL_MD_BYTES)
+            .into_iter()
+            .map(|(slug, skill_md)| ExportedAppSkill { slug, skill_md })
+            .collect()
+    });
+    let schedules = storage
+        .list_cron_jobs()?
+        .into_iter()
+        .take(MAX_SCHEDULES)
+        .collect();
+    let worldbook_and_cards = export_worldbook(storage)?;
+
+    let bundle = SettingsBundleV2 {
+        version: BUNDLE_VERSION,
+        settings,
+        ui_prefs: read_json_kv(storage, "settings.ui_prefs")?,
+        default_models: read_json_kv(storage, "settings.default_models")?,
+        history_message_limit: storage.get_kv_meta("settings.history_message_limit")?,
+        media_options: read_json_kv(storage, "settings.media_options")?,
+        assistants,
+        prompt_presets: read_json_kv(storage, "settings.prompt_presets")?,
+        projects,
+        agent,
+        memories,
+        app_skills,
+        schedules,
+        worldbook_and_cards,
+    };
+    serde_json::to_string_pretty(&bundle)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_settings_json"))
+}
+
+/// Imports either a v2 settings bundle or legacy v1 flat `AppSettings` JSON with strict field
+/// validation and fail-closed safety-loosening checks.
+pub fn import_settings_json(
+    storage: &StorageHandle,
+    raw_json: &str,
+    allow_loosening: bool,
+) -> BistreResult<AppSettings> {
+    if raw_json.len() > MAX_IMPORT_JSON_BYTES {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_too_large",
+        ));
+    }
+    let invalid =
+        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
+    let value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
+    let Some(obj) = value.as_object() else {
+        return Err(invalid());
+    };
+    if obj.contains_key("version") {
+        import_v2_bundle(storage, value, allow_loosening)
+    } else {
+        import_v1_flat(storage, value, allow_loosening)
+    }
+}
+
+fn import_v1_flat(
+    storage: &StorageHandle,
+    value: Value,
+    allow_loosening: bool,
+) -> BistreResult<AppSettings> {
+    let invalid =
+        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
+    let known = serde_json::to_value(AppSettings::default()).map_err(|_| invalid())?;
+    let (Some(fields), Some(known_fields)) = (value.as_object(), known.as_object()) else {
+        return Err(invalid());
+    };
+    if fields.keys().any(|k| !known_fields.contains_key(k)) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_unknown_field",
+        ));
+    }
+    let mut incoming: AppSettings = serde_json::from_value(value).map_err(|_| invalid())?;
+    let loosens = storage
+        .load_settings()
+        .map_or(true, |current| loosens_app_safety(&current, &incoming));
+    if loosens && !allow_loosening {
+        return Err(BistreError::new(DiagnosticKey::ImportLoosensSafety));
+    }
+    scrub_settings_paths(&mut incoming);
+    storage.save_settings(incoming)
+}
+
+fn import_v2_bundle(
+    storage: &StorageHandle,
+    value: Value,
+    allow_loosening: bool,
+) -> BistreResult<AppSettings> {
+    let bundle: SettingsBundleV2 = serde_json::from_value(value).map_err(|err| {
+        let msg = err.to_string();
+        if msg.contains("unknown field") {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "import_unknown_field")
+        } else {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json")
+        }
+    })?;
+    if bundle.version != BUNDLE_VERSION {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_unsupported_version",
+        ));
+    }
+    if bundle.assistants.len() > MAX_ASSISTANTS
+        || bundle.projects.len() > MAX_PROJECTS
+        || bundle.memories.len() > MAX_MEMORIES
+        || bundle.app_skills.len() > MAX_APP_SKILLS
+        || bundle.schedules.len() > MAX_SCHEDULES
+        || bundle.agent.mcp_servers.len() > MAX_MCP_SERVERS
+        || bundle.worldbook_and_cards.character_cards.len() > MAX_CARDS_OR_RULES
+        || bundle.worldbook_and_cards.user_personas.len() > MAX_CARDS_OR_RULES
+        || bundle.worldbook_and_cards.regex_rules.len() > MAX_CARDS_OR_RULES
+        || bundle.worldbook_and_cards.story_entries.len() > MAX_STORY_ENTRIES
+    {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_too_large",
+        ));
+    }
+
+    let current_settings = storage.load_settings();
+    let loosens = match &current_settings {
+        Err(_) => true,
+        Ok(current) => bundle_loosens_safety(storage, current, &bundle),
+    };
+    if loosens && !allow_loosening {
+        return Err(BistreError::new(DiagnosticKey::ImportLoosensSafety));
+    }
+
+    let mut incoming = bundle.settings;
+    // Preserve local provider/model selection if the bundle left them blank.
+    if let Ok(current) = &current_settings {
+        if incoming.active_provider_id.trim().is_empty() {
+            incoming
+                .active_provider_id
+                .clone_from(&current.active_provider_id);
+        }
+        if incoming.active_model_id.trim().is_empty() {
+            incoming
+                .active_model_id
+                .clone_from(&current.active_model_id);
+        }
+    }
+    scrub_settings_paths(&mut incoming);
+    let saved = storage.save_settings(incoming)?;
+
+    write_optional_json_kv(storage, "settings.ui_prefs", bundle.ui_prefs.as_ref())?;
+    write_optional_json_kv(
+        storage,
+        "settings.default_models",
+        bundle.default_models.as_ref(),
+    )?;
+    if let Some(limit) = bundle.history_message_limit {
+        storage.set_kv_meta("settings.history_message_limit".to_owned(), limit)?;
+    }
+    write_optional_json_kv(
+        storage,
+        "settings.media_options",
+        bundle.media_options.as_ref(),
+    )?;
+    write_optional_json_kv(
+        storage,
+        "settings.prompt_presets",
+        bundle.prompt_presets.as_ref(),
+    )?;
+
+    import_agent_section(storage, bundle.agent)?;
+    import_assistants_section(storage, bundle.assistants)?;
+    import_workspace_and_library(
+        storage,
+        bundle.projects,
+        bundle.memories,
+        bundle.app_skills,
+        bundle.schedules,
+    )?;
+    import_worldbook_section(storage, bundle.worldbook_and_cards)?;
+
+    Ok(saved)
+}
+
+fn import_agent_section(storage: &StorageHandle, agent: ExportedAgentSettings) -> BistreResult<()> {
+    if let Some(ep) = agent.web_search {
+        storage.set_kv_meta("agent.web_search".to_owned(), ep.trim().to_owned())?;
+    }
+    if let Some(legacy) = agent.web_tools_enabled {
+        storage.set_kv_meta("agent.web_tools_enabled".to_owned(), legacy)?;
+    }
+    write_optional_json_kv(
+        storage,
+        "agent.tool_permissions",
+        agent.tool_permissions.as_ref(),
+    )?;
+    if !agent.mcp_servers.is_empty() {
+        let already_enabled: HashSet<String> = read_mcp_servers(storage)?
+            .into_iter()
+            .filter(|s| s.enabled)
+            .map(|s| s.id)
+            .collect();
+        let merged: Vec<McpServerConfig> = agent
+            .mcp_servers
+            .into_iter()
+            .map(|mut srv| {
+                if !already_enabled.contains(&srv.id) {
+                    srv.enabled = false;
+                }
+                srv
+            })
+            .collect();
+        let encoded = serde_json::to_string(&merged)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "serialize_mcp"))?;
+        storage.set_kv_meta("agent.mcp_servers".to_owned(), encoded)?;
+    }
+    Ok(())
+}
+
+fn import_assistants_section(
+    storage: &StorageHandle,
+    assistants: Vec<ExportedAssistant>,
+) -> BistreResult<()> {
+    for item in assistants {
+        let saved_asst = storage.upsert_assistant_record(item.record)?;
+        let greeting_key = format!("{GREETING_KEY_PREFIX}{}", saved_asst.id);
+        let clean_greeting = item.opening_message.trim().to_owned();
+        if clean_greeting.is_empty() {
+            storage.delete_kv_meta(greeting_key)?;
+        } else {
+            storage.set_kv_meta(greeting_key, clean_greeting)?;
+        }
+        let tools_key = format!("{ASSISTANT_TOOLS_KV_PREFIX}{}", saved_asst.id);
+        if let Some(mut ov) = item.tool_overrides {
+            ov.workspace_root = None;
+            if ov.is_empty() {
+                storage.delete_kv_meta(tools_key)?;
+            } else {
+                let encoded = serde_json::to_string(&ov).map_err(|_| {
+                    BistreError::with_detail(
+                        DiagnosticKey::InternalError,
+                        "serialize_assistant_tools",
+                    )
+                })?;
+                storage.set_kv_meta(tools_key, encoded)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn import_workspace_and_library(
+    storage: &StorageHandle,
+    projects: Vec<ProjectRecord>,
+    memories: Vec<MemoryEntryRecord>,
+    app_skills: Vec<ExportedAppSkill>,
+    schedules: Vec<CronJobRecord>,
+) -> BistreResult<()> {
+    for mut proj in projects {
+        proj.folder_path.clear();
+        if !proj.name.trim().is_empty() {
+            let _saved_proj = storage.save_project(proj)?;
+        }
+    }
+    for mem in memories {
+        if !mem.key.trim().is_empty() {
+            let _saved_mem = storage.upsert_memory_entry(
+                Some(mem.id),
+                mem.scope,
+                mem.scope_id,
+                mem.key,
+                mem.content,
+                None,
+                mem.pinned,
+            )?;
+        }
+    }
+    if let Some(data_dir) = storage.db_path().parent() {
+        for skill in app_skills {
+            if skill.skill_md.len() <= MAX_SKILL_MD_BYTES && !skill.skill_md.trim().is_empty() {
+                let _installed = crate::skill_install::install_skill_markdown(
+                    data_dir,
+                    &skill.slug,
+                    &skill.skill_md,
+                )?;
+            }
+        }
+    }
+    for job in schedules {
+        if !job.name.trim().is_empty() {
+            let _saved_job = storage.upsert_cron_job(job)?;
+        }
+    }
+    Ok(())
+}
+
+fn import_worldbook_section(
+    storage: &StorageHandle,
+    worldbook: ExportedWorldbook,
+) -> BistreResult<()> {
+    for mut card in worldbook.character_cards {
+        card.avatar_path.clear();
+        if !card.name.trim().is_empty() {
+            let _saved_card = storage.upsert_character_card(card)?;
+        }
+    }
+    for mut persona in worldbook.user_personas {
+        persona.avatar_path.clear();
+        if !persona.name.trim().is_empty() {
+            let _saved_persona = storage.upsert_user_persona(persona)?;
+        }
+    }
+    for entry in worldbook.story_entries {
+        if !entry.name.trim().is_empty() {
+            let _saved_entry = storage.upsert_story_entry(entry)?;
+        }
+    }
+    for rule in worldbook.regex_rules {
+        if !rule.name.trim().is_empty() {
+            let _saved_rule = storage.upsert_regex_rule(rule)?;
+        }
+    }
+    Ok(())
+}
+
+/// Resets all non-provider user settings and installed app skills back to defaults while
+/// preserving chat history and configured provider profiles/keys.
+pub fn reset_user_settings(storage: &StorageHandle, data_dir: &Path) -> BistreResult<AppSettings> {
+    let reset = storage.reset_user_settings_tables()?;
+    crate::skill_install::clear_all_app_skills(data_dir)?;
+    Ok(reset)
+}
+
+fn read_mcp_servers(storage: &StorageHandle) -> BistreResult<Vec<McpServerConfig>> {
+    let Some(raw) = storage.get_kv_meta("agent.mcp_servers")? else {
+        return Ok(Vec::new());
+    };
+    match serde_json::from_str::<Vec<McpServerConfig>>(&raw) {
+        Ok(servers) => Ok(servers),
+        Err(err) => {
+            tracing::warn!(
+                key = DiagnosticKey::InternalError.as_key(),
+                error = %err,
+                "stored agent.mcp_servers is invalid JSON"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
+fn write_optional_json_kv(
+    storage: &StorageHandle,
+    key: &str,
+    value: Option<&Value>,
+) -> BistreResult<()> {
+    let Some(val) = value else {
+        return Ok(());
+    };
+    let encoded = serde_json::to_string(val)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "serialize_kv"))?;
+    storage.set_kv_meta(key.to_owned(), encoded)
+}
+
+fn scrub_settings_paths(settings: &mut AppSettings) {
+    if is_windows_unc_path(&settings.prose_font_path) {
+        settings.prose_font_path.clear();
+    }
+    if is_windows_unc_path(&settings.mono_font_path) {
+        settings.mono_font_path.clear();
+    }
+    if is_windows_unc_path(&settings.ota_feed_url) {
+        settings.ota_feed_url.clear();
+    }
+}
+
+const fn trust_looseness(preset: TrustPreset) -> u8 {
+    match preset {
+        TrustPreset::Off => 0,
+        TrustPreset::Strict => 1,
+        TrustPreset::GuidedCraft => 2,
+        TrustPreset::UnchainedSandbox => 3,
+    }
+}
+
+fn perm_looseness(raw: &str) -> u8 {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" | "deny" | "disabled" => 0,
+        "allow" | "auto" | "on" => 2,
+        _ => 1,
+    }
+}
+
+fn loosens_app_safety(current: &AppSettings, incoming: &AppSettings) -> bool {
+    let looser_trust =
+        trust_looseness(incoming.trust_preset) > trust_looseness(current.trust_preset);
+    let looser_cap = match (
+        current.wallet_daily_ceiling_micros,
+        incoming.wallet_daily_ceiling_micros,
+    ) {
+        (Some(_), None) => true,
+        (Some(cur), Some(new)) => new > cur,
+        (None, _) => false,
+    };
+    looser_trust || looser_cap
+}
+
+fn parse_perm_map(val: Option<&Value>) -> HashMap<String, u8> {
+    let mut out = HashMap::new();
+    let Some(Value::Object(map)) = val else {
+        return out;
+    };
+    for (k, v) in map {
+        if let Some(s) = v.as_str() {
+            out.insert(k.clone(), perm_looseness(s));
+        }
+    }
+    out
+}
+
+fn bundle_loosens_safety(
+    storage: &StorageHandle,
+    current: &AppSettings,
+    bundle: &SettingsBundleV2,
+) -> bool {
+    if loosens_app_safety(current, &bundle.settings) {
+        return true;
+    }
+    // Check if computerUseEnabled is turned on from off.
+    let incoming_cu = bundle
+        .ui_prefs
+        .as_ref()
+        .and_then(|v| v.get("computerUseEnabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if incoming_cu {
+        let current_cu = match read_json_kv(storage, "settings.ui_prefs") {
+            Ok(val) => val
+                .and_then(|v| v.get("computerUseEnabled").and_then(Value::as_bool))
+                .unwrap_or(false),
+            Err(_) => return true,
+        };
+        if !current_cu {
+            return true;
+        }
+    }
+    // Check global tool permissions promotions.
+    let current_perms = match read_json_kv(storage, "agent.tool_permissions") {
+        Ok(val) => parse_perm_map(val.as_ref()),
+        Err(_) => return true,
+    };
+    let incoming_perms = parse_perm_map(bundle.agent.tool_permissions.as_ref());
+    for (k, inc_rank) in &incoming_perms {
+        let cur_rank = current_perms.get(k).copied().unwrap_or(1);
+        if *inc_rank > cur_rank {
+            return true;
+        }
+    }
+    // Check per-assistant tool overrides.
+    for asst in &bundle.assistants {
+        let Some(ov) = asst.tool_overrides.as_ref() else {
+            continue;
+        };
+        if let Some(preset) = ov.trust_preset
+            && trust_looseness(preset) > trust_looseness(current.trust_preset)
+        {
+            return true;
+        }
+        for (k, v) in &ov.tool_permissions {
+            let cur_rank = current_perms.get(k).copied().unwrap_or(1);
+            if perm_looseness(v) > cur_rank {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bistre_protocol::{MoneyMicros, ThreadMode};
+
+    #[test]
+    fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let src_dir = tempfile::tempdir()?;
+        let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
+        let mut s = src.load_settings()?;
+        s.user_display_name = "Alice".to_owned();
+        s.active_provider_id = "prov_secret".to_owned();
+        s.active_model_id = "secret-model".to_owned();
+        src.save_settings(s)?;
+
+        let asst = src.create_assistant(
+            "Coder",
+            "Rust helper",
+            "Write concise Rust.",
+            ThreadMode::Code,
+            "CD",
+        )?;
+        src.set_kv_meta(
+            format!("{GREETING_KEY_PREFIX}{}", asst.id),
+            "Ready to build.".to_owned(),
+        )?;
+        src.set_kv_meta(
+            format!("{ASSISTANT_TOOLS_KV_PREFIX}{}", asst.id),
+            serde_json::to_string(&AssistantToolOverrides {
+                trust_preset: Some(TrustPreset::GuidedCraft),
+                web_search_endpoint: Some("duckduckgo".to_owned()),
+                tool_permissions: HashMap::from([("read".to_owned(), "allow".to_owned())]),
+                workspace_root: Some("/local/only".to_owned()),
+            })?,
+        )?;
+        src.set_kv_meta(
+            "settings.ui_prefs".to_owned(),
+            r#"{"enterToSend":false}"#.to_owned(),
+        )?;
+        src.set_kv_meta(
+            "settings.prompt_presets".to_owned(),
+            r#"[{"id":"p1","name":"Brief","body":"Be brief."}]"#.to_owned(),
+        )?;
+        src.set_kv_meta("agent.web_search".to_owned(), "duckduckgo".to_owned())?;
+        src.set_kv_meta(
+            "provider.adv:prov_secret".to_owned(),
+            r#"{"providerTools":true}"#.to_owned(),
+        )?;
+        let _proj = src.save_project(ProjectRecord {
+            id: String::new(),
+            name: "Bistre".to_owned(),
+            folder_path: "/local/repo".to_owned(),
+            instructions: "Keep files small.".to_owned(),
+            created_at_ms: 0,
+        })?;
+        let _mem = src.upsert_memory_entry(
+            None,
+            "global".to_owned(),
+            String::new(),
+            "style".to_owned(),
+            "Plain prose".to_owned(),
+            None,
+            true,
+        )?;
+        let _skill = crate::skill_install::install_skill_markdown(
+            src_dir.path(),
+            "audit",
+            "---\nname: audit\ndescription: Checks code\n---\nRun checks.",
+        )?;
+
+        let json = export_settings_json(&src)?;
+        assert!(
+            !json.contains("prov_secret"),
+            "provider ids and provider advanced configs must never be exported"
+        );
+        assert!(
+            !json.contains("/local/repo") && !json.contains("/local/only"),
+            "device-local workspace folders must not be exported"
+        );
+
+        let dst_dir = tempfile::tempdir()?;
+        let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
+        let mut dst_init = dst.load_settings()?;
+        dst_init.active_provider_id = "local_prov".to_owned();
+        dst_init.active_model_id = "local_model".to_owned();
+        dst.save_settings(dst_init)?;
+
+        let imported = import_settings_json(&dst, &json, true)?;
+        assert_eq!(imported.user_display_name, "Alice");
+        assert_eq!(imported.active_provider_id, "local_prov");
+        assert_eq!(imported.active_model_id, "local_model");
+
+        let dst_assts = dst.list_assistants()?;
+        let found = dst_assts
+            .iter()
+            .find(|a| a.id == asst.id)
+            .ok_or("imported assistant missing")?;
+        assert_eq!(found.system_prompt, "Write concise Rust.");
+        assert_eq!(
+            dst.get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", asst.id))?
+                .as_deref(),
+            Some("Ready to build.")
+        );
+        let ov = crate::assistant_tools::load_assistant_tool_overrides(&dst, &asst.id)?
+            .ok_or("assistant tool override missing")?;
+        assert_eq!(ov.web_search_endpoint.as_deref(), Some("duckduckgo"));
+        assert_eq!(ov.workspace_root, None);
+        assert_eq!(dst.list_projects()?.len(), 1);
+        assert_eq!(dst.list_projects()?[0].instructions, "Keep files small.");
+        assert_eq!(dst.list_memory_entries(None)?.len(), 1);
+        assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 1);
+
+        // Reset restores defaults while preserving local active provider selection.
+        let reset = reset_user_settings(&dst, dst_dir.path())?;
+        assert_eq!(reset.user_display_name, "");
+        assert_eq!(reset.active_provider_id, "local_prov");
+        assert_eq!(dst.list_projects()?.len(), 0);
+        assert_eq!(dst.list_memory_entries(None)?.len(), 0);
+        assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn import_rejects_assistant_override_loosening_without_confirmation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+        let mut cur = storage.load_settings()?;
+        cur.trust_preset = TrustPreset::Strict;
+        cur.wallet_daily_ceiling_micros = Some(MoneyMicros::from_micros(5_000_000));
+        storage.save_settings(cur.clone())?;
+
+        let bundle = SettingsBundleV2 {
+            version: BUNDLE_VERSION,
+            settings: cur,
+            assistants: vec![ExportedAssistant {
+                record: AssistantRecord {
+                    id: "custom_1".to_owned(),
+                    name: "Loose".to_owned(),
+                    role_subtitle: String::new(),
+                    system_prompt: String::new(),
+                    default_mode: ThreadMode::Chat,
+                    badge_code: "LO".to_owned(),
+                    icon_slug: String::new(),
+                    default_provider_id: String::new(),
+                    default_model_id: String::new(),
+                    temperature_milli: None,
+                    max_output_tokens: None,
+                    top_p_milli: None,
+                    is_builtin: false,
+                    created_at_ms: 1,
+                },
+                opening_message: String::new(),
+                tool_overrides: Some(AssistantToolOverrides {
+                    trust_preset: Some(TrustPreset::UnchainedSandbox),
+                    ..AssistantToolOverrides::default()
+                }),
+            }],
+            ..SettingsBundleV2::default()
+        };
+        let raw = serde_json::to_string(&bundle)?;
+        let Err(err) = import_settings_json(&storage, &raw, false) else {
+            return Err("expected safety loosening error".into());
+        };
+        assert_eq!(err.key, DiagnosticKey::ImportLoosensSafety);
+        assert!(import_settings_json(&storage, &raw, true).is_ok());
+        Ok(())
+    }
+}

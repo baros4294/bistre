@@ -70,6 +70,61 @@ pub fn list(data_dir: &Path) -> Vec<SkillIndexEntry> {
     skills::discover_skills_in(&skills_dir(data_dir))
 }
 
+/// Reads up to `max_skills` installed app skill `SKILL.md` files (each capped at
+/// `max_bytes_each`) for portable settings export.
+pub(crate) fn list_skill_sources(
+    data_dir: &Path,
+    max_skills: usize,
+    max_bytes_each: usize,
+) -> Vec<(String, String)> {
+    let root = skills_dir(data_dir);
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let skill_md = entry.path().join(SKILL_FILE);
+        let Ok(meta) = std::fs::metadata(&skill_md) else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() > u64::try_from(max_bytes_each).unwrap_or(u64::MAX) {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&skill_md) {
+            out.push((name, text));
+        }
+        if out.len() >= max_skills {
+            break;
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// Installs one portable `SKILL.md` text under `fallback_name` (replacing same slug).
+pub(crate) fn install_skill_markdown(
+    data_dir: &Path,
+    fallback_name: &str,
+    markdown: &str,
+) -> BistreResult<SkillIndexEntry> {
+    let mut files = SkillFiles::new();
+    files.add(PathBuf::from(SKILL_FILE), markdown.as_bytes().to_vec())?;
+    write_skill(data_dir, &files, fallback_name, true)
+}
+
+/// Removes all installed app skills under `<data_dir>/skills` during user settings reset.
+pub(crate) fn clear_all_app_skills(data_dir: &Path) -> BistreResult<()> {
+    let root = skills_dir(data_dir);
+    if !root.exists() {
+        return Ok(());
+    }
+    std::fs::remove_dir_all(&root).map_err(io_err("skills_clear"))
+}
+
 /// A folder name from a skill name: lowercase letters, digits, and single hyphens.
 fn slug(name: &str) -> BistreResult<String> {
     let mut out = String::new();

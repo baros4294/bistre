@@ -238,6 +238,12 @@ impl InProcessEngine {
         Ok(imported)
     }
 
+    pub(crate) fn reset_user_settings_inner(&self) -> BistreResult<AppSettings> {
+        let reset = storage_files::reset_user_settings(&self.storage, &self.data_dir)?;
+        self.broker.invalidate();
+        Ok(reset)
+    }
+
     pub(crate) fn list_storage_files_inner(&self) -> BistreResult<Vec<StorageFileEntry>> {
         storage_files::list_storage_files(&self.data_dir)
     }

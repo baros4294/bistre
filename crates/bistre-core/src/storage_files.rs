@@ -23,7 +23,7 @@ use crate::import_policy::is_windows_unc_path;
 /// Maximum files listed in the Storage File Manager to keep UI snappy.
 const MAX_LISTED_FILES: usize = 512;
 /// Maximum JSON size accepted when importing chats or settings (`32 MiB`).
-const MAX_IMPORT_JSON_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_IMPORT_JSON_BYTES: usize = 32 * 1024 * 1024;
 
 fn is_protected_file(rel_path: &str) -> bool {
     let lower = rel_path.to_ascii_lowercase();
@@ -378,89 +378,25 @@ pub fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreRes
     Ok(imported_count)
 }
 
-/// Exports user settings (excluding vault secrets) as pretty JSON.
+/// Exports all non-provider user settings as a portable v2 JSON bundle (excluding provider
+/// rows, API keys, URLs, and vault secrets).
 pub fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
-    let settings = storage.load_settings()?;
-    serde_json::to_string_pretty(&settings)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_settings_json"))
+    crate::settings_bundle::export_settings_json(storage)
 }
 
-/// Imports user settings JSON safely.
-///
-/// - Only known settings fields are accepted (an unknown field is refused, so a file from a
-///   different build cannot smuggle in values this build does not show).
-/// - A file that would loosen safety (a more permissive trust preset, or a higher or removed
-///   daily spending limit) is refused with `diag.import.loosens_safety` unless
-///   `allow_loosening` says the user confirmed it; an unreadable current settings row counts
-///   as "would loosen".
-/// - UNC paths are cleared. The engine revokes outstanding tool permits after every import.
+/// Imports user settings JSON safely (supports v2 bundles and legacy v1 flat `AppSettings`).
 pub fn import_settings_json(
     storage: &StorageHandle,
     raw_json: &str,
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
-    if raw_json.len() > MAX_IMPORT_JSON_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_too_large",
-        ));
-    }
-    let invalid =
-        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
-    let value: serde_json::Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
-    let known = serde_json::to_value(AppSettings::default()).map_err(|_| invalid())?;
-    let (Some(fields), Some(known_fields)) = (value.as_object(), known.as_object()) else {
-        return Err(invalid());
-    };
-    if fields.keys().any(|k| !known_fields.contains_key(k)) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_unknown_field",
-        ));
-    }
-    let mut incoming: AppSettings = serde_json::from_value(value).map_err(|_| invalid())?;
-    let loosens = storage
-        .load_settings()
-        .map_or(true, |current| loosens_safety(&current, &incoming));
-    if loosens && !allow_loosening {
-        return Err(BistreError::new(DiagnosticKey::ImportLoosensSafety));
-    }
-    if is_windows_unc_path(&incoming.prose_font_path) {
-        incoming.prose_font_path.clear();
-    }
-    if is_windows_unc_path(&incoming.mono_font_path) {
-        incoming.mono_font_path.clear();
-    }
-    if is_windows_unc_path(&incoming.ota_feed_url) {
-        incoming.ota_feed_url.clear();
-    }
-    storage.save_settings(incoming)
+    crate::settings_bundle::import_settings_json(storage, raw_json, allow_loosening)
 }
 
-/// How much a trust preset lets tools run without asking (higher is looser).
-const fn trust_looseness(preset: bistre_protocol::TrustPreset) -> u8 {
-    match preset {
-        bistre_protocol::TrustPreset::Off => 0,
-        bistre_protocol::TrustPreset::Strict => 1,
-        bistre_protocol::TrustPreset::GuidedCraft => 2,
-        bistre_protocol::TrustPreset::UnchainedSandbox => 3,
-    }
-}
-
-/// Whether `incoming` allows more than `current`: a looser trust preset, or a removed or
-/// higher daily spending limit.
-fn loosens_safety(current: &AppSettings, incoming: &AppSettings) -> bool {
-    let looser_trust =
-        trust_looseness(incoming.trust_preset) > trust_looseness(current.trust_preset);
-    let looser_cap = match (
-        current.wallet_daily_ceiling_micros,
-        incoming.wallet_daily_ceiling_micros,
-    ) {
-        (Some(_), None) => true,
-        (Some(cur), Some(new)) => new > cur,
-        (None, _) => false,
-    };
-    looser_trust || looser_cap
+/// Resets all non-provider user settings and app skills to defaults while keeping chats and
+/// configured providers intact.
+pub fn reset_user_settings(storage: &StorageHandle, data_dir: &Path) -> BistreResult<AppSettings> {
+    crate::settings_bundle::reset_user_settings(storage, data_dir)
 }
 #[cfg(test)]
 mod tests {

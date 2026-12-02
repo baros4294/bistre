@@ -141,6 +141,7 @@ pub trait EngineClient: Send + Sync {
         raw_json: String,
         allow_loosening: bool,
     ) -> BoxFuture<'_, BistreResult<AppSettings>>;
+    fn reset_user_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>>;
     fn list_storage_files(&self) -> BoxFuture<'_, BistreResult<Vec<StorageFileEntry>>>;
     fn delete_storage_file(&self, rel_path: String) -> BoxFuture<'_, BistreResult<bool>>;
     fn clean_unused_storage_files(&self) -> BoxFuture<'_, BistreResult<u64>>;
