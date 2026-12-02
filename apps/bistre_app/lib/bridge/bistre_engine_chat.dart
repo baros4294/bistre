@@ -52,6 +52,10 @@ mixin _FrbChatActionsMixin {
       truncated: raw.truncated,
     );
   }
+
+  Future<String> getDiagnosticLog() => frb.getDiagnosticLog();
+
+  Future<void> clearDiagnosticLog() => frb.clearDiagnosticLog();
 }
 
 EngineThreadGoal? _mapGoal(frb.FfiThreadGoal? g) => g == null

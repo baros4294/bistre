@@ -71,6 +71,14 @@ Future<FfiThreadGoal?> setThreadGoal({
 Future<FfiRawExchange?> rawExchange({required String requestId}) =>
     BistreRustLib.instance.api.crateApiChatRawExchange(requestId: requestId);
 
+/// Returns the redacted in-memory diagnostic log lines from core.
+Future<String> getDiagnosticLog() =>
+    BistreRustLib.instance.api.crateApiChatGetDiagnosticLog();
+
+/// Clears the in-memory diagnostic log buffer in core.
+Future<void> clearDiagnosticLog() =>
+    BistreRustLib.instance.api.crateApiChatClearDiagnosticLog();
+
 /// A recent reply's raw request body and response stream (kept in memory only).
 class FfiRawExchange {
   final String url;

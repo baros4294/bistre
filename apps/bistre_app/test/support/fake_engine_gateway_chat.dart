@@ -13,6 +13,9 @@ mixin _FakeChatActions implements BistreEngineGateway {
   final Map<String, EngineRawExchange> rawExchanges =
       <String, EngineRawExchange>{};
 
+  /// Core diagnostic log lines returned by [getDiagnosticLog].
+  String diagnosticLogText = '';
+
   /// The answer [askSideQuestion] gives.
   String sideAnswer = 'Side answer';
 
@@ -138,4 +141,12 @@ mixin _FakeChatActions implements BistreEngineGateway {
   @override
   Future<EngineRawExchange?> rawExchange(String requestId) async =>
       rawExchanges[requestId];
+
+  @override
+  Future<String> getDiagnosticLog() async => diagnosticLogText;
+
+  @override
+  Future<void> clearDiagnosticLog() async {
+    diagnosticLogText = '';
+  }
 }
