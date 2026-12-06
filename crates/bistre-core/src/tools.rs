@@ -183,7 +183,11 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
     match tool_name {
         "read" | "grep" | "glob" | "fs_list" | "diff" | "web_fetch" | "web_search"
         | "skill_load" | "agent_delegate" | "ask_user" | "history_search" | "history_open"
-        | "goal_complete" => ToolRiskTier::Tier0ReadOnly,
+        | "goal_complete" | "todo_write" => ToolRiskTier::Tier0ReadOnly,
+        "task_control" => match args.get("action").and_then(Value::as_str) {
+            Some("list" | "status") | None => ToolRiskTier::Tier0ReadOnly,
+            _ => ToolRiskTier::Tier1ReversibleEdit,
+        },
         "agent_memory" => {
             if args.get("action").and_then(Value::as_str) == Some("list") {
                 ToolRiskTier::Tier0ReadOnly
@@ -343,7 +347,21 @@ pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
     ];
 
     if include_write_tools {
-        tools.push(json!({
+        tools.extend(write_tool_schemas());
+    }
+
+    tools.extend(crate::fs_tools::schemas(include_write_tools));
+    tools.sort_by(|a, b| {
+        let an = a.get("name").and_then(Value::as_str).unwrap_or("");
+        let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
+        an.cmp(bn)
+    });
+    tools
+}
+
+fn write_tool_schemas() -> Vec<Value> {
+    vec![
+        json!({
             "name": "edit",
             "description": "Capability-scoped workspace file edit verified by blake3 anchor hash with automatic rewind checkpoint.",
             "parameters": {
@@ -356,28 +374,37 @@ pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
                 },
                 "required": ["path", "target", "replacement"]
             }
-        }));
-        tools.push(json!({
+        }),
+        json!({
             "name": "shell",
-            "description": "Run a bounded shell command inside the bound workspace directory.",
+            "description": "Run a bounded shell command inside the bound workspace directory. Long commands exceeding wait_ms (or with background=true) run asynchronously and wake you automatically on completion; end your turn instead of polling.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "command": { "type": "string" },
-                    "timeout_secs": { "type": "integer" }
+                    "timeout_secs": { "type": "integer", "description": "Optional synchronous timeout in seconds (1-300)." },
+                    "wait_ms": { "type": "integer", "description": "Milliseconds to wait before promoting to a background task (1000-60000, default 15000)." },
+                    "background": { "type": "boolean", "description": "Start immediately in background and return a task handle." },
+                    "is_daemon": { "type": "boolean", "description": "Long-running server/watcher that stays alive without waking the agent." },
+                    "label": { "type": "string", "description": "Short 2-5 word label shown in Studio Background Tasks." }
                 },
                 "required": ["command"]
             }
-        }));
-    }
-
-    tools.extend(crate::fs_tools::schemas(include_write_tools));
-    tools.sort_by(|a, b| {
-        let an = a.get("name").and_then(Value::as_str).unwrap_or("");
-        let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
-        an.cmp(bn)
-    });
-    tools
+        }),
+        json!({
+            "name": "task_control",
+            "description": "List, inspect output, send stdin, or terminate background shell tasks in this chat.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["list", "status", "send_input", "kill"] },
+                    "task_id": { "type": "string" },
+                    "input": { "type": "string" }
+                },
+                "required": ["action"]
+            }
+        }),
+    ]
 }
 
 /// Appends one formatted line; formatting into a `String` cannot fail.

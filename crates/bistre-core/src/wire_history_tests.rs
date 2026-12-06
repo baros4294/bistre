@@ -539,10 +539,15 @@ async fn gemini_interactions_step_list_heal_and_keep_alive_terminal_stream_exit(
         "stream should exit immediately on interaction.complete, took {elapsed:?}"
     );
     assert!(
-        out.notices
+        out.applied_heals
             .iter()
-            .any(|(_, detail)| detail == "heal_gemini_step_list"),
-        "expected heal_gemini_step_list notice, got {:?}",
+            .any(|detail| detail == "heal_gemini_step_list"),
+        "expected heal_gemini_step_list in applied_heals, got {:?}",
+        out.applied_heals
+    );
+    assert!(
+        out.notices.is_empty(),
+        "silent wire normalization should not emit user-facing notice, got {:?}",
         out.notices
     );
 

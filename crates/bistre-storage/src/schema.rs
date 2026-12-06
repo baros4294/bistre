@@ -95,6 +95,14 @@ pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreRes
     })?;
     run_step(conn, db_path, v, 12, apply_v12_project_instructions)?;
     run_step(conn, db_path, v, 13, apply_v13_wallet_purpose_repair)?;
+    run_step(conn, db_path, v, 14, |c| {
+        apply_sql_migration(
+            c,
+            crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL,
+            14,
+            "v13_to_v14",
+        )
+    })?;
 
     Ok(())
 }

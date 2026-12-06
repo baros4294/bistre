@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentRunRecord, BistreError, DiagnosticKey, NodeRecord, PowerGuardStatus, StreamChunk,
-    ToolRiskTier,
+    AgentRunRecord, BackgroundTaskRecord, BistreError, DiagnosticKey, GoalStatus, NodeRecord,
+    PowerGuardStatus, StreamChunk, ToolRiskTier,
 };
 
 /// User's response to a live tool-approval request paused inside an agent run.
@@ -165,6 +165,21 @@ pub enum EngineEvent {
         total_bytes: u64,
         phase: String,
     },
+    /// Lifecycle or output-tail update for one background shell task.
+    BackgroundTaskUpdated {
+        task: BackgroundTaskRecord,
+    },
+    /// Live state transition of a chat's `/goal` objective.
+    GoalUpdated {
+        thread_id: String,
+        objective: String,
+        status: GoalStatus,
+        completed: bool,
+        summary: String,
+        verification: String,
+        check_count: u32,
+        max_checks: u32,
+    },
 }
 
 impl EngineEvent {
@@ -204,6 +219,20 @@ impl EngineEvent {
             Self::LiveVoiceTranscript { text, .. } => text.clear(),
             Self::LiveVoiceAudio { wav_base64, .. } => wav_base64.clear(),
             Self::HostActionRequested { action_json, .. } => action_json.clear(),
+            Self::BackgroundTaskUpdated { task } => {
+                task.command.clear();
+                task.output_tail.clear();
+            }
+            Self::GoalUpdated {
+                objective,
+                summary,
+                verification,
+                ..
+            } => {
+                objective.clear();
+                summary.clear();
+                verification.clear();
+            }
             Self::RunStarted { .. }
             | Self::RunFinished { .. }
             | Self::SteeringQueueChanged { .. }

@@ -656,6 +656,30 @@ pub trait EngineClient: Send + Sync {
         limit: usize,
     ) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>>;
     fn thread_history_rev(&self, thread_id: String) -> BoxFuture<'_, BistreResult<i64>>;
+    fn submit_batch_prompt(
+        &self,
+        thread_id: String,
+        parent_id: Option<String>,
+        user_content: String,
+    ) -> BoxFuture<'_, BistreResult<crate::batch_jobs::BatchJobRecord>>;
+    fn list_batch_jobs(
+        &self,
+        thread_id: Option<String>,
+    ) -> BoxFuture<'_, BistreResult<Vec<crate::batch_jobs::BatchJobRecord>>>;
+    fn poll_batch_job(
+        &self,
+        job_id: String,
+    ) -> BoxFuture<'_, BistreResult<crate::batch_jobs::BatchJobRecord>>;
+    fn list_background_tasks(
+        &self,
+        thread_id: Option<String>,
+        limit: u32,
+    ) -> BoxFuture<'_, BistreResult<Vec<bistre_protocol::BackgroundTaskRecord>>>;
+    fn kill_background_task(&self, task_id: String) -> BoxFuture<'_, BistreResult<bool>>;
+    fn get_background_task_output(
+        &self,
+        task_id: String,
+    ) -> BoxFuture<'_, BistreResult<Option<bistre_protocol::BackgroundTaskRecord>>>;
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
     fn shutdown(&self) -> BoxFuture<'_, BistreResult<()>>;
 }

@@ -51,7 +51,7 @@ pub(crate) fn paid_tools(
 
 /// Anthropic's basic web search (every model, no code execution needed) and the most
 /// searches one request runs.
-const ANTHROPIC_WEB_SEARCH: &str = "web_search_20250305";
+const ANTHROPIC_WEB_SEARCH: &str = "web_search_20260209";
 const MAX_PROVIDER_SEARCHES: u32 = 5;
 
 /// `tools` with the paid tools `paid` names: each takes the place of Bistre's tool of the
@@ -285,7 +285,7 @@ mod tests {
                 code: false,
             },
         );
-        assert_eq!(anthropic, ["web_search_20250305:web_search", "-:read"]);
+        assert_eq!(anthropic, ["web_search_20260209:web_search", "-:read"]);
         let openai = tools_of(ProviderDialect::OpenAi, both);
         assert_eq!(
             openai[..2],

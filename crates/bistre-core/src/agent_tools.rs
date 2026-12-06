@@ -479,15 +479,63 @@ pub(crate) async fn dispatch_with_progress(
 ) -> BistreResult<ToolExecutionOutput> {
     if call.name == "agent_delegate" {
         return crate::delegate::run_helpers(
-            storage, services, catalog, helper, thread_id, run_id, args,
+            storage, services, events_tx, catalog, helper, thread_id, run_id, args,
         )
         .await;
+    }
+    if call.name == "task_control" {
+        return crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)
+            .await;
+    }
+    if call.name == crate::goal::GOAL_COMPLETE {
+        let out = crate::goal::dispatch(storage, thread_id, args)?;
+        if let Ok(goal) = crate::goal::load(storage, thread_id) {
+            crate::goal::emit_goal_updated(events_tx, thread_id, goal.as_ref());
+        }
+        return Ok(out);
     }
     if call.name != "shell" {
         return dispatch_single_tool(
             storage, services, catalog, thread_id, run_id, &call.name, args, None,
         )
         .await;
+    }
+    if !cfg!(target_os = "android") {
+        let force_bg = args
+            .get("background")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let is_daemon = args
+            .get("is_daemon")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let explicit_wait_ms = args.get("wait_ms").and_then(Value::as_u64);
+        let explicit_timeout = args.get("timeout_secs").and_then(Value::as_u64);
+        if force_bg || is_daemon || explicit_wait_ms.is_some() || explicit_timeout.is_none() {
+            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
+            })?;
+            let cmd = args
+                .get("command")
+                .and_then(Value::as_str)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let label = args.get("label").and_then(Value::as_str);
+            let wait_ms = explicit_wait_ms.unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
+            return services
+                .bg_tasks
+                .run_or_background_shell(
+                    ws,
+                    thread_id,
+                    run_id,
+                    cmd,
+                    label,
+                    wait_ms,
+                    force_bg,
+                    is_daemon,
+                    helper.cancel_flag,
+                )
+                .await;
+        }
     }
     if cfg!(target_os = "android") {
         let settings = storage.load_settings()?;
@@ -680,6 +728,9 @@ async fn dispatch_single_tool(
             crate::history_recall::dispatch(storage, thread_id, tool_name, args)
         }
         crate::goal::GOAL_COMPLETE => crate::goal::dispatch(storage, thread_id, args),
+        "task_control" => {
+            crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
+        }
         "read" | "edit" | "grep" | "glob" | "shell" | "fs_list" | "fs_write" | "fs_multi_edit"
         | "fs_move" | "fs_delete" => {
             let ws = catalog.workspace_root.as_ref().ok_or_else(|| {

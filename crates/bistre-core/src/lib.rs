@@ -14,6 +14,9 @@ pub mod approval;
 pub(crate) mod assistant_tools;
 pub mod attachment_upload;
 pub mod attachments;
+pub mod batch_jobs;
+pub(crate) mod bg_tasks;
+pub(crate) mod capability_cache;
 mod chat_extras;
 pub mod chat_files;
 pub mod compaction;
@@ -45,6 +48,7 @@ pub mod http_clients;
 pub mod import_policy;
 pub mod ipc_client;
 pub mod live_voice;
+pub(crate) mod long_decode;
 pub mod mcp;
 pub mod mcp_era;
 mod mcp_listen;
@@ -52,6 +56,7 @@ mod mcp_refresh;
 pub mod mcp_registry;
 pub mod mcp_stdio;
 pub mod mcp_tasks;
+pub(crate) mod media_fallback;
 mod media_gen;
 mod media_jobs;
 pub(crate) mod media_wire;
@@ -70,6 +75,7 @@ pub mod provider_backoff;
 pub mod provider_prefs;
 pub mod providers;
 pub mod raw_exchange;
+pub(crate) mod reactive_wakeup;
 pub(crate) mod reasoning_details;
 pub mod registry;
 mod registry_parse;
@@ -89,6 +95,7 @@ pub mod tool_batch;
 pub mod tool_call_ids;
 mod tool_spill;
 pub mod tools;
+pub(crate) mod tps_metrics;
 pub mod utility;
 mod utility_chat;
 pub mod utility_tools;
@@ -100,11 +107,13 @@ pub mod wire_history;
 mod wire_history_gemini;
 pub mod wire_parse;
 pub mod wire_stream;
+mod wire_stream_gemini;
 
 #[cfg(test)]
 mod daemon_ipc_tests;
 #[cfg(test)]
 mod egress_tests;
+mod engine_batch;
 mod engine_client;
 mod engine_extras;
 mod engine_impl;
@@ -221,6 +230,8 @@ pub struct InProcessEngine {
     live_voice: Arc<voice::LiveVoiceManager>,
     /// Native host-bridge coordinator and ephemeral screenshot buffer (`computer_use`).
     host_actions: Arc<computer_use::HostActionBroker>,
+    /// Event-driven background shell and async subagent task coordinator.
+    bg_tasks: Arc<bg_tasks::BackgroundTaskManager>,
 }
 
 impl std::fmt::Debug for InProcessEngine {
@@ -338,6 +349,11 @@ impl InProcessEngine {
                 "boot recovery of interrupted agent runs failed"
             );
         }
+        let bg_tasks = Arc::new(bg_tasks::BackgroundTaskManager::new(
+            dir.clone(),
+            Arc::clone(&storage),
+            events_tx.clone(),
+        ));
         Ok(Arc::new(Self {
             data_dir: dir,
             storage,
@@ -367,6 +383,7 @@ impl InProcessEngine {
             ota_target: std::sync::OnceLock::new(),
             live_voice: Arc::new(voice::LiveVoiceManager::new()),
             host_actions: Arc::new(computer_use::HostActionBroker::new()),
+            bg_tasks,
         }))
     }
 
@@ -398,7 +415,7 @@ impl InProcessEngine {
             })
     }
 
-    fn vault_key(provider_id: &str) -> String {
+    pub(crate) fn vault_key(provider_id: &str) -> String {
         format!("provider_api_key:{provider_id}")
     }
 
@@ -693,6 +710,7 @@ impl InProcessEngine {
             power: Arc::clone(&self.power),
             unpriced_allowed: Arc::clone(&self.unpriced_allowed),
             host_actions: Arc::clone(&self.host_actions),
+            bg_tasks: Arc::clone(&self.bg_tasks),
         }
     }
 

@@ -268,9 +268,16 @@ impl InProcessEngine {
         thread_id: String,
         objective: String,
     ) -> BoxFuture<'_, BistreResult<Option<goal::ThreadGoal>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            goal::set_objective(s, &thread_id, &objective)
-        }))
+        let events_tx = self.events_tx.clone();
+        let tid = thread_id.clone();
+        Box::pin(async move {
+            let goal = off_worker(&self.storage, move |s| {
+                goal::set_objective(s, &thread_id, &objective)
+            })
+            .await?;
+            goal::emit_goal_updated(&events_tx, &tid, goal.as_ref());
+            Ok(goal)
+        })
     }
 
     /// The raw request and response of the reply whose `request_id` is given, while it is

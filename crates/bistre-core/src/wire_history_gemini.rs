@@ -65,11 +65,16 @@ pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
                         } = blk
                         {
                             emitted_sigs.insert(sig.clone());
-                            parts.push(json!({
-                                "type": "thought",
-                                "summary": text,
-                                "signature": sig,
-                            }));
+                            let mut thought_obj = serde_json::Map::new();
+                            thought_obj.insert("type".to_owned(), json!("thought"));
+                            if !text.trim().is_empty() {
+                                thought_obj.insert(
+                                    "summary".to_owned(),
+                                    json!([{ "type": "text", "text": text }]),
+                                );
+                            }
+                            thought_obj.insert("signature".to_owned(), json!(sig));
+                            parts.push(Value::Object(thought_obj));
                         }
                     }
                 }

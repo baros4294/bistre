@@ -62,6 +62,18 @@ impl InProcessEngine {
                 aspect_ratios: extras.aspect_ratios,
                 resolutions: extras.resolutions,
                 durations_s: extras.durations_s,
+                reads_images: r
+                    .input_modalities
+                    .map(|m| m.contains(crate::registry::Modality::Image)),
+                reads_audio: r
+                    .input_modalities
+                    .map(|m| m.contains(crate::registry::Modality::Audio)),
+                reads_video: r
+                    .input_modalities
+                    .map(|m| m.contains(crate::registry::Modality::Video)),
+                reads_pdf: r
+                    .input_modalities
+                    .map(|m| m.contains(crate::registry::Modality::File)),
             }
         }))
     }
@@ -530,6 +542,7 @@ impl InProcessEngine {
     pub(crate) async fn shutdown_inner(&self) -> BistreResult<()> {
         const RUN_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
         self.live_voice.stop_all();
+        self.bg_tasks.kill_all();
         {
             let guard = lock_or_recover(&self.cancellations, "cancellations");
             for flag in guard.values() {

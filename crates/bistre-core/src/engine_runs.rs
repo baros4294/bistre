@@ -3,18 +3,17 @@
 use super::{
     AgentRunUpdate, Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing,
     MoneyMicros, NodeRole, Ordering, ProviderProfile, RunStepKind, StorageHandle, ThreadMode,
-    ToolRiskTier, Uuid, agent, broadcast, compaction, error_policy, providers, registry, story,
+    ToolRiskTier, Uuid, agent, broadcast, compaction, providers, registry, story,
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::turn_context::{
     CHECKPOINT_INTERVAL, CHECKPOINT_MIN_BYTES, DELTA_FRAME, Steering, compact_before_send,
-    emit_delta, finish_run, is_auto_retryable, near_context_limit, take_steering,
+    emit_delta, finish_run, is_auto_retryable, near_context_limit,
 };
 pub(crate) use crate::turn_context::{
     MAX_RUN_STEPS, StreamServices, UnpricedAllowances, load_turn_context, load_turn_context_with,
     reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
 };
-use crate::wallet;
 
 #[expect(
     clippy::too_many_arguments,
@@ -47,6 +46,7 @@ pub(crate) async fn execute_durable_stream_loop(
     let mut retry_started: Option<std::time::Instant> = None;
     let mut overflow_compacted = false;
     let mut consecutive_tool_failures: u32 = 0;
+    let mut reactive_wakeups: u32 = 0;
     let is_local = crate::net::is_loopback_url(&provider.base_url);
     // A Custom provider speaks the API format chosen in its Advanced settings.
     let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
@@ -119,6 +119,14 @@ pub(crate) async fn execute_durable_stream_loop(
         };
         let mut history = history;
         crate::media_wire::carry_generated_media(&mut history, reads);
+        crate::turn_context::apply_media_fallbacks(
+            storage,
+            services,
+            provider,
+            reads,
+            &mut history,
+        )
+        .await;
         let is_write_mode = thread_mode == ThreadMode::Write;
         let mut tool_catalog = match crate::agent_tools::resolve_active_tool_catalog(
             storage,
@@ -291,12 +299,25 @@ pub(crate) async fn execute_durable_stream_loop(
             stateless_default,
             provider.use_server_state_cache,
         );
-        // Chain only when this request stores, and then send only the new items.
+        // Chain only when this request stores and no client-side history filter diverged.
+        let history_filtered = crate::turn_context::history_has_client_filter(storage, thread_id);
         let chain = if prov_adv.use_stateful_chaining {
-            crate::replay_policy::chain_plan(&history, &replay_ctx, store_enabled)
+            crate::replay_policy::chain_plan_guarded(
+                &history,
+                &replay_ctx,
+                store_enabled,
+                history_filtered,
+            )
         } else {
             None
         };
+        let cached_caps = crate::capability_cache::active_capabilities(
+            storage,
+            provider.dialect,
+            &provider.base_url,
+            model,
+            utc_now_unix_ms(),
+        );
         let request_id = format!("{run_id}:llm:{step_index}");
         let transient_shots = services.host_actions.take_transient_screenshots(run_id);
         let stream_opts = providers::StreamRequestOptions {
@@ -333,6 +354,10 @@ pub(crate) async fn execute_durable_stream_loop(
             ),
             raw_request_id: Some(&request_id),
             transient_images_b64: &transient_shots,
+            service_tier: prov_adv.service_tier,
+            background_long_decode: prov_adv.background_long_decode,
+            model_supports_reasoning: model_rates.and_then(|r| r.reasoning),
+            cached_caps,
         };
         let flush_frame = || {
             let text = core::mem::take(&mut *bistre_protocol::lock_or_recover(
@@ -372,14 +397,16 @@ pub(crate) async fn execute_durable_stream_loop(
                     if unsaved_suffix.len() >= CHECKPOINT_MIN_BYTES
                         && last_checkpoint.elapsed() >= CHECKPOINT_INTERVAL
                     {
-                        note_write(
-                            "agent_run_checkpoint",
-                            buf_storage.append_agent_run_partial_text(
-                                buf_run_id.clone(),
-                                std::mem::take(&mut unsaved_suffix),
-                            ),
-                        );
-                        last_checkpoint = std::time::Instant::now();
+                        let batch = std::mem::take(&mut unsaved_suffix);
+                        match buf_storage
+                            .append_agent_run_partial_text_queued(buf_run_id.clone(), batch.clone())
+                        {
+                            Ok(true) => last_checkpoint = std::time::Instant::now(),
+                            Ok(false) => unsaved_suffix = batch,
+                            Err(err) => {
+                                note_write::<()>("agent_run_checkpoint", Err(err));
+                            }
+                        }
                     }
                     bistre_protocol::lock_or_recover(&pending_delta, "pending_delta")
                         .push_str(chunk);
@@ -399,69 +426,46 @@ pub(crate) async fn execute_durable_stream_loop(
                 }
             }
         };
-        // Flush the last partial frame and checkpoint.
+        // Flush the last partial frame and checkpoint off-worker (FIFO after queued chunks).
         flush_frame();
         if !unsaved_suffix.is_empty() {
-            note_write(
-                "agent_run_checkpoint",
-                storage.append_agent_run_partial_text(run_id.to_owned(), unsaved_suffix),
-            );
+            let flush_storage = Arc::clone(storage);
+            let flush_run = run_id.to_owned();
+            let res = crate::off_worker::blocking(move || {
+                flush_storage.append_agent_run_partial_text(flush_run, unsaved_suffix)
+            })
+            .await;
+            note_write("agent_run_checkpoint", res);
         }
 
         let elapsed_ms = i64::try_from(step_started.elapsed().as_millis()).unwrap_or(i64::MAX);
         let mut committed_assistant_id: Option<String> = None;
         let mut pending_tool_calls: Vec<crate::replay_policy::StoredToolCall> = Vec::new();
         let mut paused_turn = false;
+        let mut abnormal_stop = false;
 
         match outcome {
             Ok(mut res) => {
                 retry_attempt = 0;
                 retry_started = None;
                 pending_tool_calls.clone_from(&res.tool_calls);
-                if !is_local {
-                    let counted_output = [res.full_text.as_str(), res.thinking_text.as_str()]
-                        .into_iter()
-                        .chain(res.tool_calls.iter().map(|c| c.arguments_json.as_str()))
-                        .map(|t| compaction::estimate_tokens_for_model(t, Some(model)))
-                        .fold(0_u64, u64::saturating_add);
-                    let (billable, estimated) =
-                        wallet::billable_usage(&res.usage, estimated_input_tokens, counted_output);
-                    if estimated {
-                        emit(
-                            events_tx,
-                            EngineEvent::DiagnosticRaised {
-                                key: DiagnosticKey::WalletUsageEstimated,
-                                detail_code: Some(run_id.to_owned()),
-                            },
-                        );
-                    }
-                    res.usage = billable;
-                }
-                // The run already waited once for an in-flight price sync (`model_rates`);
-                // each step reads the newest table without waiting again.
+                crate::turn_context::finalize_step_usage_and_heals(
+                    storage,
+                    services,
+                    events_tx,
+                    provider,
+                    model,
+                    run_id,
+                    is_local,
+                    estimated_input_tokens,
+                    &mut res,
+                );
                 let rates = prov_adv
                     .resolve_rates(model, services.pricing.snapshot().lookup(&scope, model));
                 let cost = providers::estimate_cost_micros(provider, rates, &res.usage);
                 res.usage.estimated_cost_micros = cost.unwrap_or(MoneyMicros::ZERO);
-                for (key, detail) in core::mem::take(&mut res.notices) {
-                    if key == DiagnosticKey::ProviderRequestHealed
-                        && detail == "heal_drop_reasoning"
-                    {
-                        bistre_protocol::lock_or_recover(
-                            &services.reasoning_unsupported,
-                            "reasoning_unsupported",
-                        )
-                        .insert((provider.id.clone(), model.to_owned()));
-                    }
-                    emit(
-                        events_tx,
-                        EngineEvent::DiagnosticRaised {
-                            key,
-                            detail_code: Some(detail),
-                        },
-                    );
-                }
                 if res.interrupted {
+                    abnormal_stop = true;
                     let ev = EngineEvent::DiagnosticRaised {
                         key: DiagnosticKey::ProviderStreamInterrupted,
                         detail_code: Some("eof_without_finish".to_owned()),
@@ -471,9 +475,11 @@ pub(crate) async fn execute_durable_stream_loop(
                 // How the reply ended is never a silent "complete".
                 let finish_notice = match res.finish {
                     Some(crate::finish::FinishKind::Length) => {
+                        abnormal_stop = true;
                         Some(DiagnosticKey::ProviderReplyTruncated)
                     }
                     Some(crate::finish::FinishKind::Refusal) => {
+                        abnormal_stop = true;
                         Some(DiagnosticKey::ProviderReplyRefused)
                     }
                     Some(crate::finish::FinishKind::PauseTurn) => {
@@ -747,75 +753,32 @@ pub(crate) async fn execute_durable_stream_loop(
             Err(err) if is_auto_retryable(&err) && !cancel_flag.load(Ordering::SeqCst) => {
                 // Never hold Wallet Shield budget locked across a multi-minute backoff sleep.
                 drop(reservation);
-                let budget = storage
-                    .load_settings()
-                    .map_or(300, |s| s.retry_watchdog_max_wait_secs);
-                let hint_secs = error_policy::retry_after_from_detail(err.detail_code.as_deref())
-                    .map(|ms| ms.div_ceil(1000));
-                // Wall-clock since the first failure (oh-my-pi): `Retry now` and early wakes
-                // spend only the time that actually passed.
-                let first_failure = *retry_started.get_or_insert_with(std::time::Instant::now);
-                let waited_secs = first_failure.elapsed().as_secs();
-                let Some(wait_ms) = agent::compute_backoff_wait_ms(
-                    retry_attempt,
-                    hint_secs,
-                    waited_secs,
-                    budget,
-                    agent::jitter_seed(run_id),
-                ) else {
-                    failed_key = Some(err.key.as_key().to_owned());
-                    emit(
-                        events_tx,
-                        EngineEvent::DiagnosticRaised {
-                            key: err.key,
-                            detail_code: err.detail_code,
-                        },
-                    );
-                    break;
-                };
-                retry_attempt = retry_attempt.saturating_add(1);
-                if let Some(ref st) = step_rec {
-                    note_write("run_step_complete", storage.complete_run_step(
-                        st.id.clone(),
-                        "retrying".to_owned(),
-                        serde_json::json!({ "error": err.key.as_key(), "retry_in_ms": wait_ms })
-                            .to_string(),
-                        elapsed_ms,
-                    ));
-                }
-                let detail_suffix = err
-                    .detail_code
-                    .as_deref()
-                    .filter(|d| !d.trim().is_empty())
-                    .map_or_default(|d| format!(";detail={d}"));
-                let ev = EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunBackoffWaiting,
-                    detail_code: Some(format!(
-                        "retry_in_ms={wait_ms};attempt={retry_attempt};reason={}{detail_suffix}",
-                        err.key.as_key()
-                    )),
-                };
-                emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-                services.provider_backoff.note(
+                match crate::reactive_wakeup::wait_retry_backoff(
+                    storage,
+                    services,
+                    events_tx,
+                    cancel_flag,
+                    thread_id,
+                    run_id,
                     &provider.id,
-                    std::time::Instant::now(),
-                    std::time::Duration::from_millis(wait_ms),
-                );
-                // `Retry now` and cancel both notify `wake`, ending the wait immediately;
-                // cancel preserves the shared provider backoff for other runs.
-                tokio::select! {
-                    () = tokio::time::sleep(std::time::Duration::from_millis(wait_ms)) => {}
-                    () = services.wake.notified() => {
-                        if !cancel_flag.load(Ordering::SeqCst) {
-                            services.provider_backoff.clear(&provider.id);
-                        }
+                    step_rec.as_ref().map(|s| s.id.as_str()),
+                    elapsed_ms,
+                    &err,
+                    &mut retry_attempt,
+                    &mut retry_started,
+                )
+                .await
+                {
+                    crate::reactive_wakeup::RetryWaitOutcome::Retry => continue,
+                    crate::reactive_wakeup::RetryWaitOutcome::BudgetExhausted => {
+                        failed_key = Some(err.key.as_key().to_owned());
+                        break;
+                    }
+                    crate::reactive_wakeup::RetryWaitOutcome::Cancelled => {
+                        cancelled = true;
+                        break;
                     }
                 }
-                if cancel_flag.load(Ordering::SeqCst) {
-                    cancelled = true;
-                    break;
-                }
-                continue;
             }
             Err(err) => {
                 failed_key = Some(err.key.as_key().to_owned());
@@ -931,14 +894,17 @@ pub(crate) async fn execute_durable_stream_loop(
                 }
                 break;
             }
-            // Start the follow-up model step with a fresh leaf stream node ID.
             step_index = step_index.saturating_add(1);
             current_stream_node_id = Uuid::now_v7().to_string();
-            let next_start = EngineEvent::RunStarted {
-                thread_id: thread_id.to_owned(),
-                node_id: current_stream_node_id.clone(),
-            };
-            emit_logged(storage, events_tx, Some(thread_id.to_owned()), next_start);
+            emit_logged(
+                storage,
+                events_tx,
+                Some(thread_id.to_owned()),
+                EngineEvent::RunStarted {
+                    thread_id: thread_id.to_owned(),
+                    node_id: current_stream_node_id.clone(),
+                },
+            );
             note_write(
                 "agent_run_update",
                 storage.update_agent_run(
@@ -954,15 +920,30 @@ pub(crate) async fn execute_durable_stream_loop(
             continue;
         }
 
-        match take_steering(
+        let goal_offered = tool_catalog.canonical_schemas.iter().any(|s| {
+            s.get("name").and_then(serde_json::Value::as_str) == Some(crate::goal::GOAL_COMPLETE)
+        });
+        let leaf_id = committed_assistant_id.unwrap_or_else(|| current_parent_id.clone());
+        let (steering_next, wait_cancelled) = crate::reactive_wakeup::resolve_turn_continuation(
             storage,
+            services,
             events_tx,
+            cancel_flag,
             thread_id,
             run_id,
-            committed_assistant_id.unwrap_or_else(|| current_parent_id.clone()),
+            leaf_id,
             &mut step_index,
             total_cost,
-        ) {
+            &mut reactive_wakeups,
+            goal_offered,
+            abnormal_stop,
+        )
+        .await;
+        if wait_cancelled {
+            cancelled = true;
+            break;
+        }
+        match steering_next {
             Steering::Continue {
                 parent_id,
                 stream_node_id,

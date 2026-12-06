@@ -11,15 +11,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, GenerationParams, MoneyMicros, NodeRecord, NodeRole,
-    ProviderProfile, ToolRiskTier,
+    BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams,
+    MoneyMicros, NodeRecord, NodeRole, ProviderProfile, RunStatus, ThreadMode, ToolRiskTier,
+    UnattendedPolicy,
 };
-use bistre_storage::StorageHandle;
+use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::agent_tools::ActiveToolCatalog;
+use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::engine_runs::StreamServices;
+use crate::events::{emit, note_write};
 use crate::replay_policy::StoredToolResult;
 use crate::subagents::cap_subagent_summary;
 use crate::tools::ToolExecutionOutput;
@@ -59,6 +63,10 @@ pub fn schema() -> Value {
                     "type": "array",
                     "items": { "type": "string" },
                     "description": "One self-contained instruction per helper."
+                },
+                "background": {
+                    "type": "boolean",
+                    "description": "When true, launch helpers asynchronously and wake up automatically with their summaries when they finish."
                 }
             },
             "required": ["tasks"]
@@ -87,10 +95,16 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
     Ok(tasks)
 }
 
-/// Runs every helper at once and joins their summaries in task order.
+/// Runs every helper at once (synchronously or as reactive background subagents) and persists
+/// each helper as a child `agent_runs` row linked via `parent_run_id`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable run context, services, event bus, and helper arguments."
+)]
 pub(crate) async fn run_helpers(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
     catalog: &ActiveToolCatalog,
     ctx: &HelperContext<'_>,
     thread_id: &str,
@@ -99,6 +113,10 @@ pub(crate) async fn run_helpers(
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let tasks = parse_tasks(args)?;
+    let background = args
+        .get("background")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let tools = ActiveToolCatalog {
         canonical_schemas: catalog
             .canonical_schemas
@@ -114,21 +132,46 @@ pub(crate) async fn run_helpers(
         workspace_root: catalog.workspace_root.clone(),
         ..ActiveToolCatalog::default()
     };
-    let runs = tasks.iter().enumerate().map(|(index, task)| {
-        let tools = &tools;
-        async move {
-            let helper = Helper {
-                storage,
-                services,
-                ctx,
-                tools,
-                thread_id,
-                run_id,
-                index: index + 1,
-            };
-            helper.run(task).await
-        }
-    });
+
+    if background {
+        return Ok(launch_background_helpers(
+            storage, services, events_tx, &tools, ctx, thread_id, run_id, tasks, started,
+        ));
+    }
+
+    let sub_run_ids: Vec<Option<String>> = tasks
+        .iter()
+        .map(|t| start_helper_run_record(storage, events_tx, thread_id, run_id, t))
+        .collect();
+    let runs = tasks
+        .iter()
+        .zip(sub_run_ids.iter())
+        .enumerate()
+        .map(|(index, (task, sub_rid))| {
+            let tools = &tools;
+            async move {
+                let helper = Helper {
+                    storage,
+                    services,
+                    events_tx,
+                    ctx,
+                    tools,
+                    thread_id,
+                    run_id,
+                    sub_run_id: sub_rid.as_deref(),
+                    index: index + 1,
+                };
+                let res = helper.run(task).await;
+                finish_helper_run_record(
+                    storage,
+                    events_tx,
+                    sub_rid.as_deref(),
+                    &res,
+                    ctx.cancel_flag.load(Ordering::SeqCst),
+                );
+                res
+            }
+        });
     let results = join_in_order(runs).await;
     let mut text = String::new();
     let mut any_ok = false;
@@ -158,6 +201,189 @@ pub(crate) async fn run_helpers(
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
         media_attachments: Vec::new(),
     })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Clones immutable run context into detached background helper tasks."
+)]
+fn launch_background_helpers(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    tools: &ActiveToolCatalog,
+    ctx: &HelperContext<'_>,
+    thread_id: &str,
+    run_id: &str,
+    tasks: Vec<String>,
+    started: Instant,
+) -> ToolExecutionOutput {
+    let mut lines = Vec::with_capacity(tasks.len());
+    for (index, task) in tasks.into_iter().enumerate() {
+        let sub_run_id = start_helper_run_record(storage, events_tx, thread_id, run_id, &task);
+        let title: String = task.chars().take(72).collect();
+        services.bg_tasks.track_async_subagent_start(thread_id);
+        let storage_c = Arc::clone(storage);
+        let services_c = services.clone();
+        let events_c = events_tx.clone();
+        let tools_c = tools.clone();
+        let provider_c = ctx.provider.clone();
+        let keys_c = ctx.keys.clone();
+        let model_c = ctx.model.to_owned();
+        let cancel_c = Arc::clone(ctx.cancel_flag);
+        let tid_c = thread_id.to_owned();
+        let parent_rid = run_id.to_owned();
+        let sub_rid = sub_run_id.clone();
+        let label_c = title.clone();
+        tokio::spawn(async move {
+            let h_started = Instant::now();
+            let h_ctx = HelperContext {
+                provider: &provider_c,
+                keys: &keys_c,
+                model: &model_c,
+                cancel_flag: &cancel_c,
+            };
+            let helper = Helper {
+                storage: &storage_c,
+                services: &services_c,
+                events_tx: &events_c,
+                ctx: &h_ctx,
+                tools: &tools_c,
+                thread_id: &tid_c,
+                run_id: &parent_rid,
+                sub_run_id: sub_rid.as_deref(),
+                index: index + 1,
+            };
+            let res = helper.run(&task).await;
+            let (status, summary_text) = finish_helper_run_record(
+                &storage_c,
+                &events_c,
+                sub_rid.as_deref(),
+                &res,
+                cancel_c.load(Ordering::SeqCst),
+            );
+            services_c.bg_tasks.record_async_subagent_done(
+                &tid_c,
+                CompletedWakeup {
+                    kind: WakeupKind::Subagent,
+                    id: sub_rid.unwrap_or_else(|| format!("helper_{}", index + 1)),
+                    label: label_c,
+                    status,
+                    exit_code: None,
+                    duration_ms: i64::try_from(h_started.elapsed().as_millis()).unwrap_or(i64::MAX),
+                    output_tail: summary_text,
+                    overflow_path: None,
+                },
+            );
+        });
+        lines.push(format!(
+            "- {} ({title})",
+            sub_run_id.unwrap_or_else(|| format!("helper_{}", index + 1))
+        ));
+    }
+    ToolExecutionOutput {
+        tool_name: "agent_delegate".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("{} background helpers started", lines.len()),
+        output_text: format!(
+            "Background subagents launched:\n{}\n\nEnd your turn now without polling; Bistre will wake you automatically with their summaries when they finish.",
+            lines.join("\n")
+        ),
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        media_attachments: Vec::new(),
+    }
+}
+
+fn start_helper_run_record(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    parent_run_id: &str,
+    task: &str,
+) -> Option<String> {
+    let created = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread_id.to_owned(),
+        parent_run_id: Some(parent_run_id.to_owned()),
+        root_node_id: None,
+        mode: ThreadMode::Chat,
+        max_steps: MAX_HELPER_STEPS,
+        unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
+        worktree_path: None,
+    });
+    match created {
+        Ok(mut run) => {
+            let label: String = task.trim().chars().take(160).collect();
+            note_write(
+                "helper_run_label",
+                storage.update_agent_run(
+                    run.id.clone(),
+                    AgentRunUpdate {
+                        partial_thinking_buffer: Some(label.clone()),
+                        ..AgentRunUpdate::default()
+                    },
+                ),
+            );
+            run.partial_thinking_buffer = label;
+            let id = run.id.clone();
+            emit(events_tx, EngineEvent::RunStateChanged { run });
+            Some(id)
+        }
+        Err(err) => {
+            tracing::debug!(key = err.key.as_key(), "helper run record skipped");
+            None
+        }
+    }
+}
+
+fn finish_helper_run_record(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    sub_run_id: Option<&str>,
+    res: &BistreResult<String>,
+    cancelled: bool,
+) -> (BackgroundTaskStatus, String) {
+    let (bg_status, run_status, summary_text, err_key) = match res {
+        Ok(s) => (
+            BackgroundTaskStatus::Completed,
+            RunStatus::Completed,
+            cap_subagent_summary(s),
+            None,
+        ),
+        Err(err) if cancelled => (
+            BackgroundTaskStatus::Killed,
+            RunStatus::Cancelled,
+            format!("Cancelled: {err}"),
+            Some(err.key.as_key().to_owned()),
+        ),
+        Err(err) => (
+            BackgroundTaskStatus::Failed,
+            RunStatus::Failed,
+            format!("Helper failed: {err}"),
+            Some(err.key.as_key().to_owned()),
+        ),
+    };
+    if let Some(id) = sub_run_id {
+        match storage.update_agent_run(
+            id.to_owned(),
+            AgentRunUpdate {
+                status: Some(run_status),
+                partial_text_buffer: Some(summary_text.clone()),
+                error_key: Some(err_key),
+                ..AgentRunUpdate::default()
+            },
+        ) {
+            Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
+            Err(err) => tracing::warn!(
+                key = err.key.as_key(),
+                run_id = id,
+                "failed to finalize child subagent run record"
+            ),
+        }
+    }
+    (bg_status, summary_text)
 }
 
 /// Runs every future concurrently and returns their outputs in input order.
@@ -191,10 +417,12 @@ fn cancelled() -> BistreError {
 struct Helper<'a> {
     storage: &'a Arc<StorageHandle>,
     services: &'a StreamServices,
+    events_tx: &'a broadcast::Sender<EngineEvent>,
     ctx: &'a HelperContext<'a>,
     tools: &'a ActiveToolCatalog,
     thread_id: &'a str,
     run_id: &'a str,
+    sub_run_id: Option<&'a str>,
     index: usize,
 }
 
@@ -219,7 +447,7 @@ impl Helper<'_> {
         res: &crate::wire_stream::StreamOutcome,
         estimated_input: u64,
         step: u32,
-    ) -> BistreResult<()> {
+    ) -> BistreResult<MoneyMicros> {
         let (provider, model) = (self.ctx.provider, self.ctx.model);
         let counted = std::iter::once(res.full_text.as_str())
             .chain(res.tool_calls.iter().map(|c| c.arguments_json.as_str()))
@@ -247,7 +475,8 @@ impl Helper<'_> {
             usage.input_tokens,
             usage.output_tokens,
             status.to_owned(),
-        )
+        )?;
+        Ok(cost)
     }
 
     async fn run(&self, task: &str) -> BistreResult<String> {
@@ -258,9 +487,22 @@ impl Helper<'_> {
         let tools_wire = self.tools.wire_tools_for_dialect(provider.dialect);
         let tools_canonical = self.tools.canonical_json();
         let mut history = vec![self.node(NodeRole::User, task.to_owned(), None)];
+        let mut total_cost = MoneyMicros::ZERO;
         for step in 0..MAX_HELPER_STEPS {
             if self.ctx.cancel_flag.load(Ordering::SeqCst) {
                 return Err(cancelled());
+            }
+            if let Some(sub_id) = self.sub_run_id
+                && let Ok(run) = self.storage.update_agent_run(
+                    sub_id.to_owned(),
+                    AgentRunUpdate {
+                        step_index: Some(step.saturating_add(1)),
+                        cost_micros: Some(total_cost),
+                        ..AgentRunUpdate::default()
+                    },
+                )
+            {
+                emit(self.events_tx, EngineEvent::RunStateChanged { run });
             }
             let last = step + 1 == MAX_HELPER_STEPS;
             let (reservation, estimated_input) = if is_local {
@@ -312,6 +554,7 @@ impl Helper<'_> {
                 paid_tools: crate::paid_tools::PaidTools::default(),
                 raw_request_id: None,
                 transient_images_b64: &[],
+                ..crate::providers::StreamRequestOptions::default()
             };
             let res = crate::providers::stream_completion_with_options(
                 &self.services.http,
@@ -329,7 +572,8 @@ impl Helper<'_> {
             )
             .await?;
             if let Some(r) = reservation {
-                self.settle(r, &adv, &res, estimated_input, step)?;
+                total_cost =
+                    total_cost.saturating_add(self.settle(r, &adv, &res, estimated_input, step)?);
             }
             if res.cancelled {
                 return Err(cancelled());
@@ -343,29 +587,33 @@ impl Helper<'_> {
                 res.full_text,
                 Some(json!({ "tool_calls": calls })),
             ));
-            for call in calls {
-                let output = self.call_tool(&call.name, &call.arguments_json).await;
-                let (text, is_error) = match output {
-                    Ok(out) => (out.output_text, !out.ok),
-                    Err(err) => (format!("Error: {}", err.key.as_key()), true),
-                };
-                let result = StoredToolResult {
-                    call_id: call.call_id.clone(),
-                    name: call.name.clone(),
-                    is_error,
-                    media_attachments: Vec::new(),
-                };
-                history.push(self.node(
-                    NodeRole::Tool,
-                    text,
-                    Some(json!({ "tool_result": result })),
-                ));
-            }
+            self.append_tool_results(&mut history, calls).await;
         }
         Err(BistreError::with_detail(
             DiagnosticKey::RunStepLimitReached,
             "helper",
         ))
+    }
+
+    async fn append_tool_results(
+        &self,
+        history: &mut Vec<NodeRecord>,
+        calls: Vec<crate::replay_policy::StoredToolCall>,
+    ) {
+        for call in calls {
+            let output = self.call_tool(&call.name, &call.arguments_json).await;
+            let (text, is_error) = match output {
+                Ok(out) => (out.output_text, !out.ok),
+                Err(err) => (format!("Error: {}", err.key.as_key()), true),
+            };
+            let result = StoredToolResult {
+                call_id: call.call_id.clone(),
+                name: call.name.clone(),
+                is_error,
+                media_attachments: Vec::new(),
+            };
+            history.push(self.node(NodeRole::Tool, text, Some(json!({ "tool_result": result }))));
+        }
     }
 
     async fn call_tool(&self, name: &str, raw_args: &str) -> BistreResult<ToolExecutionOutput> {

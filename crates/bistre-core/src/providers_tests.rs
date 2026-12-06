@@ -215,9 +215,13 @@ async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestRes
     .await?;
     let seen = server.finish().await;
     assert_eq!(outcome.full_text, "hi");
-    assert!(outcome.notices.iter().any(
-        |(k, d)| *k == DiagnosticKey::ProviderRequestHealed && d == "heal_strip_stream_options"
-    ));
+    assert_eq!(outcome.applied_heals, ["heal_strip_stream_options"]);
+    assert!(
+        !outcome
+            .notices
+            .iter()
+            .any(|(k, _)| *k == DiagnosticKey::ProviderRequestHealed)
+    );
     let auth: Vec<_> = seen.iter().map(|r| r.header("authorization")).collect();
     assert_eq!(
         auth,
@@ -414,7 +418,7 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
     assert_eq!(anthropic["thinking"]["type"], "adaptive");
     assert_eq!(anthropic["output_config"]["effort"], "xhigh");
     let anthropic_off = body(ProviderDialect::Anthropic, ReasoningEffort::Off);
-    assert_eq!(anthropic_off["thinking"]["type"], "disabled");
+    assert!(anthropic_off.get("thinking").is_none());
     assert!(anthropic_off.get("output_config").is_none());
 
     // Gemini: Interactions (primary) and generateContent (fallback); no `max` level exists.
@@ -436,7 +440,7 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
     let fallback = gemini.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
     assert_eq!(
         fallback["generationConfig"]["thinkingConfig"]["thinkingLevel"],
-        "HIGH"
+        "XHIGH"
     );
 
     // The model default sends no effort field in any dialect.
@@ -446,10 +450,11 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
         ProviderDialect::Anthropic,
         ProviderDialect::GoogleGemini,
     ] {
-        let b = body(dialect, ReasoningEffort::ModelDefault).to_string();
-        for field in ["reasoning", "output_config", "thinking", "thinking_level"] {
-            assert!(!b.contains(field), "{dialect:?} sent {field}: {b}");
+        let b = body(dialect, ReasoningEffort::ModelDefault);
+        for field in ["reasoning", "reasoning_effort", "output_config", "thinking"] {
+            assert!(b.get(field).is_none(), "{dialect:?} sent {field}: {b}");
         }
+        assert!(b["generation_config"].get("thinking_level").is_none());
     }
 }
 

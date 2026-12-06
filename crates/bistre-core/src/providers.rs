@@ -79,65 +79,18 @@ pub struct StreamRequestOptions<'a> {
     /// Transient `computer_use` PNG screenshots (base64, never stored to SQLite or disk) attached
     /// to this turn only.
     pub transient_images_b64: &'a [String],
+    /// Requested provider service tier (`Auto` omits the field).
+    pub service_tier: bistre_protocol::ServiceTier,
+    /// Opt-in server-side `background: true` long decode (active only when `store == true`).
+    pub background_long_decode: bool,
+    /// Catalog-reported reasoning support for this model (`Some(true)` enables Anthropic
+    /// summarized adaptive thinking at `ModelDefault`).
+    pub model_supports_reasoning: Option<bool>,
+    /// Persistent negative capabilities cached for this `(endpoint, model)`.
+    pub(crate) cached_caps: Vec<crate::capability_cache::CachedCapability>,
 }
 
-/// Writes usage, cost, and token-speed timing metadata onto an assistant node's metadata map.
-pub fn insert_stream_usage_meta(
-    map: &mut serde_json::Map<String, Value>,
-    dialect: ProviderDialect,
-    outcome: &StreamOutcome,
-    fallback_elapsed_ms: i64,
-    cost_known: bool,
-) {
-    let elapsed_ms = if outcome.elapsed_ms > 0 {
-        outcome.elapsed_ms
-    } else {
-        fallback_elapsed_ms
-    };
-    let streamed_thinking = !outcome.thinking_text.trim().is_empty();
-    let (generated_output_tokens, decode_tokens) =
-        crate::wire_stream::compute_decode_tokens(dialect, &outcome.usage, streamed_thinking);
-    map.insert(
-        "input_tokens".to_owned(),
-        Value::from(outcome.usage.input_tokens),
-    );
-    map.insert(
-        "output_tokens".to_owned(),
-        Value::from(outcome.usage.output_tokens),
-    );
-    map.insert(
-        "cached_input_tokens".to_owned(),
-        Value::from(outcome.usage.cached_input_tokens),
-    );
-    map.insert(
-        "cache_creation_input_tokens".to_owned(),
-        Value::from(outcome.usage.cache_creation_input_tokens),
-    );
-    map.insert(
-        "reasoning_tokens".to_owned(),
-        Value::from(outcome.usage.reasoning_tokens),
-    );
-    map.insert(
-        "first_token_ms".to_owned(),
-        Value::from(outcome.usage.first_token_ms),
-    );
-    map.insert(
-        "cost_micros".to_owned(),
-        Value::from(outcome.usage.estimated_cost_micros.as_micros()),
-    );
-    map.insert("cost_known".to_owned(), Value::from(cost_known));
-    map.insert("elapsed_ms".to_owned(), Value::from(elapsed_ms));
-    map.insert("decode_ms".to_owned(), Value::from(outcome.decode_ms));
-    map.insert("decode_tokens".to_owned(), Value::from(decode_tokens));
-    map.insert(
-        "generated_output_tokens".to_owned(),
-        Value::from(generated_output_tokens),
-    );
-    map.insert(
-        "output_chunks".to_owned(),
-        Value::from(outcome.output_chunks),
-    );
-}
+pub use crate::tps_metrics::insert_stream_usage_meta;
 
 /// Exact integer micro-USD cost from live registry rates (zero floats, zero hardcoded rates).
 /// Loopback inference is free; an unpriced model is `None` (unknown, never guessed).
@@ -149,7 +102,17 @@ pub fn estimate_cost_micros(
     if crate::net::is_loopback_url(&provider.base_url) || usage.is_zero() {
         return Some(MoneyMicros::ZERO);
     }
-    rates.and_then(|r| r.cost_for_dialect(provider.dialect, usage))
+    rates.and_then(|r| {
+        let base = r.cost_for_dialect(provider.dialect, usage)?;
+        let scaled = if usage.fast_speed || usage.priority_tier {
+            base.as_micros().saturating_mul(2)
+        } else if usage.flex_tier {
+            base.as_micros() / 2
+        } else {
+            base.as_micros()
+        };
+        Some(MoneyMicros::from_micros(scaled))
+    })
 }
 
 static CRYPTO_PROVIDER_INIT: OnceLock<()> = OnceLock::new();
@@ -257,19 +220,53 @@ fn build_attempt_request(
     Ok(req)
 }
 
-/// The single provider dispatch path: key rotation + failover, heal ladder, downgrade, and
-/// typed failures carrying server retry hints. Notices are appended for the UI.
+/// The single provider dispatch path: key rotation + failover, surgical heal ladder, downgrade,
+/// and typed failures carrying server retry hints.
 pub async fn dispatch(
+    client: &reqwest::Client,
+    wire: WireRequest,
+    keys: &KeyRing,
+    notices: &mut Vec<(DiagnosticKey, String)>,
+) -> BistreResult<reqwest::Response> {
+    let empty = std::collections::HashMap::new();
+    let mut heals = Vec::new();
+    let mut started_at = None;
+    dispatch_with_context(
+        client,
+        wire,
+        keys,
+        notices,
+        &mut heals,
+        true,
+        &empty,
+        &mut started_at,
+    )
+    .await
+    .map(|(resp, _)| resp)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Single transport dispatch returning both the HTTP response and the final sent wire."
+)]
+async fn dispatch_with_context<S: std::hash::BuildHasher>(
     client: &reqwest::Client,
     mut wire: WireRequest,
     keys: &KeyRing,
     notices: &mut Vec<(DiagnosticKey, String)>,
-) -> BistreResult<reqwest::Response> {
+    applied_heals: &mut Vec<String>,
+    allow_heal_and_fallback: bool,
+    extracted_files: &std::collections::HashMap<String, String, S>,
+    started_at_out: &mut Option<std::time::Instant>,
+) -> BistreResult<(reqwest::Response, WireRequest)> {
     let order = keys.rotation();
     let mut key_idx = 0_usize;
     let mut heal_cursor = 0_usize;
     let mut heals = 0_usize;
     loop {
+        // Reset TTFT clock right before every actual outbound attempt so failed retries,
+        // heals, failovers, and downgrades never inflate TTFT or elapsed_ms.
+        *started_at_out = Some(std::time::Instant::now());
         let req = build_attempt_request(client, &wire, order.get(key_idx).copied())?;
         let resp = req.send().await.map_err(|err| {
             crate::diag_log::record(
@@ -286,7 +283,7 @@ pub async fn dispatch(
         let status = resp.status().as_u16();
         if resp.status().is_success() {
             check_captive_portal(&resp)?;
-            return Ok(resp);
+            return Ok((resp, wire));
         }
         if is_key_failover_status(status) && key_idx + 1 < order.len() {
             key_idx += 1;
@@ -309,7 +306,8 @@ pub async fn dispatch(
                 crate::diag_log::sanitize_url(&wire.url)
             ),
         );
-        if matches!(status, 400 | 422)
+        if allow_heal_and_fallback
+            && matches!(status, 400 | 422)
             && kind == FailureKind::BadRequest
             && heals < MAX_HTTP_400_HEALS
             && let Some(body) = wire.body.as_mut()
@@ -320,12 +318,17 @@ pub async fn dispatch(
                 &body_text,
             )
         {
+            if heal == crate::error_policy::Http400Heal::FallbackInputFileToExtractedText
+                && !extracted_files.is_empty()
+            {
+                let replaced =
+                    crate::error_policy::fallback_input_files_with_extracted(body, extracted_files);
+                tracing::debug!(replaced, "applied extracted text fallback for input_file");
+            }
             if heal == crate::error_policy::Http400Heal::StripContextManagement {
                 strip_anthropic_context_management_beta(&mut wire.headers);
             }
             heals += 1;
-            // Dropping reasoning for one request only marks the model "no reasoning"
-            // when the provider said reasoning is unsupported.
             let code = if heal == crate::error_policy::Http400Heal::DropReasoning
                 && !crate::error_policy::says_reasoning_unsupported(&body_text)
             {
@@ -333,7 +336,10 @@ pub async fn dispatch(
             } else {
                 heal.code().to_owned()
             };
-            notices.push((DiagnosticKey::ProviderRequestHealed, code.clone()));
+            applied_heals.push(code.clone());
+            if heal.is_user_visible() {
+                notices.push((DiagnosticKey::ProviderRequestHealed, code.clone()));
+            }
             crate::diag_log::record(
                 "info",
                 "heal",
@@ -341,13 +347,12 @@ pub async fn dispatch(
             );
             continue;
         }
-        // Downgrade Gemini Interactions -> streamGenerateContent (400/404/405/422/501) or
-        // non-official OpenAI Responses -> Chat Completions (404/405/501).
-        let allow_fallback = match wire.dialect {
-            ProviderDialect::GoogleGemini => matches!(status, 400 | 404 | 405 | 422 | 501),
-            ProviderDialect::OpenAi => matches!(status, 404 | 405 | 501),
-            _ => false,
-        };
+        let allow_fallback = allow_heal_and_fallback
+            && match wire.dialect {
+                ProviderDialect::GoogleGemini => matches!(status, 400 | 404 | 405 | 422 | 501),
+                ProviderDialect::OpenAi => matches!(status, 404 | 405 | 501),
+                _ => false,
+            };
         if allow_fallback && let Some(fallback) = wire.fallback.take() {
             crate::diag_log::record(
                 "info",
@@ -572,9 +577,22 @@ where
         pinned_keys = keys.primary_only();
         &pinned_keys
     };
-    // Say which attachments the model will not get (each is replaced by a note).
+    // Say which attachments the model will not get (missing, oversized, or unsupported media).
+    let openrouter = bistre_protocol::dialect::is_openrouter_base(base);
     let unsent = data_dir.map_or_else(Vec::new, |dir| {
-        crate::attachments::unsent_attachment_names_with_refs(dir, history, &uploaded.refs)
+        crate::attachments::unsent_attachment_names_for_target(
+            dir,
+            history,
+            &uploaded.refs,
+            provider.dialect,
+            openrouter,
+            options.reads,
+        )
+    });
+    let extracted_files = data_dir.map_or_else(std::collections::HashMap::new, |dir| {
+        crate::off_worker::in_place(|| {
+            crate::attachments::extract_input_file_fallbacks(dir, history, &uploaded.refs)
+        })
     });
     let result: BistreResult<StreamOutcome> = async {
         let mut effective_opts = options.clone();
@@ -623,19 +641,24 @@ where
             crate::raw_exchange::record_request(id, &wire.url, body);
         }
         let mut state = StreamState::default();
-        state.started_at = Some(std::time::Instant::now());
-        // Stop must take effect while connecting and while waiting for the first token, not only
-        // between chunks (the first-token budget is 300 s).
+        let is_chained = store_server_state && effective_opts.previous_server_id.is_some();
+        // When chained, attempt once WITHOUT blind heals or dialect downgrade; if rejected with
+        // 400/404, rebuild the full unchained request on the same dialect first.
         let mut dispatched = tokio::select! {
             biased;
             () = until_cancelled(cancel_flag) => None,
-            r = dispatch(client, wire, request_keys, &mut state.out.notices) => Some(r),
+            r = dispatch_with_context(
+                client,
+                wire,
+                request_keys,
+                &mut state.out.notices,
+                &mut state.out.applied_heals,
+                !is_chained,
+                &extracted_files,
+                &mut state.started_at,
+            ) => Some(r),
         };
-        // If a chained request (`previous_response_id` / `previous_interaction_id`) was rejected
-        // with 400/404, rebuild the full unchained history once instead of stripping the ID from a
-        // delta-sliced body.
-        if store_server_state
-            && effective_opts.previous_server_id.is_some()
+        if is_chained
             && let Some(Err(ref err)) = dispatched
             && err
                 .detail_code
@@ -668,7 +691,16 @@ where
             dispatched = tokio::select! {
                 biased;
                 () = until_cancelled(cancel_flag) => None,
-                r = dispatch(client, unchained, request_keys, &mut state.out.notices) => Some(r),
+                r = dispatch_with_context(
+                    client,
+                    unchained,
+                    request_keys,
+                    &mut state.out.notices,
+                    &mut state.out.applied_heals,
+                    true,
+                    &extracted_files,
+                    &mut state.started_at,
+                ) => Some(r),
             };
         }
         let Some(dispatched) = dispatched else {
@@ -676,8 +708,8 @@ where
             state.out.cancelled = true;
             return Ok(state.out);
         };
-        let mut resp = match dispatched {
-            Ok(r) => r,
+        let (mut resp, baseline_wire) = match dispatched {
+            Ok(pair) => pair,
             Err(err) => {
                 if !uploaded.refs.is_empty()
                     && matches!(
@@ -833,6 +865,40 @@ where
             }
             state.out.interrupted = true;
         }
+        // Opt-in server-side `background: true` SSE stream resume on drop (only when storing).
+        if state.out.interrupted
+            && !state.out.cancelled
+            && options.background_long_decode
+            && store_server_state
+        {
+            crate::long_decode::try_resume_background_stream(
+                client,
+                provider.dialect,
+                base,
+                options.auth_mode,
+                request_keys,
+                cancel_flag,
+                &mut state,
+                &mut on_delta,
+                &mut on_thinking,
+            )
+            .await;
+        }
+        // Gemini client-side Long Decode continuation loop (up to MAX_CONTINUATION_HOPS).
+        if provider.dialect == ProviderDialect::GoogleGemini {
+            crate::long_decode::run_gemini_continuation_hops(
+                client,
+                &baseline_wire,
+                request_keys,
+                store_server_state,
+                cancel_flag,
+                &mut state.out,
+                &mut on_delta,
+                &mut on_thinking,
+            )
+            .await;
+        }
+
         Ok(state.out)
     }
     .await;

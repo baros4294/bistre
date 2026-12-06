@@ -118,6 +118,11 @@ pub struct ProviderAdvancedPrefs {
     /// Advanced > the provider's tools billed per call (Anthropic and `OpenAI` web search,
     /// `OpenAI` code interpreter); their fee is counted after the reply.
     pub paid_provider_tools: bool,
+    /// Interactive provider service tier (`Auto` leaves the provider default).
+    pub service_tier: bistre_protocol::ServiceTier,
+    /// Opt-in server-side `background: true` long decode with stream resume (only active when
+    /// server storage is enabled, never under `Private requests`).
+    pub background_long_decode: bool,
     pub model_overrides: HashMap<String, ModelOverride>,
 }
 
@@ -134,6 +139,8 @@ impl Default for ProviderAdvancedPrefs {
             enable_server_compaction: true,
             provider_tools: false,
             paid_provider_tools: false,
+            service_tier: bistre_protocol::ServiceTier::Auto,
+            background_long_decode: false,
             model_overrides: HashMap::new(),
         }
     }
@@ -317,6 +324,11 @@ pub fn load_provider_advanced(storage: &StorageHandle, provider_id: &str) -> Pro
             .unwrap_or(false),
         paid_provider_tools: val
             .get("paidProviderTools")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        service_tier: bistre_protocol::ServiceTier::parse(text("serviceTier")),
+        background_long_decode: val
+            .get("backgroundLongDecode")
             .and_then(Value::as_bool)
             .unwrap_or(false),
         model_overrides,

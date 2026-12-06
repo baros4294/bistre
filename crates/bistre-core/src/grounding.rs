@@ -161,6 +161,170 @@ impl GroundingCollector {
     }
 }
 
+/// Extracts structured web sources from built-in `web_fetch` and `web_search` tool executions.
+pub fn extract_sources_from_tool_call(
+    tool_name: &str,
+    args_json: &str,
+    output_text: &str,
+) -> Vec<GroundingSource> {
+    let mut out = Vec::new();
+    match tool_name {
+        "web_fetch" => {
+            let url = serde_json::from_str::<Value>(args_json)
+                .ok()
+                .and_then(|v| v.get("url").and_then(Value::as_str).map(ToOwned::to_owned))
+                .unwrap_or_default();
+            let mut title = String::new();
+            let mut snippet = None;
+            for line in output_text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                if let Some(rest) = line.strip_prefix("Title:") {
+                    rest.trim().clone_into(&mut title);
+                    continue;
+                }
+                if title.is_empty()
+                    && let Some(rest) = line.strip_prefix("# ")
+                {
+                    rest.trim().clone_into(&mut title);
+                    continue;
+                }
+                if snippet.is_none() && line.len() >= 12 {
+                    snippet = Some(line.chars().take(240).collect::<String>());
+                    if !title.is_empty() {
+                        break;
+                    }
+                }
+            }
+            if let Some(src) = GroundingSource::parse(&url, &title, snippet.as_deref()) {
+                out.push(src);
+            }
+        }
+        "web_search" => {
+            for line in output_text.lines().map(str::trim) {
+                // Format produced by `tool_web_search_with_endpoint`: `1. Title: https://...`
+                if let Some(http_idx) = line.find("https://").or_else(|| line.find("http://")) {
+                    let url_part = line[http_idx..]
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .trim_end_matches([')', ']', ',', '.']);
+                    let title_raw = line[..http_idx]
+                        .trim_end_matches([':', '-', '(', '['])
+                        .trim();
+                    let title = title_raw
+                        .split_once(". ")
+                        .filter(|(num, _)| num.chars().all(|c| c.is_ascii_digit()))
+                        .map_or(title_raw, |(_, rest)| rest)
+                        .trim_matches('*')
+                        .trim_matches(['[', ']']);
+                    if let Some(src) = GroundingSource::parse(url_part, title, None) {
+                        out.push(src);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Extracts markdown `[label](https://...)` links from a reply when web tools ran.
+pub fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
+    let Ok(re) = regex::Regex::new(r"\[([^\]]{1,200})\]\((https?://[^\s\)]{1,2048})\)") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for cap in re.captures_iter(reply_text) {
+        if out.len() >= MAX_SOURCES_PER_TURN {
+            break;
+        }
+        let title = cap.get(1).map_or("", |m| m.as_str());
+        let url = cap.get(2).map_or("", |m| m.as_str());
+        if let Some(src) = GroundingSource::parse(url, title, None) {
+            out.push(src);
+        }
+    }
+    out
+}
+
+/// Deduplicates and merges `extra` sources into `base`, preserving richer `title`/`cited_text`.
+pub fn merge_sources(base: &mut Vec<GroundingSource>, extra: Vec<GroundingSource>) {
+    let mut seen: HashSet<String> = base.iter().map(|s| s.url.clone()).collect();
+    for src in extra {
+        if seen.contains(&src.url) {
+            if let Some(existing) = base.iter_mut().find(|s| s.url == src.url) {
+                if existing.title.is_empty() && !src.title.is_empty() {
+                    existing.title = src.title;
+                }
+                if existing.cited_text.is_none() && src.cited_text.is_some() {
+                    existing.cited_text = src.cited_text;
+                }
+            }
+            continue;
+        }
+        if base.len() >= MAX_SOURCES_PER_TURN {
+            break;
+        }
+        seen.insert(src.url.clone());
+        base.push(src);
+    }
+}
+
+/// Binds each source lacking `cited_text` to the best matching non-blank line in `reply_text`
+/// (`Line N: <excerpt>`) by URL, host, or title-word match so Studio Sources shows context.
+pub fn bind_sources_to_reply_lines(sources: &mut [GroundingSource], reply_text: &str) {
+    let lines: Vec<(usize, &str)> = reply_text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .enumerate()
+        .map(|(i, l)| (i + 1, l))
+        .collect();
+    if lines.is_empty() {
+        return;
+    }
+    for src in sources.iter_mut() {
+        if src.cited_text.is_some() {
+            continue;
+        }
+        let host = reqwest::Url::parse(&src.url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+            .unwrap_or_default();
+        let title_words: Vec<String> = src
+            .title
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() >= 4)
+            .map(str::to_ascii_lowercase)
+            .take(4)
+            .collect();
+        let matched = lines
+            .iter()
+            .find(|(_, l)| l.contains(&src.url))
+            .or_else(|| {
+                (!host.is_empty()).then(|| {
+                    lines
+                        .iter()
+                        .find(|(_, l)| l.to_ascii_lowercase().contains(&host))
+                })?
+            })
+            .or_else(|| {
+                (!title_words.is_empty()).then(|| {
+                    lines.iter().find(|(_, l)| {
+                        let lower = l.to_ascii_lowercase();
+                        title_words.iter().any(|w| lower.contains(w))
+                    })
+                })?
+            });
+        if let Some((line_no, text)) = matched {
+            let excerpt: String = text.chars().take(180).collect();
+            src.cited_text = Some(bounded(
+                &format!("Line {line_no}: {excerpt}"),
+                MAX_CITED_CHARS,
+            ));
+        }
+    }
+}
+
 /// The stored form: `{"v": 1, "sources": [...]}`.
 pub(crate) fn grounding_meta(sources: &[GroundingSource]) -> Value {
     serde_json::json!({ "v": GROUNDING_META_VERSION, "sources": sources })

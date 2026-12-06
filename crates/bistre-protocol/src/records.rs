@@ -4,6 +4,10 @@ use super::{MoneyMicros, NodeRole, ProviderDialect, ThreadMode, UnattendedPolicy
 use serde::{Deserialize, Serialize};
 
 /// Exact integer token usage and estimated micro-USD spend captured from provider SSE streams.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent wire usage and service-tier flags serialized with serde defaults."
+)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageMetrics {
     pub input_tokens: u64,
@@ -19,6 +23,21 @@ pub struct UsageMetrics {
     pub reasoning_tokens: u64,
     #[serde(default)]
     pub first_token_ms: u64,
+    /// Latency from final HTTP attempt dispatch to the first visible text or tool-call delta (ms).
+    #[serde(default)]
+    pub first_visible_ms: u64,
+    /// True when token counts were estimated locally because the provider omitted final usage.
+    #[serde(default)]
+    pub usage_estimated: bool,
+    /// Provider confirmed accelerated fast-speed billing (for example Anthropic `speed: "fast"`).
+    #[serde(default)]
+    pub fast_speed: bool,
+    /// Provider confirmed discounted flex service tier billing.
+    #[serde(default)]
+    pub flex_tier: bool,
+    /// Provider confirmed accelerated priority service tier billing.
+    #[serde(default)]
+    pub priority_tier: bool,
     pub estimated_cost_micros: MoneyMicros,
     /// Provider web searches billed per search (Anthropic `server_tool_use.web_search_requests`,
     /// `OpenAI` Responses `web_search_call` items).
@@ -128,6 +147,15 @@ pub struct ModelCatalogInfo {
     pub resolutions: Vec<String>,
     /// Video lengths the model offers, in seconds.
     pub durations_s: Vec<u32>,
+    /// Input modalities the model accepts natively (`None` when the catalog has no entry).
+    #[serde(default)]
+    pub reads_images: Option<bool>,
+    #[serde(default)]
+    pub reads_audio: Option<bool>,
+    #[serde(default)]
+    pub reads_video: Option<bool>,
+    #[serde(default)]
+    pub reads_pdf: Option<bool>,
 }
 
 /// Attachment selected by the user to be ingested into Bistre's content-addressed blob store.
@@ -316,6 +344,7 @@ pub struct StreamChunk {
 pub enum RunStatus {
     Running,
     WaitingApproval,
+    WaitingForTasks,
     BackoffWait,
     SleepPaused,
     IndeterminateHalt,
@@ -329,6 +358,7 @@ impl RunStatus {
         match self {
             Self::Running => "running",
             Self::WaitingApproval => "waiting_approval",
+            Self::WaitingForTasks => "waiting_for_tasks",
             Self::BackoffWait => "backoff_wait",
             Self::SleepPaused => "sleep_paused",
             Self::IndeterminateHalt => "indeterminate_halt",
@@ -342,6 +372,7 @@ impl RunStatus {
         match raw {
             "running" => Self::Running,
             "waiting_approval" => Self::WaitingApproval,
+            "waiting_for_tasks" => Self::WaitingForTasks,
             "backoff_wait" => Self::BackoffWait,
             "sleep_paused" => Self::SleepPaused,
             "indeterminate_halt" => Self::IndeterminateHalt,
@@ -580,4 +611,93 @@ pub enum SystemPowerEvent {
     },
     /// The app came back to the foreground: stalled streams end; runs are not touched.
     AppResumed,
+}
+
+/// Lifecycle state of an event-driven background shell or async task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackgroundTaskStatus {
+    #[default]
+    Running,
+    Completed,
+    Failed,
+    Killed,
+    Interrupted,
+}
+
+impl BackgroundTaskStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Killed => "killed",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "running" => Self::Running,
+            "completed" => Self::Completed,
+            "killed" => Self::Killed,
+            "interrupted" => Self::Interrupted,
+            _ => Self::Failed,
+        }
+    }
+
+    pub const fn is_active(self) -> bool {
+        matches!(self, Self::Running)
+    }
+}
+
+/// Persisted background shell or async task linked to a chat thread (`background_tasks` table).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundTaskRecord {
+    pub id: String,
+    pub thread_id: String,
+    pub run_id: Option<String>,
+    pub label: String,
+    pub command: String,
+    pub status: BackgroundTaskStatus,
+    pub is_daemon: bool,
+    pub exit_code: Option<i32>,
+    pub output_tail: String,
+    pub output_overflow_path: Option<String>,
+    pub started_at_ms: i64,
+    pub finished_at_ms: Option<i64>,
+}
+
+/// Lifecycle state of a chat's `/goal` objective (distinct from `todo_write` checklists).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalStatus {
+    #[default]
+    Active,
+    WaitingTasks,
+    Checking,
+    Completed,
+    Stopped,
+}
+
+impl GoalStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::WaitingTasks => "waiting_tasks",
+            Self::Checking => "checking",
+            Self::Completed => "completed",
+            Self::Stopped => "stopped",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "waiting_tasks" => Self::WaitingTasks,
+            "checking" => Self::Checking,
+            "completed" => Self::Completed,
+            "stopped" => Self::Stopped,
+            _ => Self::Active,
+        }
+    }
 }

@@ -1,0 +1,339 @@
+//! Unit tests for `request_body` (split out to keep `request_body.rs` <= 1,000 lines).
+
+use super::*;
+use bistre_protocol::ServiceTier;
+
+fn body(dialect: ProviderDialect, base: &str) -> Value {
+    let history = crate::test_support::user_turn("hi");
+    build_stream_request(
+        dialect,
+        base,
+        "m",
+        "",
+        &history,
+        GenerationParams::default(),
+        false,
+    )
+    .body
+    .unwrap_or(Value::Null)
+}
+
+/// `OpenRouter` requests ask for providers that keep no data (plus `zdr: true` when private);
+/// no other provider ever gets the `OpenRouter`-only `provider` field.
+#[test]
+fn openrouter_only_fields_go_to_openrouter_only() {
+    let or = body(
+        ProviderDialect::CustomOpenAi,
+        "https://openrouter.ai/api/v1",
+    );
+    assert_eq!(
+        or["provider"],
+        json!({ "data_collection": "deny", "zdr": true })
+    );
+    for other in ["https://api.example.com/v1", "http://127.0.0.1:11434/v1"] {
+        let b = body(ProviderDialect::CustomOpenAi, other);
+        assert!(b.get("provider").is_none(), "{other}: {b}");
+    }
+    let native = body(ProviderDialect::OpenAi, "https://openrouter.ai/api/v1");
+    assert!(native.get("provider").is_none());
+}
+
+/// Under default stateless settings (`store: false`, `ReasoningEffort::ModelDefault`),
+/// `OpenAI` Responses requests `reasoning.encrypted_content` so multi-turn reasoning stays intact.
+#[test]
+fn openai_responses_requests_encrypted_reasoning_under_model_default_when_stateless() {
+    let oai = body(ProviderDialect::OpenAi, "https://api.openai.com/v1");
+    assert_eq!(oai["include"], json!(["reasoning.encrypted_content"]));
+
+    let history = crate::test_support::user_turn("hi");
+    let off = build_stream_request(
+        ProviderDialect::OpenAi,
+        "https://api.openai.com/v1",
+        "m",
+        "",
+        &history,
+        GenerationParams {
+            reasoning_effort: ReasoningEffort::Off,
+            ..GenerationParams::default()
+        },
+        false,
+    )
+    .body
+    .unwrap_or(Value::Null);
+    assert!(off.get("include").is_none());
+}
+
+/// Anthropic `Off` omits `thinking` instead of sending `{"type":"disabled"}` (which 400s on
+/// newer Claude models), and omits `temperature`/`top_p` proactively when thinking is enabled.
+#[test]
+fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
+    let history = crate::test_support::user_turn("hi");
+    let off = build_stream_request(
+        ProviderDialect::Anthropic,
+        "https://api.anthropic.com/v1",
+        "m",
+        "",
+        &history,
+        GenerationParams {
+            reasoning_effort: ReasoningEffort::Off,
+            temperature_milli: Some(700),
+            ..GenerationParams::default()
+        },
+        false,
+    )
+    .body
+    .unwrap_or(Value::Null);
+    assert!(off.get("thinking").is_none());
+    assert!(off.get("temperature").is_some());
+
+    let active = build_stream_request(
+        ProviderDialect::Anthropic,
+        "https://api.anthropic.com/v1",
+        "m",
+        "",
+        &history,
+        GenerationParams {
+            reasoning_effort: ReasoningEffort::High,
+            temperature_milli: Some(700),
+            top_p_milli: Some(900),
+            ..GenerationParams::default()
+        },
+        false,
+    )
+    .body
+    .unwrap_or(Value::Null);
+    assert_eq!(
+        active["thinking"],
+        json!({"type": "adaptive", "display": "summarized"})
+    );
+    assert!(active.get("temperature").is_none());
+    assert!(active.get("top_p").is_none());
+}
+
+/// Gemini `generateContent` keeps `XHIGH` instead of clamping to `HIGH`.
+#[test]
+fn gemini_generate_content_preserves_xhigh_thinking_level() {
+    let history = crate::test_support::user_turn("hi");
+    let req = build_stream_request(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        "m",
+        "",
+        &history,
+        GenerationParams {
+            reasoning_effort: ReasoningEffort::ExtraHigh,
+            ..GenerationParams::default()
+        },
+        false,
+    );
+    let gc = req.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
+    assert_eq!(
+        gc["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+        json!("XHIGH")
+    );
+}
+
+/// Service tiers and opt-in `background: true` wire cleanly and respect `store: false`.
+#[test]
+fn service_tiers_and_background_mode_wire_by_dialect() {
+    let history = crate::test_support::user_turn("hi");
+    let opts = StreamRequestOptions {
+        service_tier: ServiceTier::Priority,
+        background_long_decode: true,
+        ..StreamRequestOptions::default()
+    };
+    let oai_private = build_stream_request_full(
+        ProviderDialect::OpenAi,
+        "https://api.openai.com/v1",
+        "m",
+        "",
+        &history,
+        GenerationParams::default(),
+        false,
+        None,
+        &HashMap::<String, String>::new(),
+        &opts,
+    )
+    .body
+    .unwrap_or(Value::Null);
+    assert_eq!(oai_private["service_tier"], json!("priority"));
+    assert!(
+        oai_private.get("background").is_none(),
+        "background must stay off under store: false"
+    );
+
+    let oai_stored = build_stream_request_full(
+        ProviderDialect::OpenAi,
+        "https://api.openai.com/v1",
+        "m",
+        "",
+        &history,
+        GenerationParams::default(),
+        true,
+        None,
+        &HashMap::<String, String>::new(),
+        &opts,
+    )
+    .body
+    .unwrap_or(Value::Null);
+    assert_eq!(oai_stored["background"], json!(true));
+}
+
+#[test]
+fn picture_settings_reach_chat_requests_for_models_that_draw() {
+    let history = crate::test_support::user_turn("a fox");
+    let options = StreamRequestOptions {
+        media_out: crate::registry::ModalitySet::of(&[Modality::Text, Modality::Image]),
+        media_pick: crate::media_wire::MediaPick {
+            aspect_ratio: Some("16:9".to_owned()),
+            resolution: Some("2K".to_owned()),
+            duration_s: None,
+        },
+        ..StreamRequestOptions::default()
+    };
+    let send = |dialect, base: &str, options: &StreamRequestOptions<'_>| {
+        build_stream_request_full(
+            dialect,
+            base,
+            "m",
+            "",
+            &history,
+            GenerationParams::default(),
+            false,
+            None,
+            &HashMap::<String, String>::new(),
+            options,
+        )
+        .body
+        .unwrap_or(Value::Null)
+    };
+    let or = send(
+        ProviderDialect::CustomOpenAi,
+        "https://openrouter.ai/api/v1",
+        &options,
+    );
+    assert_eq!(
+        or["image_config"],
+        json!({"aspect_ratio": "16:9", "image_size": "2K"})
+    );
+    let gemini = send(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        &options,
+    );
+    assert_eq!(
+        gemini["response_format"],
+        json!({"type": "image", "aspect_ratio": "16:9", "image_size": "2K"})
+    );
+    let other = send(
+        ProviderDialect::CustomOpenAi,
+        "https://api.example.com/v1",
+        &options,
+    );
+    assert!(other.get("image_config").is_none(), "{other}");
+    let text_only = StreamRequestOptions {
+        media_out: crate::registry::ModalitySet::default(),
+        ..options
+    };
+    let plain = send(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        &text_only,
+    );
+    assert!(plain.get("response_format").is_none(), "{plain}");
+}
+
+fn tool_body(dialect: ProviderDialect, provider_tools: bool) -> Value {
+    let history = crate::test_support::user_turn("read https://example.com");
+    let local = vec![
+        json!({"name": "web_fetch", "description": "d", "input_schema": {"type": "object"}}),
+        json!({"name": "web_search", "description": "d", "input_schema": {"type": "object"}}),
+    ];
+    let options = StreamRequestOptions {
+        tools_wire: Some(&local),
+        provider_tools,
+        ..StreamRequestOptions::default()
+    };
+    let base = match dialect {
+        ProviderDialect::GoogleGemini => "https://generativelanguage.googleapis.com",
+        _ => "https://api.anthropic.com",
+    };
+    build_stream_request_full(
+        dialect,
+        base,
+        "m",
+        "",
+        &history,
+        GenerationParams::default(),
+        false,
+        None,
+        &HashMap::<String, String>::new(),
+        &options,
+    )
+    .body
+    .unwrap_or(Value::Null)
+}
+
+fn tool_ids(body: &Value) -> Vec<String> {
+    body["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| {
+            t.get("name")
+                .and_then(Value::as_str)
+                .map_or_else(|| t["type"].to_string(), |n| format!("{}:{n}", t["type"]))
+        })
+        .collect()
+}
+
+#[test]
+fn provider_tools_join_bistre_tools_only_where_free_and_turned_on() {
+    let gemini = tool_body(ProviderDialect::GoogleGemini, true);
+    let ids = tool_ids(&gemini);
+    assert!(ids.contains(&"\"url_context\"".to_owned()), "{ids:?}");
+    assert!(ids.contains(&"\"code_execution\"".to_owned()), "{ids:?}");
+    assert_eq!(ids.len(), 4, "Bistre's two tools stay: {ids:?}");
+
+    let anthropic = tool_body(ProviderDialect::Anthropic, true);
+    assert_eq!(
+        tool_ids(&anthropic),
+        [
+            format!("\"{ANTHROPIC_WEB_FETCH}\":web_fetch"),
+            format!("\"{ANTHROPIC_CODE_EXECUTION}\":code_execution"),
+            "null:web_search".to_owned(),
+        ]
+    );
+    assert_eq!(
+        anthropic["tools"][0]["max_uses"],
+        json!(MAX_PROVIDER_FETCHES)
+    );
+    assert!(anthropic["tools"][2].get("cache_control").is_some());
+
+    for dialect in [ProviderDialect::GoogleGemini, ProviderDialect::Anthropic] {
+        assert_eq!(tool_ids(&tool_body(dialect, false)).len(), 2, "{dialect:?}");
+    }
+    assert_eq!(provider_tools(ProviderDialect::OpenAi), Vec::<Value>::new());
+    assert_eq!(
+        provider_tools(ProviderDialect::CustomOpenAi),
+        Vec::<Value>::new()
+    );
+}
+
+#[test]
+fn the_400_heal_strips_provider_tools_and_keeps_bistres() {
+    for dialect in [ProviderDialect::GoogleGemini, ProviderDialect::Anthropic] {
+        let mut body = tool_body(dialect, true);
+        assert!(crate::error_policy::Http400Heal::StripBuiltinTools.apply(&mut body));
+        let ids = tool_ids(&body);
+        assert!(
+            ids.iter()
+                .all(|id| id.contains("web_search") || id.contains("web_fetch")),
+            "{dialect:?}: {ids:?}"
+        );
+        assert!(
+            !ids.iter().any(|id| id.contains("code_execution")),
+            "{ids:?}"
+        );
+    }
+}

@@ -305,6 +305,7 @@ impl InProcessEngine {
     pub fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
             self.stop_previous_run(&thread_id).await;
+            self.bg_tasks.kill_thread_tasks(&thread_id);
             lock_or_recover(&self.thread_auto_approvals, "approval_memory")
                 .forget_thread(&thread_id);
             self.storage.delete_thread(thread_id)
@@ -695,6 +696,7 @@ impl InProcessEngine {
 
     pub fn cancel_active_run(&self, thread_id: String) -> BoxFuture<'_, BistreResult<bool>> {
         Box::pin(async move {
+            self.bg_tasks.kill_thread_tasks(&thread_id);
             let guard = lock_or_recover(&self.cancellations, "cancellations");
             if let Some(flag) = guard.get(&thread_id) {
                 flag.store(true, Ordering::SeqCst);

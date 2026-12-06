@@ -1,8 +1,8 @@
 //! How a streamed reply ended, parsed from each dialect's terminal frames into one
-//! typed [`FinishKind`]. Values against the official docs (Anthropic
-//! `stop_reason` and the `error` event, `OpenAI` `incomplete_details.reason` and Chat
-//! `finish_reason`, Gemini `FinishReason`); the `OpenAI` `response.failed` payload shape is
-//! [UNVERIFIED] (read as the documented `ResponseError {code, message}`).
+//! typed [`FinishKind`]. Values verified against live official docs (Anthropic
+//! `stop_reason` and the `error` event, `OpenAI` `incomplete_details.reason`,
+//! `response.failed` `ResponseError {code, message}`, and Chat `finish_reason`,
+//! Gemini `FinishReason` including `CONTINUATION`, and Interactions `interaction.*` events).
 
 use bistre_protocol::ProviderDialect;
 use serde_json::Value;
@@ -49,6 +49,8 @@ pub enum FinishKind {
     Length,
     /// Anthropic paused a long server-side turn; sending it back continues it.
     PauseTurn,
+    /// Gemini long decode hit its per-hop ceiling; resend frozen baseline with `continuation_token`.
+    Continuation,
     /// The provider declined or filtered the reply.
     Refusal,
     /// The provider ended the stream with an error. `retryable` for overload and server errors.
@@ -118,6 +120,7 @@ fn from_gemini_reason(reason: &str) -> Option<FinishKind> {
     Some(match reason {
         "STOP" | "FINISH_REASON_UNSPECIFIED" => FinishKind::Stop,
         "MAX_TOKENS" => FinishKind::Length,
+        "CONTINUATION" => FinishKind::Continuation,
         "SAFETY"
         | "RECITATION"
         | "BLOCKLIST"
@@ -150,7 +153,7 @@ pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKi
     match dialect {
         ProviderDialect::Anthropic => match kind {
             "message_delta" => match val.pointer("/delta/stop_reason").and_then(Value::as_str)? {
-                "end_turn" | "stop_sequence" => Some(FinishKind::Stop),
+                "end_turn" | "stop_sequence" | "compaction" => Some(FinishKind::Stop),
                 "max_tokens" | "model_context_window_exceeded" => Some(FinishKind::Length),
                 "tool_use" => Some(FinishKind::ToolUse),
                 "pause_turn" => Some(FinishKind::PauseTurn),
@@ -185,11 +188,27 @@ pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKi
             .and_then(Value::as_str)
             .and_then(from_gemini_reason)
             .or_else(|| {
-                matches!(
-                    val.get("event_type").and_then(Value::as_str),
-                    Some("interaction.completed" | "interaction.complete")
-                )
-                .then_some(FinishKind::Stop)
+                if crate::long_decode::is_gemini_continuation_frame(val) {
+                    return Some(FinishKind::Continuation);
+                }
+                match val.get("event_type").and_then(Value::as_str) {
+                    Some("interaction.completed" | "interaction.complete") => {
+                        Some(FinishKind::Stop)
+                    }
+                    Some("interaction.incomplete") => Some(FinishKind::Length),
+                    Some("interaction.failed") => Some(
+                        val.pointer("/interaction/error")
+                            .or_else(|| val.get("error"))
+                            .map_or(
+                                FinishKind::Error {
+                                    retryable: true,
+                                    code: "interaction_failed".to_owned(),
+                                },
+                                error_kind,
+                            ),
+                    ),
+                    _ => None,
+                }
             }),
     }
 }

@@ -58,6 +58,10 @@ pub(crate) fn wire(
             }
         }
     }
+    if !options.cached_caps.is_empty() {
+        let _applied =
+            crate::capability_cache::apply_cached_capabilities(&options.cached_caps, &mut body);
+    }
     WireRequest {
         dialect,
         method: reqwest::Method::POST,
@@ -323,15 +327,26 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
             json!({ "effort": effort, "summary": "auto" }),
         );
     }
-    // Under stateless `store: false`, request encrypted reasoning blobs when reasoning is enabled
-    // so subsequent turns can replay verified thought continuity without server-side retention.
-    if !store
-        && !matches!(
-            gen_params.reasoning_effort,
-            ReasoningEffort::ModelDefault | ReasoningEffort::Off
-        )
-    {
+    // Under stateless `store: false`, request encrypted reasoning blobs whenever reasoning is
+    // not explicitly disabled (including `ModelDefault`) so stateless multi-turn reasoning and
+    // tool continuity stay intact by default.
+    if !store && gen_params.reasoning_effort != ReasoningEffort::Off {
         obj.insert("include".to_owned(), json!(["reasoning.encrypted_content"]));
+    }
+    match options.service_tier {
+        bistre_protocol::ServiceTier::Auto => {}
+        bistre_protocol::ServiceTier::Standard => {
+            obj.insert("service_tier".to_owned(), json!("default"));
+        }
+        bistre_protocol::ServiceTier::Flex => {
+            obj.insert("service_tier".to_owned(), json!("flex"));
+        }
+        bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
+            obj.insert("service_tier".to_owned(), json!("priority"));
+        }
+    }
+    if store && options.background_long_decode {
+        obj.insert("background".to_owned(), Value::Bool(true));
     }
     Value::Object(obj)
 }
@@ -345,6 +360,7 @@ pub(crate) fn openai_effort(
         ReasoningEffort::ModelDefault => None,
         ReasoningEffort::Adaptive => Some("medium"),
         ReasoningEffort::Off => Some("none"),
+        ReasoningEffort::Minimal => Some("minimal"),
         ReasoningEffort::Max if dialect == ProviderDialect::OpenAi => Some("xhigh"),
         other => Some(other.as_str()),
     }
@@ -354,7 +370,7 @@ pub(crate) fn openai_effort(
 pub(crate) fn gemini_level(effort: ReasoningEffort) -> Option<&'static str> {
     match effort {
         ReasoningEffort::ModelDefault => None,
-        ReasoningEffort::Off => Some("minimal"),
+        ReasoningEffort::Off | ReasoningEffort::Minimal => Some("minimal"),
         ReasoningEffort::Low => Some("low"),
         ReasoningEffort::Adaptive | ReasoningEffort::Medium => Some("medium"),
         ReasoningEffort::High => Some("high"),
@@ -418,6 +434,21 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
             "previous_interaction_id".to_owned(),
             Value::String(prev_id.to_owned()),
         );
+    }
+    if store && options.background_long_decode {
+        obj.insert("background".to_owned(), Value::Bool(true));
+    }
+    match options.service_tier {
+        bistre_protocol::ServiceTier::Auto => {}
+        bistre_protocol::ServiceTier::Standard => {
+            obj.insert("service_tier".to_owned(), json!("standard"));
+        }
+        bistre_protocol::ServiceTier::Flex => {
+            obj.insert("service_tier".to_owned(), json!("flex"));
+        }
+        bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
+            obj.insert("service_tier".to_owned(), json!("priority"));
+        }
     }
     let mut gen_cfg = serde_json::Map::new();
     if let Some(t) = gen_params.temperature_milli {
@@ -524,18 +555,25 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
         gen_cfg.insert("topP".to_owned(), milli_to_json_number(p));
     }
     if let Some(level) = gemini_level(gen_params.reasoning_effort) {
-        let gc_level = if level == "xhigh" {
-            "HIGH".to_owned()
-        } else {
-            level.to_ascii_uppercase()
-        };
         gen_cfg.insert(
             "thinkingConfig".to_owned(),
             json!({
                 "includeThoughts": gen_params.reasoning_effort != ReasoningEffort::Off,
-                "thinkingLevel": gc_level,
+                "thinkingLevel": level.to_ascii_uppercase(),
             }),
         );
+    }
+    match options.service_tier {
+        bistre_protocol::ServiceTier::Auto => {}
+        bistre_protocol::ServiceTier::Standard => {
+            obj.insert("service_tier".to_owned(), json!("standard"));
+        }
+        bistre_protocol::ServiceTier::Flex => {
+            obj.insert("service_tier".to_owned(), json!("flex"));
+        }
+        bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
+            obj.insert("service_tier".to_owned(), json!("priority"));
+        }
     }
     if !gen_cfg.is_empty() {
         obj.insert("generationConfig".to_owned(), Value::Object(gen_cfg));
@@ -685,16 +723,41 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
             }),
         );
     }
-    if let Some(t) = gen_params.temperature_milli {
-        obj.insert("temperature".to_owned(), milli_to_json_number(t));
-    }
-    if let Some(p) = gen_params.top_p_milli {
-        obj.insert("top_p".to_owned(), milli_to_json_number(p));
+    apply_anthropic_thinking_and_tier(&mut obj, gen_params, options);
+    Value::Object(obj)
+}
+
+fn apply_anthropic_thinking_and_tier(
+    obj: &mut serde_json::Map<String, Value>,
+    gen_params: GenerationParams,
+    options: &StreamRequestOptions<'_>,
+) {
+    let emit_thinking = match gen_params.reasoning_effort {
+        ReasoningEffort::Off => false,
+        ReasoningEffort::ModelDefault => options.model_supports_reasoning == Some(true),
+        _ => true,
+    };
+    // Newer Anthropic models reject `temperature` / `top_p` whenever thinking is active;
+    // omit them proactively to avoid a wasted HTTP 400 round-trip on every turn.
+    if !emit_thinking {
+        if let Some(t) = gen_params.temperature_milli {
+            obj.insert("temperature".to_owned(), milli_to_json_number(t));
+        }
+        if let Some(p) = gen_params.top_p_milli {
+            obj.insert("top_p".to_owned(), milli_to_json_number(p));
+        }
     }
     match gen_params.reasoning_effort {
-        ReasoningEffort::ModelDefault => {}
-        ReasoningEffort::Off => {
-            obj.insert("thinking".to_owned(), json!({ "type": "disabled" }));
+        // Omit `thinking` for `Off` instead of sending `{"type":"disabled"}` (rejected with 400
+        // on Claude 5.5 models).
+        ReasoningEffort::Off => {}
+        ReasoningEffort::ModelDefault => {
+            if options.model_supports_reasoning == Some(true) {
+                obj.insert(
+                    "thinking".to_owned(),
+                    json!({ "type": "adaptive", "display": "summarized" }),
+                );
+            }
         }
         ReasoningEffort::Adaptive => {
             obj.insert(
@@ -703,23 +766,38 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
             );
         }
         effort => {
+            let wire_effort = if effort == ReasoningEffort::Minimal {
+                "low"
+            } else {
+                effort.as_str()
+            };
             obj.insert(
                 "thinking".to_owned(),
                 json!({ "type": "adaptive", "display": "summarized" }),
             );
-            obj.insert(
-                "output_config".to_owned(),
-                json!({ "effort": effort.as_str() }),
-            );
+            obj.insert("output_config".to_owned(), json!({ "effort": wire_effort }));
         }
     }
-    Value::Object(obj)
+    match options.service_tier {
+        bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Flex => {}
+        bistre_protocol::ServiceTier::Standard => {
+            obj.insert("service_tier".to_owned(), json!("standard_only"));
+        }
+        bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
+            obj.insert("service_tier".to_owned(), json!("auto"));
+            obj.insert("speed".to_owned(), json!("fast"));
+        }
+    }
 }
 
-/// `OpenRouter` routing preference sent on every `OpenRouter` request: only providers that do
-/// not collect user data (local-first privacy default; `extra_body_fields` can override it).
-fn openrouter_privacy_preference() -> Value {
-    json!({ "data_collection": "deny" })
+/// `OpenRouter` routing preference: deny data collection everywhere, and request zero data
+/// retention (`zdr: true`) when `store == false` (`Private requests` on).
+fn openrouter_privacy_preference(store: bool) -> Value {
+    if store {
+        json!({ "data_collection": "deny" })
+    } else {
+        json!({ "data_collection": "deny", "zdr": true })
+    }
 }
 
 /// An `OpenAI`-compatible Chat Completions body; `openrouter` adds the `OpenRouter`-only fields
@@ -768,14 +846,25 @@ pub(crate) fn openai_compat_chat_body(
         json!({ "include_usage": true }),
     );
     if openrouter {
-        obj.insert("provider".to_owned(), openrouter_privacy_preference());
+        obj.insert(
+            "provider".to_owned(),
+            openrouter_privacy_preference(options.store),
+        );
     }
     for (key, value) in
         crate::media_wire::chat_output_fields(options.media_out, true, options.voice)
     {
         obj.insert(key.to_owned(), value);
     }
-    if let Some(effort) = openai_effort(ProviderDialect::CustomOpenAi, gen_params.reasoning_effort)
+    // OpenRouter rejects requests containing both `reasoning` (e.g. from extra_body_fields) and
+    // `reasoning_effort` with HTTP 400.
+    let extra_has_reasoning = options
+        .extra_body_fields
+        .as_ref()
+        .is_some_and(|m| m.contains_key("reasoning"));
+    if !extra_has_reasoning
+        && let Some(effort) =
+            openai_effort(ProviderDialect::CustomOpenAi, gen_params.reasoning_effort)
     {
         obj.insert("reasoning_effort".to_owned(), Value::from(effort));
     }
@@ -796,203 +885,5 @@ pub(crate) fn openai_compat_chat_body(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn body(dialect: ProviderDialect, base: &str) -> Value {
-        let history = crate::test_support::user_turn("hi");
-        build_stream_request(
-            dialect,
-            base,
-            "m",
-            "",
-            &history,
-            GenerationParams::default(),
-            false,
-        )
-        .body
-        .unwrap_or(Value::Null)
-    }
-
-    /// `OpenRouter` requests ask for providers that keep no data; no other provider ever gets
-    /// the `OpenRouter`-only `provider` field.
-    #[test]
-    fn openrouter_only_fields_go_to_openrouter_only() {
-        let or = body(
-            ProviderDialect::CustomOpenAi,
-            "https://openrouter.ai/api/v1",
-        );
-        assert_eq!(or["provider"], json!({ "data_collection": "deny" }));
-        for other in ["https://api.example.com/v1", "http://127.0.0.1:11434/v1"] {
-            let b = body(ProviderDialect::CustomOpenAi, other);
-            assert!(b.get("provider").is_none(), "{other}: {b}");
-        }
-        let native = body(ProviderDialect::OpenAi, "https://openrouter.ai/api/v1");
-        assert!(native.get("provider").is_none());
-    }
-
-    /// A chat model that draws gets the chat's picture settings in its dialect's fields;
-    /// a text-only reply asks for none.
-    #[test]
-    fn picture_settings_reach_chat_requests_for_models_that_draw() {
-        let history = crate::test_support::user_turn("a fox");
-        let options = StreamRequestOptions {
-            media_out: crate::registry::ModalitySet::of(&[Modality::Text, Modality::Image]),
-            media_pick: crate::media_wire::MediaPick {
-                aspect_ratio: Some("16:9".to_owned()),
-                resolution: Some("2K".to_owned()),
-                duration_s: None,
-            },
-            ..StreamRequestOptions::default()
-        };
-        let send = |dialect, base: &str, options: &StreamRequestOptions<'_>| {
-            build_stream_request_full(
-                dialect,
-                base,
-                "m",
-                "",
-                &history,
-                GenerationParams::default(),
-                false,
-                None,
-                &HashMap::<String, String>::new(),
-                options,
-            )
-            .body
-            .unwrap_or(Value::Null)
-        };
-        let or = send(
-            ProviderDialect::CustomOpenAi,
-            "https://openrouter.ai/api/v1",
-            &options,
-        );
-        assert_eq!(
-            or["image_config"],
-            json!({"aspect_ratio": "16:9", "image_size": "2K"})
-        );
-        let gemini = send(
-            ProviderDialect::GoogleGemini,
-            "https://generativelanguage.googleapis.com",
-            &options,
-        );
-        assert_eq!(
-            gemini["response_format"],
-            json!({"type": "image", "aspect_ratio": "16:9", "image_size": "2K"})
-        );
-        let other = send(
-            ProviderDialect::CustomOpenAi,
-            "https://api.example.com/v1",
-            &options,
-        );
-        assert!(other.get("image_config").is_none(), "{other}");
-        let text_only = StreamRequestOptions {
-            media_out: crate::registry::ModalitySet::default(),
-            ..options
-        };
-        let plain = send(
-            ProviderDialect::GoogleGemini,
-            "https://generativelanguage.googleapis.com",
-            &text_only,
-        );
-        assert!(plain.get("response_format").is_none(), "{plain}");
-    }
-
-    fn tool_body(dialect: ProviderDialect, provider_tools: bool) -> Value {
-        let history = crate::test_support::user_turn("read https://example.com");
-        let local = vec![
-            json!({"name": "web_fetch", "description": "d", "input_schema": {"type": "object"}}),
-            json!({"name": "web_search", "description": "d", "input_schema": {"type": "object"}}),
-        ];
-        let options = StreamRequestOptions {
-            tools_wire: Some(&local),
-            provider_tools,
-            ..StreamRequestOptions::default()
-        };
-        let base = match dialect {
-            ProviderDialect::GoogleGemini => "https://generativelanguage.googleapis.com",
-            _ => "https://api.anthropic.com",
-        };
-        build_stream_request_full(
-            dialect,
-            base,
-            "m",
-            "",
-            &history,
-            GenerationParams::default(),
-            false,
-            None,
-            &HashMap::<String, String>::new(),
-            &options,
-        )
-        .body
-        .unwrap_or(Value::Null)
-    }
-
-    fn tool_ids(body: &Value) -> Vec<String> {
-        body["tools"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|t| {
-                t.get("name")
-                    .and_then(Value::as_str)
-                    .map_or_else(|| t["type"].to_string(), |n| format!("{}:{n}", t["type"]))
-            })
-            .collect()
-    }
-
-    /// Gemini gets its link reader and code runner beside Bistre's tools; Anthropic's
-    /// `web_fetch` takes the place of Bistre's (a name is used once), and the cache mark
-    /// stays on Bistre's last tool. Off, or for any other dialect, nothing is added.
-    #[test]
-    fn provider_tools_join_bistre_tools_only_where_free_and_turned_on() {
-        let gemini = tool_body(ProviderDialect::GoogleGemini, true);
-        let ids = tool_ids(&gemini);
-        assert!(ids.contains(&"\"url_context\"".to_owned()), "{ids:?}");
-        assert!(ids.contains(&"\"code_execution\"".to_owned()), "{ids:?}");
-        assert_eq!(ids.len(), 4, "Bistre's two tools stay: {ids:?}");
-
-        let anthropic = tool_body(ProviderDialect::Anthropic, true);
-        assert_eq!(
-            tool_ids(&anthropic),
-            [
-                format!("\"{ANTHROPIC_WEB_FETCH}\":web_fetch"),
-                format!("\"{ANTHROPIC_CODE_EXECUTION}\":code_execution"),
-                "null:web_search".to_owned(),
-            ]
-        );
-        assert_eq!(
-            anthropic["tools"][0]["max_uses"],
-            json!(MAX_PROVIDER_FETCHES)
-        );
-        assert!(anthropic["tools"][2].get("cache_control").is_some());
-
-        for dialect in [ProviderDialect::GoogleGemini, ProviderDialect::Anthropic] {
-            assert_eq!(tool_ids(&tool_body(dialect, false)).len(), 2, "{dialect:?}");
-        }
-        assert_eq!(provider_tools(ProviderDialect::OpenAi), Vec::<Value>::new());
-        assert_eq!(
-            provider_tools(ProviderDialect::CustomOpenAi),
-            Vec::<Value>::new()
-        );
-    }
-
-    /// A provider or model that rejects them loses only the provider's tools.
-    #[test]
-    fn the_400_heal_strips_provider_tools_and_keeps_bistres() {
-        for dialect in [ProviderDialect::GoogleGemini, ProviderDialect::Anthropic] {
-            let mut body = tool_body(dialect, true);
-            assert!(crate::error_policy::Http400Heal::StripBuiltinTools.apply(&mut body));
-            let ids = tool_ids(&body);
-            assert!(
-                ids.iter()
-                    .all(|id| id.contains("web_search") || id.contains("web_fetch")),
-                "{dialect:?}: {ids:?}"
-            );
-            assert!(
-                !ids.iter().any(|id| id.contains("code_execution")),
-                "{ids:?}"
-            );
-        }
-    }
-}
+#[path = "request_body_tests.rs"]
+mod tests;

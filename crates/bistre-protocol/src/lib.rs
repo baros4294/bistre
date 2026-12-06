@@ -17,11 +17,12 @@ mod settings;
 pub mod spend;
 pub use records::{
     AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, AttachmentRecord,
-    CronJobRecord, DraftRecord, MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus,
-    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord,
-    SearchHit, SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats,
-    StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier,
-    UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
+    BackgroundTaskRecord, BackgroundTaskStatus, CronJobRecord, DraftRecord, GoalStatus,
+    MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus, ProviderModelInfo,
+    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SearchHit,
+    SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment,
+    StreamChunk, SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
+    UsageMetrics, WorkspaceCheckpointRecord,
 };
 pub use settings::{AppSettings, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendPurpose};
@@ -475,6 +476,7 @@ pub enum ReasoningEffort {
     ModelDefault,
     Adaptive,
     Off,
+    Minimal,
     Low,
     Medium,
     High,
@@ -489,6 +491,7 @@ impl ReasoningEffort {
             Self::ModelDefault => "default",
             Self::Adaptive => "adaptive",
             Self::Off => "off",
+            Self::Minimal => "minimal",
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
@@ -503,7 +506,8 @@ impl ReasoningEffort {
         if let Ok(budget) = norm.parse::<u32>() {
             return match budget {
                 0 => Self::Off,
-                1..=2_048 => Self::Low,
+                1..=1_024 => Self::Minimal,
+                1_025..=2_048 => Self::Low,
                 2_049..=8_192 => Self::Medium,
                 8_193..=24_576 => Self::High,
                 _ => Self::ExtraHigh,
@@ -512,12 +516,62 @@ impl ReasoningEffort {
         match norm.as_str() {
             "adaptive" => Self::Adaptive,
             "off" | "none" => Self::Off,
-            "low" | "minimal" => Self::Low,
+            "minimal" => Self::Minimal,
+            "low" => Self::Low,
             "medium" => Self::Medium,
             "high" => Self::High,
             "xhigh" | "extra" | "extra_high" => Self::ExtraHigh,
             "max" => Self::Max,
             _ => Self::ModelDefault,
+        }
+    }
+}
+
+/// Interactive provider service tier (`Auto` omits the field and leaves the provider default).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceTier {
+    #[default]
+    Auto,
+    Standard,
+    Flex,
+    Priority,
+    Fast,
+}
+
+impl ServiceTier {
+    /// Stable persisted key.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Standard => "standard",
+            Self::Flex => "flex",
+            Self::Priority => "priority",
+            Self::Fast => "fast",
+        }
+    }
+
+    /// Lenient parse; unknown text defaults to `Auto`.
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "standard" | "default" | "standard_only" => Self::Standard,
+            "flex" => Self::Flex,
+            "priority" => Self::Priority,
+            "fast" => Self::Fast,
+            _ => Self::Auto,
+        }
+    }
+
+    /// Conservative cost multiplier in permille (`1000` = 1.0x) for Wallet Shield pre-flight
+    /// reservation headroom when an accelerated or discounted tier is explicitly requested.
+    #[must_use]
+    pub const fn cost_multiplier_permille(self) -> i64 {
+        match self {
+            Self::Flex => 500,
+            Self::Priority | Self::Fast => 2_000,
+            Self::Auto | Self::Standard => 1_000,
         }
     }
 }

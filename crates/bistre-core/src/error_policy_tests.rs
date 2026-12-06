@@ -1,0 +1,319 @@
+//! Unit tests for `error_policy` (split out to keep `error_policy.rs` <= 1,000 lines).
+
+use super::*;
+use reqwest::header::HeaderValue;
+use serde_json::json;
+
+/// Only a 400 that says reasoning is unsupported marks the model as "no reasoning";
+/// a signature, adaptive/disabled syntax rejection, or unrelated 400 does not.
+#[test]
+fn only_an_unsupported_reasoning_error_marks_the_model() {
+    assert!(says_reasoning_unsupported(
+        r#"{"error":{"message":"thinking is not supported for this model"}}"#
+    ));
+    assert!(says_reasoning_unsupported(
+        "Unrecognized request argument supplied: reasoning_effort"
+    ));
+    assert!(!says_reasoning_unsupported(
+        r#"{"error":{"message":"messages.1.content.0.thinking.signature: Invalid signature"}}"#
+    ));
+    assert!(!says_reasoning_unsupported(
+        r#"{"error":{"message":"thinking.type=disabled is not supported on this model"}}"#
+    ));
+    assert!(!says_reasoning_unsupported(
+        r#"{"error":{"message":"thinking.display is not supported"}}"#
+    ));
+    assert!(!says_reasoning_unsupported("max_tokens is too large"));
+}
+
+#[test]
+fn classifies_quota_overflow_transient_and_auth() {
+    assert_eq!(
+        classify_http_failure(429, r#"{"error":{"code":"insufficient_quota"}}"#),
+        FailureKind::QuotaExhausted
+    );
+    assert_eq!(
+        classify_http_failure(
+            429,
+            r#"{"details":[{"quotaId":"GenerateRequestsPerDayPerProject"}]}"#
+        ),
+        FailureKind::QuotaExhausted
+    );
+    assert_eq!(
+        classify_http_failure(429, "slow down"),
+        FailureKind::RateLimited
+    );
+    assert_eq!(
+        classify_http_failure(400, "This model's maximum context length is 128000"),
+        FailureKind::ContextOverflow
+    );
+    assert_eq!(classify_http_failure(413, ""), FailureKind::ContextOverflow);
+    assert_eq!(
+        classify_http_failure(400, "Model is overloaded, please try again"),
+        FailureKind::Transient
+    );
+    assert_eq!(
+        classify_http_failure(400, "unknown field"),
+        FailureKind::BadRequest
+    );
+    assert_eq!(classify_http_failure(401, ""), FailureKind::Auth);
+    assert_eq!(classify_http_failure(503, ""), FailureKind::Transient);
+}
+
+#[test]
+fn retry_hint_priority_and_formats() {
+    let now = UNIX_EPOCH + std::time::Duration::from_secs(784_111_777);
+    let mut h = HeaderMap::new();
+    h.insert(
+        "retry-after",
+        HeaderValue::from_static("Sun, 06 Nov 1994 08:50:07 GMT"),
+    );
+    assert_eq!(parse_retry_hint(&h, "", now), Some(30_000));
+    h.insert("retry-after-ms", HeaderValue::from_static("2500"));
+    assert_eq!(parse_retry_hint(&h, "", now), Some(2_500));
+    let empty = HeaderMap::new();
+    let body = r#"{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"12.5s"}]}}"#;
+    assert_eq!(parse_retry_hint(&empty, body, now), Some(12_500));
+    let mut huge = HeaderMap::new();
+    huge.insert("retry-after", HeaderValue::from_static("86400"));
+    assert_eq!(parse_retry_hint(&huge, "", now), Some(86_400_000));
+    let mut zero = HeaderMap::new();
+    zero.insert("retry-after-ms", HeaderValue::from_static("0"));
+    zero.insert("retry-after", HeaderValue::from_static("60"));
+    assert_eq!(parse_retry_hint(&zero, "", now), Some(60_000));
+    assert_eq!(
+        parse_imf_fixdate("Sun, 06 Nov 1994 08:49:37 GMT"),
+        Some(784_111_777)
+    );
+    let err = failure_error(FailureKind::RateLimited, 429, Some(4_000), None);
+    assert_eq!(
+        retry_after_from_detail(err.detail_code.as_deref()),
+        Some(4_000)
+    );
+}
+
+/// Surgical self-healing: generic/unrelated 400s only try non-degrading compatibility
+/// normalizations and NEVER blindly strip thought signatures, prompt cache controls,
+/// `include`, reasoning, or built-in tools.
+#[test]
+fn unrelated_400_never_blindly_strips_quality_or_cache_fields() {
+    let mut body = json!({
+        "model": "m",
+        "include": ["reasoning.encrypted_content"],
+        "prompt_cache_key": "k",
+        "reasoning": {"effort": "high", "summary": "auto"},
+        "tools": [{"type": "web_search"}, {"type": "function", "name": "read"}],
+        "stream_options": {"include_usage": true},
+        "max_tokens": 100,
+    });
+    let mut cursor = 0;
+    let mut applied = Vec::new();
+    while let Some(h) = apply_next_heal_for_dialect(
+        bistre_protocol::ProviderDialect::CustomOpenAi,
+        &mut body,
+        &mut cursor,
+        "generic unrecognized bad request",
+    ) {
+        applied.push(h);
+    }
+    assert_eq!(
+        applied,
+        vec![
+            Http400Heal::StripStreamOptions,
+            Http400Heal::ToggleMaxTokensField,
+        ]
+    );
+    // Quality-preserving fields remain untouched on unrelated 400s.
+    assert!(body.get("include").is_some());
+    assert!(body.get("prompt_cache_key").is_some());
+    assert!(body.get("reasoning").is_some());
+    assert_eq!(
+        body.get("tools").and_then(Value::as_array).map(Vec::len),
+        Some(2)
+    );
+    assert!(may_retry_stream("", 0));
+    assert!(!may_retry_stream("partial", 0));
+}
+
+/// Targeted error messages apply only the implicated heal (effort step-down, service tier,
+/// ZDR, built-in tools, reasoning drop, and real extracted text for `input_file`).
+#[test]
+fn targeted_400_errors_apply_exact_surgical_heal() {
+    let mut body = json!({
+        "reasoning_effort": "max",
+        "service_tier": "priority",
+        "provider": {"data_collection": "deny", "zdr": true},
+        "tools": [{"type": "web_search"}, {"type": "function", "name": "read"}],
+    });
+    let mut cursor = 0;
+    assert_eq!(
+        apply_next_heal_for_dialect(
+            bistre_protocol::ProviderDialect::CustomOpenAi,
+            &mut body,
+            &mut cursor,
+            "Invalid value for service_tier: priority",
+        ),
+        Some(Http400Heal::StripServiceTier)
+    );
+    assert!(body.get("service_tier").is_none());
+
+    assert_eq!(
+        apply_next_heal_for_dialect(
+            bistre_protocol::ProviderDialect::CustomOpenAi,
+            &mut body,
+            &mut cursor,
+            "No endpoints found matching ZDR data policy",
+        ),
+        Some(Http400Heal::StripOpenRouterZdr)
+    );
+    assert!(body["provider"].get("zdr").is_none());
+    assert_eq!(body["provider"]["data_collection"], "deny");
+
+    assert_eq!(
+        apply_next_heal_for_dialect(
+            bistre_protocol::ProviderDialect::CustomOpenAi,
+            &mut body,
+            &mut cursor,
+            "Invalid reasoning_effort value: max",
+        ),
+        Some(Http400Heal::StepDownReasoningEffort)
+    );
+    assert_eq!(body["reasoning_effort"], "xhigh");
+
+    assert_eq!(
+        apply_next_heal_for_dialect(
+            bistre_protocol::ProviderDialect::CustomOpenAi,
+            &mut body,
+            &mut cursor,
+            "Tool type web_search is not supported",
+        ),
+        Some(Http400Heal::StripBuiltinTools)
+    );
+    assert_eq!(body["tools"].as_array().map(Vec::len), Some(1));
+}
+
+#[test]
+fn fallback_input_file_substitutes_real_extracted_text_when_available() {
+    let mut body = json!({
+        "input": [{
+            "role": "user",
+            "content": [
+                {"type": "input_file", "filename": "report.pdf", "file_data": "data:application/pdf;base64,AA=="}
+            ]
+        }]
+    });
+    let mut extracted = std::collections::HashMap::new();
+    extracted.insert(
+        "report.pdf".to_owned(),
+        "Quarter revenue summary".to_owned(),
+    );
+    assert!(fallback_input_files_with_extracted(&mut body, &extracted));
+    assert_eq!(
+        body["input"][0]["content"][0]["text"],
+        json!("Quarter revenue summary")
+    );
+}
+
+#[test]
+fn effort_heals_cover_anthropic_and_gemini_interactions_fields() {
+    let mut anthropic = json!({
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "max"}
+    });
+    assert!(Http400Heal::StepDownReasoningEffort.apply(&mut anthropic));
+    assert_eq!(anthropic["output_config"]["effort"], "xhigh");
+    assert!(Http400Heal::DropReasoning.apply(&mut anthropic));
+    assert!(anthropic.get("output_config").is_none() && anthropic.get("thinking").is_none());
+
+    let mut gemini = json!({
+        "generation_config": {"thinking_level": "xhigh", "thinking_summaries": "auto", "temperature": 1}
+    });
+    assert!(Http400Heal::StepDownReasoningEffort.apply(&mut gemini));
+    assert_eq!(gemini["generation_config"]["thinking_level"], "high");
+    assert!(Http400Heal::DropReasoning.apply(&mut gemini));
+    assert!(gemini["generation_config"].get("thinking_level").is_none());
+    assert!(
+        gemini["generation_config"]
+            .get("thinking_summaries")
+            .is_none()
+    );
+    assert_eq!(gemini["generation_config"]["temperature"], 1);
+}
+
+#[test]
+fn anthropic_400_never_renames_max_tokens_and_transient_400_is_tagged() {
+    let mut body = json!({
+        "model": "claude-test",
+        "max_tokens": 4096,
+        "temperature": 0.7,
+        "thinking": { "type": "adaptive" },
+        "output_config": { "effort": "max" }
+    });
+    let mut cursor = 0;
+    let h1 = apply_next_heal_for_dialect(
+        bistre_protocol::ProviderDialect::Anthropic,
+        &mut body,
+        &mut cursor,
+        "temperature may only be set to 1 when thinking is enabled",
+    );
+    assert_eq!(h1, Some(Http400Heal::StripSamplingParams));
+    assert!(body.get("temperature").is_none());
+    assert_eq!(body["max_tokens"], 4096);
+
+    while apply_next_heal_for_dialect(
+        bistre_protocol::ProviderDialect::Anthropic,
+        &mut body,
+        &mut cursor,
+        "generic bad request",
+    )
+    .is_some()
+    {}
+    assert_eq!(body["max_tokens"], 4096);
+    assert!(body.get("max_completion_tokens").is_none());
+
+    let err = failure_error(FailureKind::Transient, 400, None, None);
+    assert!(
+        err.detail_code
+            .as_deref()
+            .is_some_and(|d| d.contains("transient"))
+    );
+}
+
+#[test]
+fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
+    let mut anth = json!({
+        "model": "claude-test",
+        "max_tokens": 16384,
+        "cache_control": { "type": "ephemeral" },
+        "system": [{ "type": "text", "text": "sys", "cache_control": { "type": "ephemeral" } }],
+        "messages": [
+            { "role": "user", "content": "hi" },
+            { "role": "assistant", "content": [
+                { "type": "thinking", "thinking": "t", "signature": "stale_sig" },
+                { "type": "text", "text": "ok" }
+            ]}
+        ]
+    });
+    let mut cursor = 0;
+    let h1 = apply_next_heal_for_dialect(
+        bistre_protocol::ProviderDialect::Anthropic,
+        &mut anth,
+        &mut cursor,
+        "Invalid signature in thinking block",
+    );
+    assert_eq!(h1, Some(Http400Heal::StripOpaqueThoughtSignatures));
+    assert_eq!(
+        anth["messages"][1]["content"].as_array().map(Vec::len),
+        Some(1)
+    );
+
+    let h2 = apply_next_heal_for_dialect(
+        bistre_protocol::ProviderDialect::Anthropic,
+        &mut anth,
+        &mut cursor,
+        "cache_control is not supported by this proxy",
+    );
+    assert_eq!(h2, Some(Http400Heal::StripPromptCacheControl));
+    assert!(anth.get("cache_control").is_none());
+    assert!(anth["system"][0].get("cache_control").is_none());
+}

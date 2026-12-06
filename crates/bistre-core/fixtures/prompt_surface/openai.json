@@ -215,19 +215,64 @@
       "type": "function"
     },
     {
-      "description": "Run a bounded shell command inside the bound workspace directory.",
+      "description": "Run a bounded shell command inside the bound workspace directory. Long commands exceeding wait_ms (or with background=true) run asynchronously and wake you automatically on completion; end your turn instead of polling.",
       "name": "shell",
       "parameters": {
         "properties": {
+          "background": {
+            "description": "Start immediately in background and return a task handle.",
+            "type": "boolean"
+          },
           "command": {
             "type": "string"
           },
+          "is_daemon": {
+            "description": "Long-running server/watcher that stays alive without waking the agent.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "Short 2-5 word label shown in Studio Background Tasks.",
+            "type": "string"
+          },
           "timeout_secs": {
+            "description": "Optional synchronous timeout in seconds (1-300).",
+            "type": "integer"
+          },
+          "wait_ms": {
+            "description": "Milliseconds to wait before promoting to a background task (1000-60000, default 15000).",
             "type": "integer"
           }
         },
         "required": [
           "command"
+        ],
+        "type": "object"
+      },
+      "type": "function"
+    },
+    {
+      "description": "List, inspect output, send stdin, or terminate background shell tasks in this chat.",
+      "name": "task_control",
+      "parameters": {
+        "properties": {
+          "action": {
+            "enum": [
+              "list",
+              "status",
+              "send_input",
+              "kill"
+            ],
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
         ],
         "type": "object"
       },

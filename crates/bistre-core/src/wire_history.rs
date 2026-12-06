@@ -229,6 +229,28 @@ fn encode_openai_user_attachments<S: std::hash::BuildHasher>(
                     "image_url": format!("data:{};base64,{b64}", att.mime_type),
                 }));
             }
+        } else if att.mime_type.starts_with("audio/") {
+            let fmt = match att.mime_type.split_once('/').map(|(_, s)| s) {
+                Some("wav" | "x-wav" | "wave") => Some("wav"),
+                Some("mpeg" | "mp3") => Some("mp3"),
+                _ => None,
+            };
+            if let Some(format) = fmt
+                && let Some(b64) = read_attachment_base64(dir, att)
+            {
+                parts.push(json!({
+                    "type": "input_audio",
+                    "input_audio": {
+                        "data": b64,
+                        "format": format,
+                    }
+                }));
+            } else {
+                parts.push(json!({
+                    "type": "input_text",
+                    "text": format!("[Attachment: {} ({})]", att.name, att.mime_type),
+                }));
+            }
         } else if att.mime_type == "application/pdf"
             || is_office_document(&att.mime_type, &att.name)
             || is_text_like(&att.mime_type, &att.name)
@@ -368,6 +390,12 @@ pub fn build_anthropic_messages_with_refs<S: std::hash::BuildHasher>(
                                 blocks.push(json!({
                                     "type": "redacted_thinking",
                                     "data": data,
+                                }));
+                            }
+                            ReasoningBlock::AnthropicCompaction { content } => {
+                                blocks.push(json!({
+                                    "type": "compaction",
+                                    "content": content,
                                 }));
                             }
                             _ => {}
@@ -595,51 +623,15 @@ pub fn build_openai_compat_messages_with_ctx(
                 }
             }
             NodeRole::Assistant => {
-                let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
-                let mut text = node.content.clone();
-                if let Some(ctx) = replay_ctx
-                    && let Some(handoff) = cross_provider_reasoning_handoff_for_node(
-                        &meta,
-                        ctx,
-                        last_asst == Some(idx),
-                    )
-                {
-                    text = format!("[Prior reasoning summary]\n{handoff}\n\n{text}");
-                }
-                let active_calls: Vec<Value> = meta
-                    .tool_calls
-                    .iter()
-                    .filter_map(|c| ids.call(idx, &c.call_id).map(|w| (c, w)))
-                    .map(|(c, wire_id)| {
-                        json!({
-                            "id": wire_id,
-                            "type": "function",
-                            "function": {
-                                "name": c.name,
-                                "arguments": c.arguments_json,
-                            }
-                        })
-                    })
-                    .collect();
-                if active_calls.is_empty() {
-                    out.push(json!({ "role": "assistant", "content": text }));
-                } else {
-                    let mut msg = json!({
-                        "role": "assistant",
-                        "content": if text.is_empty() { Value::Null } else { Value::String(text) },
-                        "tool_calls": active_calls,
-                    });
-                    // An `OpenRouter`-only field, sent to `OpenRouter` only.
-                    if openrouter && let Some(ctx) = replay_ctx {
-                        let stale = made_before_compaction(compaction_at, node);
-                        let details =
-                            crate::reasoning_details::replay_for_target(&meta, ctx, stale);
-                        if !details.is_empty() {
-                            msg["reasoning_details"] = Value::Array(details);
-                        }
-                    }
-                    out.push(msg);
-                }
+                out.push(build_compat_assistant_message(
+                    idx,
+                    node,
+                    &ids,
+                    replay_ctx,
+                    last_asst == Some(idx),
+                    compaction_at,
+                    openrouter,
+                ));
             }
             NodeRole::Tool => {
                 let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
@@ -657,6 +649,74 @@ pub fn build_openai_compat_messages_with_ctx(
         }
     }
     out
+}
+
+fn build_compat_assistant_message(
+    idx: usize,
+    node: &NodeRecord,
+    ids: &ToolIdPlan,
+    replay_ctx: Option<&ReplayContext>,
+    is_last_assistant: bool,
+    compaction_at: Option<i64>,
+    openrouter: bool,
+) -> Value {
+    let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
+    let mut text = node.content.clone();
+    if let Some(ctx) = replay_ctx
+        && let Some(handoff) =
+            cross_provider_reasoning_handoff_for_node(&meta, ctx, is_last_assistant)
+    {
+        text = format!("[Prior reasoning summary]\n{handoff}\n\n{text}");
+    }
+    let active_calls: Vec<Value> = meta
+        .tool_calls
+        .iter()
+        .filter_map(|c| ids.call(idx, &c.call_id).map(|w| (c, w)))
+        .map(|(c, wire_id)| {
+            json!({
+                "id": wire_id,
+                "type": "function",
+                "function": {
+                    "name": c.name,
+                    "arguments": c.arguments_json,
+                }
+            })
+        })
+        .collect();
+    if active_calls.is_empty() {
+        let mut msg = json!({ "role": "assistant", "content": text });
+        // Replay OpenRouter `reasoning_details` across multi-turn chats too.
+        if openrouter && let Some(ctx) = replay_ctx {
+            let stale = made_before_compaction(compaction_at, node);
+            let details = crate::reasoning_details::replay_for_target(&meta, ctx, stale);
+            if !details.is_empty() {
+                msg["reasoning_details"] = Value::Array(details);
+            }
+        }
+        return msg;
+    }
+    let mut msg = json!({
+        "role": "assistant",
+        "content": if text.is_empty() { Value::Null } else { Value::String(text) },
+        "tool_calls": active_calls,
+    });
+    if let Some(ctx) = replay_ctx {
+        let stale = made_before_compaction(compaction_at, node);
+        if openrouter {
+            let details = crate::reasoning_details::replay_for_target(&meta, ctx, stale);
+            if !details.is_empty() {
+                msg["reasoning_details"] = Value::Array(details);
+            }
+        } else if !stale
+            && crate::replay_policy::can_replay_opaque_reasoning(meta.origin.as_ref(), ctx, false)
+            && let Some(reasoning_text) = meta.thinking_text.as_deref().filter(|s| !s.is_empty())
+        {
+            // DeepSeek and compatible thinking models require `reasoning_content`
+            // on assistant tool-call turns or reject turn 2 with HTTP 400.
+            msg["reasoning_content"] = Value::String(reasoning_text.to_owned());
+        }
+    }
+    msg
 }
 
 /// Audio or video as a Chat Completions part, for a model the catalog says reads it:

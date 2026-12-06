@@ -20,7 +20,13 @@ pub async fn tool_web_fetch(
     let clean_url = url.trim();
     let fetched = web.get(clean_url, MAX_WEB_FETCH_NETWORK_BYTES).await?;
     let body = String::from_utf8_lossy(&fetched.body);
+    let page_title = extract_html_title(&body);
     let mut capped = strip_html_tags(&body);
+    if let Some(title) = page_title
+        && !capped.starts_with(&title)
+    {
+        capped = format!("Title: {title}\n{capped}");
+    }
     if capped.len() > MAX_WEB_FETCH_TEXT_BYTES || fetched.truncated {
         truncate_utf8_in_place(&mut capped, MAX_WEB_FETCH_TEXT_BYTES);
         capped.push_str("...[truncated]");
@@ -133,6 +139,14 @@ pub(crate) fn percent_decode_url(raw: &str) -> String {
 
 pub(crate) fn truncate_utf8_in_place(text: &mut String, max_bytes: usize) {
     text.truncate(text.floor_char_boundary(max_bytes));
+}
+
+pub(crate) fn extract_html_title(raw: &str) -> Option<String> {
+    let re = Regex::new(r"(?is)<title[^>]*>(.*?)</title>").ok()?;
+    let cap = re.captures(raw)?;
+    let cleaned = strip_html_tags(cap.get(1)?.as_str());
+    let clean = cleaned.trim();
+    (!clean.is_empty()).then(|| clean.chars().take(200).collect())
 }
 
 pub(crate) fn strip_html_tags(raw: &str) -> String {

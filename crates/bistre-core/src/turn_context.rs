@@ -28,6 +28,7 @@ pub(crate) fn is_auto_retryable(err: &BistreError) -> bool {
 }
 
 /// Shared network and tool-execution services for one streaming run.
+#[derive(Clone)]
 pub(crate) struct StreamServices {
     pub(crate) http: reqwest::Client,
     pub(crate) web: crate::ssrf::PublicWebTransport,
@@ -49,6 +50,8 @@ pub(crate) struct StreamServices {
     pub(crate) unpriced_allowed: UnpricedAllowances,
     /// Host-bridge action coordinator and ephemeral screenshot buffer (`computer_use`).
     pub(crate) host_actions: Arc<crate::computer_use::HostActionBroker>,
+    /// Event-driven background shell and async subagent coordinator.
+    pub(crate) bg_tasks: Arc<crate::bg_tasks::BackgroundTaskManager>,
 }
 
 /// Chat ids allowed one run of unpriced requests (`allow_unpriced_once`); cleared when the run ends.
@@ -185,6 +188,196 @@ pub(crate) fn load_turn_context_with(
     Ok((history, mode, prompt))
 }
 
+/// Finalizes usage estimation and persists any applied HTTP 400 heals into the 24-hour
+/// negative capability cache.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit run step context avoids coupling turn_context to engine_runs locals."
+)]
+pub(crate) fn finalize_step_usage_and_heals(
+    storage: &StorageHandle,
+    services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    provider: &ProviderProfile,
+    model: &str,
+    run_id: &str,
+    is_local: bool,
+    estimated_input_tokens: u64,
+    res: &mut crate::wire_stream::StreamOutcome,
+) {
+    let counted_output = [res.full_text.as_str(), res.thinking_text.as_str()]
+        .into_iter()
+        .chain(res.tool_calls.iter().map(|c| c.arguments_json.as_str()))
+        .map(|t| compaction::estimate_tokens_for_model(t, Some(model)))
+        .fold(0_u64, u64::saturating_add);
+    let (reconciled, reconciled_est) = crate::tps_metrics::reconcile_stream_usage(
+        provider.dialect,
+        &res.usage,
+        res.final_usage_seen,
+        is_local,
+        estimated_input_tokens,
+        counted_output,
+    );
+    res.usage = reconciled;
+    if !is_local {
+        let (mut billable, estimated) =
+            wallet::billable_usage(&res.usage, estimated_input_tokens, counted_output);
+        billable.usage_estimated |= estimated || reconciled_est;
+        if estimated {
+            emit(
+                events_tx,
+                EngineEvent::DiagnosticRaised {
+                    key: DiagnosticKey::WalletUsageEstimated,
+                    detail_code: Some(run_id.to_owned()),
+                },
+            );
+        }
+        res.usage = billable;
+    }
+    let now_cap = utc_now_unix_ms();
+    for heal_code in core::mem::take(&mut res.applied_heals) {
+        if let Some(cap) = crate::capability_cache::CachedCapability::from_heal_code(&heal_code) {
+            crate::capability_cache::record_capability(
+                storage,
+                provider.dialect,
+                &provider.base_url,
+                model,
+                cap,
+                now_cap,
+            );
+        }
+    }
+    for (key, detail) in core::mem::take(&mut res.notices) {
+        if key == DiagnosticKey::ProviderRequestHealed && detail == "heal_drop_reasoning" {
+            bistre_protocol::lock_or_recover(
+                &services.reasoning_unsupported,
+                "reasoning_unsupported",
+            )
+            .insert((provider.id.clone(), model.to_owned()));
+        }
+        emit(
+            events_tx,
+            EngineEvent::DiagnosticRaised {
+                key,
+                detail_code: Some(detail),
+            },
+        );
+    }
+}
+
+/// Runs non-native audio transcription and video keyframe extraction fallbacks on an
+/// ephemeral outbound `history` copy when the active target does not natively read audio/video.
+pub(crate) async fn apply_media_fallbacks(
+    storage: &StorageHandle,
+    services: &StreamServices,
+    provider: &ProviderProfile,
+    reads: Option<crate::registry::ModalitySet>,
+    history: &mut [NodeRecord],
+) {
+    let has_av = history.iter().any(|n| {
+        n.role == NodeRole::User
+            && crate::attachments::parse_node_attachments(n.provider_meta_json.as_deref())
+                .iter()
+                .any(|a| a.mime_type.starts_with("audio/") || a.mime_type.starts_with("video/"))
+    });
+    if !has_av {
+        return;
+    }
+    let fallback_pair = find_audio_fallback_provider(storage, services);
+    let pair_ref = fallback_pair.as_ref().map(|(p, key)| (p, key.as_str()));
+    let outcome = crate::media_fallback::prepare_history_media_fallbacks(
+        &services.http,
+        &services.data_dir,
+        provider.dialect,
+        &provider.base_url,
+        reads,
+        pair_ref,
+        history,
+    )
+    .await;
+    if !outcome.handled_hashes.is_empty() {
+        tracing::info!(
+            count = outcome.handled_hashes.len(),
+            dialect = provider.dialect.as_str(),
+            "applied non-native media fallbacks"
+        );
+    }
+}
+
+fn find_audio_fallback_provider(
+    storage: &StorageHandle,
+    services: &StreamServices,
+) -> Option<(ProviderProfile, String)> {
+    let providers = match storage.list_providers() {
+        Ok(list) => list,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "audio fallback provider lookup failed"
+            );
+            return None;
+        }
+    };
+    let preferred = [
+        bistre_protocol::ProviderDialect::GoogleGemini,
+        bistre_protocol::ProviderDialect::OpenAi,
+    ];
+    for wanted in preferred {
+        for p in &providers {
+            if !p.is_enabled || p.dialect != wanted || p.default_model.trim().is_empty() {
+                continue;
+            }
+            let raw = match services
+                .vault
+                .get(&crate::InProcessEngine::vault_key(&p.id))
+            {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => continue,
+                Err(err) => {
+                    tracing::warn!(key = err.key.as_key(), "audio fallback vault read failed");
+                    continue;
+                }
+            };
+            let Ok(text) = String::from_utf8(raw.to_vec()) else {
+                continue;
+            };
+            let ring = crate::credentials::KeyRing::from_vault_text(&text);
+            if let Some(key) = ring.primary() {
+                return Some((p.clone(), key.to_owned()));
+            }
+        }
+    }
+    None
+}
+
+/// True when client-side history filtering (`thread_context_start`, `context_exclusion`, or
+/// `history_limit`) may have dropped turns that a server-side chain still holds.
+pub(crate) fn history_has_client_filter(storage: &StorageHandle, thread_id: &str) -> bool {
+    let has_pin = match storage.get_kv_meta(&format!("thread_context_start:{thread_id}")) {
+        Ok(Some(s)) => !s.trim().is_empty(),
+        Ok(None) => false,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "context_start read failed; disabling chain"
+            );
+            true
+        }
+    };
+    let has_exclusions = match crate::context_exclusion::load(storage, thread_id) {
+        Ok(set) => !set.is_empty(),
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "context_exclusion read failed; disabling chain"
+            );
+            true
+        }
+    };
+    let has_limit = crate::history_limit::load(storage).is_some();
+    has_pin || has_exclusions || has_limit
+}
+
 /// The history the next request sends for the branch ending at `leaf_id`: its ancestry from
 /// the context-start pin or the latest compaction summary onward, without the messages the
 /// user left out, cut to the history limit, with roles alternating.
@@ -304,7 +497,11 @@ pub(crate) async fn reserve_paid_request(
     );
     let capped = settings.wallet_daily_ceiling_micros.is_some() || chat_cap.is_some();
     let estimate = match providers::estimate_cost_micros(provider, rates, &estimate_usage) {
-        Some(cost) => cost,
+        Some(cost) => {
+            let mult = prov_adv.service_tier.cost_multiplier_permille();
+            let scaled = cost.as_micros().saturating_mul(mult).saturating_add(999) / 1_000;
+            MoneyMicros::from_micros(scaled)
+        }
         // An unpriced request cannot be checked against a cap, so it is blocked while
         // any cap is active, unless the user allowed this chat's next run once.
         None if capped && !unpriced_allowed(services, thread_id) => {
@@ -436,7 +633,12 @@ pub(crate) enum Steering {
 
 /// Saves the messages the user queued while the reply was written as the next user turn under
 /// `parent_id`, and starts the next streamed turn. With nothing queued, a chat with an open
-/// goal gets a work check instead (`goal::check_due`).
+/// goal gets a work check instead (`goal::check_due_with_policy`), unless the reply ended
+/// abnormally or background tasks are active.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Steering and goal-check handoff needs policy flags to avoid premature or illegal rehooking."
+)]
 pub(crate) fn take_steering(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -445,6 +647,9 @@ pub(crate) fn take_steering(
     parent_id: String,
     step_index: &mut u32,
     total_cost: MoneyMicros,
+    goal_complete_offered: bool,
+    abnormal_stop: bool,
+    has_active_tasks: bool,
 ) -> Steering {
     let pending_steers = match storage.drain_pending_steering(thread_id.to_owned()) {
         Ok(steers) => steers,
@@ -468,15 +673,31 @@ pub(crate) fn take_steering(
         total_cost,
     };
     if pending_steers.is_empty() {
-        return match crate::goal::check_due(storage, thread_id, &parent_id) {
-            Ok(true) => run.continue_with(
-                parent_id,
-                crate::goal::GOAL_CHECK_PROMPT,
-                crate::goal::check_meta(run_id),
-                crate::goal::GOAL_CHECK_MARK,
-                step_index,
-            ),
-            Ok(false) => Steering::Done,
+        return match crate::goal::check_due_with_policy(
+            storage,
+            thread_id,
+            &parent_id,
+            goal_complete_offered,
+            abnormal_stop,
+            has_active_tasks,
+        ) {
+            Ok(Some(check_num)) => {
+                crate::goal::update_live_status(
+                    storage,
+                    events_tx,
+                    thread_id,
+                    bistre_protocol::GoalStatus::Checking,
+                    Some(check_num),
+                );
+                run.continue_with(
+                    parent_id,
+                    crate::goal::GOAL_CHECK_PROMPT,
+                    crate::goal::check_meta(run_id),
+                    crate::goal::GOAL_CHECK_MARK,
+                    step_index,
+                )
+            }
+            Ok(None) => Steering::Done,
             Err(err) => {
                 tracing::warn!(key = err.key.as_key(), "goal check skipped; the run ends");
                 Steering::Done
@@ -497,6 +718,44 @@ pub(crate) fn take_steering(
     );
     let meta = serde_json::json!({ "steered_mid_run": true, "run_id": run_id }).to_string();
     run.continue_with(parent_id, &steer_text, meta, "steering", step_index)
+}
+
+/// Injects one or more completed background shell/subagent wakeups into the branch and starts
+/// the next model turn without burning tokens on polling.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Matches take_steering signature for turn-handoff commit and step advance."
+)]
+pub(crate) fn continue_with_bg_wakeups(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    parent_id: String,
+    step_index: &mut u32,
+    total_cost: MoneyMicros,
+    wakeups: &[crate::bg_tasks::CompletedWakeup],
+) -> Steering {
+    let text = wakeups
+        .iter()
+        .map(crate::bg_tasks::CompletedWakeup::format_prompt_block)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let ids: Vec<&str> = wakeups.iter().map(|w| w.id.as_str()).collect();
+    let meta = serde_json::json!({
+        "bg_task_wakeup": true,
+        "task_ids": ids,
+        "run_id": run_id,
+    })
+    .to_string();
+    let run = RunTurn {
+        storage,
+        events_tx,
+        thread_id,
+        run_id,
+        total_cost,
+    };
+    run.continue_with(parent_id, &text, meta, "bg_task_wakeup", step_index)
 }
 
 /// The run that goes on with a user turn it adds itself (queued steering or a work check).

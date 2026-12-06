@@ -31,14 +31,30 @@ pub async fn gemini_upload_file(
     data_dir: &Path,
     att: &StoredAttachment,
 ) -> Option<String> {
+    gemini_upload_file_with_store(client, base, api_key, data_dir, att, true)
+        .await
+        .map(|(uri, _)| uri)
+}
+
+/// Uploads a Gemini attachment via the Files API. When `store_server_state` is `false`, skips
+/// the 40-hour remote URI cache and returns the file resource `name` (`files/<id>`) so the
+/// caller deletes it right after the request finishes (Spec 02 privacy contract).
+pub async fn gemini_upload_file_with_store(
+    client: &reqwest::Client,
+    base: &str,
+    api_key: &str,
+    data_dir: &Path,
+    att: &StoredAttachment,
+    store_server_state: bool,
+) -> Option<(String, Option<String>)> {
     let cache_key = remote_file_cache_key(
         bistre_protocol::ProviderDialect::GoogleGemini,
         base,
         api_key,
         &att.blake3_hex,
     );
-    if let Some(uri) = lookup_remote_cache(data_dir, &cache_key) {
-        return Some(uri);
+    if store_server_state && let Some(uri) = lookup_remote_cache(data_dir, &cache_key) {
+        return Some((uri, None));
     }
 
     let bytes = crate::off_worker::in_place(|| {
@@ -117,18 +133,22 @@ pub async fn gemini_upload_file(
     if state.eq_ignore_ascii_case("FAILED") {
         return None;
     }
+    let file_name = parsed
+        .pointer("/file/name")
+        .or_else(|| parsed.get("name"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     if state.eq_ignore_ascii_case("PROCESSING")
-        && let Some(file_name) = parsed
-            .pointer("/file/name")
-            .or_else(|| parsed.get("name"))
-            .and_then(Value::as_str)
-        && !poll_gemini_file_active(client, clean_base, api_key, file_name).await
+        && let Some(ref name) = file_name
+        && !poll_gemini_file_active(client, clean_base, api_key, name).await
     {
         return None;
     }
 
-    store_remote_cache(data_dir, cache_key, uri.clone(), GEMINI_URI_TTL_MS);
-    Some(uri)
+    if store_server_state {
+        store_remote_cache(data_dir, cache_key, uri.clone(), GEMINI_URI_TTL_MS);
+    }
+    Some((uri, file_name))
 }
 
 pub(crate) async fn poll_gemini_file_active(
@@ -285,7 +305,8 @@ pub async fn upload_provider_file_api(
     Some(id)
 }
 
-/// Best-effort deletion of an ephemeral `OpenAI` / Anthropic `file_id` uploaded under `store: false`.
+/// Best-effort deletion of an ephemeral `OpenAI`, Anthropic, or Google Gemini remote file
+/// uploaded under `store: false`.
 pub async fn delete_remote_file(
     client: &reqwest::Client,
     dialect: bistre_protocol::ProviderDialect,
@@ -293,7 +314,13 @@ pub async fn delete_remote_file(
     api_key: &str,
     file_id: &str,
 ) {
-    let url = format!("{}/files/{file_id}", base.trim_end_matches('/'));
+    let url = if dialect == bistre_protocol::ProviderDialect::GoogleGemini {
+        let clean_base = dialect.api_root(base);
+        let clean_name = file_id.trim_start_matches('/');
+        format!("{clean_base}/v1beta/{clean_name}")
+    } else {
+        format!("{}/files/{file_id}", base.trim_end_matches('/'))
+    };
     let mut headers = reqwest::header::HeaderMap::new();
     if dialect == bistre_protocol::ProviderDialect::Anthropic {
         headers.insert(
@@ -353,15 +380,30 @@ pub async fn preupload_attachments_for_dialect(
             match dialect {
                 bistre_protocol::ProviderDialect::GoogleGemini => {
                     if gemini_needs_files_api(&att)
-                        && let Some(uri) =
-                            gemini_upload_file(client, base, api_key, dir, &att).await
+                        && let Some((uri, file_name)) = gemini_upload_file_with_store(
+                            client,
+                            base,
+                            api_key,
+                            dir,
+                            &att,
+                            store_server_state,
+                        )
+                        .await
                     {
                         out.refs.insert(att.blake3_hex.clone(), uri);
+                        if !store_server_state && let Some(name) = file_name {
+                            out.ephemeral_ids.push((dialect, name));
+                        }
                     }
                 }
                 bistre_protocol::ProviderDialect::OpenAi
                 | bistre_protocol::ProviderDialect::Anthropic => {
-                    if att.size_bytes > inline_limit
+                    // OpenAI Responses `input_file` and Anthropic `document` reject audio/video
+                    // with HTTP 400; never upload them to provider Files APIs.
+                    let is_av =
+                        att.mime_type.starts_with("audio/") || att.mime_type.starts_with("video/");
+                    if !is_av
+                        && att.size_bytes > inline_limit
                         && let Some(file_id) = upload_provider_file_api(
                             client,
                             dialect,

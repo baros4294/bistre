@@ -226,6 +226,23 @@ macro_rules! with_engine_rpc_table {
                 only_active: bool,
                 limit: u32,
             ) -> Vec<AgentRunRecord>;
+            Work fn submit_batch_prompt(
+                thread_id: String,
+                parent_id: Option<String>,
+                user_content: String,
+            ) -> crate::batch_jobs::BatchJobRecord;
+            Reply fn list_batch_jobs(
+                thread_id: Option<String>,
+            ) -> Vec<crate::batch_jobs::BatchJobRecord>;
+            Work fn poll_batch_job(job_id: String) -> crate::batch_jobs::BatchJobRecord;
+            Reply fn list_background_tasks(
+                thread_id: Option<String>,
+                limit: u32,
+            ) -> Vec<bistre_protocol::BackgroundTaskRecord>;
+            Reply fn kill_background_task(task_id: String) -> bool;
+            Reply fn get_background_task_output(
+                task_id: String,
+            ) -> Option<bistre_protocol::BackgroundTaskRecord>;
             Reply fn list_run_steps(run_id: String) -> Vec<RunStepRecord>;
             Reply fn enqueue_steering(thread_id: String, content: String) -> SteeringMessage;
             Reply fn list_pending_steering(thread_id: String) -> Vec<SteeringMessage>;

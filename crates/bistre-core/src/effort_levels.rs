@@ -5,8 +5,9 @@ use bistre_protocol::ReasoningEffort;
 
 /// The levels the effort picker offers, lowest first. `ModelDefault` and `Adaptive` are
 /// modes, not levels, so every model keeps them.
-pub const EFFORT_LEVELS: [ReasoningEffort; 6] = [
+pub const EFFORT_LEVELS: [ReasoningEffort; 7] = [
     ReasoningEffort::Off,
+    ReasoningEffort::Minimal,
     ReasoningEffort::Low,
     ReasoningEffort::Medium,
     ReasoningEffort::High,
@@ -21,16 +22,17 @@ pub struct EffortSet(u8);
 
 impl EffortSet {
     /// Every level: what a model without catalog data offers.
-    pub const ALL: Self = Self(0b11_1111);
+    pub const ALL: Self = Self(0b111_1111);
 
     const fn bit(level: ReasoningEffort) -> u8 {
         match level {
             ReasoningEffort::Off => 1,
-            ReasoningEffort::Low => 2,
-            ReasoningEffort::Medium => 4,
-            ReasoningEffort::High => 8,
-            ReasoningEffort::ExtraHigh => 16,
-            ReasoningEffort::Max => 32,
+            ReasoningEffort::Minimal => 2,
+            ReasoningEffort::Low => 4,
+            ReasoningEffort::Medium => 8,
+            ReasoningEffort::High => 16,
+            ReasoningEffort::ExtraHigh => 32,
+            ReasoningEffort::Max => 64,
             ReasoningEffort::ModelDefault | ReasoningEffort::Adaptive => 0,
         }
     }
@@ -96,7 +98,9 @@ impl FromIterator<ReasoningEffort> for EffortSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ReasoningEffort::{Adaptive, ExtraHigh, High, Low, Max, Medium, ModelDefault, Off};
+    use ReasoningEffort::{
+        Adaptive, ExtraHigh, High, Low, Max, Medium, Minimal, ModelDefault, Off,
+    };
 
     #[test]
     fn a_level_the_model_lacks_steps_down_then_up() {
@@ -113,7 +117,7 @@ mod tests {
     #[test]
     fn catalog_names_map_to_levels() {
         assert_eq!(EffortSet::level_of("none"), Some(Off));
-        assert_eq!(EffortSet::level_of("minimal"), Some(Low));
+        assert_eq!(EffortSet::level_of("minimal"), Some(Minimal));
         assert_eq!(EffortSet::level_of("xhigh"), Some(ExtraHigh));
         assert_eq!(EffortSet::level_of("adaptive"), None);
         assert_eq!(EffortSet::level_of("turbo"), None);

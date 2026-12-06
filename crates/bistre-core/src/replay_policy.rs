@@ -34,6 +34,8 @@ pub enum ReasoningBlock {
     AnthropicThinking { thinking: String, signature: String },
     /// Anthropic Messages API immutable `redacted_thinking` block.
     AnthropicRedactedThinking { data: String },
+    /// Anthropic Messages API readable server-side `compaction` block replayed verbatim.
+    AnthropicCompaction { content: String },
     /// Google Gemini `thought` part with encrypted `thoughtSignature`.
     GeminiThought {
         text: String,
@@ -248,16 +250,17 @@ pub struct ChainPlan {
     pub first_new_index: usize,
 }
 
-/// Chain from the latest assistant reply when storing is on for this request and the
-/// history is uncompacted (a compaction rewrote the prefix the server holds). The request
-/// then sends only what came after that reply; the server already has the rest.
+/// Chain from the latest assistant reply when storing is on for this request, the history
+/// is uncompacted, and no client-side history filter (`context_exclusion`, `thread_context_start`,
+/// or `history_limit`) diverged from what the server stored.
 #[must_use]
-pub fn chain_plan(
+pub fn chain_plan_guarded(
     history: &[NodeRecord],
     target: &ReplayContext,
     store_enabled: bool,
+    history_mutated: bool,
 ) -> Option<ChainPlan> {
-    if !store_enabled || history_has_client_compaction(history) {
+    if !store_enabled || history_mutated || history_has_client_compaction(history) {
         return None;
     }
     let idx = history
@@ -274,6 +277,18 @@ pub fn chain_plan(
         previous_id: id.to_owned(),
         first_new_index: idx.saturating_add(1),
     })
+}
+
+/// Chain from the latest assistant reply when storing is on for this request and the
+/// history is uncompacted (a compaction rewrote the prefix the server holds). The request
+/// then sends only what came after that reply; the server already has the rest.
+#[must_use]
+pub fn chain_plan(
+    history: &[NodeRecord],
+    target: &ReplayContext,
+    store_enabled: bool,
+) -> Option<ChainPlan> {
+    chain_plan_guarded(history, target, store_enabled, false)
 }
 
 /// Keys of a node's metadata the app never reads: opaque reasoning payloads and

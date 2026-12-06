@@ -66,6 +66,7 @@ fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
                 signature,
             } => count(thinking).saturating_add(count(signature)),
             B::AnthropicRedactedThinking { data } => count(data),
+            B::AnthropicCompaction { content } => count(content),
             B::GeminiThought { text, signature } => {
                 count(text).saturating_add(signature.as_deref().map_or(0, count))
             }

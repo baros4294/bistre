@@ -8,6 +8,7 @@
 //! - Expand-Contract additive migrations inside `BEGIN IMMEDIATE` + `PRAGMA foreign_key_check` + `PRAGMA quick_check`.
 //! - Explicit `SQLITE_FULL` translation to `DiagnosticKey::StorageDiskFull`.
 
+mod bg_tasks;
 mod catalog_repo;
 pub mod harness;
 mod project_repo;
@@ -44,7 +45,7 @@ use uuid::Uuid;
 pub use harness::{AgentRunUpdate, CreateAgentRunParams};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 13;
+pub const CURRENT_SCHEMA_VERSION: u32 = 14;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
@@ -172,6 +173,36 @@ impl StorageHandle {
             .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?
     }
 
+    /// Enqueues a write closure onto the single-writer actor without blocking the caller.
+    /// Returns `Ok(true)` if queued, `Ok(false)` when the bounded writer queue is full,
+    /// preserving strict FIFO ordering relative to subsequent `write` calls.
+    fn try_write_queued<F>(&self, label: &'static str, f: F) -> BistreResult<bool>
+    where
+        F: FnOnce(&mut Connection) -> BistreResult<()> + Send + 'static,
+    {
+        let db_path = self.db_path.clone();
+        let task: WriteTask = Box::new(move |conn| {
+            let outcome = f(conn);
+            if let Err(err) = outcome {
+                if err.key == DiagnosticKey::StorageIoError {
+                    reopen_writer(conn, &db_path);
+                }
+                tracing::warn!(
+                    op = label,
+                    key = err.key.as_key(),
+                    "queued sqlite write failed"
+                );
+            }
+        });
+        match self.writer_tx.try_send(WriterMessage::Execute(task)) {
+            Ok(()) => Ok(true),
+            Err(mpsc::TrySendError::Full(_)) => Ok(false),
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized))
+            }
+        }
+    }
+
     /// Opens a short-lived read-only connection; callers must drop it immediately after query.
     fn open_reader(&self) -> BistreResult<Connection> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -180,6 +211,32 @@ impl StorageHandle {
         let conn = Connection::open_with_flags(&self.db_path, flags).map_err(map_sqlite_err)?;
         configure_connection(&conn, false)?;
         Ok(conn)
+    }
+
+    /// Reads multiple `kv_meta` keys on a single short-lived read-only connection,
+    /// avoiding repeated SQLite open/PRAGMA overhead during bootstrap and step preparation.
+    pub fn get_kv_meta_batch(
+        &self,
+        keys: &[&str],
+    ) -> BistreResult<std::collections::HashMap<String, String>> {
+        let mut out = std::collections::HashMap::with_capacity(keys.len());
+        if keys.is_empty() {
+            return Ok(out);
+        }
+        let conn = self.open_reader()?;
+        let mut stmt = conn
+            .prepare("SELECT value FROM kv_meta WHERE key = ?1")
+            .map_err(map_sqlite_err)?;
+        for &key in keys {
+            if let Some(val) = stmt
+                .query_row(params![key], |row| row.get::<_, String>(0))
+                .optional()
+                .map_err(map_sqlite_err)?
+            {
+                out.insert(key.to_owned(), val);
+            }
+        }
+        Ok(out)
     }
 
     /// Returns live WAL and count diagnostics.

@@ -237,7 +237,7 @@ pub fn may_retry_stream(full_text: &str, tool_calls_emitted: usize) -> bool {
     full_text.is_empty() && tool_calls_emitted == 0
 }
 
-/// Ordered HTTP 400 heal steps (first applicable step wins).
+/// Ordered HTTP 400 heal steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Http400Heal {
     ConvertGeminiTurnsToSteps,
@@ -248,30 +248,26 @@ pub enum Http400Heal {
     StripInclude,
     FallbackInputFileToExtractedText,
     StripAnthropicThinkingDisplay,
+    StripAnthropicAdaptiveThinking,
     GeminiThinkingLevelToBudget,
     StepDownReasoningEffort,
     StripStreamOptions,
     ToggleMaxTokensField,
     StripBuiltinTools,
     StripSamplingParams,
+    StripServiceTier,
+    StripOpenRouterZdr,
     DropReasoning,
 }
 
-pub const HEAL_LADDER: [Http400Heal; 14] = [
-    Http400Heal::StripOpaqueThoughtSignatures,
+/// Non-degrading compatibility heals safe to try on terse/unrecognized HTTP 400/422 errors
+/// without silently stripping reasoning, prompt caching, signatures, or built-in tools.
+pub const SAFE_COMPAT_LADDER: [Http400Heal; 5] = [
     Http400Heal::StripContextManagement,
-    Http400Heal::StripReplyPrefill,
-    Http400Heal::StripPromptCacheControl,
-    Http400Heal::StripInclude,
-    Http400Heal::FallbackInputFileToExtractedText,
     Http400Heal::StripAnthropicThinkingDisplay,
     Http400Heal::GeminiThinkingLevelToBudget,
-    Http400Heal::StepDownReasoningEffort,
     Http400Heal::StripStreamOptions,
     Http400Heal::ToggleMaxTokensField,
-    Http400Heal::StripBuiltinTools,
-    Http400Heal::StripSamplingParams,
-    Http400Heal::DropReasoning,
 ];
 
 impl Http400Heal {
@@ -286,14 +282,32 @@ impl Http400Heal {
             Self::StripInclude => "heal_strip_include",
             Self::FallbackInputFileToExtractedText => "heal_fallback_input_file",
             Self::StripAnthropicThinkingDisplay => "heal_strip_thinking_display",
+            Self::StripAnthropicAdaptiveThinking => "heal_strip_adaptive_thinking",
             Self::GeminiThinkingLevelToBudget => "heal_thinking_level_to_budget",
             Self::StepDownReasoningEffort => "heal_reasoning_effort_step_down",
             Self::StripStreamOptions => "heal_strip_stream_options",
             Self::ToggleMaxTokensField => "heal_toggle_max_tokens_field",
             Self::StripBuiltinTools => "heal_strip_builtin_tools",
             Self::StripSamplingParams => "heal_strip_sampling_params",
+            Self::StripServiceTier => "heal_strip_service_tier",
+            Self::StripOpenRouterZdr => "heal_strip_openrouter_zdr",
             Self::DropReasoning => "heal_drop_reasoning",
         }
+    }
+
+    /// True when changing this field affects user-visible behavior or cost (worth an amber
+    /// notice in the UI); false for pure wire-format normalizations logged quietly to Turn details.
+    #[must_use]
+    pub const fn is_user_visible(self) -> bool {
+        !matches!(
+            self,
+            Self::ConvertGeminiTurnsToSteps
+                | Self::ToggleMaxTokensField
+                | Self::StripContextManagement
+                | Self::StripAnthropicThinkingDisplay
+                | Self::GeminiThinkingLevelToBudget
+                | Self::StripStreamOptions
+        )
     }
 
     /// Applies this heal to the JSON body; returns `true` only when the body changed.
@@ -333,6 +347,20 @@ impl Http400Heal {
                 .get_mut("thinking")
                 .and_then(Value::as_object_mut)
                 .is_some_and(|t| t.remove("display").is_some()),
+            Self::StripAnthropicAdaptiveThinking => obj
+                .get_mut("thinking")
+                .and_then(Value::as_object_mut)
+                .is_some_and(|t| {
+                    if t.get("type").and_then(Value::as_str) == Some("adaptive") {
+                        t.insert("type".to_owned(), Value::from("enabled"));
+                        t.remove("display");
+                        t.entry("budget_tokens".to_owned())
+                            .or_insert_with(|| Value::from(8_192));
+                        true
+                    } else {
+                        false
+                    }
+                }),
             Self::GeminiThinkingLevelToBudget => ["generationConfig", "generation_config"]
                 .iter()
                 .any(|cfg_key| {
@@ -456,6 +484,22 @@ impl Http400Heal {
                 }
                 changed
             }
+            Self::StripServiceTier => {
+                let mut changed = obj.remove("service_tier").is_some()
+                    | obj.remove("serviceTier").is_some()
+                    | obj.remove("speed").is_some();
+                for cfg_key in ["generationConfig", "generation_config"] {
+                    if let Some(cfg) = obj.get_mut(cfg_key).and_then(Value::as_object_mut) {
+                        changed |= cfg.remove("service_tier").is_some()
+                            | cfg.remove("serviceTier").is_some();
+                    }
+                }
+                changed
+            }
+            Self::StripOpenRouterZdr => obj
+                .get_mut("provider")
+                .and_then(Value::as_object_mut)
+                .is_some_and(|p| p.remove("zdr").is_some()),
             Self::DropReasoning => {
                 let mut changed = false;
                 for k in ["reasoning", "reasoning_effort", "thinking", "output_config"] {
@@ -602,24 +646,50 @@ fn strip_prompt_cache_controls(obj: &mut serde_json::Map<String, Value>) -> bool
     changed
 }
 
-/// Replaces unsupported `input_file` parts in `OpenAI` Responses `input` with a readable
-/// `input_text` notice when a proxy or model rejects native `input_file` blocks with HTTP 400.
-fn fallback_input_files_to_text(obj: &mut serde_json::Map<String, Value>) -> bool {
+/// Replaces unsupported `input_file` parts in `OpenAI` Responses `input` with extracted file
+/// text when available, falling back to a readable notice otherwise.
+pub fn fallback_input_files_with_extracted<S: std::hash::BuildHasher>(
+    body: &mut Value,
+    extracted_by_key: &std::collections::HashMap<String, String, S>,
+) -> bool {
+    let Some(obj) = body.as_object_mut() else {
+        return false;
+    };
     let mut changed = false;
     if let Some(input) = obj.get_mut("input").and_then(Value::as_array_mut) {
         for item in input.iter_mut() {
             if let Some(parts) = item.get_mut("content").and_then(Value::as_array_mut) {
                 for part in parts.iter_mut() {
                     if part.get("type").and_then(Value::as_str) == Some("input_file") {
-                        let name = part
+                        let filename = part
                             .get("filename")
-                            .or_else(|| part.get("file_id"))
                             .and_then(Value::as_str)
-                            .unwrap_or("attachment")
+                            .unwrap_or("")
                             .to_owned();
+                        let file_id = part
+                            .get("file_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        let text = extracted_by_key
+                            .get(&filename)
+                            .or_else(|| extracted_by_key.get(&file_id))
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                let name = if !filename.is_empty() {
+                                    filename
+                                } else if !file_id.is_empty() {
+                                    file_id
+                                } else {
+                                    "attachment".to_owned()
+                                };
+                                format!(
+                                    "[Attached file `{name}` could not be passed natively by this endpoint]"
+                                )
+                            });
                         *part = serde_json::json!({
                             "type": "input_text",
-                            "text": format!("[Attached file `{name}` could not be passed natively by this endpoint]"),
+                            "text": text,
                         });
                         changed = true;
                     }
@@ -630,24 +700,23 @@ fn fallback_input_files_to_text(obj: &mut serde_json::Map<String, Value>) -> boo
     changed
 }
 
-/// Applies the next applicable heal at or after `*cursor`; advances the cursor past it.
-#[cfg(test)]
-pub(crate) fn apply_next_heal(body: &mut Value, cursor: &mut usize) -> Option<Http400Heal> {
-    apply_next_heal_for_dialect(
-        bistre_protocol::ProviderDialect::CustomOpenAi,
-        body,
-        cursor,
-        "",
-    )
+fn fallback_input_files_to_text(obj: &mut serde_json::Map<String, Value>) -> bool {
+    let mut val = Value::Object(core::mem::take(obj));
+    let empty: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let changed = fallback_input_files_with_extracted(&mut val, &empty);
+    if let Value::Object(map) = val {
+        *obj = map;
+    }
+    changed
 }
 
-/// Dialect-aware, error-body-guided HTTP 400 heal stepper:
-/// - Immediately strips opaque signatures if the error cites `signature` / `encrypted_content` /
-///   `thought_signature` / invalid `thinking` block.
-/// - Immediately strips `cache_control` / `prompt_cache_key` when rejected.
-/// - Immediately strips `temperature`/`top_p` when the error body cites sampling conflict with thinking.
-/// - Never renames `max_tokens` -> `max_completion_tokens` on Anthropic or Gemini.
-/// - Allows `StepDownReasoningEffort` to step repeatedly (`max -> xhigh -> high`) before moving on.
+/// Surgical, dialect-aware, error-body-guided HTTP 400 heal stepper:
+/// - Quality- or cost-impacting heals (`StripOpaqueThoughtSignatures`, `StripPromptCacheControl`,
+///   `StripInclude`, `FallbackInputFileToExtractedText`, `StepDownReasoningEffort`,
+///   `StripBuiltinTools`, `StripSamplingParams`, `StripServiceTier`, `StripOpenRouterZdr`,
+///   `DropReasoning`) fire ONLY when the provider's 400/422 error message implicates them.
+/// - Terse/unrecognized 400s only step through [`SAFE_COMPAT_LADDER`], never silently degrading
+///   reasoning, caching, or attachments.
 pub fn apply_next_heal_for_dialect(
     dialect: bistre_protocol::ProviderDialect,
     body: &mut Value,
@@ -682,18 +751,73 @@ pub fn apply_next_heal_for_dialect(
     {
         return Some(Http400Heal::StripPromptCacheControl);
     }
+    if lower.contains("include")
+        && !lower.contains("include_usage")
+        && Http400Heal::StripInclude.apply(body)
+    {
+        return Some(Http400Heal::StripInclude);
+    }
     if (lower.contains("input_file") || lower.contains("file_data"))
         && Http400Heal::FallbackInputFileToExtractedText.apply(body)
     {
         return Some(Http400Heal::FallbackInputFileToExtractedText);
+    }
+    if (lower.contains("service_tier") || lower.contains("servicetier") || lower.contains("speed"))
+        && Http400Heal::StripServiceTier.apply(body)
+    {
+        return Some(Http400Heal::StripServiceTier);
+    }
+    if (lower.contains("zdr") || lower.contains("zero data retention"))
+        && Http400Heal::StripOpenRouterZdr.apply(body)
+    {
+        return Some(Http400Heal::StripOpenRouterZdr);
     }
     if (lower.contains("temperature") || lower.contains("top_p") || lower.contains("topp"))
         && Http400Heal::StripSamplingParams.apply(body)
     {
         return Some(Http400Heal::StripSamplingParams);
     }
-    while *cursor < HEAL_LADDER.len() {
-        let heal = HEAL_LADDER[*cursor];
+    if dialect == bistre_protocol::ProviderDialect::Anthropic
+        && lower.contains("display")
+        && lower.contains("thinking")
+        && Http400Heal::StripAnthropicThinkingDisplay.apply(body)
+    {
+        return Some(Http400Heal::StripAnthropicThinkingDisplay);
+    }
+    if dialect == bistre_protocol::ProviderDialect::Anthropic
+        && lower.contains("adaptive")
+        && Http400Heal::StripAnthropicAdaptiveThinking.apply(body)
+    {
+        return Some(Http400Heal::StripAnthropicAdaptiveThinking);
+    }
+    if (lower.contains("web_search")
+        || lower.contains("url_context")
+        || lower.contains("code_execution")
+        || lower.contains("code_interpreter")
+        || lower.contains("google_search"))
+        && Http400Heal::StripBuiltinTools.apply(body)
+    {
+        return Some(Http400Heal::StripBuiltinTools);
+    }
+    if (lower.contains("reasoning")
+        || lower.contains("thinking")
+        || lower.contains("effort")
+        || lower.contains("thinking_level"))
+        && Http400Heal::StepDownReasoningEffort.apply(body)
+    {
+        return Some(Http400Heal::StepDownReasoningEffort);
+    }
+    if (lower.contains("reasoning")
+        || lower.contains("thinking")
+        || lower.contains("output_config")
+        || lower.contains("thinking_config"))
+        && Http400Heal::DropReasoning.apply(body)
+    {
+        return Some(Http400Heal::DropReasoning);
+    }
+    while *cursor < SAFE_COMPAT_LADDER.len() {
+        let heal = SAFE_COMPAT_LADDER[*cursor];
+        *cursor += 1;
         if heal == Http400Heal::ToggleMaxTokensField
             && matches!(
                 dialect,
@@ -701,22 +825,17 @@ pub fn apply_next_heal_for_dialect(
                     | bistre_protocol::ProviderDialect::GoogleGemini
             )
         {
-            *cursor += 1;
             continue;
         }
         if heal.apply(body) {
-            if heal != Http400Heal::StepDownReasoningEffort {
-                *cursor += 1;
-            }
             return Some(heal);
         }
-        *cursor += 1;
     }
     None
 }
 
-/// Whether a 400 says the model does not take reasoning at all (as opposed to, say, a
-/// stale signature), so the "no reasoning" mark is set only when it is true.
+/// Whether a 400 says the model does not take reasoning at all (as opposed to a stale
+/// signature, `thinking.display`, `adaptive`, or `disabled` syntax rejection).
 #[must_use]
 pub fn says_reasoning_unsupported(error_body: &str) -> bool {
     let lower = scan(error_body);
@@ -738,244 +857,13 @@ pub fn says_reasoning_unsupported(error_body: &str) -> bool {
     ]
     .iter()
     .any(|w| lower.contains(w));
-    about_reasoning && unsupported && !lower.contains("signature")
+    let syntax_only = lower.contains("signature")
+        || lower.contains("disabled")
+        || lower.contains("display")
+        || lower.contains("adaptive");
+    about_reasoning && unsupported && !syntax_only
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use reqwest::header::HeaderValue;
-    use serde_json::json;
-
-    /// Only a 400 that says reasoning is unsupported marks the model as "no reasoning";
-    /// a signature or other 400 healed by dropping reasoning does not.
-    #[test]
-    fn only_an_unsupported_reasoning_error_marks_the_model() {
-        assert!(says_reasoning_unsupported(
-            r#"{"error":{"message":"thinking is not supported for this model"}}"#
-        ));
-        assert!(says_reasoning_unsupported(
-            "Unrecognized request argument supplied: reasoning_effort"
-        ));
-        assert!(!says_reasoning_unsupported(
-            r#"{"error":{"message":"messages.1.content.0.thinking.signature: Invalid signature"}}"#
-        ));
-        assert!(!says_reasoning_unsupported("max_tokens is too large"));
-    }
-
-    #[test]
-    fn classifies_quota_overflow_transient_and_auth() {
-        assert_eq!(
-            classify_http_failure(429, r#"{"error":{"code":"insufficient_quota"}}"#),
-            FailureKind::QuotaExhausted
-        );
-        assert_eq!(
-            classify_http_failure(
-                429,
-                r#"{"details":[{"quotaId":"GenerateRequestsPerDayPerProject"}]}"#
-            ),
-            FailureKind::QuotaExhausted
-        );
-        assert_eq!(
-            classify_http_failure(429, "slow down"),
-            FailureKind::RateLimited
-        );
-        assert_eq!(
-            classify_http_failure(400, "This model's maximum context length is 128000"),
-            FailureKind::ContextOverflow
-        );
-        assert_eq!(classify_http_failure(413, ""), FailureKind::ContextOverflow);
-        assert_eq!(
-            classify_http_failure(400, "Model is overloaded, please try again"),
-            FailureKind::Transient
-        );
-        assert_eq!(
-            classify_http_failure(400, "unknown field"),
-            FailureKind::BadRequest
-        );
-        assert_eq!(classify_http_failure(401, ""), FailureKind::Auth);
-        assert_eq!(classify_http_failure(503, ""), FailureKind::Transient);
-    }
-
-    #[test]
-    fn retry_hint_priority_and_formats() {
-        let now = UNIX_EPOCH + std::time::Duration::from_secs(784_111_777); // Sun, 06 Nov 1994 08:49:37 GMT
-        let mut h = HeaderMap::new();
-        h.insert(
-            "retry-after",
-            HeaderValue::from_static("Sun, 06 Nov 1994 08:50:07 GMT"),
-        );
-        assert_eq!(parse_retry_hint(&h, "", now), Some(30_000));
-        h.insert("retry-after-ms", HeaderValue::from_static("2500"));
-        assert_eq!(parse_retry_hint(&h, "", now), Some(2_500));
-        let empty = HeaderMap::new();
-        let body = r#"{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"12.5s"}]}}"#;
-        assert_eq!(parse_retry_hint(&empty, body, now), Some(12_500));
-        let mut huge = HeaderMap::new();
-        huge.insert("retry-after", HeaderValue::from_static("86400"));
-        assert_eq!(parse_retry_hint(&huge, "", now), Some(86_400_000));
-        // A zero `retry-after-ms` is no hint; `retry-after` decides.
-        let mut zero = HeaderMap::new();
-        zero.insert("retry-after-ms", HeaderValue::from_static("0"));
-        zero.insert("retry-after", HeaderValue::from_static("60"));
-        assert_eq!(parse_retry_hint(&zero, "", now), Some(60_000));
-        assert_eq!(
-            parse_imf_fixdate("Sun, 06 Nov 1994 08:49:37 GMT"),
-            Some(784_111_777)
-        );
-        let err = failure_error(FailureKind::RateLimited, 429, Some(4_000), None);
-        assert_eq!(
-            retry_after_from_detail(err.detail_code.as_deref()),
-            Some(4_000)
-        );
-    }
-
-    #[test]
-    fn heal_ladder_applies_in_order_and_only_when_it_changes_the_body() {
-        let mut body = json!({
-            "thinking": {"type": "adaptive", "display": "summarized"},
-            "reasoning_effort": "max",
-            "stream_options": {"include_usage": true},
-            "max_tokens": 100,
-            "tools": [{"type": "web_search"}, {"type": "function", "name": "read"}],
-            "temperature": 0.7,
-        });
-        let mut cursor = 0;
-        let mut applied = Vec::new();
-        while let Some(h) = apply_next_heal(&mut body, &mut cursor) {
-            applied.push(h);
-        }
-        assert_eq!(
-            applied,
-            vec![
-                Http400Heal::StripAnthropicThinkingDisplay,
-                Http400Heal::StepDownReasoningEffort,
-                Http400Heal::StepDownReasoningEffort,
-                Http400Heal::StripStreamOptions,
-                Http400Heal::ToggleMaxTokensField,
-                Http400Heal::StripBuiltinTools,
-                Http400Heal::StripSamplingParams,
-                Http400Heal::DropReasoning,
-            ]
-        );
-        assert_eq!(body.get("max_completion_tokens"), Some(&json!(100)));
-        assert_eq!(
-            body.get("tools").and_then(Value::as_array).map(Vec::len),
-            Some(1)
-        );
-        assert!(body.get("thinking").is_none() && body.get("reasoning_effort").is_none());
-
-        let mut gemini = json!({"generationConfig": {"thinkingConfig": {"thinkingLevel": "high"}}});
-        assert!(Http400Heal::GeminiThinkingLevelToBudget.apply(&mut gemini));
-        assert_eq!(
-            gemini.pointer("/generationConfig/thinkingConfig/thinkingBudget"),
-            Some(&json!(24_576))
-        );
-        assert!(may_retry_stream("", 0));
-        assert!(!may_retry_stream("partial", 0));
-    }
-
-    #[test]
-    fn effort_heals_cover_anthropic_and_gemini_interactions_fields() {
-        let mut anthropic = json!({
-            "thinking": {"type": "adaptive"},
-            "output_config": {"effort": "max"}
-        });
-        assert!(Http400Heal::StepDownReasoningEffort.apply(&mut anthropic));
-        assert_eq!(anthropic["output_config"]["effort"], "xhigh");
-        assert!(Http400Heal::DropReasoning.apply(&mut anthropic));
-        assert!(anthropic.get("output_config").is_none() && anthropic.get("thinking").is_none());
-
-        let mut gemini = json!({
-            "generation_config": {"thinking_level": "xhigh", "thinking_summaries": "auto", "temperature": 1}
-        });
-        assert!(Http400Heal::StepDownReasoningEffort.apply(&mut gemini));
-        assert_eq!(gemini["generation_config"]["thinking_level"], "high");
-        assert!(Http400Heal::DropReasoning.apply(&mut gemini));
-        assert!(gemini["generation_config"].get("thinking_level").is_none());
-        assert!(
-            gemini["generation_config"]
-                .get("thinking_summaries")
-                .is_none()
-        );
-        assert_eq!(gemini["generation_config"]["temperature"], 1);
-    }
-
-    #[test]
-    fn anthropic_400_never_renames_max_tokens_and_transient_400_is_tagged() {
-        let mut body = json!({
-            "model": "claude-test",
-            "max_tokens": 4096,
-            "temperature": 0.7,
-            "thinking": { "type": "adaptive" },
-            "output_config": { "effort": "max" }
-        });
-        let mut cursor = 0;
-        let h1 = apply_next_heal_for_dialect(
-            bistre_protocol::ProviderDialect::Anthropic,
-            &mut body,
-            &mut cursor,
-            "temperature may only be set to 1 when thinking is enabled",
-        );
-        assert_eq!(h1, Some(Http400Heal::StripSamplingParams));
-        assert!(body.get("temperature").is_none());
-        assert_eq!(body["max_tokens"], 4096);
-
-        while apply_next_heal_for_dialect(
-            bistre_protocol::ProviderDialect::Anthropic,
-            &mut body,
-            &mut cursor,
-            "generic bad request",
-        )
-        .is_some()
-        {}
-        assert_eq!(body["max_tokens"], 4096);
-        assert!(body.get("max_completion_tokens").is_none());
-
-        let err = failure_error(FailureKind::Transient, 400, None, None);
-        assert!(
-            err.detail_code
-                .as_deref()
-                .is_some_and(|d| d.contains("transient"))
-        );
-    }
-
-    #[test]
-    fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
-        let mut anth = json!({
-            "model": "claude-test",
-            "max_tokens": 16384,
-            "cache_control": { "type": "ephemeral" },
-            "system": [{ "type": "text", "text": "sys", "cache_control": { "type": "ephemeral" } }],
-            "messages": [
-                { "role": "user", "content": "hi" },
-                { "role": "assistant", "content": [
-                    { "type": "thinking", "thinking": "t", "signature": "stale_sig" },
-                    { "type": "text", "text": "ok" }
-                ]}
-            ]
-        });
-        let mut cursor = 0;
-        let h1 = apply_next_heal_for_dialect(
-            bistre_protocol::ProviderDialect::Anthropic,
-            &mut anth,
-            &mut cursor,
-            "Invalid signature in thinking block",
-        );
-        assert_eq!(h1, Some(Http400Heal::StripOpaqueThoughtSignatures));
-        assert_eq!(
-            anth["messages"][1]["content"].as_array().map(Vec::len),
-            Some(1)
-        );
-
-        let h2 = apply_next_heal_for_dialect(
-            bistre_protocol::ProviderDialect::Anthropic,
-            &mut anth,
-            &mut cursor,
-            "cache_control is not supported by this proxy",
-        );
-        assert_eq!(h2, Some(Http400Heal::StripPromptCacheControl));
-        assert!(anth.get("cache_control").is_none());
-        assert!(anth["system"][0].get("cache_control").is_none());
-    }
-}
+#[path = "error_policy_tests.rs"]
+mod tests;

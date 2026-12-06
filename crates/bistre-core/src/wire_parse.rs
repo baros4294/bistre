@@ -261,8 +261,8 @@ pub fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<
                     == Some("thought_summary")
             {
                 return val
-                    .get("delta")
-                    .and_then(|d| d.get("text"))
+                    .pointer("/delta/content/text")
+                    .or_else(|| val.pointer("/delta/text"))
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
             }
@@ -336,6 +336,19 @@ fn merge_anthropic_usage_block(u: &Value, usage: &mut UsageMetrics) {
         .and_then(Value::as_u64)
     {
         usage.web_searches = v;
+    }
+    if u.get("speed")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.eq_ignore_ascii_case("fast"))
+    {
+        usage.fast_speed = true;
+    }
+    if let Some(tier) = u.get("service_tier").and_then(Value::as_str) {
+        if tier.eq_ignore_ascii_case("priority") {
+            usage.priority_tier = true;
+        } else if tier.eq_ignore_ascii_case("flex") {
+            usage.flex_tier = true;
+        }
     }
 }
 
@@ -430,6 +443,17 @@ pub fn merge_sse_usage(dialect: ProviderDialect, json_str: &str, usage: &mut Usa
 pub fn merge_usage_of_frame(dialect: ProviderDialect, val: &Value, usage: &mut UsageMetrics) {
     match dialect {
         ProviderDialect::OpenAi => {
+            if let Some(tier) = val
+                .pointer("/response/service_tier")
+                .or_else(|| val.get("service_tier"))
+                .and_then(Value::as_str)
+            {
+                if tier.eq_ignore_ascii_case("priority") {
+                    usage.priority_tier = true;
+                } else if tier.eq_ignore_ascii_case("flex") {
+                    usage.flex_tier = true;
+                }
+            }
             if let Some(output) = val.pointer("/response/output").and_then(Value::as_array) {
                 merge_openai_paid_calls(output, usage);
             }
@@ -442,6 +466,14 @@ pub fn merge_usage_of_frame(dialect: ProviderDialect, val: &Value, usage: &mut U
             }
         }
         ProviderDialect::Anthropic => {
+            if val
+                .pointer("/message/speed")
+                .or_else(|| val.get("speed"))
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.eq_ignore_ascii_case("fast"))
+            {
+                usage.fast_speed = true;
+            }
             if let Some(u) = val.get("message").and_then(|m| m.get("usage")) {
                 merge_anthropic_usage_block(u, usage);
             }
@@ -449,58 +481,90 @@ pub fn merge_usage_of_frame(dialect: ProviderDialect, val: &Value, usage: &mut U
                 merge_anthropic_usage_block(u, usage);
             }
         }
-        ProviderDialect::GoogleGemini => {
-            if let Some(queries) = val
-                .pointer("/candidates/0/groundingMetadata/webSearchQueries")
-                .or_else(|| val.pointer("/candidates/0/grounding_metadata/web_search_queries"))
-                .and_then(Value::as_array)
-            {
-                let count = u64::try_from(queries.len()).unwrap_or(u64::MAX);
-                usage.web_searches = usage.web_searches.max(count);
-            }
-            let u = val
-                .get("usageMetadata")
-                .or_else(|| val.get("usage_metadata"))
-                .or_else(|| val.get("interaction").and_then(|i| i.get("usage")))
-                .or_else(|| val.get("usage"));
-            if let Some(u) = u {
-                merge_media_output_tokens(u, usage);
-                if let Some(v) = u
-                    .get("promptTokenCount")
-                    .or_else(|| u.get("total_input_tokens"))
-                    .or_else(|| u.get("input_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.input_tokens = v;
-                }
-                if let Some(v) = u
-                    .get("candidatesTokenCount")
-                    .or_else(|| u.get("total_output_tokens"))
-                    .or_else(|| u.get("output_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.output_tokens = v;
-                }
-                if let Some(v) = u
-                    .get("cachedContentTokenCount")
-                    .or_else(|| u.get("total_cached_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.cached_input_tokens = v;
-                }
-                if let Some(v) = u
-                    .get("thoughtsTokenCount")
-                    .or_else(|| u.get("total_thought_tokens"))
-                    .and_then(Value::as_u64)
-                {
-                    usage.reasoning_tokens = v;
-                }
-            }
-        }
+        ProviderDialect::GoogleGemini => merge_gemini_usage_frame(val, usage),
         ProviderDialect::CustomOpenAi => {
             if let Some(u) = val.get("usage") {
                 merge_openai_usage_block(u, usage);
             }
+        }
+    }
+}
+
+fn merge_gemini_usage_frame(val: &Value, usage: &mut UsageMetrics) {
+    if let Some(tier) = val
+        .pointer("/interaction/service_tier")
+        .or_else(|| val.get("service_tier"))
+        .and_then(Value::as_str)
+    {
+        if tier.eq_ignore_ascii_case("priority") {
+            usage.priority_tier = true;
+        } else if tier.eq_ignore_ascii_case("flex") {
+            usage.flex_tier = true;
+        }
+    }
+    if let Some(queries) = val
+        .pointer("/candidates/0/groundingMetadata/webSearchQueries")
+        .or_else(|| val.pointer("/candidates/0/grounding_metadata/web_search_queries"))
+        .and_then(Value::as_array)
+    {
+        let count = u64::try_from(queries.len()).unwrap_or(u64::MAX);
+        usage.web_searches = usage.web_searches.max(count);
+    }
+    if let Some(steps) = val
+        .pointer("/interaction/steps")
+        .or_else(|| val.pointer("/interaction/outputs"))
+        .and_then(Value::as_array)
+    {
+        let search_steps = steps
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s.get("type").and_then(Value::as_str),
+                    Some("google_search_call" | "google_search_result" | "google_search")
+                )
+            })
+            .count();
+        if search_steps > 0 {
+            let count = u64::try_from(search_steps).unwrap_or(u64::MAX);
+            usage.web_searches = usage.web_searches.max(count);
+        }
+    }
+    let u = val
+        .get("usageMetadata")
+        .or_else(|| val.get("usage_metadata"))
+        .or_else(|| val.get("interaction").and_then(|i| i.get("usage")))
+        .or_else(|| val.get("usage"));
+    if let Some(u) = u {
+        merge_media_output_tokens(u, usage);
+        if let Some(v) = u
+            .get("promptTokenCount")
+            .or_else(|| u.get("total_input_tokens"))
+            .or_else(|| u.get("input_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.input_tokens = v;
+        }
+        if let Some(v) = u
+            .get("candidatesTokenCount")
+            .or_else(|| u.get("total_output_tokens"))
+            .or_else(|| u.get("output_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.output_tokens = v;
+        }
+        if let Some(v) = u
+            .get("cachedContentTokenCount")
+            .or_else(|| u.get("total_cached_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.cached_input_tokens = v;
+        }
+        if let Some(v) = u
+            .get("thoughtsTokenCount")
+            .or_else(|| u.get("total_thought_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.reasoning_tokens = v;
         }
     }
 }
@@ -535,12 +599,20 @@ pub fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
         ProviderDialect::GoogleGemini => {
             matches!(
                 val.get("event_type").and_then(Value::as_str),
-                Some("interaction.completed" | "interaction.complete" | "error")
-            ) || val
-                .get("candidates")
-                .and_then(|c| c.get(0))
-                .and_then(|c| c.get("finishReason"))
-                .is_some_and(|f| !f.is_null())
+                Some(
+                    "interaction.completed"
+                        | "interaction.complete"
+                        | "interaction.failed"
+                        | "interaction.incomplete"
+                        | "interaction.requires_continuation"
+                        | "error"
+                )
+            ) || crate::long_decode::is_gemini_continuation_frame(val)
+                || val
+                    .get("candidates")
+                    .and_then(|c| c.get(0))
+                    .and_then(|c| c.get("finishReason"))
+                    .is_some_and(|f| !f.is_null())
         }
         ProviderDialect::CustomOpenAi => chat_finished(),
     }
@@ -566,10 +638,19 @@ pub(crate) fn is_hard_terminal_frame(dialect: ProviderDialect, val: &Value) -> b
             val.get("type").and_then(Value::as_str),
             Some("message_stop" | "error")
         ),
-        ProviderDialect::GoogleGemini => matches!(
-            val.get("event_type").and_then(Value::as_str),
-            Some("interaction.completed" | "interaction.complete" | "error")
-        ),
+        ProviderDialect::GoogleGemini => {
+            matches!(
+                val.get("event_type").and_then(Value::as_str),
+                Some(
+                    "interaction.completed"
+                        | "interaction.complete"
+                        | "interaction.failed"
+                        | "interaction.incomplete"
+                        | "interaction.requires_continuation"
+                        | "error"
+                )
+            ) || crate::long_decode::is_gemini_continuation_frame(val)
+        }
         ProviderDialect::CustomOpenAi => false,
     }
 }

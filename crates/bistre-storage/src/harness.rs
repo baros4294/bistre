@@ -284,6 +284,26 @@ impl StorageHandle {
         })
     }
 
+    /// Non-blocking FIFO variant for SSE streaming checkpoints so Tokio workers never stall
+    /// waiting on SQLite WAL writes. Returns `Ok(true)` if accepted into the writer queue.
+    pub fn append_agent_run_partial_text_queued(
+        &self,
+        run_id: String,
+        suffix: String,
+    ) -> BistreResult<bool> {
+        let now = now_unix_ms();
+        self.try_write_queued("agent_run_checkpoint", move |conn| {
+            conn.execute(
+                "UPDATE agent_runs SET partial_text_buffer = partial_text_buffer || ?2,
+                                       last_heartbeat_ms = ?3
+                 WHERE id = ?1",
+                params![run_id, suffix, now],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+    }
+
     pub fn update_agent_run(
         &self,
         run_id: String,

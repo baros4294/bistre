@@ -1,6 +1,7 @@
 //! Unit tests for `wire_stream.rs`.
 
 use super::*;
+use crate::tps_metrics::compute_decode_tokens;
 
 /// `OpenAI` Responses repeats a `function_call` in `response.completed` after
 /// `output_item.done`. It must be captured once, or the tool (a shell command, an edit, an

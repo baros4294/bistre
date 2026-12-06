@@ -4,14 +4,18 @@
 //! user wrote.
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ThreadMode, ToolRiskTier,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, NodeRecord, NodeRole,
+    ThreadMode, ToolRiskTier,
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
+use crate::events::emit;
 use crate::tools::ToolExecutionOutput;
+use crate::turn_context::utc_now_unix_ms;
 
 /// The tool that closes the goal.
 pub const GOAL_COMPLETE: &str = "goal_complete";
@@ -21,19 +25,40 @@ pub const MAX_GOAL_CHARS: usize = 2_000;
 const MAX_GOAL_SUMMARY_CHARS: usize = 4_000;
 /// Work checks sent after one message the user wrote, before the run stops.
 pub const MAX_GOAL_CHECKS: usize = 3;
+/// Hard ceiling on user-configured work checks (`--checks N`).
+pub const MAX_CONFIGURABLE_GOAL_CHECKS: u32 = 10;
 /// The node metadata mark of a work check.
 pub const GOAL_CHECK_MARK: &str = "goal_check";
+
+const fn default_max_checks() -> u32 {
+    3
+}
 
 /// The user turn a work check sends.
 pub(crate) const GOAL_CHECK_PROMPT: &str = "The goal is still open. Compare the work so far with the goal. If any part is unfinished or unchecked, continue it now. If every part is done and checked, call `goal_complete`.";
 
-/// The goal set for one chat.
+/// The goal set for one chat (strictly distinct from `todo_write` working checklists).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadGoal {
     pub objective: String,
     pub completed: bool,
     /// What `goal_complete` reported was done and how it was checked.
     pub summary: String,
+    /// Separate verification evidence recorded by `goal_complete`.
+    #[serde(default)]
+    pub verification: String,
+    /// Current goal lifecycle status (`active`, `waiting_tasks`, `checking`, `completed`, `stopped`).
+    #[serde(default)]
+    pub status: GoalStatus,
+    /// Work checks triggered on the current user turn.
+    #[serde(default)]
+    pub check_count: u32,
+    /// Maximum work checks allowed per user turn (default 3, clamped 1..=10).
+    #[serde(default = "default_max_checks")]
+    pub max_checks: u32,
+    /// Last update timestamp (Unix ms).
+    #[serde(default)]
+    pub updated_at_ms: i64,
 }
 
 /// The `kv_meta` key prefix; the chat id follows.
@@ -59,6 +84,56 @@ fn save(storage: &StorageHandle, thread_id: &str, goal: &ThreadGoal) -> BistreRe
     storage.set_kv_meta(key(thread_id), encoded)
 }
 
+/// Broadcasts the current goal state to UI subscribers immediately.
+pub(crate) fn emit_goal_updated(
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    goal: Option<&ThreadGoal>,
+) {
+    let ev = match goal {
+        Some(g) => EngineEvent::GoalUpdated {
+            thread_id: thread_id.to_owned(),
+            objective: g.objective.clone(),
+            status: if g.completed {
+                GoalStatus::Completed
+            } else {
+                g.status
+            },
+            completed: g.completed,
+            summary: g.summary.clone(),
+            verification: g.verification.clone(),
+            check_count: g.check_count,
+            max_checks: g.max_checks,
+        },
+        None => EngineEvent::GoalUpdated {
+            thread_id: thread_id.to_owned(),
+            objective: String::new(),
+            status: GoalStatus::Stopped,
+            completed: false,
+            summary: String::new(),
+            verification: String::new(),
+            check_count: 0,
+            max_checks: default_max_checks(),
+        },
+    };
+    emit(events_tx, ev);
+}
+
+/// Parses an optional leading `--checks N` flag from `/goal` text.
+fn parse_objective_and_checks(raw: &str) -> (u32, &str) {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("--checks ") {
+        let mut parts = rest.trim_start().splitn(2, char::is_whitespace);
+        if let Some(num_str) = parts.next()
+            && let Ok(n) = num_str.parse::<u32>()
+        {
+            let body = parts.next().unwrap_or("").trim();
+            return (n.clamp(1, MAX_CONFIGURABLE_GOAL_CHECKS), body);
+        }
+    }
+    (default_max_checks(), trimmed)
+}
+
 /// Sets a new open goal for the chat; blank text clears it. Control characters are dropped
 /// (newlines kept), so a pasted goal cannot add prompt structure.
 pub fn set_objective(
@@ -70,7 +145,7 @@ pub fn set_objective(
         .chars()
         .filter(|c| !c.is_control() || *c == '\n')
         .collect();
-    let clean = clean.trim();
+    let (max_checks, clean) = parse_objective_and_checks(&clean);
     if clean.is_empty() {
         storage.delete_kv_meta(key(thread_id))?;
         return Ok(None);
@@ -85,9 +160,36 @@ pub fn set_objective(
         objective: clean.to_owned(),
         completed: false,
         summary: String::new(),
+        verification: String::new(),
+        status: GoalStatus::Active,
+        check_count: 0,
+        max_checks,
+        updated_at_ms: utc_now_unix_ms(),
     };
     save(storage, thread_id, &goal)?;
     Ok(Some(goal))
+}
+
+/// Updates an open goal's live status and optional check count, emitting `GoalUpdated`.
+pub(crate) fn update_live_status(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    status: GoalStatus,
+    check_count: Option<u32>,
+) {
+    if let Ok(Some(mut goal)) = load(storage, thread_id)
+        && !goal.completed
+    {
+        goal.status = status;
+        if let Some(c) = check_count {
+            goal.check_count = c;
+        }
+        goal.updated_at_ms = utc_now_unix_ms();
+        if save(storage, thread_id, &goal).is_ok() {
+            emit_goal_updated(events_tx, thread_id, Some(&goal));
+        }
+    }
 }
 
 /// The open goal that runs work toward: set, not complete, outside Write mode.
@@ -184,10 +286,16 @@ pub fn dispatch(
         ));
     };
     goal.completed = true;
+    goal.status = GoalStatus::Completed;
+    goal.verification = verification
+        .chars()
+        .take(MAX_GOAL_SUMMARY_CHARS / 2)
+        .collect();
     goal.summary = format!("{summary}\n\n{verification}")
         .chars()
         .take(MAX_GOAL_SUMMARY_CHARS)
         .collect();
+    goal.updated_at_ms = utc_now_unix_ms();
     save(storage, thread_id, &goal)?;
     Ok(ToolExecutionOutput {
         tool_name: GOAL_COMPLETE.to_owned(),
@@ -209,21 +317,25 @@ fn is_check(node: &NodeRecord) -> bool {
         .is_some_and(|v| v.get(GOAL_CHECK_MARK) == Some(&Value::Bool(true)))
 }
 
-/// Whether the reply that ends the branch at `leaf_id` gets a work check: the chat has an
-/// open goal, tools are on (the model can call `goal_complete`), and fewer than
-/// [`MAX_GOAL_CHECKS`] checks followed the user's latest message.
-pub(crate) fn check_due(
+/// Whether the reply that ends the branch at `leaf_id` gets a work check, respecting
+/// effective tool availability, abnormal stops, active background tasks, and `goal.max_checks`.
+pub(crate) fn check_due_with_policy(
     storage: &StorageHandle,
     thread_id: &str,
     leaf_id: &str,
-) -> BistreResult<bool> {
+    goal_complete_offered: bool,
+    abnormal_stop: bool,
+    has_active_tasks: bool,
+) -> BistreResult<Option<u32>> {
+    if !goal_complete_offered || abnormal_stop || has_active_tasks {
+        return Ok(None);
+    }
     let mode = storage
         .get_thread(thread_id)?
         .map_or(ThreadMode::Chat, |t| t.mode);
-    let tools_on = storage.load_settings()?.trust_preset != bistre_protocol::TrustPreset::Off;
-    if !tools_on || open_goal(storage, thread_id, mode).is_none() {
-        return Ok(false);
-    }
+    let Some(goal) = open_goal(storage, thread_id, mode) else {
+        return Ok(None);
+    };
     let branch = storage.list_branch(thread_id, leaf_id)?;
     let checks = branch
         .iter()
@@ -231,7 +343,24 @@ pub(crate) fn check_due(
         .filter(|n| n.role == NodeRole::User)
         .take_while(|n| is_check(n))
         .count();
-    Ok(checks < MAX_GOAL_CHECKS)
+    let max_checks = usize::try_from(goal.max_checks.clamp(1, MAX_CONFIGURABLE_GOAL_CHECKS))
+        .unwrap_or(MAX_GOAL_CHECKS);
+    if checks < max_checks {
+        Ok(Some(u32::try_from(checks.saturating_add(1)).unwrap_or(1)))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Convenience wrapper for branch check tests using global `trust_preset`.
+#[cfg(test)]
+pub(crate) fn check_due(
+    storage: &StorageHandle,
+    thread_id: &str,
+    leaf_id: &str,
+) -> BistreResult<bool> {
+    let tools_on = storage.load_settings()?.trust_preset != bistre_protocol::TrustPreset::Off;
+    Ok(check_due_with_policy(storage, thread_id, leaf_id, tools_on, false, false)?.is_some())
 }
 
 /// The metadata a work check's user turn carries.

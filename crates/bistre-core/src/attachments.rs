@@ -334,12 +334,86 @@ pub fn attachment_not_sent_note(att: &StoredAttachment) -> String {
     )
 }
 
-/// Names of the attachments in `history` that cannot be sent (missing, or too large to send
-/// inline without an uploaded reference), counting attachments uploaded for this request as sent.
-pub fn unsent_attachment_names_with_refs<S: std::hash::BuildHasher>(
+/// Pre-extracts readable text blocks keyed by attachment filename and remote `file_id` so
+/// `Http400Heal::FallbackInputFileToExtractedText` substitutes real document content when an
+/// endpoint rejects native `input_file` parts.
+pub fn extract_input_file_fallbacks<S: std::hash::BuildHasher>(
     data_dir: &Path,
     history: &[bistre_protocol::NodeRecord],
     refs: &HashMap<String, String, S>,
+) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for node in history {
+        if node.role != bistre_protocol::NodeRole::User {
+            continue;
+        }
+        for att in parse_node_attachments(node.provider_meta_json.as_deref()) {
+            if (att.mime_type == "application/pdf"
+                || is_office_document(&att.mime_type, &att.name)
+                || is_text_like(&att.mime_type, &att.name))
+                && let Some(block) = read_attachment_as_text_block(data_dir, &att)
+            {
+                out.insert(att.name.clone(), block.clone());
+                if let Some(fid) = refs.get(&att.blake3_hex) {
+                    out.insert(fid.clone(), block);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether `att` can be delivered natively as media bytes to `(dialect, openrouter, reads)`.
+#[must_use]
+pub fn dialect_supports_attachment_natively(
+    att: &StoredAttachment,
+    dialect: bistre_protocol::ProviderDialect,
+    openrouter: bool,
+    reads: Option<crate::registry::ModalitySet>,
+) -> bool {
+    use crate::registry::Modality;
+    use bistre_protocol::ProviderDialect as D;
+    if att.mime_type.starts_with("audio/") {
+        return match dialect {
+            D::GoogleGemini => true,
+            D::OpenAi => matches!(
+                att.mime_type.split_once('/').map(|(_, s)| s),
+                Some("wav" | "x-wav" | "wave" | "mpeg" | "mp3")
+            ),
+            D::Anthropic => false,
+            D::CustomOpenAi => {
+                let has_audio = reads.is_some_and(|r| r.contains(Modality::Audio));
+                let subtype = att.mime_type.split_once('/').map(|(_, s)| s);
+                has_audio
+                    && match subtype {
+                        Some("wav" | "x-wav" | "wave" | "mpeg" | "mp3") => true,
+                        Some(
+                            "ogg" | "flac" | "x-flac" | "aac" | "mp4" | "x-m4a" | "aiff" | "x-aiff",
+                        ) => openrouter,
+                        _ => false,
+                    }
+            }
+        };
+    }
+    if att.mime_type.starts_with("video/") {
+        return match dialect {
+            D::GoogleGemini => true,
+            D::CustomOpenAi => openrouter && reads.is_some_and(|r| r.contains(Modality::Video)),
+            D::OpenAi | D::Anthropic => false,
+        };
+    }
+    true
+}
+
+/// Names of the attachments in `history` that cannot be sent natively (missing, too large
+/// without an uploaded reference, or unsupported audio/video modality for the active target).
+pub fn unsent_attachment_names_for_target<S: std::hash::BuildHasher>(
+    data_dir: &Path,
+    history: &[bistre_protocol::NodeRecord],
+    refs: &HashMap<String, String, S>,
+    dialect: bistre_protocol::ProviderDialect,
+    openrouter: bool,
+    reads: Option<crate::registry::ModalitySet>,
 ) -> Vec<String> {
     let inline_limit = u64::try_from(MAX_INLINE_BYTES).unwrap_or(u64::MAX);
     let mut names = Vec::new();
@@ -358,12 +432,31 @@ pub fn unsent_attachment_names_with_refs<S: std::hash::BuildHasher>(
             let too_large = size.is_some_and(|s| s > inline_limit)
                 && !is_text_like(&att.mime_type, &att.name)
                 && !is_office_document(&att.mime_type, &att.name);
-            if (size.is_none() || too_large) && !names.contains(&att.name) {
+            let unsupported_media =
+                !dialect_supports_attachment_natively(&att, dialect, openrouter, reads);
+            if (size.is_none() || too_large || unsupported_media) && !names.contains(&att.name) {
                 names.push(att.name.clone());
             }
         }
     }
     names
+}
+
+/// Names of the attachments in `history` that cannot be sent (missing, or too large to send
+/// inline without an uploaded reference), counting attachments uploaded for this request as sent.
+pub fn unsent_attachment_names_with_refs<S: std::hash::BuildHasher>(
+    data_dir: &Path,
+    history: &[bistre_protocol::NodeRecord],
+    refs: &HashMap<String, String, S>,
+) -> Vec<String> {
+    unsent_attachment_names_for_target(
+        data_dir,
+        history,
+        refs,
+        bistre_protocol::ProviderDialect::GoogleGemini,
+        false,
+        None,
+    )
 }
 
 /// Whether Gemini gets this attachment through its Files API. Office files never do (Gemini
