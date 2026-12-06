@@ -96,16 +96,26 @@ void _scanUnusedL10nKeys(
   }
   final corpus = dartProd.toString();
 
+  // Single O(N) pass collecting all referenced L10nKey.<ident> names and quoted string
+  // literals across production Dart code instead of running ~1,300 full-corpus regexes.
+  final usedEnums = <String>{
+    for (final m in RegExp(
+      r'\bL10nKey\s*\.\s*([a-z][A-Za-z0-9]*)\b',
+    ).allMatches(corpus))
+      m.group(1)!,
+  };
+  final usedLiterals = <String>{
+    for (final m in RegExp(r'''['"]([a-z0-9_.-]+)['"]''').allMatches(corpus))
+      m.group(1)!,
+  };
+
   final keysText = keysFile.readAsStringSync();
   final entryPattern = RegExp(r"  ([a-z][A-Za-z0-9]*)\(\s*'([^']+)'");
   for (final m in entryPattern.allMatches(keysText)) {
     final enumName = m.group(1)!;
     final dotKey = m.group(2)!;
     if (dotKey.startsWith('diag.')) continue;
-    final used =
-        RegExp(r'\bL10nKey\s*\.\s*' + enumName + r'\b').hasMatch(corpus) ||
-        corpus.contains("'$dotKey'") ||
-        corpus.contains('"$dotKey"');
+    final used = usedEnums.contains(enumName) || usedLiterals.contains(dotKey);
     if (!used) {
       final line = '\n'.allMatches(keysText.substring(0, m.start)).length + 1;
       dead.add(DeadSymbol('dead-l10n-key', keysRel, line, dotKey));

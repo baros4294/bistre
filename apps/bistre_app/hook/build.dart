@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_rust_bridge_hooks/flutter_rust_bridge_hooks.dart';
@@ -27,6 +28,53 @@ const List<String> androidSqliteCflags = <String>[
 
 void main(List<String> args) async {
   await build(args, (BuildInput input, BuildOutputBuilder output) async {
+    // Dart's `hooks_runner` strips custom environment variables before invoking build hooks.
+    // Read an optional gitignored `.dart_tool/bistre_hook_mode.json` (plus env fallback) so
+    // pure-Dart test shards skip Rust builds and CI/release desktop builds reuse prebuilt FFI libs.
+    final modeFile = File.fromUri(
+      input.packageRoot.resolve('.dart_tool/bistre_hook_mode.json'),
+    );
+    var skipNative = Platform.environment['BISTRE_SKIP_NATIVE_HOOK'] == '1';
+    var prebuiltPath =
+        Platform.environment['BISTRE_PREBUILT_FFI_LIB']?.trim() ?? '';
+    if (modeFile.existsSync()) {
+      output.dependencies.add(modeFile.absolute.uri);
+      final decoded = jsonDecode(modeFile.readAsStringSync());
+      if (decoded is Map<String, Object?>) {
+        if (decoded['skip_native'] == true) {
+          skipNative = true;
+        }
+        final fromFile = (decoded['prebuilt_ffi_lib'] as String?)?.trim() ?? '';
+        if (fromFile.isNotEmpty) {
+          prebuiltPath = fromFile;
+        }
+      }
+    }
+
+    if (skipNative) {
+      return;
+    }
+
+    if (!_isAndroidBuild(input) && prebuiltPath.isNotEmpty) {
+      final prebuiltFile = File(prebuiltPath);
+      if (!prebuiltFile.existsSync()) {
+        throw StateError(
+          'prebuilt_ffi_lib points to a missing file: $prebuiltPath',
+        );
+      }
+      output.assets.addEncodedAsset(
+        EncodedAsset('code_assets/code', <String, Object?>{
+          'id': 'package:${input.packageName}/bridge/frb_generated.io.dart',
+          'file': prebuiltFile.absolute.path,
+          'link_mode': const <String, Object?>{
+            'type': 'dynamic_loading_bundle',
+          },
+        }),
+      );
+      output.dependencies.add(prebuiltFile.absolute.uri);
+      return;
+    }
+
     final extraEnv = <String, String>{};
     // Share the workspace `target/` directory with Cargo & `Swatinem/rust-cache` so
     // `flutter test`, `flutter build`, and `bistre-daemon` reuse compiled Rust rlibs instead

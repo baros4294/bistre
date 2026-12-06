@@ -68,7 +68,7 @@ test-flutter:
 [working-directory: 'apps/bistre_app']
 ui-gallery:
   dart run ../../tools/bistre_guard/bin/bistre_guard.dart clean-gallery
-  dart run ../../tools/bistre_guard/bin/bistre_guard.dart locked flutter test test/ui_gallery_shell_test.dart test/ui_gallery_overlays_test.dart test/ui_gallery_settings_test.dart test/ui_gallery_matrix_test.dart test/ui_gallery_stress_test.dart test/ui_gallery_sheets_test.dart
+  dart run ../../tools/bistre_guard/bin/bistre_guard.dart locked flutter test --tags gallery --dart-define=BISTRE_CAPTURE_GALLERY=1
 
 # Run all Dart & Flutter tests (cross-platform safe on Windows PowerShell and Linux bash)
 test-dart: test-tools test-flutter
@@ -95,7 +95,7 @@ affected *flags:
 
 # Repeatable perf harness: streaming frame probe + 300-chat desktop cold start & idle RSS (`--android` adds adb probes)
 perf *flags:
-  dart run tools/bistre_guard/bin/bistre_guard.dart locked dart run tools/bistre_guard/bin/bistre_guard.dart perf --rss-report-only {{flags}}
+  dart run tools/bistre_guard/bin/bistre_guard.dart perf --rss-report-only {{flags}}
 
 # Install the repository pre-commit hook (MSVC link.exe PATH fix + fmt-check + guard)
 install-hooks:

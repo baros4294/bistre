@@ -109,13 +109,13 @@ jobs:
             exit 1
           fi
           echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"
-      - name: Build the Rust daemon binary (locked)
+      - name: Build the Rust daemon and FFI library once (locked)
         shell: bash
         env:
           # Runner paths stay out of the shipped binaries. Desktop targets have no config
           # rustflags, so this replaces nothing (Android keeps its own in the build hook).
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
-        run: cargo build --locked --release -p bistre-daemon
+        run: cargo build --locked --release -p bistre-daemon -p bistre-ffi
       # A rebuilder starts from their own checkout: the daemon built again from a second
       # worktree at another path must match the shipped one byte for byte.
       - name: Rebuild the daemon from a second checkout and compare bytes (Linux)
@@ -134,7 +134,7 @@ jobs:
             exit 1
           fi
           git worktree remove --force "$REBUILD_DIR"
-      - name: Build Flutter release bundle
+      - name: Build Flutter release bundle (reusing prebuilt FFI library)
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -142,9 +142,14 @@ jobs:
         run: |
           set -euo pipefail
           flutter pub get --enforce-lockfile
+          mkdir -p .dart_tool
+          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            printf '{"prebuilt_ffi_lib":"%s"}\n' "${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" > .dart_tool/bistre_hook_mode.json
             flutter build linux --release
           else
+            lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
+            printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > .dart_tool/bistre_hook_mode.json
             flutter build windows --release
           fi
       - name: Smoke-check Windows executable ProductVersion and embedded icon resource
