@@ -10,6 +10,7 @@ import '../../design/ink_primitives.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/thinking_control.dart';
 import '../shell/folio_controller.dart';
 import 'auto_compact_row.dart';
 import 'model_picker_field.dart';
@@ -186,6 +187,30 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
                     onSelectedModel: (id) =>
                         unawaited(_save(dm.copyWith(globalModelId: id))),
+                  ),
+                ),
+                BistreSettingRow(
+                  label: l10n.t(
+                    L10nKey.settingsDefaultModelsThinkingLevelsHeading,
+                  ),
+                  description: l10n.t(
+                    L10nKey.settingsDefaultModelsThinkingLevelsHint,
+                  ),
+                  bottom: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final stop in kThinkingSliderStops)
+                        InkChip(
+                          label: l10n.t(stop.$2),
+                          selected: !ctrl.disabledThinkingLevels.contains(
+                            stop.$1,
+                          ),
+                          onSelected: () => unawaited(
+                            ctrl.toggleDisabledThinkingLevel(stop.$1),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],

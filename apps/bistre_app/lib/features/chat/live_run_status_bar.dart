@@ -8,20 +8,20 @@ import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
 import '../shell/live_turn_notifier.dart';
 
-/// Leaf-isolated live status strip above the composer while a run is active.
-/// Shows continuous elapsed time from `runStartedAtMs` (never resetting on step 2), active
-/// phase (`Thinking`, `Running <tool>`, `Writing`, `Waiting for approval`), model name, and
-/// live word count, updated cleanly on vsync (no `Timer.periodic`).
-class LiveRunStatusBar extends StatefulWidget {
-  const LiveRunStatusBar({super.key, required this.controller});
+/// Leaf-isolated inline live run status mounted beside the assistant title inside
+/// `_StreamingPassageCard`. Shows continuous elapsed time from `runStartedAtMs`, active
+/// phase (`Thinking`, `Running <tool>`, `Writing`, `Waiting for approval`), and live word
+/// count, updated cleanly on vsync (once per whole second, zero parent rebuilds).
+class InlineLiveRunStatus extends StatefulWidget {
+  const InlineLiveRunStatus({super.key, required this.controller});
 
   final FolioController controller;
 
   @override
-  State<LiveRunStatusBar> createState() => _LiveRunStatusBarState();
+  State<InlineLiveRunStatus> createState() => _InlineLiveRunStatusState();
 }
 
-class _LiveRunStatusBarState extends State<LiveRunStatusBar>
+class _InlineLiveRunStatusState extends State<InlineLiveRunStatus>
     with SingleTickerProviderStateMixin {
   Ticker? _ticker;
   int _lastWholeSecond = -1;
@@ -33,7 +33,7 @@ class _LiveRunStatusBarState extends State<LiveRunStatusBar>
   }
 
   @override
-  void didUpdateWidget(covariant LiveRunStatusBar oldWidget) {
+  void didUpdateWidget(covariant InlineLiveRunStatus oldWidget) {
     super.didUpdateWidget(oldWidget);
     _syncTicker();
   }
@@ -113,7 +113,6 @@ class _LiveRunStatusBarState extends State<LiveRunStatusBar>
             final sourceText = hasAnswer ? turn!.text : (turn?.thinking ?? '');
             final words = _wordCount(sourceText);
             final parts = <String>[
-              if (ctrl.activeModelId.isNotEmpty) ctrl.activeModelId,
               if (words > 0)
                 l10n.t(L10nKey.chatStatusWordCount, <String, Object?>{
                   'count': words,
@@ -130,36 +129,29 @@ class _LiveRunStatusBarState extends State<LiveRunStatusBar>
             dotColor = theme.accentBrass;
           }
 
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 820),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 2, 20, 4),
-                child: Row(
-                  children: [
-                    SizedBox.square(
-                      dimension: 6,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: dotColor,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: InkText(
-                        message,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: InkText(
+                  message,
+                  role: InkTextRole.captionMeta,
+                  color: theme.inkMuted,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           );
         },
       ),

@@ -102,7 +102,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();
     final full = shell.t(L10nKey.chatThinkingChip, <String, Object?>{
-      'level': shell.t(L10nKey.chatEffortAuto),
+      'level': shell.t(L10nKey.chatEffortAdaptive),
     });
     expect(find.text(full), findsOneWidget);
     expect(
@@ -119,7 +119,7 @@ void main() {
     final shell = await ShellHarness.pump(tester);
     await tester.pumpAndSettle();
     final full = shell.t(L10nKey.chatThinkingChip, <String, Object?>{
-      'level': shell.t(L10nKey.chatEffortAuto),
+      'level': shell.t(L10nKey.chatEffortAdaptive),
     });
     expect(find.text(full), findsOneWidget);
     expect(

@@ -25,6 +25,7 @@ import 'cost_unavailable_button.dart';
 import 'earlier_messages_button.dart';
 import 'floating_voice_pill.dart';
 import 'inline_sources_drawer.dart';
+import 'live_run_status_bar.dart';
 import 'markdown_folio_view.dart';
 import 'message_nav_rail.dart';
 import 'plain_preview.dart';
@@ -428,7 +429,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
-        child: _buildWelcomeDesk(theme, l10n, ctrl),
+        child: _buildWelcomeDesk(context, theme, l10n, ctrl),
       );
     }
 
@@ -480,6 +481,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   child: ValueListenableBuilder<LiveTurn?>(
                     valueListenable: ctrl.liveTurn,
                     builder: (context, turn, _) => _StreamingPassageCard(
+                      controller: ctrl,
                       assistantName:
                           ctrl.activeAssistant?.name ??
                           l10n.t(L10nKey.shellRoleAssistant),
@@ -779,60 +781,51 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   Widget _buildWelcomeDesk(
+    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    // Quiet empty chat: one rubric-marked line optically centered in the viewport
-    // (collapsing smoothly to top-aligned scroll on short screens or open keyboards).
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        controller: _scrollController,
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          0,
-          BistreSpacing.s24,
-          0,
-          BistreSpacing.s16,
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: (constraints.maxHeight - 40).clamp(0.0, double.infinity),
-          ),
-          child: Align(
-            alignment: const AlignmentDirectional(0, -0.18),
-            child: _ReadingColumn(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DecoratedBox(
-                    decoration: rubricMark(theme),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        BistreSpacing.s12,
-                        BistreSpacing.s4,
-                        BistreSpacing.s8,
-                        BistreSpacing.s4,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkText(
-                            l10n.t(L10nKey.chatEmptyIntro),
-                            role: InkTextRole.titleMedium,
-                          ),
-                        ],
-                      ),
+    final isPhone = MediaQuery.sizeOf(context).width < 720;
+    // Quiet empty chat: one rubric-marked line resting near the top of the reading pane.
+    return SingleChildScrollView(
+      controller: _scrollController,
+      padding: EdgeInsetsDirectional.fromSTEB(
+        0,
+        isPhone ? BistreSpacing.s24 : BistreSpacing.s32,
+        0,
+        BistreSpacing.s16,
+      ),
+      child: _ReadingColumn(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DecoratedBox(
+              decoration: rubricMark(theme),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  BistreSpacing.s12,
+                  BistreSpacing.s4,
+                  BistreSpacing.s8,
+                  BistreSpacing.s4,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkText(
+                      l10n.t(L10nKey.chatEmptyIntro),
+                      role: InkTextRole.titleMedium,
                     ),
-                  ),
-                  if (!ctrl.hasConfiguredProvider) ...[
-                    const SizedBox(height: BistreSpacing.s24),
-                    _ProviderSetupBanner(onOpenProviders: ctrl.openSettings),
                   ],
-                ],
+                ),
               ),
             ),
-          ),
+            if (!ctrl.hasConfiguredProvider) ...[
+              const SizedBox(height: BistreSpacing.s24),
+              _ProviderSetupBanner(onOpenProviders: ctrl.openSettings),
+            ],
+          ],
         ),
       ),
     );

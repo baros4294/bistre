@@ -368,7 +368,7 @@ class UiDisplayPrefs {
   );
 }
 
-/// Per-model limits & USD/1M pricing overrides configured in Providers → Model Settings.
+/// Per-model limits, output modality, & USD/1M pricing overrides configured in Providers → Model Settings.
 @immutable
 class ModelConfigOverride {
   const ModelConfigOverride({
@@ -380,6 +380,7 @@ class ModelConfigOverride {
     this.cacheWritePerMillion = '',
     this.cacheWriteLongPerMillion = '',
     this.reasoningPerMillion = '',
+    this.outputKind = '',
   });
 
   final int contextLimit;
@@ -391,6 +392,10 @@ class ModelConfigOverride {
   final String cacheWriteLongPerMillion;
   final String reasoningPerMillion;
 
+  /// Optional output kind override (`''` = auto, `'text'`, `'image'`, `'video'`, `'audio'`,
+  /// `'text_image'`, `'text_audio'`).
+  final String outputKind;
+
   Map<String, Object?> toJson() => <String, Object?>{
     'contextLimit': contextLimit,
     'maxOutputTokens': maxOutputTokens,
@@ -400,6 +405,7 @@ class ModelConfigOverride {
     'cacheWritePerMillion': cacheWritePerMillion,
     'cacheWriteLongPerMillion': cacheWriteLongPerMillion,
     'reasoningPerMillion': reasoningPerMillion,
+    if (outputKind.isNotEmpty) 'outputKind': outputKind,
   };
 
   static ModelConfigOverride fromJson(Map<String, Object?> m) =>
@@ -413,6 +419,7 @@ class ModelConfigOverride {
         cacheWriteLongPerMillion:
             m['cacheWriteLongPerMillion'] as String? ?? '',
         reasoningPerMillion: m['reasoningPerMillion'] as String? ?? '',
+        outputKind: m['outputKind'] as String? ?? '',
       );
 }
 
@@ -426,7 +433,7 @@ class ProviderAdvancedConfig {
     this.autoFetchModels = true,
     this.useStatefulChaining = false,
     this.useLegacyFallback = true,
-    this.defaultThinkingEffort = 'default',
+    this.defaultThinkingEffort = 'adaptive',
     this.anthropicCache1h = false,
     this.enableServerCompaction = true,
     this.providerTools = false,
@@ -545,7 +552,9 @@ class ProviderAdvancedConfig {
       autoFetchModels: m['autoFetchModels'] as bool? ?? true,
       useStatefulChaining: m['useStatefulChaining'] as bool? ?? false,
       useLegacyFallback: m['useLegacyFallback'] as bool? ?? true,
-      defaultThinkingEffort: m['defaultThinkingEffort'] as String? ?? 'default',
+      defaultThinkingEffort: normalizeThinkingValue(
+        m['defaultThinkingEffort'] as String? ?? 'adaptive',
+      ),
       anthropicCache1h: m['anthropicCache1h'] as bool? ?? false,
       enableServerCompaction: m['enableServerCompaction'] as bool? ?? true,
       providerTools: m['providerTools'] as bool? ?? false,
@@ -674,11 +683,12 @@ extension FolioExtrasActions on FolioController {
   Future<void> _loadExtendedKvPrefs() async {
     try {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
-      final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
+      final (rawDm, rawLimit, rawMedia, rawFolders, rawDisabled, _) = await (
         _gateway.getKvMeta('settings.default_models'),
         _gateway.getKvMeta(kHistoryLimitKvKey),
         _gateway.getKvMeta(MediaOptions.kvKey),
         _gateway.getKvMeta('agent.workspace_folders'),
+        _gateway.getKvMeta(kDisabledThinkingLevelsKvKey),
         _loadProjects(),
       ).wait;
       if (rawDm != null && rawDm.trim().isNotEmpty) {
@@ -706,6 +716,12 @@ extension FolioExtrasActions on FolioController {
           _mediaOptions = MediaOptions.fromJson(decoded);
         }
       }
+      if (rawDisabled != null && rawDisabled.trim().isNotEmpty) {
+        final decoded = jsonDecode(rawDisabled);
+        if (decoded is List<Object?>) {
+          _disabledThinkingLevels = decoded.whereType<String>().toSet();
+        }
+      }
       if (rawFolders != null && rawFolders.trim().isNotEmpty) {
         final decoded = jsonDecode(rawFolders);
         if (decoded is List<Object?>) {
@@ -724,7 +740,7 @@ extension FolioExtrasActions on FolioController {
     }
   }
 
-  /// Saves the composer's format choice; core sends each value only to a model that lists it.
+  /// Saves the composer's format choice across image, video, and audio modalities.
   Future<void> setMediaOptions(MediaOptions next) async {
     _mediaOptions = next;
     _notify();
@@ -732,6 +748,22 @@ extension FolioExtrasActions on FolioController {
       await _gateway.setKvMeta(MediaOptions.kvKey, jsonEncode(next.toJson()));
     } catch (e) {
       _noteNonFatal('media_options_save', e);
+    }
+  }
+
+  /// Toggles whether a slider thinking level (`off` .. `max`) is shown in the picker.
+  Future<void> toggleDisabledThinkingLevel(String levelKey) async {
+    final next = Set<String>.of(_disabledThinkingLevels);
+    if (!next.add(levelKey)) next.remove(levelKey);
+    _disabledThinkingLevels = next;
+    _notify();
+    try {
+      await _gateway.setKvMeta(
+        kDisabledThinkingLevelsKvKey,
+        jsonEncode(next.toList()..sort()),
+      );
+    } catch (e) {
+      _noteNonFatal('disabled_thinking_levels_save', e);
     }
   }
 
@@ -784,6 +816,8 @@ extension FolioExtrasActions on FolioController {
         'provider.adv:$providerId',
         jsonEncode(cfg.toJson()),
       );
+      _contextLimitModel = '';
+      _notify();
     } catch (e) {
       _noteNonFatal('save_provider_adv', e);
     }

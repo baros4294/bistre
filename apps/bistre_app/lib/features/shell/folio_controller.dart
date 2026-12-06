@@ -19,6 +19,7 @@ import '../../platform/host_memory.dart';
 import '../../platform/power_guard_host.dart';
 import '../chat/media_options_control.dart';
 import '../chat/plain_preview.dart';
+import '../chat/thinking_control.dart';
 import '../chat/tool_timeline_view.dart';
 import 'assistant_tool_config.dart';
 import 'live_turn_notifier.dart';
@@ -852,9 +853,13 @@ class FolioController extends ChangeNotifier {
 
   EngineModelCatalogInfo? _modelInfo;
 
-  /// The picture and video format chosen in the composer (`settings.media_options`).
+  /// The picture, video, and audio format chosen in the composer (`settings.media_options`).
   MediaOptions get mediaOptions => _mediaOptions;
   MediaOptions _mediaOptions = const MediaOptions();
+
+  /// Thinking slider levels hidden in Settings > Default Models.
+  Set<String> get disabledThinkingLevels => _disabledThinkingLevels;
+  Set<String> _disabledThinkingLevels = const <String>{};
 
   /// The limit depends on who serves the model, so it is kept per provider and model.
   String get _contextLimitKey => '${activeProvider?.id ?? ''}\n$activeModelId';

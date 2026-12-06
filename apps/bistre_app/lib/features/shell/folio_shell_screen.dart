@@ -21,7 +21,6 @@ import '../chat/chat_overlays.dart';
 import '../chat/content_direction.dart';
 import '../chat/folio_composer.dart';
 import '../chat/folio_message_feed.dart';
-import '../chat/live_run_status_bar.dart';
 import '../chat/session_tree_overlay.dart';
 import '../commands/command_palette.dart';
 import '../inspector/chat_inspector_drawer.dart';
@@ -421,15 +420,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(child: workspaceBody),
-                        if (!(isWriteMode && ctrl.manuscriptViewActive)) ...[
-                          LiveRunStatusBar(controller: ctrl),
+                        if (!(isWriteMode && ctrl.manuscriptViewActive))
                           RepaintBoundary(
                             child: FolioComposer(
                               controller: ctrl,
                               focusNode: _composerFocus,
                             ),
                           ),
-                        ],
                       ],
                     );
 

@@ -10,11 +10,13 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'composer_phone_controls.dart';
 
-/// Thinking effort stops, in slider order. The stored value is the setting key core parses
-/// (`ReasoningEffort::parse`); `default` lets the model decide and sends nothing.
-const List<(String, L10nKey)> kThinkingStops = <(String, L10nKey)>[
-  ('default', L10nKey.chatEffortAuto),
+/// `kv_meta` key storing user-disabled thinking slider levels as a JSON string array.
+const String kDisabledThinkingLevelsKvKey = 'settings.disabled_thinking_levels';
+
+/// All slider thinking levels in ascending order (stored keys parsed by `ReasoningEffort::parse`).
+const List<(String, L10nKey)> kThinkingSliderStops = <(String, L10nKey)>[
   ('off', L10nKey.chatEffortOff),
+  ('minimal', L10nKey.chatEffortMinimal),
   ('low', L10nKey.chatEffortLow),
   ('medium', L10nKey.chatEffortMedium),
   ('high', L10nKey.chatEffortHigh),
@@ -22,51 +24,123 @@ const List<(String, L10nKey)> kThinkingStops = <(String, L10nKey)>[
   ('max', L10nKey.chatEffortMax),
 ];
 
-/// Index of [value] in [kThinkingStops] (unknown values read as Auto).
-int thinkingStopIndex(String value) {
-  final i = kThinkingStops.indexWhere((s) => s.$1 == value);
-  return i < 0 ? 0 : i;
+/// Normalizes legacy `'default'`, `'auto'`, and empty strings to `'adaptive'`.
+String normalizeThinkingValue(String raw) {
+  final clean = raw.trim();
+  if (clean.isEmpty ||
+      clean.toLowerCase() == 'default' ||
+      clean.toLowerCase() == 'auto' ||
+      clean.toLowerCase() == 'adaptive') {
+    return 'adaptive';
+  }
+  return clean;
 }
 
-/// The words for [value]: a level, Adaptive, or Auto (anything else).
-L10nKey thinkingLabelKey(String value) => value == 'adaptive'
-    ? L10nKey.chatEffortAdaptive
-    : kThinkingStops[thinkingStopIndex(value)].$2;
+/// Human-readable label for a thinking setting: localized for Adaptive and built-in stops,
+/// verbatim for custom effort names or token budgets.
+String thinkingDisplayLabel(BistreLocalizationController l10n, String raw) {
+  final norm = normalizeThinkingValue(raw);
+  if (norm == 'adaptive') return l10n.t(L10nKey.chatEffortAdaptive);
+  final lower = norm.toLowerCase();
+  for (final stop in kThinkingSliderStops) {
+    if (stop.$1 == lower) return l10n.t(stop.$2);
+  }
+  return norm;
+}
 
-/// Whether [value] is a level on the slider (Off to Max), not Auto or Adaptive, which show
-/// on their own chip; only a level is repeated beside a heading.
-bool isThinkingLevel(String value) =>
-    value != 'adaptive' && thinkingLabelKey(value) != L10nKey.chatEffortAuto;
+/// True when [raw] is an explicit level or custom value (not Adaptive).
+bool isExplicitThinkingValue(String raw) =>
+    normalizeThinkingValue(raw) != 'adaptive';
 
-/// The one Thinking control (composer, chat inspector, provider settings): Auto and
-/// Adaptive as choices, then a slider over the fixed levels, Off to Max. While Auto or
-/// Adaptive is chosen the slider has no fill and a hollow thumb, so it shows no level.
-class ThinkingEffortPicker extends StatelessWidget {
+/// Cleans a user-typed custom thinking level or numeric token budget (max 64 chars, no control chars).
+String sanitizeCustomThinkingInput(String raw) {
+  final buf = StringBuffer();
+  for (final rune in raw.trim().runes) {
+    if (rune < 0x20 || rune == 0x7f) continue;
+    buf.writeCharCode(rune);
+    if (buf.length >= 64) break;
+  }
+  return buf.toString().trim();
+}
+
+/// The one Thinking control (composer, chat inspector, provider settings): Adaptive chip,
+/// slider over enabled fixed levels (`Off` to `Max`), and an inline custom level/budget input.
+class ThinkingEffortPicker extends StatefulWidget {
   const ThinkingEffortPicker({
     super.key,
     required this.value,
     required this.onChanged,
     this.reduceMotionOverride = false,
-    this.allowedLevels = const <String>[],
+    this.disabledLevels = const <String>{},
   });
 
   final String value;
   final ValueChanged<String> onChanged;
   final bool reduceMotionOverride;
 
-  /// The levels the model accepts (catalog keys, `off` to `max`); empty offers every level.
-  final List<String> allowedLevels;
+  /// Slider stop keys hidden by the user in Settings > Default Models (`off` .. `max`).
+  final Set<String> disabledLevels;
+
+  @override
+  State<ThinkingEffortPicker> createState() => _ThinkingEffortPickerState();
+}
+
+class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
+  final TextEditingController _customCtrl = TextEditingController();
+  final FocusNode _customFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _syncCustomFieldFromValue(widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant ThinkingEffortPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value && !_customFocus.hasFocus) {
+      _syncCustomFieldFromValue(widget.value);
+    }
+  }
+
+  @override
+  void dispose() {
+    _customCtrl.dispose();
+    _customFocus.dispose();
+    super.dispose();
+  }
+
+  bool _isKnownPreset(String norm) {
+    if (norm == 'adaptive') return true;
+    final lower = norm.toLowerCase();
+    return kThinkingSliderStops.any((s) => s.$1 == lower);
+  }
+
+  void _syncCustomFieldFromValue(String raw) {
+    if (_customCtrl.value.composing.isValid) return;
+    final norm = normalizeThinkingValue(raw);
+    final nextText = _isKnownPreset(norm) ? '' : norm;
+    if (_customCtrl.text != nextText) {
+      _customCtrl.text = nextText;
+    }
+  }
+
+  void _applyCustom() {
+    final clean = sanitizeCustomThinkingInput(_customCtrl.text);
+    widget.onChanged(clean.isEmpty ? 'adaptive' : clean);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final levels = kThinkingStops
-        .sublist(1)
-        .where((s) => allowedLevels.isEmpty || allowedLevels.contains(s.$1))
-        .toList();
-    final at = levels.indexWhere((s) => s.$1 == value);
-    final isAuto = value != 'adaptive' && at < 0;
+    final norm = normalizeThinkingValue(widget.value);
+    final lower = norm.toLowerCase();
+    final levels = kThinkingSliderStops
+        .where((s) => !widget.disabledLevels.contains(s.$1))
+        .toList(growable: false);
+    final at = levels.indexWhere((s) => s.$1 == lower);
+    final isAdaptive = norm == 'adaptive';
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -76,21 +150,15 @@ class ThinkingEffortPicker extends StatelessWidget {
           runSpacing: 6,
           children: [
             InkChip(
-              label: l10n.t(L10nKey.chatEffortAuto),
-              selected: isAuto,
-              onSelected: () => onChanged('default'),
-            ),
-            InkChip(
               label: l10n.t(L10nKey.chatEffortAdaptive),
-              selected: value == 'adaptive',
-              onSelected: () => onChanged('adaptive'),
+              selected: isAdaptive,
+              onSelected: () => widget.onChanged('adaptive'),
             ),
-            // One level is a choice, not a range.
             if (levels.length == 1)
               InkChip(
                 label: l10n.t(levels.single.$2),
                 selected: at == 0,
-                onSelected: () => onChanged(levels.single.$1),
+                onSelected: () => widget.onChanged(levels.single.$1),
               ),
           ],
         ),
@@ -103,24 +171,23 @@ class ThinkingEffortPicker extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 BistreSlider(
-                  // Unset, the thumb rests mid-track: its place claims no level.
                   value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
                   min: 0,
                   max: (levels.length - 1).toDouble(),
                   unset: at < 0,
-                  valueLabel: l10n.t(
-                    at < 0 ? thinkingLabelKey(value) : levels[at].$2,
-                  ),
-                  reduceMotionOverride: reduceMotionOverride,
+                  valueLabel: at < 0
+                      ? thinkingDisplayLabel(l10n, widget.value)
+                      : l10n.t(levels[at].$2),
+                  reduceMotionOverride: widget.reduceMotionOverride,
                   semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
                   onChanged: (v) {
                     final i = v.round().clamp(0, levels.length - 1);
-                    if (i != at) onChanged(levels[i].$1);
+                    if (i != at) widget.onChanged(levels[i].$1);
                   },
                 ),
                 Row(
                   children: [
-                    Flexible(
+                    Expanded(
                       child: InkText(
                         l10n.t(L10nKey.chatThinkingFaster),
                         role: InkTextRole.captionMeta,
@@ -130,16 +197,14 @@ class ThinkingEffortPicker extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Flexible(
-                      child: Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: InkText(
-                          l10n.t(L10nKey.chatThinkingThorough),
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkMuted,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    Expanded(
+                      child: InkText(
+                        l10n.t(L10nKey.chatThinkingThorough),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                        textAlign: TextAlign.end,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -148,14 +213,39 @@ class ThinkingEffortPicker extends StatelessWidget {
             ),
           ),
         ],
+        const SizedBox(height: BistreSpacing.s12),
+        InkText(
+          l10n.t(L10nKey.chatThinkingCustomLabel),
+          role: InkTextRole.captionMeta,
+          color: theme.inkMuted,
+        ),
+        const SizedBox(height: BistreSpacing.s4),
+        Row(
+          children: [
+            Expanded(
+              child: QuillInput(
+                controller: _customCtrl,
+                focusNode: _customFocus,
+                placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
+                maxLines: 1,
+                compact: true,
+                onSubmitted: _applyCustom,
+              ),
+            ),
+            const SizedBox(width: BistreSpacing.s8),
+            EngravedButton(
+              label: l10n.t(L10nKey.chatThinkingCustomApply),
+              compact: true,
+              onPressed: _applyCustom,
+            ),
+          ],
+        ),
       ],
     );
   }
 }
 
-/// Composer chip `Thinking: Medium` that opens a [ThinkingEffortPicker] above itself. Usable
-/// by mouse, touch, keyboard (arrows), and screen reader; the popover closes on an outside
-/// tap or Escape.
+/// Composer chip `Thinking: Adaptive` that opens a [ThinkingEffortPicker] above itself.
 class ThinkingControl extends StatefulWidget {
   const ThinkingControl({
     super.key,
@@ -163,14 +253,14 @@ class ThinkingControl extends StatefulWidget {
     required this.onChanged,
     this.reduceMotionOverride = false,
     this.compact = false,
-    this.allowedLevels = const <String>[],
+    this.disabledLevels = const <String>{},
   });
 
-  /// Passed to [ThinkingEffortPicker.allowedLevels].
-  final List<String> allowedLevels;
+  /// Slider stop keys disabled by the user in Settings > Default Models.
+  final Set<String> disabledLevels;
 
-  /// Narrow windows and large text show only the icon and the level (`Auto`); screen readers
-  /// and the hover hint still get the full `Thinking: Auto`.
+  /// Narrow windows and large text show only the icon and the level; screen readers
+  /// and the hover hint still get the full `Thinking: <level>`.
   final bool compact;
   final String value;
   final ValueChanged<String> onChanged;
@@ -188,7 +278,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final level = l10n.t(thinkingLabelKey(widget.value));
+    final level = thinkingDisplayLabel(l10n, widget.value);
     final full = l10n.t(L10nKey.chatThinkingChip, <String, Object?>{
       'level': level,
     });
@@ -208,7 +298,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
     String level,
     String full,
   ) {
-    final active = thinkingLabelKey(widget.value) != L10nKey.chatEffortAuto;
+    final active = isExplicitThinkingValue(widget.value);
     return ComposerGhostChip(
       label: widget.compact ? level : full,
       semanticsLabel: widget.compact ? full : l10n.t(L10nKey.chatThinkingHint),
@@ -226,13 +316,14 @@ class _ThinkingControlState extends State<ThinkingControl> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final dir = Directionality.of(context);
-    final width = PopoverPlacement.popoverWidthFor(context, 320);
+    final width = PopoverPlacement.popoverWidthFor(context, 332);
     final shift = PopoverPlacement.popoverShiftFor(
       this.context,
       width: width,
       alignStart: true,
     );
     final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final label = thinkingDisplayLabel(l10n, widget.value);
     return Stack(
       children: [
         Positioned.fill(
@@ -249,7 +340,6 @@ class _ThinkingControlState extends State<ThinkingControl> {
           showWhenUnlinked: false,
           targetAnchor: AlignmentDirectional.topStart.resolve(dir),
           followerAnchor: AlignmentDirectional.bottomStart.resolve(dir),
-          // Moved back inside the window on a narrow screen (never off its edge).
           offset: Offset(shift, -8),
           child: FolioFadeSlide(
             beginOffset: const Offset(0, 0.06),
@@ -271,14 +361,22 @@ class _ThinkingControlState extends State<ThinkingControl> {
                           child: InkText(
                             l10n.t(L10nKey.chatReasoningEffort),
                             role: InkTextRole.labelStrong,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        InkText(
-                          l10n.t(thinkingLabelKey(widget.value)),
-                          role: InkTextRole.captionMeta,
-                          color: isThinkingLevel(widget.value)
-                              ? theme.accentBrass
-                              : theme.inkMuted,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InkText(
+                            label,
+                            role: InkTextRole.captionMeta,
+                            color: isExplicitThinkingValue(widget.value)
+                                ? theme.accentBrass
+                                : theme.inkMuted,
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),
@@ -287,7 +385,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
                       value: widget.value,
                       onChanged: widget.onChanged,
                       reduceMotionOverride: widget.reduceMotionOverride,
-                      allowedLevels: widget.allowedLevels,
+                      disabledLevels: widget.disabledLevels,
                     ),
                     const SizedBox(height: BistreSpacing.s8),
                     InkText(

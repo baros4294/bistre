@@ -203,6 +203,7 @@ class _CompactionSummaryCardState extends State<_CompactionSummaryCard>
 
 class _StreamingPassageCard extends StatelessWidget {
   const _StreamingPassageCard({
+    required this.controller,
     required this.assistantName,
     required this.provider,
     required this.modelId,
@@ -226,6 +227,7 @@ class _StreamingPassageCard extends StatelessWidget {
     this.onRewindCheckpoint,
   });
 
+  final FolioController controller;
   final String assistantName;
   final EngineProvider? provider;
   final String modelId;
@@ -288,6 +290,8 @@ class _StreamingPassageCard extends StatelessWidget {
             ),
             const SizedBox(width: BistreSpacing.s8),
             FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
+            const SizedBox(width: BistreSpacing.s12),
+            Expanded(child: InlineLiveRunStatus(controller: controller)),
           ],
         ),
         if (combinedSteps.isNotEmpty || liveThinking.isNotEmpty) ...[

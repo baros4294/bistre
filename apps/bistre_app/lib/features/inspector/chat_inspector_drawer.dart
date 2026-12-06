@@ -435,12 +435,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                                 color: theme.inkMuted,
                               ),
                             ),
-                            if (isThinkingLevel(ctrl.settings.reasoningEffort))
+                            if (isExplicitThinkingValue(
+                              ctrl.settings.reasoningEffort,
+                            ))
                               InkText(
-                                l10n.t(
-                                  thinkingLabelKey(
-                                    ctrl.settings.reasoningEffort,
-                                  ),
+                                thinkingDisplayLabel(
+                                  l10n,
+                                  ctrl.settings.reasoningEffort,
                                 ),
                                 role: InkTextRole.captionMeta,
                                 color: theme.accentBrass,
@@ -451,9 +452,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         ThinkingEffortPicker(
                           value: ctrl.settings.reasoningEffort,
                           reduceMotionOverride: ctrl.reduceMotionOverride,
-                          allowedLevels:
-                              ctrl.activeModelInfo?.effortLevels ??
-                              const <String>[],
+                          disabledLevels: ctrl.disabledThinkingLevels,
                           onChanged: (effort) =>
                               unawaited(ctrl.setReasoningEffort(effort)),
                         ),

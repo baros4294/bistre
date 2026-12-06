@@ -789,18 +789,14 @@ class _FolioComposerState extends State<FolioComposer> {
                               children: [
                                 ComposerTrayToggle(
                                   open: _trayOpen,
-                                  // Marks a Thinking choice other than Auto (stored as
-                                  // `default`; any unknown value also reads as Auto) or a
-                                  // format this model takes.
+                                  // Marks an explicit Thinking choice (other than Adaptive) or an
+                                  // active media format option for this model.
                                   marked:
-                                      thinkingLabelKey(
-                                            ctrl.settings.reasoningEffort,
-                                          ) !=
-                                          L10nKey.chatEffortAuto ||
+                                      isExplicitThinkingValue(
+                                        ctrl.settings.reasoningEffort,
+                                      ) ||
                                       (info != null &&
-                                          !ctrl.mediaOptions
-                                              .forModel(info)
-                                              .isEmpty),
+                                          ctrl.mediaOptions.hasActiveFor(info)),
                                   onToggle: () =>
                                       setState(() => _trayOpen = !_trayOpen),
                                 ),

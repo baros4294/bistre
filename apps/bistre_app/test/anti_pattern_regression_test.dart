@@ -593,13 +593,13 @@ void main() {
         L10nKey.chatThinkingChip,
         <String, Object?>{'level': l10n.t(level)},
       );
-      expect(find.text(chip(L10nKey.chatEffortAuto)), findsOneWidget);
-      await tester.tap(find.text(chip(L10nKey.chatEffortAuto)));
+      expect(find.text(chip(L10nKey.chatEffortAdaptive)), findsOneWidget);
+      await tester.tap(find.text(chip(L10nKey.chatEffortAdaptive)));
       await tester.pumpAndSettle();
       final slider = find.byType(BistreSlider);
       expect(slider, findsOneWidget);
-      // The slider holds the levels Off..Max (Auto is a choice beside it): 4 is Extra.
-      tester.widget<BistreSlider>(slider).onChanged(4);
+      // The slider holds the 7 levels Off..Max (Adaptive is a choice beside it): 5 is Extra.
+      tester.widget<BistreSlider>(slider).onChanged(5);
       await tester.pumpAndSettle();
       expect(ctrl.settings.reasoningEffort, 'xhigh');
       expect(find.text(chip(L10nKey.chatEffortExtra)), findsOneWidget);

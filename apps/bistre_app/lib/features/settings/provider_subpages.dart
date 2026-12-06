@@ -449,11 +449,11 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (isThinkingLevel(_cfg.defaultThinkingEffort)) ...[
+                  if (isExplicitThinkingValue(_cfg.defaultThinkingEffort)) ...[
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
                       child: InkText(
-                        l10n.t(thinkingLabelKey(_cfg.defaultThinkingEffort)),
+                        thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
                         role: InkTextRole.captionMeta,
                         color: theme.accentBrass,
                       ),
@@ -463,6 +463,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                   ThinkingEffortPicker(
                     value: _cfg.defaultThinkingEffort,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
+                    disabledLevels: ctrl.disabledThinkingLevels,
                     onChanged: (effort) => unawaited(
                       _persist(_cfg.copyWith(defaultThinkingEffort: effort)),
                     ),
@@ -563,6 +564,17 @@ class _ProviderModelConfigSubpageState
   final FocusNode _cacheWriteFocus = FocusNode();
   final FocusNode _cacheLongFocus = FocusNode();
   final FocusNode _reasonFocus = FocusNode();
+  String _outputKind = '';
+
+  static const List<(String, L10nKey)> _outputKinds = <(String, L10nKey)>[
+    ('', L10nKey.settingsModelOutputAuto),
+    ('text', L10nKey.settingsModelOutputText),
+    ('image', L10nKey.settingsModelOutputImage),
+    ('video', L10nKey.settingsModelOutputVideo),
+    ('audio', L10nKey.settingsModelOutputAudio),
+    ('text_image', L10nKey.settingsModelOutputTextImage),
+    ('text_audio', L10nKey.settingsModelOutputTextAudio),
+  ];
 
   @override
   void initState() {
@@ -576,6 +588,7 @@ class _ProviderModelConfigSubpageState
     _cacheWriteCtrl.text = c.cacheWritePerMillion;
     _cacheLongCtrl.text = c.cacheWriteLongPerMillion;
     _reasonCtrl.text = c.reasoningPerMillion;
+    _outputKind = c.outputKind;
   }
 
   @override
@@ -664,6 +677,7 @@ class _ProviderModelConfigSubpageState
         cacheWritePerMillion: _cacheWriteCtrl.text.trim(),
         cacheWriteLongPerMillion: _cacheLongCtrl.text.trim(),
         reasoningPerMillion: _reasonCtrl.text.trim(),
+        outputKind: _outputKind,
       ),
     );
   }
@@ -721,6 +735,21 @@ class _ProviderModelConfigSubpageState
               ctrl: _outCtrl,
               focus: _outFocus,
               placeholder: l10n.t(L10nKey.placeholderNumberTokens),
+            ),
+            BistreSettingRow(
+              label: l10n.t(L10nKey.settingsModelOutputKind),
+              bottom: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final k in _outputKinds)
+                    InkChip(
+                      label: l10n.t(k.$2),
+                      selected: _outputKind == k.$1,
+                      onSelected: () => setState(() => _outputKind = k.$1),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
