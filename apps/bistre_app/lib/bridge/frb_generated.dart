@@ -7412,8 +7412,8 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   FfiModelCatalogInfo dco_decode_ffi_model_catalog_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 17)
-      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
+    if (arr.length != 21)
+      throw Exception('unexpected arr length: expect 21 but see ${arr.length}');
     return FfiModelCatalogInfo(
       contextWindow: dco_decode_opt_box_autoadd_u_32(arr[0]),
       maxOutputTokens: dco_decode_opt_box_autoadd_u_32(arr[1]),
@@ -7425,13 +7425,17 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       reasoning: dco_decode_opt_box_autoadd_bool(arr[7]),
       effortLevels: dco_decode_list_String(arr[8]),
       writesText: dco_decode_bool(arr[9]),
-      aspectRatios: dco_decode_list_String(arr[10]),
-      resolutions: dco_decode_list_String(arr[11]),
-      durationsS: dco_decode_list_prim_u_32_strict(arr[12]),
-      readsImages: dco_decode_opt_box_autoadd_bool(arr[13]),
-      readsAudio: dco_decode_opt_box_autoadd_bool(arr[14]),
-      readsVideo: dco_decode_opt_box_autoadd_bool(arr[15]),
-      readsPdf: dco_decode_opt_box_autoadd_bool(arr[16]),
+      writesImages: dco_decode_bool(arr[10]),
+      writesVideo: dco_decode_bool(arr[11]),
+      writesAudio: dco_decode_bool(arr[12]),
+      defaultVoice: dco_decode_opt_String(arr[13]),
+      aspectRatios: dco_decode_list_String(arr[14]),
+      resolutions: dco_decode_list_String(arr[15]),
+      durationsS: dco_decode_list_prim_u_32_strict(arr[16]),
+      readsImages: dco_decode_opt_box_autoadd_bool(arr[17]),
+      readsAudio: dco_decode_opt_box_autoadd_bool(arr[18]),
+      readsVideo: dco_decode_opt_box_autoadd_bool(arr[19]),
+      readsPdf: dco_decode_opt_box_autoadd_bool(arr[20]),
     );
   }
 
@@ -8836,6 +8840,10 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     var var_reasoning = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_effortLevels = sse_decode_list_String(deserializer);
     var var_writesText = sse_decode_bool(deserializer);
+    var var_writesImages = sse_decode_bool(deserializer);
+    var var_writesVideo = sse_decode_bool(deserializer);
+    var var_writesAudio = sse_decode_bool(deserializer);
+    var var_defaultVoice = sse_decode_opt_String(deserializer);
     var var_aspectRatios = sse_decode_list_String(deserializer);
     var var_resolutions = sse_decode_list_String(deserializer);
     var var_durationsS = sse_decode_list_prim_u_32_strict(deserializer);
@@ -8854,6 +8862,10 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       reasoning: var_reasoning,
       effortLevels: var_effortLevels,
       writesText: var_writesText,
+      writesImages: var_writesImages,
+      writesVideo: var_writesVideo,
+      writesAudio: var_writesAudio,
+      defaultVoice: var_defaultVoice,
       aspectRatios: var_aspectRatios,
       resolutions: var_resolutions,
       durationsS: var_durationsS,
@@ -10461,6 +10473,10 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     sse_encode_opt_box_autoadd_bool(self.reasoning, serializer);
     sse_encode_list_String(self.effortLevels, serializer);
     sse_encode_bool(self.writesText, serializer);
+    sse_encode_bool(self.writesImages, serializer);
+    sse_encode_bool(self.writesVideo, serializer);
+    sse_encode_bool(self.writesAudio, serializer);
+    sse_encode_opt_String(self.defaultVoice, serializer);
     sse_encode_list_String(self.aspectRatios, serializer);
     sse_encode_list_String(self.resolutions, serializer);
     sse_encode_list_prim_u_32_strict(self.durationsS, serializer);

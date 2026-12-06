@@ -61,6 +61,18 @@ pub async fn synthesize_speech(
     text: &str,
     voice: Option<&str>,
 ) -> BistreResult<Vec<u8>> {
+    synthesize_speech_with_options(http, provider, keys, model, text, voice, None).await
+}
+
+pub(crate) async fn synthesize_speech_with_options(
+    http: &reqwest::Client,
+    provider: &ProviderProfile,
+    keys: &KeyRing,
+    model: &str,
+    text: &str,
+    voice: Option<&str>,
+    options: Option<&crate::media_pick::AudioPick>,
+) -> BistreResult<Vec<u8>> {
     let clean_text: String = text.trim().chars().take(MAX_TTS_TEXT_CHARS).collect();
     if clean_text.is_empty() {
         return Err(BistreError::with_detail(
@@ -78,11 +90,22 @@ pub async fn synthesize_speech(
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
     }
     let base = resolve_base_url(provider.dialect, &provider.base_url);
-    let voice_name = voice_or_default(provider.dialect, voice.unwrap_or(""));
+    let chosen_voice = options
+        .and_then(|o| o.voice.as_deref())
+        .or(voice)
+        .unwrap_or("");
+    let voice_name = voice_or_default(provider.dialect, chosen_voice);
 
     match provider.dialect {
         ProviderDialect::GoogleGemini => {
-            synthesize_gemini_tts(http, &base, api_key, clean_model, &clean_text, voice_name).await
+            let prompt_text = match options.and_then(|o| o.instructions.as_deref()) {
+                Some(instr) => format!("{instr}\n\n{clean_text}")
+                    .chars()
+                    .take(MAX_TTS_TEXT_CHARS)
+                    .collect(),
+                None => clean_text,
+            };
+            synthesize_gemini_tts(http, &base, api_key, clean_model, &prompt_text, voice_name).await
         }
         ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
             synthesize_openai_tts(
@@ -93,6 +116,7 @@ pub async fn synthesize_speech(
                 clean_model,
                 &clean_text,
                 voice_name,
+                options,
             )
             .await
         }
@@ -187,6 +211,10 @@ async fn synthesize_gemini_tts(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable parameters keep TTS serialization pure and testable."
+)]
 async fn synthesize_openai_tts(
     http: &reqwest::Client,
     dialect: ProviderDialect,
@@ -195,6 +223,7 @@ async fn synthesize_openai_tts(
     clean_model: &str,
     clean_text: &str,
     voice_name: &str,
+    options: Option<&crate::media_pick::AudioPick>,
 ) -> BistreResult<Vec<u8>> {
     let url = format!("{base}/audio/speech");
     let mut headers = reqwest::header::HeaderMap::new();
@@ -207,12 +236,36 @@ async fn synthesize_openai_tts(
     // `OpenRouter` returns `wav` for Gemini voices only; `pcm` (16-bit mono at the Chat
     // Completions rate) is served for every voice and is wrapped as WAV here.
     let openrouter = bistre_protocol::dialect::is_openrouter_base(base);
-    let body = json!({
-        "model": clean_model,
-        "input": clean_text,
-        "voice": voice_name,
-        "response_format": if openrouter { "pcm" } else { "wav" },
-    });
+    let wire_fmt = if openrouter {
+        "pcm"
+    } else {
+        options
+            .and_then(|o| o.output_format.as_deref())
+            .unwrap_or("wav")
+    };
+    let mut obj = serde_json::Map::new();
+    obj.insert("model".to_owned(), Value::String(clean_model.to_owned()));
+    obj.insert("input".to_owned(), Value::String(clean_text.to_owned()));
+    obj.insert("voice".to_owned(), Value::String(voice_name.to_owned()));
+    obj.insert(
+        "response_format".to_owned(),
+        Value::String(wire_fmt.to_owned()),
+    );
+    if let Some(opts) = options {
+        if let Some(speed) = opts.speed_milli {
+            obj.insert(
+                "speed".to_owned(),
+                crate::request_body::milli_to_json_number(speed),
+            );
+        }
+        if let Some(instr) = opts.instructions.as_deref() {
+            obj.insert("instructions".to_owned(), Value::String(instr.to_owned()));
+        }
+        if let Some(duration_s) = opts.duration_s {
+            obj.insert("duration".to_owned(), Value::from(duration_s));
+        }
+    }
+    let body = Value::Object(obj);
     let resp = http
         .post(&url)
         .headers(headers)
@@ -235,7 +288,7 @@ async fn synthesize_openai_tts(
         BistreError::with_detail(DiagnosticKey::InvalidInput, "tts_audio_too_large"),
     )
     .await?;
-    if openrouter {
+    if wire_fmt == "pcm" {
         return Ok(wrap_pcm16_as_wav(
             &bytes,
             crate::media_wire::CHAT_AUDIO_RATE_HZ,

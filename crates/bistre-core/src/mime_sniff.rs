@@ -29,6 +29,9 @@ pub fn sniff(head: &[u8]) -> Option<&'static str> {
     if starts(b"ID3") || starts(b"\xff\xfb") || starts(b"\xff\xf3") || starts(b"\xff\xf2") {
         return Some("audio/mpeg");
     }
+    if starts(b"\xff\xf1") || starts(b"\xff\xf9") {
+        return Some("audio/aac");
+    }
     if starts(b"OggS") {
         return Some("audio/ogg");
     }

@@ -381,7 +381,7 @@ impl InProcessEngine {
             reasoning_effort: if slot == UtilitySlot::Title {
                 ReasoningEffort::Off
             } else {
-                ReasoningEffort::ModelDefault
+                ReasoningEffort::Adaptive
             },
         };
         let opts = providers::StreamRequestOptions {

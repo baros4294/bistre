@@ -7645,6 +7645,10 @@ impl SseDecode for crate::api::media::FfiModelCatalogInfo {
         let mut var_reasoning = <Option<bool>>::sse_decode(deserializer);
         let mut var_effortLevels = <Vec<String>>::sse_decode(deserializer);
         let mut var_writesText = <bool>::sse_decode(deserializer);
+        let mut var_writesImages = <bool>::sse_decode(deserializer);
+        let mut var_writesVideo = <bool>::sse_decode(deserializer);
+        let mut var_writesAudio = <bool>::sse_decode(deserializer);
+        let mut var_defaultVoice = <Option<String>>::sse_decode(deserializer);
         let mut var_aspectRatios = <Vec<String>>::sse_decode(deserializer);
         let mut var_resolutions = <Vec<String>>::sse_decode(deserializer);
         let mut var_durationsS = <Vec<u32>>::sse_decode(deserializer);
@@ -7663,6 +7667,10 @@ impl SseDecode for crate::api::media::FfiModelCatalogInfo {
             reasoning: var_reasoning,
             effort_levels: var_effortLevels,
             writes_text: var_writesText,
+            writes_images: var_writesImages,
+            writes_video: var_writesVideo,
+            writes_audio: var_writesAudio,
+            default_voice: var_defaultVoice,
             aspect_ratios: var_aspectRatios,
             resolutions: var_resolutions,
             durations_s: var_durationsS,
@@ -9805,6 +9813,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::media::FfiModelCatalogInfo {
             self.reasoning.into_into_dart().into_dart(),
             self.effort_levels.into_into_dart().into_dart(),
             self.writes_text.into_into_dart().into_dart(),
+            self.writes_images.into_into_dart().into_dart(),
+            self.writes_video.into_into_dart().into_dart(),
+            self.writes_audio.into_into_dart().into_dart(),
+            self.default_voice.into_into_dart().into_dart(),
             self.aspect_ratios.into_into_dart().into_dart(),
             self.resolutions.into_into_dart().into_dart(),
             self.durations_s.into_into_dart().into_dart(),
@@ -10694,6 +10706,10 @@ impl SseEncode for crate::api::media::FfiModelCatalogInfo {
         <Option<bool>>::sse_encode(self.reasoning, serializer);
         <Vec<String>>::sse_encode(self.effort_levels, serializer);
         <bool>::sse_encode(self.writes_text, serializer);
+        <bool>::sse_encode(self.writes_images, serializer);
+        <bool>::sse_encode(self.writes_video, serializer);
+        <bool>::sse_encode(self.writes_audio, serializer);
+        <Option<String>>::sse_encode(self.default_voice, serializer);
         <Vec<String>>::sse_encode(self.aspect_ratios, serializer);
         <Vec<String>>::sse_encode(self.resolutions, serializer);
         <Vec<u32>>::sse_encode(self.durations_s, serializer);

@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::providers::AuthMode;
-use crate::registry::{ModelRates, parse_decimal_scaled};
+use crate::registry::{Modality, ModalitySet, ModelRates, parse_decimal_scaled};
 
-/// Per-model limits and USD/1M price overrides saved under `provider.adv:<id>`.
+/// Per-model limits, output modality, and USD/1M price overrides saved under `provider.adv:<id>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelOverride {
     pub context_tokens: Option<u32>,
@@ -24,6 +24,21 @@ pub struct ModelOverride {
     pub cache_write_per_mtok: Option<i64>,
     pub cache_write_1h_per_mtok: Option<i64>,
     pub reasoning_per_mtok: Option<i64>,
+    /// Optional explicit output modality override (`"text"`, `"image"`, `"video"`, `"audio"`,
+    /// `"text_image"`, `"text_audio"`) for uncataloged or misclassified custom models.
+    pub output_modalities: Option<ModalitySet>,
+}
+
+fn parse_output_kind(raw: &str) -> Option<ModalitySet> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "text" => Some(ModalitySet::of(&[Modality::Text])),
+        "image" => Some(ModalitySet::of(&[Modality::Image])),
+        "video" => Some(ModalitySet::of(&[Modality::Video])),
+        "audio" => Some(ModalitySet::of(&[Modality::Audio])),
+        "text_image" => Some(ModalitySet::of(&[Modality::Text, Modality::Image])),
+        "text_audio" => Some(ModalitySet::of(&[Modality::Text, Modality::Audio])),
+        _ => None,
+    }
 }
 
 impl ModelOverride {
@@ -39,6 +54,10 @@ impl ModelOverride {
                 .and_then(Value::as_str)
                 .and_then(|s| parse_decimal_scaled(s, 6))
         };
+        let output_modalities = val
+            .get("outputKind")
+            .and_then(Value::as_str)
+            .and_then(parse_output_kind);
         Self {
             context_tokens: pos_u32("contextLimit"),
             max_output_tokens: pos_u32("maxOutputTokens"),
@@ -48,21 +67,36 @@ impl ModelOverride {
             cache_write_per_mtok: price("cacheWritePerMillion"),
             cache_write_1h_per_mtok: price("cacheWriteLongPerMillion"),
             reasoning_per_mtok: price("reasoningPerMillion"),
+            output_modalities,
         }
     }
 
-    /// Applies this override over registry `base` rates. When `base` is absent, rates are
+    /// Applies this override over registry `base` rates. When `base` is absent, text rates are
     /// synthesized only if the user gave both input and output prices (fail closed: setting
-    /// only context or reply limits never turns an unpriced model into `$0`).
+    /// only context or reply limits never turns an unpriced model into `$0`). Pure-media
+    /// overrides (`image`/`video`/`audio`) synthesize modality-only rates whose media price
+    /// fields stay `None` so Wallet Shield still fails closed under a cap.
     #[must_use]
     pub fn apply_to_rates(&self, base: Option<ModelRates>) -> Option<ModelRates> {
         let mut rates = match base {
             Some(r) => r,
-            None => ModelRates {
-                input_per_mtok: self.input_per_mtok?,
-                output_per_mtok: self.output_per_mtok?,
-                ..ModelRates::default()
-            },
+            None => {
+                if let (Some(i), Some(o)) = (self.input_per_mtok, self.output_per_mtok) {
+                    ModelRates {
+                        input_per_mtok: i,
+                        output_per_mtok: o,
+                        ..ModelRates::default()
+                    }
+                } else {
+                    let media_only = self
+                        .output_modalities
+                        .filter(|m| !m.contains(Modality::Text))?;
+                    ModelRates {
+                        output_modalities: Some(media_only),
+                        ..ModelRates::default()
+                    }
+                }
+            }
         };
         if let Some(v) = self.input_per_mtok {
             rates.input_per_mtok = v;
@@ -88,6 +122,9 @@ impl ModelOverride {
         if let Some(v) = self.max_output_tokens {
             rates.max_output_tokens = Some(v);
         }
+        if let Some(m) = self.output_modalities {
+            rates.output_modalities = Some(m);
+        }
         Some(rates)
     }
 }
@@ -106,7 +143,7 @@ pub struct ProviderAdvancedPrefs {
     pub endpoint_path: Option<String>,
     /// How the API key is sent (Advanced > Authentication).
     pub auth_mode: AuthMode,
-    /// Per-provider default thinking effort used when the global effort is `ModelDefault`.
+    /// Per-provider default thinking effort used when the global effort is `Adaptive`.
     pub default_thinking_effort: ReasoningEffort,
     pub use_stateful_chaining: bool,
     pub use_legacy_fallback: bool,
@@ -132,7 +169,7 @@ impl Default for ProviderAdvancedPrefs {
             custom_dialect: None,
             endpoint_path: None,
             auth_mode: AuthMode::Native,
-            default_thinking_effort: ReasoningEffort::ModelDefault,
+            default_thinking_effort: ReasoningEffort::Adaptive,
             use_stateful_chaining: false,
             use_legacy_fallback: true,
             anthropic_cache_1h: false,
@@ -198,6 +235,16 @@ impl ProviderAdvancedPrefs {
         self.model_overrides
             .get(model)
             .and_then(|ov| ov.max_output_tokens)
+    }
+
+    /// Effective output modalities for `model`: per-model `outputKind` override wins over the
+    /// catalog even when prices are unset (preserving fail-closed text pricing).
+    #[must_use]
+    pub fn output_modalities(&self, model: &str, base: Option<ModelRates>) -> Option<ModalitySet> {
+        self.model_overrides
+            .get(model)
+            .and_then(|ov| ov.output_modalities)
+            .or_else(|| base.and_then(|r| r.output_modalities))
     }
 }
 

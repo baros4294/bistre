@@ -17,7 +17,9 @@ use base64::Engine as _;
 use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect, StoredAttachment};
 
 use crate::attachments::parse_node_attachments;
+pub(crate) use crate::media_pick::{ImagePick, MediaPick, PickWire};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::registry::{Modality, ModalitySet};
 
@@ -224,107 +226,6 @@ pub(crate) fn chat_output_fields(
     fields
 }
 
-/// The user's media settings (`media_gen::MEDIA_OPTIONS_KEY`), each kept
-/// only when the current model's catalog entry offers that value, so a setting made for
-/// one model is never sent to another that does not take it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub(crate) struct MediaPick {
-    pub(crate) aspect_ratio: Option<String>,
-    pub(crate) resolution: Option<String>,
-    pub(crate) duration_s: Option<u32>,
-}
-
-/// Where a [`MediaPick`] goes in a request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PickWire {
-    /// `OpenRouter` `/images`: `aspect_ratio`, `resolution`.
-    Images,
-    /// `OpenRouter` Chat Completions: `image_config.{aspect_ratio, image_size}`.
-    ChatImage,
-    /// Gemini Interactions: `response_format.{type: "image", aspect_ratio, image_size}`;
-    /// the reply still carries text.
-    GeminiImage,
-    /// Gemini `generateContent`: `generationConfig.imageConfig.{aspectRatio, imageSize}`.
-    GeminiContentImage,
-    /// `/videos`: `aspect_ratio`, `resolution`, `duration` (seconds).
-    Videos,
-    /// `/contents/generations/tasks`: `ratio`, `resolution`, `duration` (seconds).
-    Tasks,
-    /// Gemini Interactions video: `response_format.{aspect_ratio, resolution, duration}`
-    /// with the length as `"<n>s"`.
-    GeminiVideo,
-}
-
-impl MediaPick {
-    /// The values the model's catalog entry offers; the rest is dropped.
-    pub(crate) fn for_model(&self, offered: Option<&crate::registry::ModelExtras>) -> Self {
-        let Some(offered) = offered else {
-            return Self::default();
-        };
-        let keep = |v: &Option<String>, list: &[String]| v.clone().filter(|v| list.contains(v));
-        Self {
-            aspect_ratio: keep(&self.aspect_ratio, &offered.aspect_ratios),
-            resolution: keep(&self.resolution, &offered.resolutions),
-            duration_s: self.duration_s.filter(|d| offered.durations_s.contains(d)),
-        }
-    }
-
-    /// Writes the picked values into `body` in `wire`'s field names.
-    pub(crate) fn apply(&self, wire: PickWire, body: &mut Value) {
-        let (ratio, size) = (self.aspect_ratio.as_deref(), self.resolution.as_deref());
-        let mut fields: Vec<(&str, Value)> = Vec::new();
-        let (ratio_key, size_key) = match wire {
-            PickWire::Images | PickWire::Videos | PickWire::GeminiVideo => {
-                ("aspect_ratio", "resolution")
-            }
-            PickWire::ChatImage | PickWire::GeminiImage => ("aspect_ratio", "image_size"),
-            PickWire::GeminiContentImage => ("aspectRatio", "imageSize"),
-            PickWire::Tasks => ("ratio", "resolution"),
-        };
-        if let Some(r) = ratio {
-            fields.push((ratio_key, json!(r)));
-        }
-        if let Some(r) = size {
-            fields.push((size_key, json!(r)));
-        }
-        if let Some(d) = self
-            .duration_s
-            .filter(|_| matches!(wire, PickWire::Videos | PickWire::Tasks))
-        {
-            fields.push(("duration", json!(d)));
-        }
-        if let Some(d) = self.duration_s.filter(|_| wire == PickWire::GeminiVideo) {
-            fields.push(("duration", json!(format!("{d}s"))));
-        }
-        if fields.is_empty() {
-            return;
-        }
-        if wire == PickWire::GeminiImage {
-            fields.push(("type", json!("image")));
-        }
-        let path: &[&str] = match wire {
-            PickWire::Images | PickWire::Videos | PickWire::Tasks => &[],
-            PickWire::ChatImage => &["image_config"],
-            PickWire::GeminiContentImage => &["generationConfig", "imageConfig"],
-            PickWire::GeminiImage | PickWire::GeminiVideo => &["response_format"],
-        };
-        let mut target = body.as_object_mut();
-        for key in path {
-            target = target.and_then(|map| {
-                map.entry((*key).to_owned())
-                    .or_insert_with(|| json!({}))
-                    .as_object_mut()
-            });
-        }
-        if let Some(map) = target {
-            for (k, v) in fields {
-                map.insert(k.to_owned(), v);
-            }
-        }
-    }
-}
-
 /// Sends each reply's generated files back to the model the one way every dialect takes
 /// media: as attachments of the next user message, for the kinds the catalog says the
 /// model reads. A reply with files and no text gets a note naming them, since several
@@ -407,11 +308,76 @@ pub(crate) fn image_request(
             }
             ("/images", body)
         }
-        ImageApi::OpenAi => (
-            "/images/generations",
-            json!({ "model": model, "prompt": prompt, "n": 1 }),
-        ),
+        ImageApi::OpenAi => {
+            let mut body = json!({ "model": model, "prompt": prompt, "n": 1 });
+            if references.len() == 1 {
+                body["image"] = json!(references[0]);
+            } else if references.len() > 1 {
+                body["image"] = json!(references);
+            }
+            ("/images/generations", body)
+        }
     }
+}
+
+/// Builds an RFC 7578 `multipart/form-data` payload for official `OpenAI` `POST /images/edits`
+/// when input reference images are attached.
+pub(crate) fn openai_image_edits_multipart(
+    model: &str,
+    prompt: &str,
+    images: &[GeneratedMedia],
+    pick: &ImagePick,
+) -> (String, Vec<u8>) {
+    let boundary = format!("bistre_img_{}", Uuid::now_v7().simple());
+    let mut body = Vec::new();
+    let push_field = |buf: &mut Vec<u8>, name: &str, val: &str| {
+        buf.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        buf.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+        );
+        buf.extend_from_slice(val.as_bytes());
+        buf.extend_from_slice(b"\r\n");
+    };
+    push_field(&mut body, "model", model);
+    push_field(&mut body, "prompt", prompt);
+    if let Some(size) = pick.openai_size() {
+        push_field(&mut body, "size", size);
+    }
+    if let Some(q) = pick.quality.as_deref() {
+        push_field(&mut body, "quality", q);
+    }
+    if let Some(fmt) = pick.effective_output_format() {
+        push_field(&mut body, "output_format", fmt);
+    }
+    if let Some(bg) = pick.background.as_deref() {
+        push_field(&mut body, "background", bg);
+    }
+    if let Some(m) = pick.moderation.as_deref() {
+        push_field(&mut body, "moderation", m);
+    }
+    if let Some(n) = pick.count {
+        push_field(
+            &mut body,
+            "n",
+            &n.clamp(1, crate::media_pick::MAX_IMAGE_COUNT).to_string(),
+        );
+    }
+    let field_name = if images.len() > 1 { "image[]" } else { "image" };
+    for (idx, img) in images.iter().take(MAX_MEDIA_ITEMS).enumerate() {
+        let ext = extension_for(&img.mime_type);
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!(
+                "Content-Disposition: form-data; name=\"{field_name}\"; filename=\"input_{idx}.{ext}\"\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", img.mime_type).as_bytes());
+        body.extend_from_slice(&img.bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
 /// The files of an image reply (`data[]` with `b64_json` or `url`).
@@ -452,32 +418,48 @@ pub(crate) enum VideoApi {
 impl VideoApi {
     pub(crate) const ORDER: [Self; 2] = [Self::Videos, Self::Tasks];
 
-    /// The path and body that start a job; `first_frame` is a data URL.
+    /// The path and body that start a job; `frames` holds up to two data URLs (`first_frame` and
+    /// optional `last_frame`).
     pub(crate) fn submit(
         self,
         model: &str,
         prompt: &str,
-        first_frame: Option<&str>,
+        frames: &[&str],
     ) -> (&'static str, Value) {
         match self {
             Self::Videos => {
                 let mut body = json!({ "model": model, "prompt": prompt });
-                if let Some(url) = first_frame {
-                    body["frame_images"] = json!([{
+                if !frames.is_empty() {
+                    let mut list = vec![json!({
                         "type": "image_url",
-                        "image_url": { "url": url },
+                        "image_url": { "url": frames[0] },
                         "frame_type": "first_frame",
-                    }]);
+                    })];
+                    if let Some(last) = frames.get(1) {
+                        list.push(json!({
+                            "type": "image_url",
+                            "image_url": { "url": last },
+                            "frame_type": "last_frame",
+                        }));
+                    }
+                    body["frame_images"] = Value::Array(list);
                 }
                 ("/videos", body)
             }
             Self::Tasks => {
                 let mut content = vec![json!({ "type": "text", "text": prompt })];
-                if let Some(url) = first_frame {
+                if let Some(first) = frames.first() {
                     content.push(json!({
                         "type": "image_url",
-                        "image_url": { "url": url },
+                        "image_url": { "url": first },
                         "role": "first_frame",
+                    }));
+                }
+                if let Some(last) = frames.get(1) {
+                    content.push(json!({
+                        "type": "image_url",
+                        "image_url": { "url": last },
+                        "role": "last_frame",
                     }));
                 }
                 (
@@ -598,22 +580,24 @@ pub(crate) fn job_state(reply: &Value) -> JobState {
     }
 }
 
-/// The body of a Gemini Interactions request for a video.
-pub(crate) fn gemini_video_request(
-    model: &str,
-    prompt: &str,
-    first_frame: Option<&GeneratedMedia>,
-) -> Value {
-    let input = match first_frame {
-        Some(frame) => json!([
-            {
-                "type": "image",
-                "mime_type": frame.mime_type,
-                "data": base64::engine::general_purpose::STANDARD.encode(&frame.bytes),
-            },
-            { "type": "text", "text": prompt },
-        ]),
-        None => Value::String(prompt.to_owned()),
+/// The body of a Gemini Interactions request for a video (supports up to 2 reference frames).
+pub(crate) fn gemini_video_request(model: &str, prompt: &str, frames: &[GeneratedMedia]) -> Value {
+    let input = if frames.is_empty() {
+        Value::String(prompt.to_owned())
+    } else {
+        let mut parts: Vec<Value> = frames
+            .iter()
+            .take(2)
+            .map(|frame| {
+                json!({
+                    "type": "image",
+                    "mime_type": frame.mime_type,
+                    "data": base64::engine::general_purpose::STANDARD.encode(&frame.bytes),
+                })
+            })
+            .collect();
+        parts.push(json!({ "type": "text", "text": prompt }));
+        Value::Array(parts)
     };
     json!({
         "model": model.strip_prefix("models/").unwrap_or(model),
@@ -660,6 +644,9 @@ pub(crate) fn extension_for(mime: &str) -> &'static str {
         "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
         "audio/mpeg" | "audio/mp3" => "mp3",
         "audio/ogg" => "ogg",
+        "audio/flac" | "audio/x-flac" => "flac",
+        "audio/aac" => "aac",
+        "audio/opus" => "opus",
         "video/mp4" => "mp4",
         "video/webm" => "webm",
         "video/quicktime" => "mov",

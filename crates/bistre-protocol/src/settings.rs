@@ -35,7 +35,7 @@ pub(crate) fn default_ota_feed_url() -> String {
     "https://github.com/baros4294/bistre/releases/latest/download/manifest.json".to_owned()
 }
 pub(crate) fn default_reasoning_effort() -> String {
-    "default".to_owned()
+    "adaptive".to_owned()
 }
 pub(crate) const fn default_retry_watchdog_max_wait_secs() -> u32 {
     1800

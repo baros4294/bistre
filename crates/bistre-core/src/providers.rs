@@ -83,8 +83,8 @@ pub struct StreamRequestOptions<'a> {
     pub service_tier: bistre_protocol::ServiceTier,
     /// Opt-in server-side `background: true` long decode (active only when `store == true`).
     pub background_long_decode: bool,
-    /// Catalog-reported reasoning support for this model (`Some(true)` enables Anthropic
-    /// summarized adaptive thinking at `ModelDefault`).
+    /// Catalog-reported reasoning support for this model (`Some(false)` suppresses adaptive
+    /// thinking defaults on non-reasoning models).
     pub model_supports_reasoning: Option<bool>,
     /// Persistent negative capabilities cached for this `(endpoint, model)`.
     pub(crate) cached_caps: Vec<crate::capability_cache::CachedCapability>,
@@ -630,7 +630,7 @@ where
                 clean_model,
                 system_prompt,
                 history,
-                gen_params,
+                gen_params.clone(),
                 store_server_state,
                 data_dir,
                 &uploaded.refs,

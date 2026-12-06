@@ -25,6 +25,14 @@ pub struct FfiModelCatalogInfo {
     pub effort_levels: Vec<String>,
     /// False for a model that only draws, films, or speaks (it has no thinking setting).
     pub writes_text: bool,
+    /// True when the model outputs images.
+    pub writes_images: bool,
+    /// True when the model outputs video.
+    pub writes_video: bool,
+    /// True when the model outputs audio or speech.
+    pub writes_audio: bool,
+    /// Catalog-reported default voice name for audio/speech models, if known.
+    pub default_voice: Option<String>,
     /// Picture shapes the model offers (`16:9`); empty leaves the shape to the provider.
     pub aspect_ratios: Vec<String>,
     /// Output sizes the model offers (`2K`, `720p`).
@@ -130,6 +138,10 @@ pub async fn lookup_model_catalog_info(
         reasoning: c.reasoning,
         effort_levels: c.effort_levels,
         writes_text: c.writes_text,
+        writes_images: c.writes_images,
+        writes_video: c.writes_video,
+        writes_audio: c.writes_audio,
+        default_voice: c.default_voice,
         aspect_ratios: c.aspect_ratios,
         resolutions: c.resolutions,
         durations_s: c.durations_s,

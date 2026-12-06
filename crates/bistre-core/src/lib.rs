@@ -59,6 +59,7 @@ pub mod mcp_tasks;
 pub(crate) mod media_fallback;
 mod media_gen;
 mod media_jobs;
+pub(crate) mod media_pick;
 pub(crate) mod media_wire;
 pub mod mime_sniff;
 pub mod net;
@@ -598,7 +599,7 @@ impl InProcessEngine {
             &selected.id,
             &model,
             &settings.reasoning_effort,
-            prov_adv.default_thinking_effort,
+            &prov_adv.default_thinking_effort,
         );
         let gen_params = GenerationParams {
             temperature_milli: thread
@@ -619,31 +620,28 @@ impl InProcessEngine {
     }
 
     /// Resolves the request's thinking effort: explicit global/composer choice wins over the
-    /// provider's default effort, unless the catalog or a prior 400 heal marks the model
-    /// non-reasoning.
+    /// provider's default effort without catalog clamping. Under `Adaptive`, models known not
+    /// to support reasoning are suppressed to `Off`.
     fn resolve_reasoning_effort(
         &self,
         scope: &registry::CatalogScope,
         provider_id: &str,
         model: &str,
         global_effort: &str,
-        provider_default: ReasoningEffort,
+        provider_default: &ReasoningEffort,
     ) -> ReasoningEffort {
         let rates = self.pricing.snapshot().lookup(scope, model);
         let catalog_says_no = rates.and_then(|r| r.reasoning) == Some(false);
         let runtime_says_no = lock_or_recover(&self.reasoning_unsupported, "reasoning_unsupported")
             .contains(&(provider_id.to_owned(), model.to_owned()));
-        if catalog_says_no || runtime_says_no {
-            return ReasoningEffort::ModelDefault;
-        }
         let wanted = match ReasoningEffort::parse(global_effort) {
-            ReasoningEffort::ModelDefault => provider_default,
+            ReasoningEffort::Adaptive => provider_default.clone(),
             explicit => explicit,
         };
-        // A level the catalog says the model lacks becomes its nearest listed level.
-        rates
-            .and_then(|r| r.effort_levels)
-            .map_or(wanted, |levels| levels.clamp(wanted))
+        if matches!(wanted, ReasoningEffort::Adaptive) && (catalog_says_no || runtime_says_no) {
+            return ReasoningEffort::Off;
+        }
+        wanted
     }
 
     /// Anthropic requires `max_tokens`; it is the model's own limit from the registry,

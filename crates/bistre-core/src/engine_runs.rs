@@ -52,7 +52,8 @@ pub(crate) async fn execute_durable_stream_loop(
     let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
     let wired = initial_adv.speaking(provider);
     let scope = registry::CatalogScope::of(&wired);
-    let model_rates = services.pricing.rates_for(&scope, model).await;
+    let raw_rates = services.pricing.rates_for(&scope, model).await;
+    let model_rates = initial_adv.resolve_rates(model, raw_rates);
     let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
     let provider = &wired;
     // A model that writes no text answers through its media API instead of chat.
@@ -73,8 +74,8 @@ pub(crate) async fn execute_durable_stream_loop(
     {
         return (current_stream_node_id, media_cancelled);
     }
-    let media_out = model_rates
-        .and_then(|r| r.output_modalities)
+    let media_out = initial_adv
+        .output_modalities(model, model_rates)
         .unwrap_or_default();
     let reads = model_rates.and_then(|r| r.input_modalities);
     let catalog_voice = services
@@ -82,8 +83,7 @@ pub(crate) async fn execute_durable_stream_loop(
         .snapshot()
         .voice(model)
         .map(ToOwned::to_owned);
-    let media_pick = crate::media_gen::load_media_pick(storage)
-        .for_model(services.pricing.snapshot().extras(model));
+    let media_pick = crate::media_gen::load_media_pick(storage);
 
     let run_policy = agent::RunApprovalPolicy::load(storage, run_id);
     // Set when the next step resumes a paused turn (its reply is sent back as-is).
@@ -337,7 +337,11 @@ pub(crate) async fn execute_durable_stream_loop(
             extra_body_fields: prov_overrides.body_fields,
             media_out,
             reads,
-            voice: catalog_voice.as_deref(),
+            voice: media_pick
+                .audio
+                .voice
+                .as_deref()
+                .or(catalog_voice.as_deref()),
             media_pick: media_pick.clone(),
             provider_tools: crate::turn_context::provider_tools_on(
                 storage,
@@ -388,7 +392,7 @@ pub(crate) async fn execute_durable_stream_loop(
                 model,
                 &effective_system_prompt,
                 &history,
-                gen_params,
+                gen_params.clone(),
                 Some(&services.data_dir),
                 &stream_opts,
                 cancel_flag,

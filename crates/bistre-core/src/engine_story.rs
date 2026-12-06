@@ -435,6 +435,7 @@ impl InProcessEngine {
         let reply_prefill =
             crate::provider_prefs::load_thread_reply_prefill(&self.storage, thread_id);
         let tools_enabled = tool_catalog.trust_preset != bistre_protocol::TrustPreset::Off;
+        let media_pick = crate::media_gen::load_media_pick(&self.storage);
         let opts = crate::providers::StreamRequestOptions {
             replay_ctx: Some(&replay_ctx),
             tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
@@ -450,11 +451,16 @@ impl InProcessEngine {
             anthropic_beta_headers: Vec::new(),
             extra_headers: overrides.headers,
             extra_body_fields: overrides.body_fields,
-            media_out: rates.and_then(|r| r.output_modalities).unwrap_or_default(),
+            media_out: prov_adv
+                .output_modalities(&model, rates)
+                .unwrap_or_default(),
             reads,
-            voice: prices.voice(&model),
-            media_pick: crate::media_gen::load_media_pick(&self.storage)
-                .for_model(prices.extras(&model)),
+            voice: media_pick
+                .audio
+                .voice
+                .as_deref()
+                .or_else(|| prices.voice(&model)),
+            media_pick: media_pick.clone(),
             provider_tools: crate::turn_context::provider_tools_on(
                 &self.storage,
                 thread_id,

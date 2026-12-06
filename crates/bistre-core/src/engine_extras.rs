@@ -36,45 +36,58 @@ impl InProcessEngine {
             return Ok(None);
         }
         let scope = self.catalog_scope(provider_id)?;
-        let rates = self.pricing.rates_for(&scope, clean).await;
-        let extras = self
-            .pricing
-            .snapshot()
-            .extras(clean)
-            .cloned()
-            .unwrap_or_default();
+        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
+        let raw_rates = self.pricing.rates_for(&scope, clean).await;
+        let rates = adv.resolve_rates(clean, raw_rates);
+        let out_override = adv.output_modalities(clean, rates);
+        let snap = self.pricing.snapshot();
+        let extras = snap.extras(clean).cloned().unwrap_or_default();
+        let default_voice = snap.voice(clean).map(ToOwned::to_owned);
+        if rates.is_none() && out_override.is_none() {
+            return Ok(None);
+        }
+        let has_rates = rates.is_some();
+        let r = rates.unwrap_or_default();
+        let out = out_override.or(r.output_modalities);
+        let writes_text = out.is_none_or(|m| m.contains(crate::registry::Modality::Text));
+        let writes_images = out.is_some_and(|m| m.contains(crate::registry::Modality::Image));
+        let writes_video = out.is_some_and(|m| m.contains(crate::registry::Modality::Video));
+        let writes_audio = out.is_some_and(|m| m.contains(crate::registry::Modality::Audio));
         // A model that writes no text has no token prices to fill in.
-        Ok(rates.map(|r| {
-            let tokens = r.writes_text();
-            ModelCatalogInfo {
-                context_window: r.context_tokens,
-                max_output_tokens: r.max_output_tokens,
-                input_per_mtok_micros: tokens.then_some(r.input_per_mtok),
-                output_per_mtok_micros: tokens.then_some(r.output_per_mtok),
-                cached_input_per_mtok_micros: r.cached_input_per_mtok,
-                cache_write_per_mtok_micros: r.cache_write_per_mtok,
-                cache_write_1h_per_mtok_micros: r.cache_write_1h_per_mtok,
-                reasoning: r.reasoning,
-                effort_levels: r.effort_levels.map_or_else(Vec::new, |set| {
-                    set.levels().map(|l| l.as_str().to_owned()).collect()
-                }),
-                writes_text: tokens,
-                aspect_ratios: extras.aspect_ratios,
-                resolutions: extras.resolutions,
-                durations_s: extras.durations_s,
-                reads_images: r
-                    .input_modalities
-                    .map(|m| m.contains(crate::registry::Modality::Image)),
-                reads_audio: r
-                    .input_modalities
-                    .map(|m| m.contains(crate::registry::Modality::Audio)),
-                reads_video: r
-                    .input_modalities
-                    .map(|m| m.contains(crate::registry::Modality::Video)),
-                reads_pdf: r
-                    .input_modalities
-                    .map(|m| m.contains(crate::registry::Modality::File)),
-            }
+        Ok(Some(ModelCatalogInfo {
+            context_window: has_rates.then_some(r.context_tokens).flatten(),
+            max_output_tokens: has_rates.then_some(r.max_output_tokens).flatten(),
+            input_per_mtok_micros: (has_rates && writes_text).then_some(r.input_per_mtok),
+            output_per_mtok_micros: (has_rates && writes_text).then_some(r.output_per_mtok),
+            cached_input_per_mtok_micros: has_rates.then_some(r.cached_input_per_mtok).flatten(),
+            cache_write_per_mtok_micros: has_rates.then_some(r.cache_write_per_mtok).flatten(),
+            cache_write_1h_per_mtok_micros: has_rates
+                .then_some(r.cache_write_1h_per_mtok)
+                .flatten(),
+            reasoning: has_rates.then_some(r.reasoning).flatten(),
+            effort_levels: r.effort_levels.map_or_else(Vec::new, |set| {
+                set.levels().map(|l| l.as_str().to_owned()).collect()
+            }),
+            writes_text,
+            writes_images,
+            writes_video,
+            writes_audio,
+            default_voice,
+            aspect_ratios: extras.aspect_ratios,
+            resolutions: extras.resolutions,
+            durations_s: extras.durations_s,
+            reads_images: r
+                .input_modalities
+                .map(|m| m.contains(crate::registry::Modality::Image)),
+            reads_audio: r
+                .input_modalities
+                .map(|m| m.contains(crate::registry::Modality::Audio)),
+            reads_video: r
+                .input_modalities
+                .map(|m| m.contains(crate::registry::Modality::Video)),
+            reads_pdf: r
+                .input_modalities
+                .map(|m| m.contains(crate::registry::Modality::File)),
         }))
     }
 

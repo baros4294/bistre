@@ -23,6 +23,12 @@ fn only_an_unsupported_reasoning_error_marks_the_model() {
     assert!(!says_reasoning_unsupported(
         r#"{"error":{"message":"thinking.display is not supported"}}"#
     ));
+    assert!(!says_reasoning_unsupported(
+        "Invalid reasoning_effort value: max"
+    ));
+    assert!(!says_reasoning_unsupported(
+        "thinking_level 'max' is not supported for this model"
+    ));
     assert!(!says_reasoning_unsupported("max_tokens is too large"));
 }
 
@@ -169,6 +175,7 @@ fn targeted_400_errors_apply_exact_surgical_heal() {
     assert!(body["provider"].get("zdr").is_none());
     assert_eq!(body["provider"]["data_collection"], "deny");
 
+    // An explicit effort-value rejection is never silently downgraded or dropped so the user sees it.
     assert_eq!(
         apply_next_heal_for_dialect(
             bistre_protocol::ProviderDialect::CustomOpenAi,
@@ -176,9 +183,9 @@ fn targeted_400_errors_apply_exact_surgical_heal() {
             &mut cursor,
             "Invalid reasoning_effort value: max",
         ),
-        Some(Http400Heal::StepDownReasoningEffort)
+        None
     );
-    assert_eq!(body["reasoning_effort"], "xhigh");
+    assert_eq!(body["reasoning_effort"], "max");
 
     assert_eq!(
         apply_next_heal_for_dialect(
@@ -220,18 +227,20 @@ fn effort_heals_cover_anthropic_and_gemini_interactions_fields() {
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": "max"}
     });
-    assert!(Http400Heal::StepDownReasoningEffort.apply(&mut anthropic));
-    assert_eq!(anthropic["output_config"]["effort"], "xhigh");
     assert!(Http400Heal::DropReasoning.apply(&mut anthropic));
     assert!(anthropic.get("output_config").is_none() && anthropic.get("thinking").is_none());
 
     let mut gemini = json!({
-        "generation_config": {"thinking_level": "xhigh", "thinking_summaries": "auto", "temperature": 1}
+        "generation_config": {
+            "thinking_level": "xhigh",
+            "thinking_budget": 8192,
+            "thinking_summaries": "auto",
+            "temperature": 1
+        }
     });
-    assert!(Http400Heal::StepDownReasoningEffort.apply(&mut gemini));
-    assert_eq!(gemini["generation_config"]["thinking_level"], "high");
     assert!(Http400Heal::DropReasoning.apply(&mut gemini));
     assert!(gemini["generation_config"].get("thinking_level").is_none());
+    assert!(gemini["generation_config"].get("thinking_budget").is_none());
     assert!(
         gemini["generation_config"]
             .get("thinking_summaries")

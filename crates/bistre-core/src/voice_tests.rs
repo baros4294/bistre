@@ -65,3 +65,38 @@ fn live_targets_encode_secrets_and_refuse_insecure_public_hosts() -> BistreResul
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn synthesize_speech_with_options_sends_voice_speed_format_and_instructions()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::test_support::{MockServer, Scripted, keys, provider};
+    let flac = b"fLaC\x00\x00\x00\x22payload";
+    let srv = MockServer::start(vec![Scripted::bytes(flac)]).await?;
+    let http = crate::providers::build_http_client()?;
+    let prof = provider(ProviderDialect::CustomOpenAi, &format!("{}/v1", srv.base()));
+    let opts = crate::media_pick::AudioPick {
+        voice: Some("nova".to_owned()),
+        speed_milli: Some(1_250),
+        output_format: Some("flac".to_owned()),
+        instructions: Some("Warm tone".to_owned()),
+        duration_s: None,
+    };
+    let audio = synthesize_speech_with_options(
+        &http,
+        &prof,
+        &keys(&["sk-test"]),
+        "tts-model",
+        "Hello there",
+        None,
+        Some(&opts),
+    )
+    .await?;
+    assert_eq!(audio, flac);
+    let reqs = srv.finish().await;
+    let body = reqs.first().ok_or("no request")?.body_json()?;
+    assert_eq!(body["voice"], json!("nova"));
+    assert_eq!(body["response_format"], json!("flac"));
+    assert_eq!(body["speed"], json!(1.25));
+    assert_eq!(body["instructions"], json!("Warm tone"));
+    Ok(())
+}

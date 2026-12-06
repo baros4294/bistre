@@ -708,11 +708,12 @@ async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResu
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
     let body: serde_json::Value = serde_json::from_slice(&seen.first().ok_or("no request")?.body)?;
-    assert_eq!(body["reasoning_effort"], "high", "{body}");
+    // User-selected or provider-default effort passes verbatim without silent catalog clamping.
+    assert_eq!(body["reasoning_effort"], "max", "{body}");
     Ok(())
 }
 
-/// A provider's default thinking effort applies when the global effort is left at Auto.
+/// A provider's default thinking effort applies when the global effort is left at Adaptive.
 #[tokio::test]
 async fn provider_advanced_default_thinking_effort_reaches_the_wire() -> TestResult {
     let server = MockServer::start(vec![chat_reply("ok")]).await?;

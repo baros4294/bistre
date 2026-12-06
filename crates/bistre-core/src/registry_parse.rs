@@ -441,7 +441,7 @@ fn effort_levels(
         if let Some(supported) = supported {
             known = true;
             if !supported {
-                set.remove(level);
+                set.remove(&level);
             }
         }
     }

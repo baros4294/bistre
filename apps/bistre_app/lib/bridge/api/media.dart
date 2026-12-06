@@ -242,6 +242,18 @@ class FfiModelCatalogInfo {
   /// False for a model that only draws, films, or speaks (it has no thinking setting).
   final bool writesText;
 
+  /// True when the model outputs images.
+  final bool writesImages;
+
+  /// True when the model outputs video.
+  final bool writesVideo;
+
+  /// True when the model outputs audio or speech.
+  final bool writesAudio;
+
+  /// Catalog-reported default voice name for audio/speech models, if known.
+  final String? defaultVoice;
+
   /// Picture shapes the model offers (`16:9`); empty leaves the shape to the provider.
   final List<String> aspectRatios;
 
@@ -268,6 +280,10 @@ class FfiModelCatalogInfo {
     this.reasoning,
     required this.effortLevels,
     required this.writesText,
+    required this.writesImages,
+    required this.writesVideo,
+    required this.writesAudio,
+    this.defaultVoice,
     required this.aspectRatios,
     required this.resolutions,
     required this.durationsS,
@@ -289,6 +305,10 @@ class FfiModelCatalogInfo {
       reasoning.hashCode ^
       effortLevels.hashCode ^
       writesText.hashCode ^
+      writesImages.hashCode ^
+      writesVideo.hashCode ^
+      writesAudio.hashCode ^
+      defaultVoice.hashCode ^
       aspectRatios.hashCode ^
       resolutions.hashCode ^
       durationsS.hashCode ^
@@ -312,6 +332,10 @@ class FfiModelCatalogInfo {
           reasoning == other.reasoning &&
           effortLevels == other.effortLevels &&
           writesText == other.writesText &&
+          writesImages == other.writesImages &&
+          writesVideo == other.writesVideo &&
+          writesAudio == other.writesAudio &&
+          defaultVoice == other.defaultVoice &&
           aspectRatios == other.aspectRatios &&
           resolutions == other.resolutions &&
           durationsS == other.durationsS &&

@@ -126,6 +126,10 @@ pub struct ProviderModelInfo {
 }
 
 /// Catalog metadata for a single model returned from the live pricing/model registry.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent output-modality capability flags serialized across FFI."
+)]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelCatalogInfo {
     pub context_window: Option<u32>,
@@ -141,6 +145,18 @@ pub struct ModelCatalogInfo {
     pub effort_levels: Vec<String>,
     /// False for a model that only draws, films, or speaks (it has no thinking setting).
     pub writes_text: bool,
+    /// True when the model outputs images (pure image model or multimodal text + image).
+    #[serde(default)]
+    pub writes_images: bool,
+    /// True when the model outputs video.
+    #[serde(default)]
+    pub writes_video: bool,
+    /// True when the model outputs audio or speech.
+    #[serde(default)]
+    pub writes_audio: bool,
+    /// Catalog-reported default voice name for audio/speech models, if known.
+    #[serde(default)]
+    pub default_voice: Option<String>,
     /// Picture shapes the model offers (`16:9`); empty leaves the shape to the provider.
     pub aspect_ratios: Vec<String>,
     /// Output sizes the model offers (`2K`, `720p`).

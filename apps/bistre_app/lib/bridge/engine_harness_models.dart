@@ -239,6 +239,10 @@ class EngineModelCatalogInfo {
     this.reasoning,
     this.effortLevels = const <String>[],
     this.writesText = true,
+    this.writesImages = false,
+    this.writesVideo = false,
+    this.writesAudio = false,
+    this.defaultVoice,
     this.aspectRatios = const <String>[],
     this.resolutions = const <String>[],
     this.durationsS = const <int>[],
@@ -264,6 +268,14 @@ class EngineModelCatalogInfo {
   /// False for a model that only draws, films, or speaks: it has no thinking setting.
   final bool writesText;
 
+  /// True when the model generates images, video, or audio/speech.
+  final bool writesImages;
+  final bool writesVideo;
+  final bool writesAudio;
+
+  /// Catalog-reported default voice name for audio/speech models, if known.
+  final String? defaultVoice;
+
   /// The format choices the catalog lists; empty leaves that setting to the provider.
   final List<String> aspectRatios;
   final List<String> resolutions;
@@ -276,6 +288,9 @@ class EngineModelCatalogInfo {
   final bool? readsPdf;
 
   bool get hasMediaChoices =>
+      writesImages ||
+      writesVideo ||
+      writesAudio ||
       aspectRatios.isNotEmpty ||
       resolutions.isNotEmpty ||
       durationsS.isNotEmpty;

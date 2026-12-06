@@ -111,7 +111,8 @@ fn is_official_openai_base(base: &str) -> bool {
 /// Full dialect-specific streaming request builder with replay context, tools, caching, and options.
 #[expect(
     clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep wire serialization pure and testable."
+    clippy::needless_pass_by_value,
+    reason = "Explicit immutable parameters keep wire serialization pure and preserve the public signature."
 )]
 pub fn build_stream_request_full<S: std::hash::BuildHasher>(
     dialect: ProviderDialect,
@@ -143,7 +144,7 @@ pub fn build_stream_request_full<S: std::hash::BuildHasher>(
                             model,
                             system_prompt,
                             history,
-                            gen_params,
+                            &gen_params,
                             data_dir,
                             options,
                             bistre_protocol::dialect::is_openrouter_base(base),
@@ -159,7 +160,7 @@ pub fn build_stream_request_full<S: std::hash::BuildHasher>(
                     model,
                     system_prompt,
                     history,
-                    gen_params,
+                    &gen_params,
                     store,
                     data_dir,
                     gemini_uris,
@@ -178,7 +179,7 @@ pub fn build_stream_request_full<S: std::hash::BuildHasher>(
                     gemini_generate_content_body(
                         system_prompt,
                         history,
-                        gen_params,
+                        &gen_params,
                         data_dir,
                         gemini_uris,
                         options,
@@ -194,7 +195,7 @@ pub fn build_stream_request_full<S: std::hash::BuildHasher>(
                     model,
                     system_prompt,
                     history,
-                    gen_params,
+                    &gen_params,
                     store,
                     data_dir,
                     gemini_uris,
@@ -211,7 +212,7 @@ pub fn build_stream_request_full<S: std::hash::BuildHasher>(
                 model,
                 system_prompt,
                 history,
-                gen_params,
+                &gen_params,
                 data_dir,
                 gemini_uris,
                 options,
@@ -226,7 +227,7 @@ pub fn build_stream_request_full<S: std::hash::BuildHasher>(
                 model,
                 system_prompt,
                 history,
-                gen_params,
+                &gen_params,
                 data_dir,
                 options,
                 bistre_protocol::dialect::is_openrouter_base(base),
@@ -254,7 +255,7 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     model: &str,
     system_prompt: &str,
     history: &[NodeRecord],
-    gen_params: GenerationParams,
+    gen_params: &GenerationParams,
     store: bool,
     data_dir: Option<&Path>,
     remote_refs: &HashMap<String, String, S>,
@@ -321,14 +322,14 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     if let Some(p) = gen_params.top_p_milli {
         obj.insert("top_p".to_owned(), milli_to_json_number(p));
     }
-    if let Some(effort) = openai_effort(ProviderDialect::OpenAi, gen_params.reasoning_effort) {
+    if let Some(effort) = openai_effort(&gen_params.reasoning_effort) {
         obj.insert(
             "reasoning".to_owned(),
             json!({ "effort": effort, "summary": "auto" }),
         );
     }
     // Under stateless `store: false`, request encrypted reasoning blobs whenever reasoning is
-    // not explicitly disabled (including `ModelDefault`) so stateless multi-turn reasoning and
+    // not explicitly disabled (including `Adaptive`) so stateless multi-turn reasoning and
     // tool continuity stay intact by default.
     if !store && gen_params.reasoning_effort != ReasoningEffort::Off {
         obj.insert("include".to_owned(), json!(["reasoning.encrypted_content"]));
@@ -351,30 +352,45 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     Value::Object(obj)
 }
 
-/// `OpenAI` `reasoning.effort` / `reasoning_effort` value (`none` turns thinking off).
-pub(crate) fn openai_effort(
-    dialect: ProviderDialect,
-    effort: ReasoningEffort,
-) -> Option<&'static str> {
+/// `OpenAI` `reasoning.effort` / `reasoning_effort` value.
+/// `Adaptive` and `Off` omit the field so models use their native default without 400s on
+/// always-thinking models; explicit and custom values pass verbatim.
+pub(crate) fn openai_effort(effort: &ReasoningEffort) -> Option<&str> {
     match effort {
-        ReasoningEffort::ModelDefault => None,
-        ReasoningEffort::Adaptive => Some("medium"),
-        ReasoningEffort::Off => Some("none"),
-        ReasoningEffort::Minimal => Some("minimal"),
-        ReasoningEffort::Max if dialect == ProviderDialect::OpenAi => Some("xhigh"),
+        ReasoningEffort::Adaptive | ReasoningEffort::Off => None,
         other => Some(other.as_str()),
     }
 }
 
-/// Gemini thinking level (lowercase; Gemini has no `max`, and Off asks for minimal thoughts).
-pub(crate) fn gemini_level(effort: ReasoningEffort) -> Option<&'static str> {
+/// Gemini thinking configuration: either a dynamic summary request, a level string, or an
+/// integer token budget.
+enum GeminiThinking<'a> {
+    Omit,
+    Dynamic,
+    Level(&'a str),
+    Budget(u32),
+}
+
+fn gemini_thinking(
+    effort: &ReasoningEffort,
+    model_supports_reasoning: Option<bool>,
+) -> GeminiThinking<'_> {
     match effort {
-        ReasoningEffort::ModelDefault => None,
-        ReasoningEffort::Off | ReasoningEffort::Minimal => Some("minimal"),
-        ReasoningEffort::Low => Some("low"),
-        ReasoningEffort::Adaptive | ReasoningEffort::Medium => Some("medium"),
-        ReasoningEffort::High => Some("high"),
-        ReasoningEffort::ExtraHigh | ReasoningEffort::Max => Some("xhigh"),
+        ReasoningEffort::Off => GeminiThinking::Omit,
+        ReasoningEffort::Adaptive => {
+            if model_supports_reasoning == Some(false) {
+                GeminiThinking::Omit
+            } else {
+                GeminiThinking::Dynamic
+            }
+        }
+        other => {
+            if let Some(budget) = other.budget_tokens() {
+                GeminiThinking::Budget(budget)
+            } else {
+                GeminiThinking::Level(other.as_str())
+            }
+        }
     }
 }
 
@@ -386,7 +402,7 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     model: &str,
     system_prompt: &str,
     history: &[NodeRecord],
-    gen_params: GenerationParams,
+    gen_params: &GenerationParams,
     store: bool,
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
@@ -460,14 +476,22 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     if let Some(p) = gen_params.top_p_milli {
         gen_cfg.insert("top_p".to_owned(), milli_to_json_number(p));
     }
-    if let Some(level) = gemini_level(gen_params.reasoning_effort) {
-        gen_cfg.insert("thinking_level".to_owned(), Value::from(level));
-        let summaries = if gen_params.reasoning_effort == ReasoningEffort::Off {
-            "none"
-        } else {
-            "auto"
-        };
-        gen_cfg.insert("thinking_summaries".to_owned(), Value::from(summaries));
+    match gemini_thinking(
+        &gen_params.reasoning_effort,
+        options.model_supports_reasoning,
+    ) {
+        GeminiThinking::Omit => {}
+        GeminiThinking::Dynamic => {
+            gen_cfg.insert("thinking_summaries".to_owned(), Value::from("auto"));
+        }
+        GeminiThinking::Level(level) => {
+            gen_cfg.insert("thinking_level".to_owned(), Value::from(level));
+            gen_cfg.insert("thinking_summaries".to_owned(), Value::from("auto"));
+        }
+        GeminiThinking::Budget(budget) => {
+            gen_cfg.insert("thinking_budget".to_owned(), Value::from(budget));
+            gen_cfg.insert("thinking_summaries".to_owned(), Value::from("auto"));
+        }
     }
     if !gen_cfg.is_empty() {
         obj.insert("generation_config".to_owned(), Value::Object(gen_cfg));
@@ -482,7 +506,7 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
 pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
     system_prompt: &str,
     history: &[NodeRecord],
-    gen_params: GenerationParams,
+    gen_params: &GenerationParams,
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
@@ -554,14 +578,35 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
     if let Some(p) = gen_params.top_p_milli {
         gen_cfg.insert("topP".to_owned(), milli_to_json_number(p));
     }
-    if let Some(level) = gemini_level(gen_params.reasoning_effort) {
-        gen_cfg.insert(
-            "thinkingConfig".to_owned(),
-            json!({
-                "includeThoughts": gen_params.reasoning_effort != ReasoningEffort::Off,
-                "thinkingLevel": level.to_ascii_uppercase(),
-            }),
-        );
+    match gemini_thinking(
+        &gen_params.reasoning_effort,
+        options.model_supports_reasoning,
+    ) {
+        GeminiThinking::Omit => {}
+        GeminiThinking::Dynamic => {
+            gen_cfg.insert(
+                "thinkingConfig".to_owned(),
+                json!({ "includeThoughts": true }),
+            );
+        }
+        GeminiThinking::Level(level) => {
+            gen_cfg.insert(
+                "thinkingConfig".to_owned(),
+                json!({
+                    "includeThoughts": true,
+                    "thinkingLevel": level.to_ascii_uppercase(),
+                }),
+            );
+        }
+        GeminiThinking::Budget(budget) => {
+            gen_cfg.insert(
+                "thinkingConfig".to_owned(),
+                json!({
+                    "includeThoughts": true,
+                    "thinkingBudget": budget,
+                }),
+            );
+        }
     }
     match options.service_tier {
         bistre_protocol::ServiceTier::Auto => {}
@@ -633,7 +678,7 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     model: &str,
     system_prompt: &str,
     history: &[NodeRecord],
-    gen_params: GenerationParams,
+    gen_params: &GenerationParams,
     data_dir: Option<&Path>,
     remote_refs: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
@@ -654,12 +699,16 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     {
         messages.push(json!({ "role": "assistant", "content": prefill }));
     }
-    let thinking_active = !matches!(
-        gen_params.reasoning_effort,
-        ReasoningEffort::ModelDefault | ReasoningEffort::Off
-    );
+    let thinking_active = match &gen_params.reasoning_effort {
+        ReasoningEffort::Off => false,
+        ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
+        _ => true,
+    };
     let default_max_tokens = if thinking_active { 16_384 } else { 4_096 };
-    let max_tokens = gen_params.max_output_tokens.unwrap_or(default_max_tokens);
+    let mut max_tokens = gen_params.max_output_tokens.unwrap_or(default_max_tokens);
+    if let Some(budget) = gen_params.reasoning_effort.budget_tokens() {
+        max_tokens = max_tokens.max(budget.saturating_add(1_024));
+    }
     let cc = anthropic_cache_control(options.anthropic_cache_1h);
 
     let mut obj = serde_json::Map::new();
@@ -729,12 +778,12 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
 
 fn apply_anthropic_thinking_and_tier(
     obj: &mut serde_json::Map<String, Value>,
-    gen_params: GenerationParams,
+    gen_params: &GenerationParams,
     options: &StreamRequestOptions<'_>,
 ) {
-    let emit_thinking = match gen_params.reasoning_effort {
+    let emit_thinking = match &gen_params.reasoning_effort {
         ReasoningEffort::Off => false,
-        ReasoningEffort::ModelDefault => options.model_supports_reasoning == Some(true),
+        ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
         _ => true,
     };
     // Newer Anthropic models reject `temperature` / `top_p` whenever thinking is active;
@@ -747,35 +796,34 @@ fn apply_anthropic_thinking_and_tier(
             obj.insert("top_p".to_owned(), milli_to_json_number(p));
         }
     }
-    match gen_params.reasoning_effort {
+    match &gen_params.reasoning_effort {
         // Omit `thinking` for `Off` instead of sending `{"type":"disabled"}` (rejected with 400
-        // on Claude 5.5 models).
+        // on newer always-thinking models).
         ReasoningEffort::Off => {}
-        ReasoningEffort::ModelDefault => {
-            if options.model_supports_reasoning == Some(true) {
+        ReasoningEffort::Adaptive => {
+            if options.model_supports_reasoning != Some(false) {
                 obj.insert(
                     "thinking".to_owned(),
                     json!({ "type": "adaptive", "display": "summarized" }),
                 );
             }
         }
-        ReasoningEffort::Adaptive => {
-            obj.insert(
-                "thinking".to_owned(),
-                json!({ "type": "adaptive", "display": "summarized" }),
-            );
-        }
         effort => {
-            let wire_effort = if effort == ReasoningEffort::Minimal {
-                "low"
+            if let Some(budget) = effort.budget_tokens() {
+                obj.insert(
+                    "thinking".to_owned(),
+                    json!({ "type": "enabled", "budget_tokens": budget }),
+                );
             } else {
-                effort.as_str()
-            };
-            obj.insert(
-                "thinking".to_owned(),
-                json!({ "type": "adaptive", "display": "summarized" }),
-            );
-            obj.insert("output_config".to_owned(), json!({ "effort": wire_effort }));
+                obj.insert(
+                    "thinking".to_owned(),
+                    json!({ "type": "adaptive", "display": "summarized" }),
+                );
+                obj.insert(
+                    "output_config".to_owned(),
+                    json!({ "effort": effort.as_str() }),
+                );
+            }
         }
     }
     match options.service_tier {
@@ -806,7 +854,7 @@ pub(crate) fn openai_compat_chat_body(
     model: &str,
     system_prompt: &str,
     history: &[NodeRecord],
-    gen_params: GenerationParams,
+    gen_params: &GenerationParams,
     data_dir: Option<&Path>,
     options: &StreamRequestOptions<'_>,
     openrouter: bool,
@@ -862,10 +910,7 @@ pub(crate) fn openai_compat_chat_body(
         .extra_body_fields
         .as_ref()
         .is_some_and(|m| m.contains_key("reasoning"));
-    if !extra_has_reasoning
-        && let Some(effort) =
-            openai_effort(ProviderDialect::CustomOpenAi, gen_params.reasoning_effort)
-    {
+    if !extra_has_reasoning && let Some(effort) = openai_effort(&gen_params.reasoning_effort) {
         obj.insert("reasoning_effort".to_owned(), Value::from(effort));
     }
     if let Some(t) = gen_params.temperature_milli {

@@ -1,6 +1,7 @@
 //! Unit tests for `media_wire.rs`.
 
 use super::*;
+use crate::media_pick::{AudioPick, VideoPick};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nimage";
 
@@ -126,12 +127,24 @@ fn image_requests_and_replies_cover_both_shapes() {
 
 #[test]
 fn video_jobs_read_every_status_shape() {
-    let (path, body) = VideoApi::Videos.submit("m", "waves", Some("data:image/png;base64,AA=="));
+    let (path, body) = VideoApi::Videos.submit(
+        "m",
+        "waves",
+        &["data:image/png;base64,AA==", "data:image/png;base64,BB=="],
+    );
     assert_eq!(path, "/videos");
     assert_eq!(body["frame_images"][0]["frame_type"], json!("first_frame"));
-    let (path, body) = VideoApi::Tasks.submit("m", "waves", None);
+    assert_eq!(body["frame_images"][1]["frame_type"], json!("last_frame"));
+    let (path, body) = VideoApi::Tasks.submit("m", "waves", &[]);
     assert_eq!(path, "/contents/generations/tasks");
     assert_eq!(body["content"], json!([{"type": "text", "text": "waves"}]));
+    let (_, task_two) = VideoApi::Tasks.submit(
+        "m",
+        "waves",
+        &["data:image/png;base64,AA==", "data:image/png;base64,BB=="],
+    );
+    assert_eq!(task_two["content"][1]["role"], json!("first_frame"));
+    assert_eq!(task_two["content"][2]["role"], json!("last_frame"));
     assert_eq!(
         VideoApi::Tasks.poll_path("t1"),
         "/contents/generations/tasks/t1"
@@ -203,11 +216,23 @@ fn gemini_video_replies_skip_thought_steps() {
             bytes: b"mp4".to_vec()
         })]
     );
-    let body = gemini_video_request("models/omni", "waves", None);
+    let body = gemini_video_request("models/omni", "waves", &[]);
     assert_eq!(
         body,
         json!({"model": "omni", "input": "waves", "response_format": {"type": "video"}})
     );
+    let two_frames = [
+        GeneratedMedia {
+            mime_type: "image/png".to_owned(),
+            bytes: PNG.to_vec(),
+        },
+        GeneratedMedia {
+            mime_type: "image/png".to_owned(),
+            bytes: PNG.to_vec(),
+        },
+    ];
+    let with_frames = gemini_video_request("models/omni", "morph", &two_frames);
+    assert_eq!(with_frames["input"].as_array().map(Vec::len), Some(3));
 }
 
 fn node(id: &str, role: NodeRole, content: &str, files: &[(&str, &str)]) -> NodeRecord {
@@ -286,71 +311,120 @@ fn generated_files_go_back_with_the_next_message_for_kinds_the_model_reads() {
     );
 }
 
-#[test]
-fn chat_media_settings_keep_only_what_the_model_offers_and_land_in_each_wire() {
-    let offered = crate::registry::ModelExtras {
-        aspect_ratios: vec!["16:9".to_owned(), "9:19.5".to_owned()],
-        resolutions: vec!["2K".to_owned()],
-        durations_s: vec![4, 8],
-        voice: None,
-    };
-    let saved = MediaPick {
-        aspect_ratio: Some("9:19.5".to_owned()),
-        resolution: Some("4K".to_owned()),
-        duration_s: Some(8),
-    };
-    let pick = saved.for_model(Some(&offered));
-    assert_eq!(
-        pick,
-        MediaPick {
-            aspect_ratio: Some("9:19.5".to_owned()),
-            resolution: None,
-            duration_s: Some(8),
+fn sample_scoped_pick() -> MediaPick {
+    MediaPick {
+        image: ImagePick {
+            aspect_ratio: Some("5:4".to_owned()),
+            resolution: Some("2K".to_owned()),
+            quality: Some("high".to_owned()),
+            output_format: Some("jpeg".to_owned()),
+            background: Some("transparent".to_owned()),
+            count: Some(3),
+            seed: Some(42),
+            negative_prompt: Some("blur".to_owned()),
+            watermark: Some(false),
+            moderation: Some("low".to_owned()),
         },
-        "a size this model does not list is left to the provider"
-    );
-    assert_eq!(saved.for_model(None), MediaPick::default());
+        video: VideoPick {
+            aspect_ratio: Some("21:9".to_owned()),
+            resolution: Some("1080p".to_owned()),
+            duration_s: Some(12),
+            generate_audio: Some(true),
+            camera_fixed: Some(true),
+            fps: Some(30),
+            seed: Some(99),
+            negative_prompt: Some("flicker".to_owned()),
+            watermark: Some(false),
+        },
+        audio: AudioPick {
+            voice: Some("verse".to_owned()),
+            speed_milli: Some(1_250),
+            output_format: Some("flac".to_owned()),
+            instructions: Some("Speak calmly".to_owned()),
+            duration_s: Some(15),
+        },
+    }
+}
 
+#[test]
+fn media_pick_applies_image_wires_and_edits_multipart() {
+    let pick = sample_scoped_pick();
     let applied = |wire| {
         let mut body = json!({"model": "m"});
         pick.apply(wire, &mut body);
         body
     };
-    assert_eq!(
-        applied(PickWire::Images),
-        json!({"model": "m", "aspect_ratio": "9:19.5"})
+    let oai = applied(PickWire::OpenAiImages);
+    assert_eq!(oai["size"], json!("2K"));
+    assert_eq!(oai["quality"], json!("high"));
+    assert_eq!(oai["output_format"], json!("png"));
+    assert_eq!(oai["background"], json!("transparent"));
+    assert_eq!(oai["moderation"], json!("low"));
+    assert_eq!(oai["n"], json!(3));
+    assert!(oai.get("aspect_ratio").is_none());
+
+    let compat = applied(PickWire::CompatImages);
+    assert_eq!(compat["size"], json!("2K"));
+    assert_eq!(compat["aspect_ratio"], json!("5:4"));
+    assert_eq!(compat["seed"], json!(42));
+    assert_eq!(compat["negative_prompt"], json!("blur"));
+    assert_eq!(compat["watermark"], json!(false));
+
+    let (ct, mp) = openai_image_edits_multipart(
+        "img-model",
+        "make it blue",
+        &[GeneratedMedia {
+            mime_type: "image/png".to_owned(),
+            bytes: PNG.to_vec(),
+        }],
+        &pick.image,
     );
-    assert_eq!(
-        applied(PickWire::Videos),
-        json!({"model": "m", "aspect_ratio": "9:19.5", "duration": 8})
-    );
-    assert_eq!(
-        applied(PickWire::Tasks),
-        json!({"model": "m", "ratio": "9:19.5", "duration": 8})
-    );
-    assert_eq!(
-        applied(PickWire::ChatImage),
-        json!({"model": "m", "image_config": {"aspect_ratio": "9:19.5"}})
-    );
-    assert_eq!(
-        applied(PickWire::GeminiImage),
-        json!({"model": "m", "response_format": {"type": "image", "aspect_ratio": "9:19.5"}})
-    );
-    assert_eq!(
-        applied(PickWire::GeminiContentImage),
-        json!({"model": "m", "generationConfig": {"imageConfig": {"aspectRatio": "9:19.5"}}})
-    );
-    let mut video = gemini_video_request("omni", "waves", None);
+    assert!(ct.starts_with("multipart/form-data; boundary=bistre_img_"));
+    let mp_text = String::from_utf8_lossy(&mp);
+    assert!(mp_text.contains("name=\"model\"\r\n\r\nimg-model"));
+    assert!(mp_text.contains("name=\"output_format\"\r\n\r\npng"));
+    assert!(mp_text.contains("filename=\"input_0.png\""));
+}
+
+#[test]
+fn media_pick_applies_video_wires_and_migrates_legacy_json()
+-> Result<(), Box<dyn std::error::Error>> {
+    let legacy: MediaPick =
+        serde_json::from_str(r#"{"aspect_ratio":"9:19.5","resolution":"2K","duration_s":8}"#)?;
+    assert_eq!(legacy.image.aspect_ratio.as_deref(), Some("9:19.5"));
+    assert_eq!(legacy.image.resolution.as_deref(), Some("2K"));
+    assert_eq!(legacy.video.duration_s, Some(8));
+
+    let pick = sample_scoped_pick();
+    let applied = |wire| {
+        let mut body = json!({"model": "m"});
+        pick.apply(wire, &mut body);
+        body
+    };
+    let videos = applied(PickWire::Videos);
+    assert_eq!(videos["aspect_ratio"], json!("21:9"));
+    assert_eq!(videos["duration"], json!(12));
+    assert_eq!(videos["generate_audio"], json!(true));
+    assert_eq!(videos["camera_fixed"], json!(true));
+    assert_eq!(videos["fps"], json!(30));
+    assert!(videos.get("quality").is_none());
+
+    let tasks = applied(PickWire::Tasks);
+    assert_eq!(tasks["ratio"], json!("21:9"));
+    assert_eq!(tasks["resolution"], json!("1080p"));
+    assert_eq!(tasks["duration"], json!(12));
+    assert_eq!(tasks["watermark"], json!(false));
+
+    let mut video = gemini_video_request("omni", "waves", &[]);
     pick.apply(PickWire::GeminiVideo, &mut video);
-    assert_eq!(
-        video["response_format"],
-        json!({"type": "video", "aspect_ratio": "9:19.5", "duration": "8s"})
-    );
+    assert_eq!(video["response_format"]["duration"], json!("12s"));
+    assert_eq!(video["response_format"]["generate_audio"], json!(true));
+
     let mut untouched = json!({"model": "m"});
     MediaPick::default().apply(PickWire::GeminiImage, &mut untouched);
-    assert_eq!(
-        untouched,
-        json!({"model": "m"}),
-        "no setting sends no field"
-    );
+    assert_eq!(untouched, json!({"model": "m"}));
+    assert_eq!(extension_for("audio/flac"), "flac");
+    assert_eq!(extension_for("audio/aac"), "aac");
+    assert_eq!(extension_for("audio/opus"), "opus");
+    Ok(())
 }

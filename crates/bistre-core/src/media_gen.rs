@@ -202,8 +202,8 @@ fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
 async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Failure> {
     let request = build_request(turn).map_err(|e| (e, MoneyMicros::ZERO))?;
     let estimate = match route {
-        MediaRoute::Image => turn.rates.image_cost(1),
-        MediaRoute::Video => turn.rates.video_cost_for(request.pick.duration_s),
+        MediaRoute::Image => turn.rates.image_cost(request.pick.image_count()),
+        MediaRoute::Video => turn.rates.video_cost_for(request.pick.video.duration_s),
         MediaRoute::Speech => turn
             .rates
             .speech_cost(u64::try_from(request.prompt.chars().count()).unwrap_or(u64::MAX)),
@@ -354,8 +354,7 @@ fn build_request(turn: &MediaTurn<'_>) -> BistreResult<Request> {
     if prompt.is_empty() && images.is_empty() {
         return Err(fail(DiagnosticKey::InvalidInput, "media_prompt_empty"));
     }
-    let pick = load_media_pick(turn.storage)
-        .for_model(turn.services.pricing.snapshot().extras(turn.model));
+    let pick = load_media_pick(turn.storage);
     Ok(Request {
         prompt,
         pick,
@@ -436,7 +435,6 @@ async fn generate(
     let provider = turn.provider;
     let base = resolve_base_url(provider.dialect, &provider.base_url);
     let openrouter = bistre_protocol::dialect::is_openrouter_base(&base);
-    let first_frame = request.images.first();
     let refs: Vec<MediaRef> = match (route, provider.dialect) {
         (MediaRoute::Speech, _) => {
             let voice = turn
@@ -446,13 +444,14 @@ async fn generate(
                 .voice(turn.model)
                 .map(ToOwned::to_owned);
             sent.store(true, Ordering::SeqCst);
-            let audio = crate::voice::synthesize_speech(
+            let audio = crate::voice::synthesize_speech_with_options(
                 &turn.services.http,
                 provider,
                 turn.keys,
                 turn.model,
                 &request.prompt,
                 voice.as_deref(),
+                Some(&request.pick.audio),
             )
             .await?;
             vec![MediaRef::Inline(GeneratedMedia {
@@ -464,8 +463,11 @@ async fn generate(
         }
         (MediaRoute::Video, ProviderDialect::GoogleGemini) => {
             let root = ProviderDialect::GoogleGemini.api_root(&base);
-            let mut body =
-                crate::media_wire::gemini_video_request(turn.model, &request.prompt, first_frame);
+            let mut body = crate::media_wire::gemini_video_request(
+                turn.model,
+                &request.prompt,
+                &request.images,
+            );
             request.pick.apply(PickWire::GeminiVideo, &mut body);
             sent.store(true, Ordering::SeqCst);
             let reply = send_json(
@@ -486,27 +488,57 @@ async fn generate(
             return await_video_job(turn, &base, key, started).await;
         }
         (MediaRoute::Image, _) => {
-            let api = if openrouter {
-                ImageApi::OpenRouter
+            let official_openai = is_official_openai_base(&base);
+            if official_openai && !request.images.is_empty() {
+                let (content_type, raw_body) = crate::media_wire::openai_image_edits_multipart(
+                    turn.model,
+                    &request.prompt,
+                    &request.images,
+                    &request.pick.image,
+                );
+                sent.store(true, Ordering::SeqCst);
+                let reply = send_multipart(
+                    turn,
+                    key,
+                    &format!("{base}/images/edits"),
+                    &content_type,
+                    raw_body,
+                    MEDIA_REQUEST_TIMEOUT,
+                )
+                .await?;
+                crate::media_wire::image_reply_media(&reply)
             } else {
-                ImageApi::OpenAi
-            };
-            let references: Vec<String> = request.images.iter().map(data_url).collect();
-            let (path, mut body) =
-                crate::media_wire::image_request(api, turn.model, &request.prompt, &references);
-            if api == ImageApi::OpenRouter {
-                request.pick.apply(PickWire::Images, &mut body);
+                let api = if openrouter {
+                    ImageApi::OpenRouter
+                } else {
+                    ImageApi::OpenAi
+                };
+                let wire = if openrouter {
+                    PickWire::Images
+                } else if official_openai {
+                    PickWire::OpenAiImages
+                } else {
+                    PickWire::CompatImages
+                };
+                let references: Vec<String> = if official_openai {
+                    Vec::new()
+                } else {
+                    request.images.iter().map(data_url).collect()
+                };
+                let (path, mut body) =
+                    crate::media_wire::image_request(api, turn.model, &request.prompt, &references);
+                request.pick.apply(wire, &mut body);
+                sent.store(true, Ordering::SeqCst);
+                let reply = send_json(
+                    turn,
+                    key,
+                    &format!("{base}{path}"),
+                    Some(&body),
+                    MEDIA_REQUEST_TIMEOUT,
+                )
+                .await?;
+                crate::media_wire::image_reply_media(&reply)
             }
-            sent.store(true, Ordering::SeqCst);
-            let reply = send_json(
-                turn,
-                key,
-                &format!("{base}{path}"),
-                Some(&body),
-                MEDIA_REQUEST_TIMEOUT,
-            )
-            .await?;
-            crate::media_wire::image_reply_media(&reply)
         }
     };
     let media = download_all(turn, &base, key, refs).await?;
@@ -522,7 +554,8 @@ async fn submit_video_job(
     openrouter: bool,
     sent: &AtomicBool,
 ) -> BistreResult<(VideoApi, String, JobState)> {
-    let frame = request.images.first().map(data_url);
+    let frame_urls: Vec<String> = request.images.iter().take(2).map(data_url).collect();
+    let frame_refs: Vec<&str> = frame_urls.iter().map(String::as_str).collect();
     let apis: &[VideoApi] = if openrouter {
         &VideoApi::ORDER[..1]
     } else {
@@ -530,7 +563,7 @@ async fn submit_video_job(
     };
     let mut started = None;
     for api in apis {
-        let (path, mut body) = api.submit(turn.model, &request.prompt, frame.as_deref());
+        let (path, mut body) = api.submit(turn.model, &request.prompt, &frame_refs);
         let wire = match api {
             VideoApi::Videos => PickWire::Videos,
             VideoApi::Tasks => PickWire::Tasks,
@@ -583,7 +616,7 @@ async fn submit_video_job(
             job: job.clone(),
             booked_micros: turn
                 .rates
-                .video_cost_for(request.pick.duration_s)
+                .video_cost_for(request.pick.video.duration_s)
                 .unwrap_or(MoneyMicros::ZERO)
                 .as_micros(),
             started_ms: crate::turn_context::utc_now_unix_ms(),
@@ -650,10 +683,75 @@ async fn await_video_job(
     }
 }
 
+fn is_official_openai_base(base: &str) -> bool {
+    reqwest::Url::parse(base)
+        .ok()
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.eq_ignore_ascii_case("api.openai.com"))
+        })
+        .unwrap_or(false)
+}
+
 fn provider_headers(turn: &MediaTurn<'_>, key: &str) -> BistreResult<reqwest::header::HeaderMap> {
     let mut headers = reqwest::header::HeaderMap::new();
     apply_auth_header(turn.provider.dialect, key, &mut headers)?;
     Ok(headers)
+}
+
+async fn parse_json_response(resp: reqwest::Response) -> BistreResult<Value> {
+    let status = resp.status().as_u16();
+    let bytes = read_bounded(resp).await?;
+    if !(200..300).contains(&status) {
+        let words = crate::finish::provider_reason(&String::from_utf8_lossy(&bytes));
+        let detail = match words {
+            Some(w) => format!("media_http_{status};reason={w}"),
+            None => format!("media_http_{status}"),
+        };
+        // The 404/405 API probe matches the bare code.
+        let detail = if matches!(status, 404 | 405) {
+            format!("media_http_{status}")
+        } else {
+            detail
+        };
+        return Err(fail(DiagnosticKey::ProviderRequestFailed, detail));
+    }
+    serde_json::from_slice(&bytes).map_err(|err| {
+        tracing::debug!(%err, "media reply is not JSON");
+        fail(
+            DiagnosticKey::ProviderRequestFailed,
+            "media_reply_unreadable",
+        )
+    })
+}
+
+/// One multipart/form-data POST to the provider (used for official `OpenAI` `/images/edits`).
+async fn send_multipart(
+    turn: &MediaTurn<'_>,
+    key: &str,
+    url: &str,
+    content_type: &str,
+    body: Vec<u8>,
+    timeout: Duration,
+) -> BistreResult<Value> {
+    let mut headers = provider_headers(turn, key)?;
+    let ct = reqwest::header::HeaderValue::from_str(content_type)
+        .map_err(|_| fail(DiagnosticKey::InvalidInput, "media_content_type_invalid"))?;
+    headers.insert(reqwest::header::CONTENT_TYPE, ct);
+    let resp = turn
+        .services
+        .http
+        .post(url)
+        .headers(headers)
+        .body(body)
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|err| {
+            tracing::debug!(%err, "media multipart request failed to send");
+            fail(DiagnosticKey::ProviderRequestFailed, "connect")
+        })?;
+    parse_json_response(resp).await
 }
 
 /// One JSON request to the provider (POST with a body, else GET); a non-2xx status is an
@@ -679,29 +777,7 @@ async fn send_json(
             tracing::debug!(%err, "media request failed to send");
             fail(DiagnosticKey::ProviderRequestFailed, "connect")
         })?;
-    let status = resp.status().as_u16();
-    let bytes = read_bounded(resp).await?;
-    if !(200..300).contains(&status) {
-        let words = crate::finish::provider_reason(&String::from_utf8_lossy(&bytes));
-        let detail = match words {
-            Some(w) => format!("media_http_{status};reason={w}"),
-            None => format!("media_http_{status}"),
-        };
-        // The 404/405 API probe matches the bare code.
-        let detail = if matches!(status, 404 | 405) {
-            format!("media_http_{status}")
-        } else {
-            detail
-        };
-        return Err(fail(DiagnosticKey::ProviderRequestFailed, detail));
-    }
-    serde_json::from_slice(&bytes).map_err(|err| {
-        tracing::debug!(%err, "media reply is not JSON");
-        fail(
-            DiagnosticKey::ProviderRequestFailed,
-            "media_reply_unreadable",
-        )
-    })
+    parse_json_response(resp).await
 }
 
 async fn read_bounded(resp: reqwest::Response) -> BistreResult<Vec<u8>> {

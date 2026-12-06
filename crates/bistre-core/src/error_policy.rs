@@ -250,7 +250,6 @@ pub enum Http400Heal {
     StripAnthropicThinkingDisplay,
     StripAnthropicAdaptiveThinking,
     GeminiThinkingLevelToBudget,
-    StepDownReasoningEffort,
     StripStreamOptions,
     ToggleMaxTokensField,
     StripBuiltinTools,
@@ -284,7 +283,6 @@ impl Http400Heal {
             Self::StripAnthropicThinkingDisplay => "heal_strip_thinking_display",
             Self::StripAnthropicAdaptiveThinking => "heal_strip_adaptive_thinking",
             Self::GeminiThinkingLevelToBudget => "heal_thinking_level_to_budget",
-            Self::StepDownReasoningEffort => "heal_reasoning_effort_step_down",
             Self::StripStreamOptions => "heal_strip_stream_options",
             Self::ToggleMaxTokensField => "heal_toggle_max_tokens_field",
             Self::StripBuiltinTools => "heal_strip_builtin_tools",
@@ -387,49 +385,6 @@ impl Http400Heal {
                     thinking.insert("thinkingBudget".to_owned(), Value::from(budget));
                     true
                 }),
-            Self::StepDownReasoningEffort => {
-                let slot = if obj.get("reasoning").and_then(|r| r.get("effort")).is_some() {
-                    obj.get_mut("reasoning").and_then(|r| r.get_mut("effort"))
-                } else if obj
-                    .get("output_config")
-                    .and_then(|r| r.get("effort"))
-                    .is_some()
-                {
-                    obj.get_mut("output_config")
-                        .and_then(|r| r.get_mut("effort"))
-                } else if obj
-                    .get("generation_config")
-                    .and_then(|r| r.get("thinking_level"))
-                    .is_some()
-                {
-                    obj.get_mut("generation_config")
-                        .and_then(|r| r.get_mut("thinking_level"))
-                } else if obj
-                    .get("generationConfig")
-                    .and_then(|c| c.get("thinkingConfig"))
-                    .and_then(|t| t.get("thinkingLevel"))
-                    .is_some()
-                {
-                    obj.get_mut("generationConfig")
-                        .and_then(|c| c.get_mut("thinkingConfig"))
-                        .and_then(|t| t.get_mut("thinkingLevel"))
-                } else {
-                    obj.get_mut("reasoning_effort")
-                };
-                let Some(effort) = slot else {
-                    return false;
-                };
-                let next = match effort.as_str().unwrap_or_default() {
-                    "max" => "xhigh",
-                    "xhigh" => "high",
-                    "minimal" => "low",
-                    "XHIGH" => "HIGH",
-                    "MINIMAL" => "LOW",
-                    _ => return false,
-                };
-                *effort = Value::from(next);
-                true
-            }
             Self::StripStreamOptions => obj.remove("stream_options").is_some(),
             Self::ToggleMaxTokensField => {
                 if let Some(v) = obj.remove("max_completion_tokens") {
@@ -507,7 +462,12 @@ impl Http400Heal {
                 }
                 for cfg_key in ["generationConfig", "generation_config"] {
                     if let Some(cfg) = obj.get_mut(cfg_key).and_then(Value::as_object_mut) {
-                        for k in ["thinkingConfig", "thinking_level", "thinking_summaries"] {
+                        for k in [
+                            "thinkingConfig",
+                            "thinking_level",
+                            "thinking_budget",
+                            "thinking_summaries",
+                        ] {
                             changed |= cfg.remove(k).is_some();
                         }
                     }
@@ -712,9 +672,11 @@ fn fallback_input_files_to_text(obj: &mut serde_json::Map<String, Value>) -> boo
 
 /// Surgical, dialect-aware, error-body-guided HTTP 400 heal stepper:
 /// - Quality- or cost-impacting heals (`StripOpaqueThoughtSignatures`, `StripPromptCacheControl`,
-///   `StripInclude`, `FallbackInputFileToExtractedText`, `StepDownReasoningEffort`,
-///   `StripBuiltinTools`, `StripSamplingParams`, `StripServiceTier`, `StripOpenRouterZdr`,
-///   `DropReasoning`) fire ONLY when the provider's 400/422 error message implicates them.
+///   `StripInclude`, `FallbackInputFileToExtractedText`, `StripBuiltinTools`,
+///   `StripSamplingParams`, `StripServiceTier`, `StripOpenRouterZdr`, `DropReasoning`) fire ONLY
+///   when the provider's 400/422 error message implicates them.
+/// - Effort-value rejections (e.g. a model rejecting `max` or a custom thinking level) are never
+///   silently downgraded or stripped so the provider's error surfaces directly to the user.
 /// - Terse/unrecognized 400s only step through [`SAFE_COMPAT_LADDER`], never silently degrading
 ///   reasoning, caching, or attachments.
 pub fn apply_next_heal_for_dialect(
@@ -801,16 +763,9 @@ pub fn apply_next_heal_for_dialect(
     }
     if (lower.contains("reasoning")
         || lower.contains("thinking")
-        || lower.contains("effort")
-        || lower.contains("thinking_level"))
-        && Http400Heal::StepDownReasoningEffort.apply(body)
-    {
-        return Some(Http400Heal::StepDownReasoningEffort);
-    }
-    if (lower.contains("reasoning")
-        || lower.contains("thinking")
         || lower.contains("output_config")
         || lower.contains("thinking_config"))
+        && !is_effort_value_rejection(&lower)
         && Http400Heal::DropReasoning.apply(body)
     {
         return Some(Http400Heal::DropReasoning);
@@ -834,8 +789,27 @@ pub fn apply_next_heal_for_dialect(
     None
 }
 
+/// Whether a 400 rejects a specific user-chosen effort or budget value (e.g. `"max"` or a
+/// custom level) rather than the reasoning feature itself. These errors must surface to the user.
+fn is_effort_value_rejection(lower: &str) -> bool {
+    lower.contains("invalid value")
+        || lower.contains("invalid_value")
+        || lower.contains("must be one of")
+        || lower.contains("valid values")
+        || lower.contains("allowed values")
+        || lower.contains("not a valid")
+        || lower.contains("invalid reasoning_effort")
+        || lower.contains("invalid effort")
+        || lower.contains("invalid thinking_level")
+        || lower.contains("budget_tokens")
+        || lower.contains("thinking_budget")
+        || (lower.contains("thinking_level")
+            && !lower.contains("unknown")
+            && !lower.contains("unrecognized"))
+}
+
 /// Whether a 400 says the model does not take reasoning at all (as opposed to a stale
-/// signature, `thinking.display`, `adaptive`, or `disabled` syntax rejection).
+/// signature, `thinking.display`, `adaptive`, `disabled` syntax, or explicit effort rejection).
 #[must_use]
 pub fn says_reasoning_unsupported(error_body: &str) -> bool {
     let lower = scan(error_body);
@@ -860,7 +834,8 @@ pub fn says_reasoning_unsupported(error_body: &str) -> bool {
     let syntax_only = lower.contains("signature")
         || lower.contains("disabled")
         || lower.contains("display")
-        || lower.contains("adaptive");
+        || lower.contains("adaptive")
+        || is_effort_value_rejection(&lower);
     about_reasoning && unsupported && !syntax_only
 }
 

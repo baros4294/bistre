@@ -442,7 +442,7 @@ pub(crate) async fn title_generation_disables_reasoning_uses_256_tokens_and_reje
     let body: serde_json::Value = serde_json::from_slice(&recorded[0].body)?;
     assert_eq!(body["model"], "override-m");
     assert_eq!(body["max_tokens"], 256);
-    assert_eq!(body["reasoning_effort"], "none");
+    assert!(body.get("reasoning_effort").is_none());
     Ok(())
 }
 

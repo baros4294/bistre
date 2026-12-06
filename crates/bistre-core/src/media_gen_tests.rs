@@ -365,3 +365,101 @@ async fn a_chat_reply_keeps_the_pictures_it_streamed() -> TestResult {
     );
     Ok(())
 }
+
+/// OpenAI-compatible image providers receive full `ImagePick` fields (`size`, `aspect_ratio`, `n`),
+/// and Wallet Shield multiplies `per_image_micros` by the requested image count.
+#[tokio::test]
+async fn compat_image_model_applies_image_pick_and_scales_wallet_reservation_by_count() -> TestResult
+{
+    let b64_png = base64::engine::general_purpose::STANDARD.encode(PNG);
+    let reply =
+        json!({"data": [{"b64_json": b64_png}, {"b64_json": b64_png}, {"b64_json": b64_png}]});
+    let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
+    let chat = paid_chat(&server, "painter").await?;
+    chat.engine.pricing.publish(catalog(
+        "painter",
+        ModelRates {
+            output_modalities: Some(writes(&[Modality::Image])),
+            per_image_micros: Some(40_000),
+            ..ModelRates::default()
+        },
+    ));
+    chat.engine
+        .set_kv_meta(
+            MEDIA_OPTIONS_KEY.to_owned(),
+            json!({
+                "image": {
+                    "aspect_ratio": "16:9",
+                    "resolution": "2K",
+                    "count": 3,
+                    "watermark": false
+                }
+            })
+            .to_string(),
+        )
+        .await?;
+    let mut rx = chat.engine.subscribe_events();
+    chat.engine
+        .send_and_stream_reply(chat.thread_id.clone(), None, "three foxes".to_owned())
+        .await?;
+    let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
+    assert!(diags.is_empty(), "{diags:?}");
+
+    let reqs = server.finish().await;
+    let body = reqs.first().ok_or("no request")?.body_json()?;
+    assert_eq!(body["aspect_ratio"], json!("16:9"));
+    assert_eq!(body["size"], json!("2K"));
+    assert_eq!(body["n"], json!(3));
+    assert_eq!(body["watermark"], json!(false));
+    assert_eq!(
+        chat.engine
+            .thread_spend_micros(chat.thread_id.clone())
+            .await?
+            .as_micros(),
+        120_000,
+        "three requested images reserve and book 3x per_image_micros"
+    );
+    Ok(())
+}
+
+/// An uncataloged custom model with `outputKind: "image"` routes through `/images/generations`
+/// and still fails closed under a daily cap when unpriced.
+#[tokio::test]
+async fn model_override_output_kind_routes_uncataloged_image_model_and_fails_closed() -> TestResult
+{
+    let server = MockServer::start(vec![Scripted::status(500)]).await?;
+    let chat = paid_chat(&server, "custom-painter").await?;
+    chat.engine
+        .set_kv_meta(
+            format!("provider.adv:{}", chat.provider_id),
+            json!({
+                "modelOverrides": {
+                    "custom-painter": { "outputKind": "image" }
+                }
+            })
+            .to_string(),
+        )
+        .await?;
+    let info = chat
+        .engine
+        .lookup_model_catalog_info(chat.provider_id.clone(), "custom-painter".to_owned())
+        .await?
+        .ok_or("override should synthesize catalog modality info")?;
+    assert!(info.writes_images);
+    assert!(!info.writes_text);
+
+    set_daily_ceiling(&chat.engine, 5_000_000).await?;
+    let mut rx = chat.engine.subscribe_events();
+    chat.engine
+        .send_and_stream_reply(chat.thread_id.clone(), None, "a fox".to_owned())
+        .await?;
+    let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
+    assert!(
+        diags
+            .iter()
+            .any(|(k, _)| *k == DiagnosticKey::WalletPriceUnknown),
+        "{diags:?}"
+    );
+    assert!(server.finish().await.is_empty());
+    Ok(())
+}

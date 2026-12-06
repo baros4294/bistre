@@ -110,9 +110,9 @@ fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
     assert!(active.get("top_p").is_none());
 }
 
-/// Gemini `generateContent` keeps `XHIGH` instead of clamping to `HIGH`.
+/// Gemini `generateContent` keeps `XHIGH` and `MAX` verbatim and supports custom token budgets.
 #[test]
-fn gemini_generate_content_preserves_xhigh_thinking_level() {
+fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
     let history = crate::test_support::user_turn("hi");
     let req = build_stream_request(
         ProviderDialect::GoogleGemini,
@@ -131,6 +131,76 @@ fn gemini_generate_content_preserves_xhigh_thinking_level() {
         gc["generationConfig"]["thinkingConfig"]["thinkingLevel"],
         json!("XHIGH")
     );
+
+    // Positive numeric custom input maps to token budget on Anthropic and Gemini.
+    let budget_params = GenerationParams {
+        reasoning_effort: ReasoningEffort::parse("20000"),
+        max_output_tokens: Some(4_096),
+        ..GenerationParams::default()
+    };
+    let anth = build_stream_request(
+        ProviderDialect::Anthropic,
+        "https://api.anthropic.com/v1",
+        "m",
+        "",
+        &history,
+        budget_params.clone(),
+        false,
+    )
+    .body
+    .unwrap_or(Value::Null);
+    assert_eq!(
+        anth["thinking"],
+        json!({"type": "enabled", "budget_tokens": 20_000})
+    );
+    assert!(anth.get("output_config").is_none());
+    assert_eq!(anth["max_tokens"], json!(21_024));
+
+    let gem_budget = build_stream_request(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        "m",
+        "",
+        &history,
+        budget_params,
+        false,
+    );
+    let gem_primary = gem_budget.body.unwrap_or(Value::Null);
+    assert_eq!(
+        gem_primary["generation_config"]["thinking_budget"],
+        json!(20_000)
+    );
+    assert!(
+        gem_primary["generation_config"]
+            .get("thinking_level")
+            .is_none()
+    );
+    let gem_gc = gem_budget
+        .fallback
+        .and_then(|f| f.body)
+        .unwrap_or(Value::Null);
+    assert_eq!(
+        gem_gc["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+        json!(20_000)
+    );
+
+    // Non-numeric custom strings pass verbatim (including `"none"` on OpenAI).
+    let custom_params = GenerationParams {
+        reasoning_effort: ReasoningEffort::parse("none"),
+        ..GenerationParams::default()
+    };
+    let oai_custom = build_stream_request(
+        ProviderDialect::OpenAi,
+        "https://api.openai.com/v1",
+        "m",
+        "",
+        &history,
+        custom_params,
+        false,
+    )
+    .body
+    .unwrap_or(Value::Null);
+    assert_eq!(oai_custom["reasoning"]["effort"], json!("none"));
 }
 
 /// Service tiers and opt-in `background: true` wire cleanly and respect `store: false`.
@@ -185,9 +255,12 @@ fn picture_settings_reach_chat_requests_for_models_that_draw() {
     let options = StreamRequestOptions {
         media_out: crate::registry::ModalitySet::of(&[Modality::Text, Modality::Image]),
         media_pick: crate::media_wire::MediaPick {
-            aspect_ratio: Some("16:9".to_owned()),
-            resolution: Some("2K".to_owned()),
-            duration_s: None,
+            image: crate::media_wire::ImagePick {
+                aspect_ratio: Some("16:9".to_owned()),
+                resolution: Some("2K".to_owned()),
+                ..crate::media_wire::ImagePick::default()
+            },
+            ..crate::media_wire::MediaPick::default()
         },
         ..StreamRequestOptions::default()
     };
@@ -336,4 +409,88 @@ fn the_400_heal_strips_provider_tools_and_keeps_bistres() {
             "{ids:?}"
         );
     }
+}
+
+#[test]
+fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
+    let history: Vec<NodeRecord> = Vec::new();
+    let body = |dialect: ProviderDialect, effort: ReasoningEffort| {
+        let params = GenerationParams {
+            reasoning_effort: effort,
+            ..GenerationParams::default()
+        };
+        let req = build_stream_request(dialect, "https://x", "m", "", &history, params, false);
+        req.body.unwrap_or(Value::Null)
+    };
+
+    let openai = body(ProviderDialect::OpenAi, ReasoningEffort::High);
+    assert_eq!(openai["reasoning"]["effort"], "high");
+    assert_eq!(openai["reasoning"]["summary"], "auto");
+    for dialect in [
+        ProviderDialect::OpenAi,
+        ProviderDialect::CustomOpenAi,
+        ProviderDialect::Anthropic,
+        ProviderDialect::GoogleGemini,
+    ] {
+        let off = body(dialect, ReasoningEffort::Off);
+        for field in ["reasoning", "reasoning_effort", "output_config", "thinking"] {
+            assert!(off.get(field).is_none(), "{dialect:?} sent {field}: {off}");
+        }
+        assert!(off["generation_config"].get("thinking_level").is_none());
+        assert!(off["generation_config"].get("thinking_summaries").is_none());
+    }
+    assert_eq!(
+        body(ProviderDialect::OpenAi, ReasoningEffort::Max)["reasoning"]["effort"],
+        "max"
+    );
+    assert_eq!(
+        body(ProviderDialect::CustomOpenAi, ReasoningEffort::Max)["reasoning_effort"],
+        "max"
+    );
+
+    let anthropic = body(ProviderDialect::Anthropic, ReasoningEffort::ExtraHigh);
+    assert_eq!(anthropic["thinking"]["type"], "adaptive");
+    assert_eq!(anthropic["output_config"]["effort"], "xhigh");
+
+    let gemini = build_stream_request(
+        ProviderDialect::GoogleGemini,
+        "https://x",
+        "m",
+        "",
+        &history,
+        GenerationParams {
+            reasoning_effort: ReasoningEffort::Max,
+            ..GenerationParams::default()
+        },
+        false,
+    );
+    let primary = gemini.body.clone().unwrap_or(Value::Null);
+    assert_eq!(primary["generation_config"]["thinking_level"], "max");
+    assert_eq!(primary["generation_config"]["thinking_summaries"], "auto");
+    let fallback = gemini.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
+    assert_eq!(
+        fallback["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+        "MAX"
+    );
+
+    let oai_adaptive = body(ProviderDialect::OpenAi, ReasoningEffort::Adaptive);
+    assert!(oai_adaptive.get("reasoning").is_none());
+    let compat_adaptive = body(ProviderDialect::CustomOpenAi, ReasoningEffort::Adaptive);
+    assert!(compat_adaptive.get("reasoning_effort").is_none());
+    let anth_adaptive = body(ProviderDialect::Anthropic, ReasoningEffort::Adaptive);
+    assert_eq!(
+        anth_adaptive["thinking"],
+        json!({"type": "adaptive", "display": "summarized"})
+    );
+    assert!(anth_adaptive.get("output_config").is_none());
+    let gem_adaptive = body(ProviderDialect::GoogleGemini, ReasoningEffort::Adaptive);
+    assert!(
+        gem_adaptive["generation_config"]
+            .get("thinking_level")
+            .is_none()
+    );
+    assert_eq!(
+        gem_adaptive["generation_config"]["thinking_summaries"],
+        "auto"
+    );
 }
