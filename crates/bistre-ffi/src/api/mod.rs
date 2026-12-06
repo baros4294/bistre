@@ -1,20 +1,17 @@
 //! Public FFI entrypoints exposed to Dart via `flutter_rust_bridge 2.13`.
 
 use std::sync::{Arc, LazyLock, RwLock};
-use std::time::Duration;
 
 use bistre_core::{EngineClient, InProcessEngine, VaultKey};
 use bistre_protocol::{
-    AppSettings, AssistantPatch, DiagnosticKey, EngineEvent, MoneyMicros, NodeRole,
-    ProviderDialect, ProviderPatch, SystemPowerEvent, ThreadMode, ThreadPatch, TrustPreset,
-    UnattendedPolicy,
+    AppSettings, AssistantPatch, DiagnosticKey, MoneyMicros, NodeRole, ProviderDialect,
+    ProviderPatch, SystemPowerEvent, ThreadMode, ThreadPatch, TrustPreset, UnattendedPolicy,
 };
 use flutter_rust_bridge::frb;
 
 use crate::dto_mapping::{
-    buffer_delta_chunks, flush_pending_delta, map_agent_run, map_assistant, map_draft, map_event,
-    map_health, map_hit, map_node, map_power_status, map_provider, map_settings, map_steering,
-    map_storage_stats, map_thread, map_update_check,
+    map_agent_run, map_assistant, map_draft, map_health, map_hit, map_node, map_power_status,
+    map_provider, map_settings, map_steering, map_storage_stats, map_thread, map_update_check,
 };
 use crate::frb_generated::StreamSink;
 
@@ -290,6 +287,8 @@ pub struct FfiAgentRunRecord {
     pub last_heartbeat_ms: i64,
     pub cost_micros: i64,
     pub error_key: Option<String>,
+    pub partial_text_buffer: String,
+    pub partial_thinking_buffer: String,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
 }
@@ -405,9 +404,12 @@ async fn open_engine(
 ) -> Result<Arc<dyn EngineClient>, String> {
     if let Some(bytes) = vault_key.map(zeroize::Zeroizing::new) {
         let key = VaultKey::from_slice(&bytes).map_err(crate::dto_mapping::ffi_err)?;
-        let engine: Arc<dyn EngineClient> =
-            InProcessEngine::open(data_dir, Some(key)).map_err(crate::dto_mapping::ffi_err)?;
-        return Ok(engine);
+        let dir = data_dir.to_owned();
+        let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, Some(key)))
+            .await
+            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
+            .map_err(crate::dto_mapping::ffi_err)?;
+        return Ok(engine as Arc<dyn EngineClient>);
     }
     #[cfg(any(windows, target_os = "linux"))]
     {
@@ -424,9 +426,12 @@ async fn open_engine(
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let key = bistre_core::vault_key::resolve_vault_key(std::path::Path::new(data_dir)).await;
-        let engine: Arc<dyn EngineClient> =
-            InProcessEngine::open(data_dir, key).map_err(crate::dto_mapping::ffi_err)?;
-        Ok(engine)
+        let dir = data_dir.to_owned();
+        let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, key))
+            .await
+            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
+            .map_err(crate::dto_mapping::ffi_err)?;
+        Ok(engine as Arc<dyn EngineClient>)
     }
 }
 
@@ -923,51 +928,13 @@ pub async fn verify_data_pack(
     Ok(manifest.semver)
 }
 
-/// Streams engine events to Dart, coalescing contiguous `DeltaBatch` chunks on a 16ms cadence
-/// so streaming tokens never saturate the Flutter UI event loop.
+/// Streams engine events to Dart. Core already coalesces each run's text into 16 ms frames,
+/// so FFI forwards deltas immediately while draining any already-queued contiguous `DeltaBatch`
+/// frames via non-blocking `try_recv`.
 #[frb]
 pub async fn subscribe_events(sink: StreamSink<FfiEngineEvent>) -> Result<(), String> {
-    let engine = current_engine()?;
-    let mut rx = engine.subscribe_events();
-    let mut pending_delta: Option<(String, String, String)> = None;
-    let mut tick = tokio::time::interval(Duration::from_millis(16));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-    loop {
-        tokio::select! {
-            _ = tick.tick(), if pending_delta.is_some() => {
-                if !flush_pending_delta(&mut pending_delta, &sink) {
-                    break;
-                }
-            }
-            recv = rx.recv() => {
-                match recv {
-                    Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
-                        if !buffer_delta_chunks(&mut pending_delta, &thread_id, chunks, &sink) {
-                            break;
-                        }
-                    }
-                    Ok(other) => {
-                        if !flush_pending_delta(&mut pending_delta, &sink) {
-                            break;
-                        }
-                        if sink.add(map_event(other)).is_err() {
-                            break;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        // Events were dropped: drop the partial frame and tell the UI to reload
-                        // state from storage (not an error the user must act on).
-                        pending_delta = None;
-                        if sink.add(FfiEngineEvent::blank("events_lagged")).is_err() {
-                            break;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        }
-    }
+    let rx = current_engine()?.subscribe_events();
+    crate::dto_mapping::forward_events_to_sink(rx, &sink).await;
     Ok(())
 }
 

@@ -750,6 +750,10 @@ class FrbBistreEngineGateway
       aspectRatios: info.aspectRatios,
       resolutions: info.resolutions,
       durationsS: info.durationsS,
+      readsImages: info.readsImages,
+      readsAudio: info.readsAudio,
+      readsVideo: info.readsVideo,
+      readsPdf: info.readsPdf,
     );
   }
 
@@ -828,6 +832,48 @@ class FrbBistreEngineGateway
   @override
   Future<int> cleanUnusedStorageFiles() async =>
       (await frb.cleanUnusedStorageFiles()).toInt();
+
+  @override
+  Future<EngineBatchJob> submitBatchPrompt({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+  }) async => _mapBatchJob(
+    await frb.submitBatchPrompt(
+      threadId: threadId,
+      parentId: parentId,
+      userContent: userContent,
+    ),
+  );
+
+  @override
+  Future<List<EngineBatchJob>> listBatchJobs({String? threadId}) async =>
+      (await frb.listBatchJobs(threadId: threadId))
+          .map(_mapBatchJob)
+          .toList(growable: false);
+
+  @override
+  Future<EngineBatchJob> pollBatchJob(String jobId) async =>
+      _mapBatchJob(await frb.pollBatchJob(jobId: jobId));
+
+  @override
+  Future<List<EngineBackgroundTask>> listBackgroundTasks({
+    String? threadId,
+    int limit = 50,
+  }) async => (await frb.listBackgroundTasks(
+    threadId: threadId,
+    limit: limit,
+  )).map(_mapBackgroundTask).toList(growable: false);
+
+  @override
+  Future<bool> killBackgroundTask(String taskId) =>
+      frb.killBackgroundTask(taskId: taskId);
+
+  @override
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) async {
+    final row = await frb.getBackgroundTaskOutput(taskId: taskId);
+    return row == null ? null : _mapBackgroundTask(row);
+  }
 
   @override
   Stream<BistreEvent> subscribeEvents() => frb.subscribeEvents().map(_mapEvent);

@@ -10,6 +10,11 @@ pub struct FfiThreadGoal {
     pub objective: String,
     pub completed: bool,
     pub summary: String,
+    pub verification: String,
+    pub status: String,
+    pub check_count: u32,
+    pub max_checks: u32,
+    pub updated_at_ms: i64,
 }
 
 fn map_goal(goal: Option<bistre_core::goal::ThreadGoal>) -> Option<FfiThreadGoal> {
@@ -17,6 +22,11 @@ fn map_goal(goal: Option<bistre_core::goal::ThreadGoal>) -> Option<FfiThreadGoal
         objective: g.objective,
         completed: g.completed,
         summary: g.summary,
+        verification: g.verification,
+        status: g.status.as_str().to_owned(),
+        check_count: g.check_count,
+        max_checks: g.max_checks,
+        updated_at_ms: g.updated_at_ms,
     })
 }
 

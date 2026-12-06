@@ -571,6 +571,19 @@ abstract interface class BistreEngineGateway {
 
   /// A number that grows whenever [threadId]'s history changes.
   Future<int> threadHistoryRev(String threadId);
+  Future<EngineBatchJob> submitBatchPrompt({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+  });
+  Future<List<EngineBatchJob>> listBatchJobs({String? threadId});
+  Future<EngineBatchJob> pollBatchJob(String jobId);
+  Future<List<EngineBackgroundTask>> listBackgroundTasks({
+    String? threadId,
+    int limit = 50,
+  });
+  Future<bool> killBackgroundTask(String taskId);
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId);
   Stream<BistreEvent> subscribeEvents();
   Future<void> shutdown();
 }

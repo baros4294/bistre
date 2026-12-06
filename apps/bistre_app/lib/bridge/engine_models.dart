@@ -1,127 +1,7 @@
 import 'dart:convert';
 
 part 'engine_harness_models.dart';
-
-/// Parsed token usage, thinking trace, & model attribution metadata stored on assistant DAG nodes.
-class NodeUsageMeta {
-  const NodeUsageMeta({
-    this.providerId = '',
-    this.providerName = '',
-    this.iconSlug = '',
-    this.modelId = '',
-    this.inputTokens = 0,
-    this.outputTokens = 0,
-    this.cachedInputTokens = 0,
-    this.cacheCreationInputTokens = 0,
-    this.reasoningTokens = 0,
-    this.firstTokenMs = 0,
-    this.costMicros = 0,
-    this.costKnown = true,
-    this.cancelled = false,
-    this.thinkingText = '',
-    this.thinkingDurationMs = 0,
-    this.elapsedMs = 0,
-    this.decodeMs = 0,
-    this.decodeTokens = 0,
-    this.generatedOutputTokens = 0,
-    this.outputChunks = 0,
-    this.requestId = '',
-    this.compactedCount = 0,
-    this.goalCheck = false,
-    this.editedFrom = '',
-  });
-
-  final String providerId;
-  final String providerName;
-  final String iconSlug;
-  final String modelId;
-  final int inputTokens;
-  final int outputTokens;
-  final int cachedInputTokens;
-  final int cacheCreationInputTokens;
-  final int reasoningTokens;
-  final int firstTokenMs;
-  final int costMicros;
-
-  /// `false` when the model has no published price (`cost_known` in Rust): the reply counts as
-  /// `$0` toward the spending limit and the UI shows the quiet breakdown popup instead of a price.
-  final bool costKnown;
-  final bool cancelled;
-  final String thinkingText;
-  final int thinkingDurationMs;
-  final int elapsedMs;
-  final int decodeMs;
-  final int decodeTokens;
-  final int generatedOutputTokens;
-  final int outputChunks;
-  final String requestId;
-  final int compactedCount;
-
-  /// A work check core sent while the chat's goal was open (a user turn Bistre wrote).
-  final bool goalCheck;
-
-  /// The reply this version was edited from; empty for a written reply.
-  final String editedFrom;
-
-  bool get hasTokens => inputTokens > 0 || outputTokens > 0;
-  bool get hasThinking => thinkingText.trim().isNotEmpty;
-
-  /// Industry-standard decode throughput (`1 / TPOT`) when multi-chunk streaming timing is
-  /// measurable (`decodeMs >= 50`, `decodeTokens >= 2`, `outputChunks >= 2`); otherwise falls
-  /// back to honest end-to-end throughput over wall `elapsedMs`.
-  double? get tokensPerSecond {
-    if (decodeMs >= 50 && decodeTokens >= 2 && outputChunks >= 2) {
-      return (decodeTokens - 1) / (decodeMs / 1000.0);
-    }
-    final generated = generatedOutputTokens > 0
-        ? generatedOutputTokens
-        : outputTokens;
-    if (elapsedMs > 0 && generated > 0) {
-      return generated / (elapsedMs / 1000.0);
-    }
-    return null;
-  }
-
-  static NodeUsageMeta? tryParse(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, Object?>) return null;
-      return NodeUsageMeta(
-        providerId: decoded['provider_id'] as String? ?? '',
-        providerName: decoded['provider_name'] as String? ?? '',
-        iconSlug: decoded['icon_slug'] as String? ?? '',
-        modelId: decoded['model_id'] as String? ?? '',
-        inputTokens: (decoded['input_tokens'] as num?)?.toInt() ?? 0,
-        outputTokens: (decoded['output_tokens'] as num?)?.toInt() ?? 0,
-        cachedInputTokens:
-            (decoded['cached_input_tokens'] as num?)?.toInt() ?? 0,
-        cacheCreationInputTokens:
-            (decoded['cache_creation_input_tokens'] as num?)?.toInt() ?? 0,
-        reasoningTokens: (decoded['reasoning_tokens'] as num?)?.toInt() ?? 0,
-        firstTokenMs: (decoded['first_token_ms'] as num?)?.toInt() ?? 0,
-        costMicros: (decoded['cost_micros'] as num?)?.toInt() ?? 0,
-        costKnown: decoded['cost_known'] as bool? ?? true,
-        cancelled: decoded['cancelled'] as bool? ?? false,
-        thinkingText: decoded['thinking_text'] as String? ?? '',
-        thinkingDurationMs:
-            (decoded['thinking_duration_ms'] as num?)?.toInt() ?? 0,
-        elapsedMs: (decoded['elapsed_ms'] as num?)?.toInt() ?? 0,
-        decodeMs: (decoded['decode_ms'] as num?)?.toInt() ?? 0,
-        decodeTokens: (decoded['decode_tokens'] as num?)?.toInt() ?? 0,
-        generatedOutputTokens:
-            (decoded['generated_output_tokens'] as num?)?.toInt() ?? 0,
-        outputChunks: (decoded['output_chunks'] as num?)?.toInt() ?? 0,
-        requestId: decoded['request_id'] as String? ?? '',
-        compactedCount: (decoded['compacted_count'] as num?)?.toInt() ?? 0,
-        goalCheck: decoded['goal_check'] as bool? ?? false,
-        editedFrom: decoded['edited_from'] as String? ?? '',
-      );
-    } on FormatException {
-      return null;
-    }
-  }
-}
+part 'engine_usage_models.dart';
 
 /// A chat's goal: open until the model calls `goal_complete` with what it did and checked.
 class EngineThreadGoal {
@@ -129,11 +9,21 @@ class EngineThreadGoal {
     required this.objective,
     required this.completed,
     this.summary = '',
+    this.verification = '',
+    this.status = 'active',
+    this.checkCount = 0,
+    this.maxChecks = 3,
+    this.updatedAtMs = 0,
   });
 
   final String objective;
   final bool completed;
   final String summary;
+  final String verification;
+  final String status;
+  final int checkCount;
+  final int maxChecks;
+  final int updatedAtMs;
 }
 
 /// A recent reply's raw request body and response stream, kept in memory by core.
@@ -722,6 +612,8 @@ class EngineAgentRun {
     required this.lastHeartbeatMs,
     required this.costMicros,
     this.errorKey,
+    this.partialTextBuffer = '',
+    this.partialThinkingBuffer = '',
     required this.createdAtMs,
     required this.updatedAtMs,
   });
@@ -740,14 +632,19 @@ class EngineAgentRun {
   final int lastHeartbeatMs;
   final int costMicros;
   final String? errorKey;
+  final String partialTextBuffer;
+  final String partialThinkingBuffer;
   final int createdAtMs;
   final int updatedAtMs;
 
   bool get isActive =>
       status == 'running' ||
       status == 'waiting_approval' ||
+      status == 'waiting_for_tasks' ||
       status == 'backoff_wait' ||
       status == 'sleep_paused';
+
+  bool get isSubagent => parentRunId != null && parentRunId!.isNotEmpty;
 
   bool get isIndeterminateHalt => status == 'indeterminate_halt';
 }

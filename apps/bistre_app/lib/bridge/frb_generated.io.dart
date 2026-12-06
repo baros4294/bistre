@@ -51,6 +51,11 @@ abstract class BistreRustLibApiImplPlatform
   FfiAppSettings dco_decode_box_autoadd_ffi_app_settings(dynamic raw);
 
   @protected
+  FfiBackgroundTaskRecord dco_decode_box_autoadd_ffi_background_task_record(
+    dynamic raw,
+  );
+
+  @protected
   FfiCronJob dco_decode_box_autoadd_ffi_cron_job(dynamic raw);
 
   @protected
@@ -79,6 +84,9 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  int dco_decode_box_autoadd_i_32(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -98,6 +106,12 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   FfiAttachmentInput dco_decode_ffi_attachment_input(dynamic raw);
+
+  @protected
+  FfiBackgroundTaskRecord dco_decode_ffi_background_task_record(dynamic raw);
+
+  @protected
+  FfiBatchJobRecord dco_decode_ffi_batch_job_record(dynamic raw);
 
   @protected
   FfiChapterSummary dco_decode_ffi_chapter_summary(dynamic raw);
@@ -214,6 +228,9 @@ abstract class BistreRustLibApiImplPlatform
   FfiWorkspaceHooksStatus dco_decode_ffi_workspace_hooks_status(dynamic raw);
 
   @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
@@ -227,6 +244,14 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   List<FfiAttachmentInput> dco_decode_list_ffi_attachment_input(dynamic raw);
+
+  @protected
+  List<FfiBackgroundTaskRecord> dco_decode_list_ffi_background_task_record(
+    dynamic raw,
+  );
+
+  @protected
+  List<FfiBatchJobRecord> dco_decode_list_ffi_batch_job_record(dynamic raw);
 
   @protected
   List<FfiChatFile> dco_decode_list_ffi_chat_file(dynamic raw);
@@ -320,6 +345,10 @@ abstract class BistreRustLibApiImplPlatform
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
+  FfiBackgroundTaskRecord?
+  dco_decode_opt_box_autoadd_ffi_background_task_record(dynamic raw);
+
+  @protected
   FfiDraftRecord? dco_decode_opt_box_autoadd_ffi_draft_record(dynamic raw);
 
   @protected
@@ -339,6 +368,9 @@ abstract class BistreRustLibApiImplPlatform
   @protected
   FfiWorkspaceHooksStatus?
   dco_decode_opt_box_autoadd_ffi_workspace_hooks_status(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_i_32(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -390,6 +422,11 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  FfiBackgroundTaskRecord sse_decode_box_autoadd_ffi_background_task_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   FfiCronJob sse_decode_box_autoadd_ffi_cron_job(SseDeserializer deserializer);
 
   @protected
@@ -426,6 +463,9 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  int sse_decode_box_autoadd_i_32(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -449,6 +489,16 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   FfiAttachmentInput sse_decode_ffi_attachment_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FfiBackgroundTaskRecord sse_decode_ffi_background_task_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FfiBatchJobRecord sse_decode_ffi_batch_job_record(
     SseDeserializer deserializer,
   );
 
@@ -607,6 +657,9 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
@@ -624,6 +677,16 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   List<FfiAttachmentInput> sse_decode_list_ffi_attachment_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FfiBackgroundTaskRecord> sse_decode_list_ffi_background_task_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FfiBatchJobRecord> sse_decode_list_ffi_batch_job_record(
     SseDeserializer deserializer,
   );
 
@@ -755,6 +818,12 @@ abstract class BistreRustLibApiImplPlatform
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
+  FfiBackgroundTaskRecord?
+  sse_decode_opt_box_autoadd_ffi_background_task_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   FfiDraftRecord? sse_decode_opt_box_autoadd_ffi_draft_record(
     SseDeserializer deserializer,
   );
@@ -786,6 +855,9 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -815,9 +887,6 @@ abstract class BistreRustLibApiImplPlatform
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
-
-  @protected
   void sse_encode_AnyhowException(
     AnyhowException self,
     SseSerializer serializer,
@@ -841,6 +910,12 @@ abstract class BistreRustLibApiImplPlatform
   @protected
   void sse_encode_box_autoadd_ffi_app_settings(
     FfiAppSettings self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ffi_background_task_record(
+    FfiBackgroundTaskRecord self,
     SseSerializer serializer,
   );
 
@@ -893,6 +968,9 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  void sse_encode_box_autoadd_i_32(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -925,6 +1003,18 @@ abstract class BistreRustLibApiImplPlatform
   @protected
   void sse_encode_ffi_attachment_input(
     FfiAttachmentInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ffi_background_task_record(
+    FfiBackgroundTaskRecord self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ffi_batch_job_record(
+    FfiBatchJobRecord self,
     SseSerializer serializer,
   );
 
@@ -1133,6 +1223,9 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
@@ -1153,6 +1246,18 @@ abstract class BistreRustLibApiImplPlatform
   @protected
   void sse_encode_list_ffi_attachment_input(
     List<FfiAttachmentInput> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ffi_background_task_record(
+    List<FfiBackgroundTaskRecord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ffi_batch_job_record(
+    List<FfiBatchJobRecord> self,
     SseSerializer serializer,
   );
 
@@ -1319,6 +1424,12 @@ abstract class BistreRustLibApiImplPlatform
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_ffi_background_task_record(
+    FfiBackgroundTaskRecord? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_ffi_draft_record(
     FfiDraftRecord? self,
     SseSerializer serializer,
@@ -1355,6 +1466,9 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -1389,9 +1503,6 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
 }
 
 // Section: wire_class

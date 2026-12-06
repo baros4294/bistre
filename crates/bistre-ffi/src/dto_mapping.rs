@@ -166,6 +166,8 @@ pub(crate) fn map_agent_run(r: AgentRunRecord) -> FfiAgentRunRecord {
         last_heartbeat_ms: r.last_heartbeat_ms,
         cost_micros: r.cost_micros.as_micros(),
         error_key: r.error_key,
+        partial_text_buffer: r.partial_text_buffer.chars().take(240).collect(),
+        partial_thinking_buffer: r.partial_thinking_buffer.chars().take(160).collect(),
         created_at_ms: r.created_at_ms,
         updated_at_ms: r.updated_at_ms,
     }
@@ -489,6 +491,39 @@ pub(crate) fn map_event(e: EngineEvent) -> FfiEngineEvent {
                 "phase": phase,
             }),
         ),
+        EngineEvent::BackgroundTaskUpdated { task } => {
+            let mut evt = FfiEngineEvent::blank("background_task_updated");
+            evt.thread_id = Some(task.thread_id.clone());
+            evt.payload_json =
+                logged_payload("background_task_updated", serde_json::to_string(&task));
+            evt
+        }
+        EngineEvent::GoalUpdated {
+            thread_id,
+            objective,
+            status,
+            completed,
+            summary,
+            verification,
+            check_count,
+            max_checks,
+        } => {
+            let mut evt = json_event(
+                "goal_updated",
+                &serde_json::json!({
+                    "thread_id": thread_id,
+                    "objective": objective,
+                    "status": status.as_str(),
+                    "completed": completed,
+                    "summary": summary,
+                    "verification": verification,
+                    "check_count": check_count,
+                    "max_checks": max_checks,
+                }),
+            );
+            evt.thread_id = Some(thread_id);
+            evt
+        }
     }
 }
 
@@ -512,9 +547,176 @@ fn json_event(kind: &str, payload: &serde_json::Value) -> FfiEngineEvent {
 
 /// Maps a core error to the FFI error string: `diag.<key>` or `diag.<key>:<detail_code>`.
 /// The Dart side reads the leading key; the detail stays available for logs and support.
+/// Forwards engine events to Dart without an extra timer sleep, draining any already-queued
+/// contiguous `DeltaBatch` frames via non-blocking `try_recv`.
+pub(crate) async fn forward_events_to_sink(
+    mut rx: tokio::sync::broadcast::Receiver<EngineEvent>,
+    sink: &StreamSink<FfiEngineEvent>,
+) {
+    let mut pending_delta: Option<(String, String, String)> = None;
+    loop {
+        match rx.recv().await {
+            Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
+                if !buffer_delta_chunks(&mut pending_delta, &thread_id, chunks, sink) {
+                    break;
+                }
+                let mut trailing: Option<EngineEvent> = None;
+                let mut lagged = false;
+                loop {
+                    match rx.try_recv() {
+                        Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
+                            if !buffer_delta_chunks(&mut pending_delta, &thread_id, chunks, sink) {
+                                return;
+                            }
+                        }
+                        Ok(other) => {
+                            trailing = Some(other);
+                            break;
+                        }
+                        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {
+                            lagged = true;
+                            break;
+                        }
+                        Err(
+                            tokio::sync::broadcast::error::TryRecvError::Empty
+                            | tokio::sync::broadcast::error::TryRecvError::Closed,
+                        ) => break,
+                    }
+                }
+                if lagged {
+                    pending_delta = None;
+                    if sink.add(FfiEngineEvent::blank("events_lagged")).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                if !flush_pending_delta(&mut pending_delta, sink) {
+                    break;
+                }
+                if let Some(other) = trailing {
+                    if sink.add(map_event(other)).is_err() {
+                        break;
+                    }
+                }
+            }
+            Ok(other) => {
+                if !flush_pending_delta(&mut pending_delta, sink) {
+                    break;
+                }
+                if sink.add(map_event(other)).is_err() {
+                    break;
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                pending_delta = None;
+                if sink.add(FfiEngineEvent::blank("events_lagged")).is_err() {
+                    break;
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+        }
+    }
+}
+
 pub(crate) fn ffi_err(err: bistre_protocol::BistreError) -> String {
     match err.detail_code {
         Some(detail) => format!("{}:{detail}", err.key.as_key()),
         None => err.key.as_key().to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bistre_protocol::{
+        BackgroundTaskRecord, BackgroundTaskStatus, BistreError, DiagnosticKey, GoalStatus,
+        MoneyMicros, RunStatus, ThreadMode, UnattendedPolicy,
+    };
+
+    #[test]
+    fn ffi_err_preserves_key_and_optional_detail() {
+        assert_eq!(
+            ffi_err(BistreError::new(DiagnosticKey::StorageNotFound)),
+            "diag.storage.not_found"
+        );
+        assert_eq!(
+            ffi_err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "bg_task_limit_reached"
+            )),
+            "diag.validation.invalid_input:bg_task_limit_reached"
+        );
+    }
+
+    #[test]
+    fn map_agent_run_caps_preview_buffers_and_preserves_parent_run_id() {
+        let long = "a".repeat(500);
+        let mapped = map_agent_run(AgentRunRecord {
+            id: "sub-1".to_owned(),
+            thread_id: "t1".to_owned(),
+            parent_run_id: Some("parent-1".to_owned()),
+            root_node_id: None,
+            mode: ThreadMode::Chat,
+            status: RunStatus::WaitingForTasks,
+            step_index: 2,
+            max_steps: 8,
+            unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
+            worktree_path: None,
+            retry_after_ms: None,
+            last_heartbeat_ms: 100,
+            partial_text_buffer: long.clone(),
+            partial_thinking_buffer: long,
+            cost_micros: MoneyMicros::from_micros(420),
+            error_key: None,
+            created_at_ms: 10,
+            updated_at_ms: 20,
+        });
+        assert_eq!(mapped.parent_run_id.as_deref(), Some("parent-1"));
+        assert_eq!(mapped.status, "waiting_for_tasks");
+        assert_eq!(mapped.partial_text_buffer.len(), 240);
+        assert_eq!(mapped.partial_thinking_buffer.len(), 160);
+        assert_eq!(mapped.cost_micros, 420);
+    }
+
+    #[test]
+    fn map_event_serializes_background_task_and_goal_updates() {
+        let bg = map_event(EngineEvent::BackgroundTaskUpdated {
+            task: BackgroundTaskRecord {
+                id: "task_1".to_owned(),
+                thread_id: "t1".to_owned(),
+                run_id: Some("r1".to_owned()),
+                label: "cargo test".to_owned(),
+                command: "cargo test".to_owned(),
+                status: BackgroundTaskStatus::Running,
+                is_daemon: false,
+                exit_code: None,
+                output_tail: "running...".to_owned(),
+                output_overflow_path: None,
+                started_at_ms: 1,
+                finished_at_ms: None,
+            },
+        });
+        assert_eq!(bg.kind, "background_task_updated");
+        assert_eq!(bg.thread_id.as_deref(), Some("t1"));
+        assert!(bg
+            .payload_json
+            .as_deref()
+            .is_some_and(|p| p.contains("task_1") && p.contains("cargo test")));
+
+        let goal = map_event(EngineEvent::GoalUpdated {
+            thread_id: "t1".to_owned(),
+            objective: "Ship".to_owned(),
+            status: GoalStatus::WaitingTasks,
+            completed: false,
+            summary: String::new(),
+            verification: String::new(),
+            check_count: 1,
+            max_checks: 3,
+        });
+        assert_eq!(goal.kind, "goal_updated");
+        assert!(goal
+            .payload_json
+            .as_deref()
+            .is_some_and(|p| p.contains("waiting_tasks") && p.contains("\"check_count\":1")));
     }
 }

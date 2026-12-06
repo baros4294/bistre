@@ -116,16 +116,33 @@ class FfiThreadGoal {
   final String objective;
   final bool completed;
   final String summary;
+  final String verification;
+  final String status;
+  final int checkCount;
+  final int maxChecks;
+  final PlatformInt64 updatedAtMs;
 
   const FfiThreadGoal({
     required this.objective,
     required this.completed,
     required this.summary,
+    required this.verification,
+    required this.status,
+    required this.checkCount,
+    required this.maxChecks,
+    required this.updatedAtMs,
   });
 
   @override
   int get hashCode =>
-      objective.hashCode ^ completed.hashCode ^ summary.hashCode;
+      objective.hashCode ^
+      completed.hashCode ^
+      summary.hashCode ^
+      verification.hashCode ^
+      status.hashCode ^
+      checkCount.hashCode ^
+      maxChecks.hashCode ^
+      updatedAtMs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -134,5 +151,10 @@ class FfiThreadGoal {
           runtimeType == other.runtimeType &&
           objective == other.objective &&
           completed == other.completed &&
-          summary == other.summary;
+          summary == other.summary &&
+          verification == other.verification &&
+          status == other.status &&
+          checkCount == other.checkCount &&
+          maxChecks == other.maxChecks &&
+          updatedAtMs == other.updatedAtMs;
 }

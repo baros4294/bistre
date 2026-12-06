@@ -64,4 +64,9 @@ EngineThreadGoal? _mapGoal(frb.FfiThreadGoal? g) => g == null
         objective: g.objective,
         completed: g.completed,
         summary: g.summary,
+        verification: g.verification,
+        status: g.status,
+        checkCount: g.checkCount,
+        maxChecks: g.maxChecks,
+        updatedAtMs: g.updatedAtMs,
       );

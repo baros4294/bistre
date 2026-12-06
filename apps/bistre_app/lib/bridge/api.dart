@@ -272,8 +272,9 @@ Future<String> verifyDataPack({
   packPayload: packPayload,
 );
 
-/// Streams engine events to Dart, coalescing contiguous `DeltaBatch` chunks on a 16ms cadence
-/// so streaming tokens never saturate the Flutter UI event loop.
+/// Streams engine events to Dart. Core already coalesces each run's text into 16 ms frames,
+/// so FFI forwards deltas immediately while draining any already-queued contiguous `DeltaBatch`
+/// frames via non-blocking `try_recv`.
 Stream<FfiEngineEvent> subscribeEvents() =>
     BistreRustLib.instance.api.crateApiSubscribeEvents();
 
@@ -302,6 +303,8 @@ class FfiAgentRunRecord {
   final PlatformInt64 lastHeartbeatMs;
   final PlatformInt64 costMicros;
   final String? errorKey;
+  final String partialTextBuffer;
+  final String partialThinkingBuffer;
   final PlatformInt64 createdAtMs;
   final PlatformInt64 updatedAtMs;
 
@@ -320,6 +323,8 @@ class FfiAgentRunRecord {
     required this.lastHeartbeatMs,
     required this.costMicros,
     this.errorKey,
+    required this.partialTextBuffer,
+    required this.partialThinkingBuffer,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
@@ -340,6 +345,8 @@ class FfiAgentRunRecord {
       lastHeartbeatMs.hashCode ^
       costMicros.hashCode ^
       errorKey.hashCode ^
+      partialTextBuffer.hashCode ^
+      partialThinkingBuffer.hashCode ^
       createdAtMs.hashCode ^
       updatedAtMs.hashCode;
 
@@ -362,6 +369,8 @@ class FfiAgentRunRecord {
           lastHeartbeatMs == other.lastHeartbeatMs &&
           costMicros == other.costMicros &&
           errorKey == other.errorKey &&
+          partialTextBuffer == other.partialTextBuffer &&
+          partialThinkingBuffer == other.partialThinkingBuffer &&
           createdAtMs == other.createdAtMs &&
           updatedAtMs == other.updatedAtMs;
 }

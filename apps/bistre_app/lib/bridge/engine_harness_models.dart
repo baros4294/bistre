@@ -242,6 +242,10 @@ class EngineModelCatalogInfo {
     this.aspectRatios = const <String>[],
     this.resolutions = const <String>[],
     this.durationsS = const <int>[],
+    this.readsImages,
+    this.readsAudio,
+    this.readsVideo,
+    this.readsPdf,
   });
 
   final int? contextWindow;
@@ -264,6 +268,12 @@ class EngineModelCatalogInfo {
   final List<String> aspectRatios;
   final List<String> resolutions;
   final List<int> durationsS;
+
+  /// Native input modalities supported by this model (`null` when the catalog has no entry).
+  final bool? readsImages;
+  final bool? readsAudio;
+  final bool? readsVideo;
+  final bool? readsPdf;
 
   bool get hasMediaChoices =>
       aspectRatios.isNotEmpty ||
@@ -580,4 +590,95 @@ class UpdateDownloadProgress {
 final class UpdateDownloadProgressEvent extends BistreEvent {
   const UpdateDownloadProgressEvent(this.progress);
   final UpdateDownloadProgress progress;
+}
+
+/// Asynchronous provider Batch API job record shown in the Studio dock.
+class EngineBatchJob {
+  const EngineBatchJob({
+    required this.id,
+    required this.threadId,
+    required this.parentNodeId,
+    required this.providerId,
+    required this.modelId,
+    required this.remoteBatchId,
+    required this.status,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.errorDetail,
+    this.committedNodeId,
+  });
+
+  final String id;
+  final String threadId;
+  final String parentNodeId;
+  final String providerId;
+  final String modelId;
+  final String remoteBatchId;
+  final String status;
+  final int createdAtMs;
+  final int updatedAtMs;
+  final String? errorDetail;
+  final String? committedNodeId;
+
+  bool get isPending => status == 'submitted' || status == 'in_progress';
+}
+
+/// Persisted background shell or async task shown in Studio Overview.
+class EngineBackgroundTask {
+  const EngineBackgroundTask({
+    required this.id,
+    required this.threadId,
+    this.runId,
+    required this.label,
+    required this.command,
+    required this.status,
+    this.isDaemon = false,
+    this.exitCode,
+    this.outputTail = '',
+    this.outputOverflowPath,
+    required this.startedAtMs,
+    this.finishedAtMs,
+  });
+
+  final String id;
+  final String threadId;
+  final String? runId;
+  final String label;
+  final String command;
+  final String status;
+  final bool isDaemon;
+  final int? exitCode;
+  final String outputTail;
+  final String? outputOverflowPath;
+  final int startedAtMs;
+  final int? finishedAtMs;
+
+  bool get isRunning => status == 'running';
+}
+
+final class BackgroundTaskUpdatedEvent extends BistreEvent {
+  const BackgroundTaskUpdatedEvent(this.task);
+  final EngineBackgroundTask task;
+}
+
+final class GoalUpdatedEvent extends BistreEvent {
+  const GoalUpdatedEvent({
+    required this.threadId,
+    required this.objective,
+    required this.status,
+    required this.completed,
+    required this.summary,
+    required this.verification,
+    required this.checkCount,
+    required this.maxChecks,
+  });
+
+  final String threadId;
+  final String objective;
+  final String status;
+  final bool completed;
+  final String summary;
+  final String verification;
+  final int checkCount;
+  final int maxChecks;
 }

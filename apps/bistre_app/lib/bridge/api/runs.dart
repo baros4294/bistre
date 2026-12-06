@@ -8,7 +8,27 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `map_batch_job`, `map_bg_task`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+
+/// Submits a single-request async Batch API prompt on `thread_id`.
+Future<FfiBatchJobRecord> submitBatchPrompt({
+  required String threadId,
+  String? parentId,
+  required String userContent,
+}) => BistreRustLib.instance.api.crateApiRunsSubmitBatchPrompt(
+  threadId: threadId,
+  parentId: parentId,
+  userContent: userContent,
+);
+
+/// Lists persisted Batch API jobs, optionally filtered to one thread.
+Future<List<FfiBatchJobRecord>> listBatchJobs({String? threadId}) =>
+    BistreRustLib.instance.api.crateApiRunsListBatchJobs(threadId: threadId);
+
+/// Polls one Batch API job and commits its completed reply to the thread branch.
+Future<FfiBatchJobRecord> pollBatchJob({required String jobId}) =>
+    BistreRustLib.instance.api.crateApiRunsPollBatchJob(jobId: jobId);
 
 /// Lists durable long-horizon agent runs stored in SQLite WAL.
 Future<List<FfiAgentRunRecord>> listAgentRuns({
@@ -93,6 +113,150 @@ Future<FfiContextBreakdown> contextBreakdown({
   leafNodeId: leafNodeId,
   draft: draft,
 );
+
+/// Lists background shell tasks (newest first), optionally filtered to `thread_id`.
+Future<List<FfiBackgroundTaskRecord>> listBackgroundTasks({
+  String? threadId,
+  required int limit,
+}) => BistreRustLib.instance.api.crateApiRunsListBackgroundTasks(
+  threadId: threadId,
+  limit: limit,
+);
+
+/// Terminates one running background shell task and its process tree.
+Future<bool> killBackgroundTask({required String taskId}) =>
+    BistreRustLib.instance.api.crateApiRunsKillBackgroundTask(taskId: taskId);
+
+/// Reads one background task's latest metadata and captured output tail/log.
+Future<FfiBackgroundTaskRecord?> getBackgroundTaskOutput({
+  required String taskId,
+}) => BistreRustLib.instance.api.crateApiRunsGetBackgroundTaskOutput(
+  taskId: taskId,
+);
+
+/// Persisted background shell or async task exposed to Studio Overview.
+class FfiBackgroundTaskRecord {
+  final String id;
+  final String threadId;
+  final String? runId;
+  final String label;
+  final String command;
+  final String status;
+  final bool isDaemon;
+  final int? exitCode;
+  final String outputTail;
+  final String? outputOverflowPath;
+  final PlatformInt64 startedAtMs;
+  final PlatformInt64? finishedAtMs;
+
+  const FfiBackgroundTaskRecord({
+    required this.id,
+    required this.threadId,
+    this.runId,
+    required this.label,
+    required this.command,
+    required this.status,
+    required this.isDaemon,
+    this.exitCode,
+    required this.outputTail,
+    this.outputOverflowPath,
+    required this.startedAtMs,
+    this.finishedAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      threadId.hashCode ^
+      runId.hashCode ^
+      label.hashCode ^
+      command.hashCode ^
+      status.hashCode ^
+      isDaemon.hashCode ^
+      exitCode.hashCode ^
+      outputTail.hashCode ^
+      outputOverflowPath.hashCode ^
+      startedAtMs.hashCode ^
+      finishedAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiBackgroundTaskRecord &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          threadId == other.threadId &&
+          runId == other.runId &&
+          label == other.label &&
+          command == other.command &&
+          status == other.status &&
+          isDaemon == other.isDaemon &&
+          exitCode == other.exitCode &&
+          outputTail == other.outputTail &&
+          outputOverflowPath == other.outputOverflowPath &&
+          startedAtMs == other.startedAtMs &&
+          finishedAtMs == other.finishedAtMs;
+}
+
+/// Asynchronous provider Batch API job record shown in the Studio runs dock.
+class FfiBatchJobRecord {
+  final String id;
+  final String threadId;
+  final String parentNodeId;
+  final String providerId;
+  final String modelId;
+  final String remoteBatchId;
+  final String status;
+  final PlatformInt64 createdAtMs;
+  final PlatformInt64 updatedAtMs;
+  final String? errorDetail;
+  final String? committedNodeId;
+
+  const FfiBatchJobRecord({
+    required this.id,
+    required this.threadId,
+    required this.parentNodeId,
+    required this.providerId,
+    required this.modelId,
+    required this.remoteBatchId,
+    required this.status,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.errorDetail,
+    this.committedNodeId,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      threadId.hashCode ^
+      parentNodeId.hashCode ^
+      providerId.hashCode ^
+      modelId.hashCode ^
+      remoteBatchId.hashCode ^
+      status.hashCode ^
+      createdAtMs.hashCode ^
+      updatedAtMs.hashCode ^
+      errorDetail.hashCode ^
+      committedNodeId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiBatchJobRecord &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          threadId == other.threadId &&
+          parentNodeId == other.parentNodeId &&
+          providerId == other.providerId &&
+          modelId == other.modelId &&
+          remoteBatchId == other.remoteBatchId &&
+          status == other.status &&
+          createdAtMs == other.createdAtMs &&
+          updatedAtMs == other.updatedAtMs &&
+          errorDetail == other.errorDetail &&
+          committedNodeId == other.committedNodeId;
+}
 
 /// What fills the next request, by category, with the window and the kept-free reserve.
 class FfiContextBreakdown {

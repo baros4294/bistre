@@ -5,6 +5,81 @@ use super::{
     FfiAgentRunRecord, FfiPowerGuardStatus, FfiSteeringMessage, SystemPowerEvent,
 };
 
+/// Asynchronous provider Batch API job record shown in the Studio runs dock.
+#[frb]
+#[derive(Debug, Clone)]
+pub struct FfiBatchJobRecord {
+    pub id: String,
+    pub thread_id: String,
+    pub parent_node_id: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub remote_batch_id: String,
+    pub status: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub error_detail: Option<String>,
+    pub committed_node_id: Option<String>,
+}
+
+fn map_batch_job(job: bistre_core::batch_jobs::BatchJobRecord) -> FfiBatchJobRecord {
+    let status = match job.status {
+        bistre_core::batch_jobs::BatchJobStatus::Submitted => "submitted",
+        bistre_core::batch_jobs::BatchJobStatus::InProgress => "in_progress",
+        bistre_core::batch_jobs::BatchJobStatus::Completed => "completed",
+        bistre_core::batch_jobs::BatchJobStatus::Failed => "failed",
+        bistre_core::batch_jobs::BatchJobStatus::Cancelled => "cancelled",
+    }
+    .to_owned();
+    FfiBatchJobRecord {
+        id: job.id,
+        thread_id: job.thread_id,
+        parent_node_id: job.parent_node_id,
+        provider_id: job.provider_id,
+        model_id: job.model_id,
+        remote_batch_id: job.remote_batch_id,
+        status,
+        created_at_ms: job.created_at_ms,
+        updated_at_ms: job.updated_at_ms,
+        error_detail: job.error_detail,
+        committed_node_id: job.committed_node_id,
+    }
+}
+
+/// Submits a single-request async Batch API prompt on `thread_id`.
+#[frb]
+pub async fn submit_batch_prompt(
+    thread_id: String,
+    parent_id: Option<String>,
+    user_content: String,
+) -> Result<FfiBatchJobRecord, String> {
+    let job = current_engine()?
+        .submit_batch_prompt(thread_id, parent_id, user_content)
+        .await
+        .map_err(crate::dto_mapping::ffi_err)?;
+    Ok(map_batch_job(job))
+}
+
+/// Lists persisted Batch API jobs, optionally filtered to one thread.
+#[frb]
+pub async fn list_batch_jobs(thread_id: Option<String>) -> Result<Vec<FfiBatchJobRecord>, String> {
+    let jobs = current_engine()?
+        .list_batch_jobs(thread_id)
+        .await
+        .map_err(crate::dto_mapping::ffi_err)?;
+    Ok(jobs.into_iter().map(map_batch_job).collect())
+}
+
+/// Polls one Batch API job and commits its completed reply to the thread branch.
+#[frb]
+pub async fn poll_batch_job(job_id: String) -> Result<FfiBatchJobRecord, String> {
+    let job = current_engine()?
+        .poll_batch_job(job_id)
+        .await
+        .map_err(crate::dto_mapping::ffi_err)?;
+    Ok(map_batch_job(job))
+}
+
 /// Lists durable long-horizon agent runs stored in SQLite WAL.
 #[frb]
 pub async fn list_agent_runs(
@@ -210,4 +285,73 @@ pub async fn context_breakdown(
             .collect(),
         mcp_truncated: b.mcp_truncated,
     })
+}
+
+/// Persisted background shell or async task exposed to Studio Overview.
+#[frb]
+#[derive(Debug, Clone)]
+pub struct FfiBackgroundTaskRecord {
+    pub id: String,
+    pub thread_id: String,
+    pub run_id: Option<String>,
+    pub label: String,
+    pub command: String,
+    pub status: String,
+    pub is_daemon: bool,
+    pub exit_code: Option<i32>,
+    pub output_tail: String,
+    pub output_overflow_path: Option<String>,
+    pub started_at_ms: i64,
+    pub finished_at_ms: Option<i64>,
+}
+
+fn map_bg_task(t: bistre_protocol::BackgroundTaskRecord) -> FfiBackgroundTaskRecord {
+    FfiBackgroundTaskRecord {
+        id: t.id,
+        thread_id: t.thread_id,
+        run_id: t.run_id,
+        label: t.label,
+        command: t.command,
+        status: t.status.as_str().to_owned(),
+        is_daemon: t.is_daemon,
+        exit_code: t.exit_code,
+        output_tail: t.output_tail,
+        output_overflow_path: t.output_overflow_path,
+        started_at_ms: t.started_at_ms,
+        finished_at_ms: t.finished_at_ms,
+    }
+}
+
+/// Lists background shell tasks (newest first), optionally filtered to `thread_id`.
+#[frb]
+pub async fn list_background_tasks(
+    thread_id: Option<String>,
+    limit: u32,
+) -> Result<Vec<FfiBackgroundTaskRecord>, String> {
+    let tasks = current_engine()?
+        .list_background_tasks(thread_id, limit)
+        .await
+        .map_err(crate::dto_mapping::ffi_err)?;
+    Ok(tasks.into_iter().map(map_bg_task).collect())
+}
+
+/// Terminates one running background shell task and its process tree.
+#[frb]
+pub async fn kill_background_task(task_id: String) -> Result<bool, String> {
+    current_engine()?
+        .kill_background_task(task_id)
+        .await
+        .map_err(crate::dto_mapping::ffi_err)
+}
+
+/// Reads one background task's latest metadata and captured output tail/log.
+#[frb]
+pub async fn get_background_task_output(
+    task_id: String,
+) -> Result<Option<FfiBackgroundTaskRecord>, String> {
+    let rec = current_engine()?
+        .get_background_task_output(task_id)
+        .await
+        .map_err(crate::dto_mapping::ffi_err)?;
+    Ok(rec.map(map_bg_task))
 }

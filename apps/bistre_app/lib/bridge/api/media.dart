@@ -251,6 +251,12 @@ class FfiModelCatalogInfo {
   /// Video lengths the model offers, in seconds.
   final Uint32List durationsS;
 
+  /// Input modalities the model accepts natively (`None` when the catalog has no entry).
+  final bool? readsImages;
+  final bool? readsAudio;
+  final bool? readsVideo;
+  final bool? readsPdf;
+
   const FfiModelCatalogInfo({
     this.contextWindow,
     this.maxOutputTokens,
@@ -265,6 +271,10 @@ class FfiModelCatalogInfo {
     required this.aspectRatios,
     required this.resolutions,
     required this.durationsS,
+    this.readsImages,
+    this.readsAudio,
+    this.readsVideo,
+    this.readsPdf,
   });
 
   @override
@@ -281,7 +291,11 @@ class FfiModelCatalogInfo {
       writesText.hashCode ^
       aspectRatios.hashCode ^
       resolutions.hashCode ^
-      durationsS.hashCode;
+      durationsS.hashCode ^
+      readsImages.hashCode ^
+      readsAudio.hashCode ^
+      readsVideo.hashCode ^
+      readsPdf.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -300,7 +314,11 @@ class FfiModelCatalogInfo {
           writesText == other.writesText &&
           aspectRatios == other.aspectRatios &&
           resolutions == other.resolutions &&
-          durationsS == other.durationsS;
+          durationsS == other.durationsS &&
+          readsImages == other.readsImages &&
+          readsAudio == other.readsAudio &&
+          readsVideo == other.readsVideo &&
+          readsPdf == other.readsPdf;
 }
 
 /// Settled spend for one purpose (`chat`, `helper`, `title`, `summary`, `translation`, `voice`).

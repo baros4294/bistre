@@ -31,6 +31,11 @@ pub struct FfiModelCatalogInfo {
     pub resolutions: Vec<String>,
     /// Video lengths the model offers, in seconds.
     pub durations_s: Vec<u32>,
+    /// Input modalities the model accepts natively (`None` when the catalog has no entry).
+    pub reads_images: Option<bool>,
+    pub reads_audio: Option<bool>,
+    pub reads_video: Option<bool>,
+    pub reads_pdf: Option<bool>,
 }
 
 /// User-selected file attachment passed from Flutter composer to Rust core.
@@ -128,6 +133,10 @@ pub async fn lookup_model_catalog_info(
         aspect_ratios: c.aspect_ratios,
         resolutions: c.resolutions,
         durations_s: c.durations_s,
+        reads_images: c.reads_images,
+        reads_audio: c.reads_audio,
+        reads_video: c.reads_video,
+        reads_pdf: c.reads_pdf,
     }))
 }
 

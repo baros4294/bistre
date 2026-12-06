@@ -117,6 +117,36 @@ EngineSettings _mapSettings(frb.FfiAppSettings s) => EngineSettings(
   autoCompactAtPercent: s.autoCompactAtPercent,
 );
 
+EngineBatchJob _mapBatchJob(frb.FfiBatchJobRecord j) => EngineBatchJob(
+  id: j.id,
+  threadId: j.threadId,
+  parentNodeId: j.parentNodeId,
+  providerId: j.providerId,
+  modelId: j.modelId,
+  remoteBatchId: j.remoteBatchId,
+  status: j.status,
+  createdAtMs: j.createdAtMs,
+  updatedAtMs: j.updatedAtMs,
+  errorDetail: j.errorDetail,
+  committedNodeId: j.committedNodeId,
+);
+
+EngineBackgroundTask _mapBackgroundTask(frb.FfiBackgroundTaskRecord t) =>
+    EngineBackgroundTask(
+      id: t.id,
+      threadId: t.threadId,
+      runId: t.runId,
+      label: t.label,
+      command: t.command,
+      status: t.status,
+      isDaemon: t.isDaemon,
+      exitCode: t.exitCode,
+      outputTail: t.outputTail,
+      outputOverflowPath: t.outputOverflowPath,
+      startedAtMs: t.startedAtMs,
+      finishedAtMs: t.finishedAtMs,
+    );
+
 EngineAgentRun _mapAgentRun(frb.FfiAgentRunRecord r) => EngineAgentRun(
   id: r.id,
   threadId: r.threadId,
@@ -132,6 +162,8 @@ EngineAgentRun _mapAgentRun(frb.FfiAgentRunRecord r) => EngineAgentRun(
   lastHeartbeatMs: r.lastHeartbeatMs,
   costMicros: r.costMicros,
   errorKey: r.errorKey,
+  partialTextBuffer: r.partialTextBuffer,
+  partialThinkingBuffer: r.partialThinkingBuffer,
   createdAtMs: r.createdAtMs,
   updatedAtMs: r.updatedAtMs,
 );
@@ -258,6 +290,8 @@ BistreEvent _mapEvent(frb.FfiEngineEvent e) => switch (e.kind) {
   'tool_approval_requested' => _mapToolApprovalRequested(e.payloadJson),
   'tool_execution_updated' => _mapToolExecutionUpdated(e.payloadJson),
   'update_download_progress' => _mapUpdateDownloadProgress(e.payloadJson),
+  'background_task_updated' => _mapBackgroundTaskUpdated(e.payloadJson),
+  'goal_updated' => _mapGoalUpdated(e.payloadJson),
   _ => UnknownEngineEvent(e.kind),
 };
 
@@ -336,6 +370,40 @@ BistreEvent _mapUpdateDownloadProgress(String? raw) {
       totalBytes: (m['total_bytes'] as num?)?.toInt() ?? 0,
       phase: m['phase'] as String? ?? 'downloading',
     ),
+  );
+}
+
+BistreEvent _mapBackgroundTaskUpdated(String? raw) {
+  final m = _decodeMap(raw);
+  return BackgroundTaskUpdatedEvent(
+    EngineBackgroundTask(
+      id: m['id'] as String? ?? '',
+      threadId: m['thread_id'] as String? ?? '',
+      runId: m['run_id'] as String?,
+      label: m['label'] as String? ?? '',
+      command: m['command'] as String? ?? '',
+      status: m['status'] as String? ?? 'running',
+      isDaemon: m['is_daemon'] as bool? ?? false,
+      exitCode: (m['exit_code'] as num?)?.toInt(),
+      outputTail: m['output_tail'] as String? ?? '',
+      outputOverflowPath: m['output_overflow_path'] as String?,
+      startedAtMs: (m['started_at_ms'] as num?)?.toInt() ?? 0,
+      finishedAtMs: (m['finished_at_ms'] as num?)?.toInt(),
+    ),
+  );
+}
+
+BistreEvent _mapGoalUpdated(String? raw) {
+  final m = _decodeMap(raw);
+  return GoalUpdatedEvent(
+    threadId: m['thread_id'] as String? ?? '',
+    objective: m['objective'] as String? ?? '',
+    status: m['status'] as String? ?? 'active',
+    completed: m['completed'] as bool? ?? false,
+    summary: m['summary'] as String? ?? '',
+    verification: m['verification'] as String? ?? '',
+    checkCount: (m['check_count'] as num?)?.toInt() ?? 0,
+    maxChecks: (m['max_checks'] as num?)?.toInt() ?? 3,
   );
 }
 
