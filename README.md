@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-8B5014?style=for-the-badge&logo=windows&logoColor=FFFDF8" alt="Download for Windows" /></a>
-  <a href="https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-android-arm64.apk"><img src="https://img.shields.io/badge/Download_for_Android-2B5E3F?style=for-the-badge&logo=android&logoColor=FFFDF8" alt="Download for Android" /></a>
-  <a href="https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-linux-x64.AppImage"><img src="https://img.shields.io/badge/Download_for_Linux-594030?style=for-the-badge&logo=linux&logoColor=FFFDF8" alt="Download for Linux" /></a>
+  <a href="https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-8B5014?style=for-the-badge&logo=windows&logoColor=FFFDF8" alt="Download for Windows" /></a>
+  <a href="https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-android-arm64.apk"><img src="https://img.shields.io/badge/Download_for_Android-2B5E3F?style=for-the-badge&logo=android&logoColor=FFFDF8" alt="Download for Android" /></a>
+  <a href="https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-linux-x64.AppImage"><img src="https://img.shields.io/badge/Download_for_Linux-594030?style=for-the-badge&logo=linux&logoColor=FFFDF8" alt="Download for Linux" /></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/baros4294/bistre/actions/workflows/ci.yml"><img src="https://github.com/baros4294/bistre/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5014" alt="MIT License" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/telemetry-none-2B5E3F" alt="Zero Telemetry" /></a>
-  <a href="changelog.md"><img src="https://img.shields.io/badge/version-v1.3.1-9C5D18" alt="Version v1.3.1" /></a>
+  <a href="changelog.md"><img src="https://img.shields.io/badge/version-v1.4.0-9C5D18" alt="Version v1.4.0" /></a>
 </p>
 
 <p align="center">
@@ -32,9 +32,9 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 
 | Platform | Direct download | Additional formats | Notes |
 |---|---|---|---|
-| Windows (`x64`) | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-windows-x64-setup.exe) | [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v1.3.1/sha256sums-windows-x64.txt) | Per-user install, native Win11 DWM frame, global quick-entry shortcut. Builds are unsigned, so SmartScreen may prompt on first run |
-| Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v1.3.1/sha256sums-android-arm64.txt) | Edge-to-edge layout, 16 KB page alignment, Keystore-backed vault, foreground service for live runs |
-| Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v1.3.1/bistre-v1.3.1-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v1.3.1/sha256sums-linux-x64.txt) | Native Wayland/X11 build with an active-scoped background daemon |
+| Windows (`x64`) | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-windows-x64-setup.exe) | [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v1.4.0/sha256sums-windows-x64.txt) | Per-user install, native Win11 DWM frame, global quick-entry shortcut. Builds are unsigned, so SmartScreen may prompt on first run |
+| Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v1.4.0/sha256sums-android-arm64.txt) | Edge-to-edge layout, 16 KB page alignment, Keystore-backed vault, foreground service for live runs |
+| Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v1.4.0/bistre-v1.4.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v1.4.0/sha256sums-linux-x64.txt) | Native Wayland/X11 build with an active-scoped background daemon |
 
 ## Screenshots
 

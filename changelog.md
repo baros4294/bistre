@@ -2,6 +2,28 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.4.0
+
+### Reactive background tasks, first-class goals, and Studio Overview
+
+- Added SQLite schema v14 (`background_tasks`) and event-driven `BackgroundTaskManager` (`ADR-0021`): shell commands exceeding `wait_ms` (default 15 s) or explicitly started with `background: true` promote to background tasks with live output tails and off-worker overflow logs, manageable via the new `task_control` tool (`list`, `status`, `send_input`, `kill`).
+- Persisted `agent_delegate` helper subagents as child `agent_runs` rows (`parent_run_id`) with `background: true` async delegation. When non-daemon tasks remain active at turn end, runs pause into `RunStatus::WaitingForTasks` with zero polling timers and resume automatically on completion; persistent daemons (`is_daemon: true`) never trigger auto-wakeup.
+- Upgraded `/goal` into a first-class state machine (`GoalStatus`, `verification`, `check_count`, configurable `--checks N` up to 10) strictly separate from `todo_write` checklists, emitting live `GoalUpdated` events and refusing premature checks on abnormal stops, active background tasks, or missing `goal_complete` access.
+- Upgraded Studio Runs into an overview panel showing live grouped Goals, Background Tasks (top 3 with See all, expandable output tail, and Stop), and Subagents alongside Todos, Steering, Runs, and Power Guard.
+- Fixed active model resolution after deleting or creating a chat so `Settings > Default Models` is honored with the same precedence as Rust core instead of falling back to the provider name.
+
+### Unified turn drawer, protocol resilience, media fallbacks, and UI polish
+
+- Merged per-turn thinking and tool rows into a single `UnifiedThinkingToolDrawer` (`ADR-0020`) with a 72 dp live collapsed peek, automatic expansion on approval, a leaf-isolated `LiveRunStatusBar` above the composer, inline `N Sources` drawers populated from both built-in search tools and native provider grounding, and a unified non-overlapping bottom-center stack for `JumpToLatestPill` and `FloatingVoicePill`.
+- Fixed vertical optical alignment in `ModelPickerPopover` (`TextLeadingDistribution.even` across all `BistreTypography` styles), fixed narrow-screen `BistreSegmentedControl` overflow/truncation with intrinsic measurement, centered the Windows/Linux/Android app icon artwork, and removed all hardcoded example placeholder strings from settings inputs.
+- Added protocol resilience and provider features: client-side long-decode continuation (`stop_reason == max_tokens`), interactive `ServiceTier` selection, asynchronous provider Batch API submission and polling, structured `first_visible_ms` and net decode `tok/s` telemetry, media input fallbacks (automatic audio transcription and video frame extraction when a model lacks native modality support), and hands-free voice turn loops for non-realtime dialects.
+
+### Low-end runtime performance and CI pipeline speed
+
+- Eliminated per-icon `canvas.saveLayer` offscreen passes on Impeller/Skia by caching exact-DPR pre-rasterized icon masks (`toImageSync`, 192-entry LRU cleared on memory pressure), and replaced `Opacity` in `BistreIconButton` with direct alpha tinting.
+- Added incremental trailing-block prose Markdown parsing (`_proseStreamMemos`), zero-substring memoized `_InlineRichTextState`, `StringBuffer`-backed `LiveTurnNotifier`, cached `visibleBranchNodes` and `groupVisibleNodes`, lazy `SidebarDock.sidebarBuilder` skipping closed Studio and Inspector panes, parallel post-boot hydration, non-blocking FIFO SQLite streaming checkpoints (`append_agent_run_partial_text_queued`), and immediate burst-draining FFI event delivery.
+- Added `BISTRE_SKIP_NATIVE_HOOK=1` and `BISTRE_PREBUILT_FFI_LIB` support in `apps/bistre_app/hook/build.dart`, split CI Flutter tests into pure-Dart unit/widget, Linux gallery goldens (with cached Arabic fallback font), and a single native FFI round-trip job, eliminated duplicate release Rust builds in desktop CI and release workflows, cached test l10n catalogs per isolate, and sped up `bistre_guard` dead-code scanning to O(N).
+
 ## v1.3.1
 
 ### Tool-turn reliability, chat title generation, mobile message map, and in-app debug log
