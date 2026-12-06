@@ -407,10 +407,12 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let notify = mgr.wakeup_notifier(&thread.id);
 
-        let cmd = if cfg!(windows) {
-            "ping -n 3 127.0.0.1 > nul & echo done-task"
-        } else {
-            "sleep 1.5 && echo done-task"
+        let cmd = match crate::process_util::preferred_shell() {
+            crate::process_util::ShellKind::Pwsh => {
+                "Start-Sleep -Milliseconds 1500; Write-Output done-task"
+            }
+            crate::process_util::ShellKind::Cmd => "ping -n 4 127.0.0.1 > nul & echo done-task",
+            crate::process_util::ShellKind::Sh => "sleep 1.5 && echo done-task",
         };
         let out = mgr
             .run_or_background_shell(
@@ -419,7 +421,7 @@ mod tests {
                 "run-1",
                 cmd,
                 Some("Delayed echo"),
-                1_000,
+                200,
                 false,
                 false,
                 &cancel,
@@ -446,10 +448,10 @@ mod tests {
         }
 
         // Daemon task must not register as a waking task.
-        let daemon_cmd = if cfg!(windows) {
-            "ping -n 6 127.0.0.1 > nul"
-        } else {
-            "sleep 5"
+        let daemon_cmd = match crate::process_util::preferred_shell() {
+            crate::process_util::ShellKind::Pwsh => "Start-Sleep -Seconds 5",
+            crate::process_util::ShellKind::Cmd => "ping -n 6 127.0.0.1 > nul",
+            crate::process_util::ShellKind::Sh => "sleep 5",
         };
         let daemon = mgr
             .run_or_background_shell(
