@@ -2,6 +2,23 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.5.0
+
+### Thinking controls, empty chat layout, and inline live status
+
+- Unified `Auto` and `Adaptive` into `Adaptive` across Rust core, settings, and Flutter UI (legacy `"default"` and `"auto"` parse cleanly to `Adaptive`), and updated `Off` to omit all thinking fields on OpenAI Responses, OpenAI-compatible Chat, Anthropic Messages, Gemini Interactions, and Gemini `streamGenerateContent` so always-thinking models never return HTTP 400.
+- Removed catalog slider filtering, silent effort clamping, hardcoded `Max` downgrades, and silent HTTP 400 `StepDownReasoningEffort` so explicit effort values reach the provider verbatim and unsupported-effort errors surface directly.
+- Added an IME-safe custom thinking input inside `ThinkingEffortPicker` supporting arbitrary effort names and positive integer token budgets (`budget_tokens` with `max_tokens >= N + 1024` on Anthropic, `thinking_budget` on Gemini Interactions, `thinkingBudget` on Gemini `streamGenerateContent`), fixed the `More thorough` slider caption to align to the trailing edge in LTR and RTL, and added `Thinking levels` toggle chips in Settings > Default Models (`settings.disabled_thinking_levels`) to hide unused slider stops.
+- Moved the empty chat welcome line near the top of the reading pane (`BistreSpacing.s32` desktop, `BistreSpacing.s24` phone) and relocated live run status (`InlineLiveRunStatus`) inline beside the assistant title inside the streaming reply card instead of floating above the composer.
+
+### Image, video, and audio model controls and wire parity
+
+- Split `settings.media_options` into modality-scoped `image`, `video`, and `audio` buckets (migrating legacy flat JSON cleanly) and exposed `writes_images`, `writes_video`, `writes_audio`, and `default_voice` on `ModelCatalogInfo` so every image, video, and audio model shows composer `Format` controls even without catalog extras.
+- Added an optional per-model `Output kind` override (`Auto`, `Text`, `Image`, `Video`, `Audio`, `Text + Image`, `Text + Audio`) in Provider Settings > Per-Model Settings so uncataloged custom media models route accurately while keeping Wallet Shield fail-closed when unpriced.
+- Applied full `ImagePick` options (`size`, `aspect_ratio`, `quality`, `output_format`, `background`, `n`, `seed`, `negative_prompt`, `watermark`, `moderation`, plus transparent-background + JPEG coercion to PNG) across official OpenAI (`/images/generations` and multipart `/images/edits` for attached references), OpenAI-compatible/ModelArk, OpenRouter, and Gemini; scaled Wallet Shield image reservations by requested `count`.
+- Wired multi-frame video inputs (`first_frame` + optional `last_frame`) and full `VideoPick` options (`aspect_ratio`/`ratio`, `resolution`, `duration`, `generate_audio`, `camera_fixed`, `fps`, `seed`, `negative_prompt`, `watermark`) across `/videos`, `/contents/generations/tasks`, and Gemini Interactions, plus `AudioPick` (`voice`, fixed-point `speed_milli`, `output_format`, `instructions`, `duration_s`) and `audio/flac`, `audio/aac`, `audio/opus` handling in TTS and chat audio output.
+- Upgraded `MediaOptionsControl` and `MediaOptionsPopoverBody` with preset chips, IME-safe custom inputs (aspect ratio, size/resolution, duration, count, FPS, seed, negative prompt, voice, speed, style notes), progressive disclosure (`More options`), one-click `Reset`, and RTL-safe `l10n.joinMeta` summaries.
+
 ## v1.4.0
 
 ### Reactive background tasks, first-class goals, and Studio Overview
