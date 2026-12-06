@@ -1,3 +1,6 @@
+@Tags(<String>['gallery'])
+library;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -224,8 +227,47 @@ void main() {
       await g.shoot(
         'shell-studio-${tab.name}',
         size: GallerySize.wide,
+        fixtures: tab == StudioTab.runs
+            ? (gw) {
+                gw.seedBackgroundTask(
+                  const EngineBackgroundTask(
+                    id: 'bg-gallery-1',
+                    threadId: 't-1',
+                    label: 'UI gallery, perf budgets, and disk check',
+                    command: 'just check-all',
+                    status: 'running',
+                    outputTail: 'Running 420 tests across workspace...',
+                    startedAtMs: 1700000000000,
+                  ),
+                );
+                gw.seedBackgroundTask(
+                  const EngineBackgroundTask(
+                    id: 'bg-gallery-2',
+                    threadId: 't-1',
+                    label: 'Rust workspace clippy',
+                    command: 'cargo clippy --workspace',
+                    status: 'completed',
+                    exitCode: 0,
+                    startedAtMs: 1699999990000,
+                    finishedAtMs: 1699999998000,
+                  ),
+                );
+                gw.seedAgentRun(
+                  threadId: 't-1',
+                  status: 'running',
+                  parentRunId: 'run-parent-1',
+                  partialThinkingBuffer: 'Audit storage layer concurrency',
+                  partialTextBuffer: 'Verified WAL writer queue bounds.',
+                );
+              }
+            : null,
         prepare: (s) async {
-          if (tab == StudioTab.story || tab == StudioTab.prompt) {
+          if (tab == StudioTab.runs) {
+            await s.ctrl.setThreadGoal(
+              'Ship reactive background tasks and Studio Overview',
+            );
+            await s.ctrl.refreshBackgroundTasks();
+          } else if (tab == StudioTab.story || tab == StudioTab.prompt) {
             await s.ctrl.selectThread('t-write');
             await s.ctrl.refreshStoryStudio();
           }

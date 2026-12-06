@@ -4,8 +4,7 @@ import 'dart:typed_data';
 import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/label_control_layout.dart';
 import 'package:bistre_app/design/math_font_gate.dart';
-import 'package:bistre_app/features/chat/reasoning_block.dart';
-import 'package:bistre_app/features/chat/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -111,15 +110,13 @@ void main() {
       tester,
     ) async {
       await _chat(tester, const UiDisplayPrefs(), layout: layout);
-      expect(find.byType(ReasoningBlock), findsOneWidget);
-      expect(find.byType(ToolTimelineView), findsOneWidget);
+      expect(find.byType(UnifiedThinkingToolDrawer), findsOneWidget);
       await _chat(
         tester,
         const UiDisplayPrefs(showThinkingCards: false, showToolCards: false),
         layout: layout,
       );
-      expect(find.byType(ReasoningBlock), findsNothing);
-      expect(find.byType(ToolTimelineView), findsNothing);
+      expect(find.byType(UnifiedThinkingToolDrawer), findsNothing);
       await tester.pumpAndSettle();
     });
 

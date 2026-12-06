@@ -162,10 +162,12 @@ class GalleryShooter {
     await tester.pumpWidget(const SizedBox.shrink());
   }
 
-  /// Every capture exists, is non-trivial, no name repeats, and no scene raised an error.
+  /// Every capture exists (when PNG capture is active), is non-trivial, no name repeats, and no
+  /// scene raised an error.
   void verify() {
     expect(problems, isEmpty, reason: problems.join('\n'));
     expect(written.toSet().length, written.length, reason: 'duplicate names');
+    if (!shouldCaptureGalleryPng) return;
     for (final name in written) {
       final f = File('${outDir.path}/$name');
       expect(f.existsSync(), isTrue, reason: 'missing $name');

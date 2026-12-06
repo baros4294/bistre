@@ -7,12 +7,117 @@ mixin _FakeRunsAndPower implements BistreEngineGateway {
   Future<void> _record(String method, Map<String, Object?> args);
 
   final List<EngineAgentRun> _runs = <EngineAgentRun>[];
+  final List<EngineBatchJob> _batchJobs = <EngineBatchJob>[];
+  final List<EngineBackgroundTask> _bgTasks = <EngineBackgroundTask>[];
+
+  /// Records a background task fixture for tests and galleries.
+  void seedBackgroundTask(EngineBackgroundTask task) {
+    _bgTasks.removeWhere((t) => t.id == task.id);
+    _bgTasks.insert(0, task);
+  }
+
+  @override
+  Future<List<EngineBackgroundTask>> listBackgroundTasks({
+    String? threadId,
+    int limit = 50,
+  }) async => _bgTasks
+      .where((t) => threadId == null || t.threadId == threadId)
+      .take(limit)
+      .toList(growable: false);
+
+  @override
+  Future<bool> killBackgroundTask(String taskId) async {
+    await _record('killBackgroundTask', <String, Object?>{'taskId': taskId});
+    final idx = _bgTasks.indexWhere((t) => t.id == taskId);
+    if (idx < 0) return false;
+    final old = _bgTasks[idx];
+    final killed = EngineBackgroundTask(
+      id: old.id,
+      threadId: old.threadId,
+      runId: old.runId,
+      label: old.label,
+      command: old.command,
+      status: 'killed',
+      isDaemon: old.isDaemon,
+      exitCode: old.exitCode,
+      outputTail: old.outputTail,
+      outputOverflowPath: old.outputOverflowPath,
+      startedAtMs: old.startedAtMs,
+      finishedAtMs: ++_clock,
+    );
+    _bgTasks[idx] = killed;
+    _events.add(BackgroundTaskUpdatedEvent(killed));
+    return true;
+  }
+
+  @override
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) async =>
+      _bgTasks.where((t) => t.id == taskId).firstOrNull;
+
+  @override
+  Future<EngineBatchJob> submitBatchPrompt({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+  }) async {
+    await _record('submitBatchPrompt', {
+      'threadId': threadId,
+      'parentId': parentId,
+      'userContent': userContent,
+    });
+    final job = EngineBatchJob(
+      id: 'batch-${_batchJobs.length + 1}',
+      threadId: threadId,
+      parentNodeId: parentId ?? '',
+      providerId: 'openai',
+      modelId: 'test-model',
+      remoteBatchId: 'remote-batch-${_batchJobs.length + 1}',
+      status: 'submitted',
+      createdAtMs: ++_clock,
+      updatedAtMs: _clock,
+    );
+    _batchJobs.insert(0, job);
+    return job;
+  }
+
+  @override
+  Future<List<EngineBatchJob>> listBatchJobs({String? threadId}) async =>
+      _batchJobs
+          .where((j) => threadId == null || j.threadId == threadId)
+          .toList(growable: false);
+
+  @override
+  Future<EngineBatchJob> pollBatchJob(String jobId) async {
+    await _record('pollBatchJob', {'jobId': jobId});
+    final idx = _batchJobs.indexWhere((j) => j.id == jobId);
+    if (idx < 0) {
+      throw StateError('Unknown batch job $jobId');
+    }
+    final old = _batchJobs[idx];
+    final next = EngineBatchJob(
+      id: old.id,
+      threadId: old.threadId,
+      parentNodeId: old.parentNodeId,
+      providerId: old.providerId,
+      modelId: old.modelId,
+      remoteBatchId: old.remoteBatchId,
+      status: 'completed',
+      createdAtMs: old.createdAtMs,
+      updatedAtMs: ++_clock,
+      committedNodeId: 'batch-node-${old.id}',
+    );
+    _batchJobs[idx] = next;
+    return next;
+  }
 
   /// Records a run in core's run list (as `listAgentRuns` returns it).
   void seedAgentRun({
     required String threadId,
     required String status,
+    String? parentRunId,
     String? errorKey,
+    String partialTextBuffer = '',
+    String partialThinkingBuffer = '',
   }) {
     _clock++;
     _runs.insert(
@@ -20,6 +125,7 @@ mixin _FakeRunsAndPower implements BistreEngineGateway {
       EngineAgentRun(
         id: 'run-seed-$_clock',
         threadId: threadId,
+        parentRunId: parentRunId,
         mode: 'chat',
         status: status,
         stepIndex: 0,
@@ -28,6 +134,8 @@ mixin _FakeRunsAndPower implements BistreEngineGateway {
         lastHeartbeatMs: _clock,
         costMicros: 0,
         errorKey: errorKey,
+        partialTextBuffer: partialTextBuffer,
+        partialThinkingBuffer: partialThinkingBuffer,
         createdAtMs: _clock,
         updatedAtMs: _clock,
       ),

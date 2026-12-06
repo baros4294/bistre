@@ -1,3 +1,6 @@
+@Tags(<String>['gallery'])
+library;
+
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';

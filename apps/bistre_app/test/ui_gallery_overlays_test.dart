@@ -1,3 +1,6 @@
+@Tags(<String>['gallery'])
+library;
+
 import 'package:bistre_app/features/chat/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/folio_composer.dart';

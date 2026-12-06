@@ -55,11 +55,14 @@ Future<void> loadBundledFonts() async {
   );
 
   var arabicLoaded = false;
-  for (final candidate in const <String>[
+  final envArabicFont = Platform.environment['BISTRE_ARABIC_FONT']?.trim();
+  final arabicCandidates = <String>[
+    if (envArabicFont != null && envArabicFont.isNotEmpty) envArabicFont,
     r'C:\Windows\Fonts\segoeui.ttf',
     r'C:\Windows\Fonts\tahoma.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
-  ]) {
+  ];
+  for (final candidate in arabicCandidates) {
     final f = File(candidate);
     if (f.existsSync()) {
       final loader = FontLoader('BistreArabicFallback');
@@ -76,22 +79,51 @@ Future<void> loadBundledFonts() async {
   }
 }
 
+Map<String, BistreLocaleCatalog>? _cachedGalleryCatalogs;
+
 BistreLocalizationController loadDiskCatalogs() {
-  final root = Directory('../../l10n/catalog').existsSync()
+  final cached = _cachedGalleryCatalogs;
+  if (cached != null) {
+    return BistreLocalizationController(catalogs: cached);
+  }
+  final minifiedRoot = Directory('assets/l10n').existsSync()
+      ? Directory('assets/l10n')
+      : Directory('apps/bistre_app/assets/l10n').existsSync()
+      ? Directory('apps/bistre_app/assets/l10n')
+      : null;
+  final fallbackRoot = Directory('../../l10n/catalog').existsSync()
       ? Directory('../../l10n/catalog')
       : Directory('l10n/catalog');
   final catalogs = <String, BistreLocaleCatalog>{};
   for (final code in const <String>['en', 'vi', 'ar']) {
-    final raw = File('${root.path}/$code.bistre-l10n.json').readAsStringSync();
-    catalogs[code] = BistreLocaleCatalog.fromJsonString(raw);
+    final minFile = minifiedRoot == null
+        ? null
+        : File('${minifiedRoot.path}/$code.json');
+    final file = minFile != null && minFile.existsSync()
+        ? minFile
+        : File('${fallbackRoot.path}/$code.bistre-l10n.json');
+    catalogs[code] = BistreLocaleCatalog.fromJsonString(
+      file.readAsStringSync(),
+    );
   }
-  return BistreLocalizationController(catalogs: catalogs);
+  _cachedGalleryCatalogs = Map<String, BistreLocaleCatalog>.unmodifiable(
+    catalogs,
+  );
+  return BistreLocalizationController(catalogs: _cachedGalleryCatalogs!);
 }
 
 /// `BISTRE_GOLDENS=compare` (Linux CI only, Spec 08 §4): every capture must equal its committed
 /// baseline in `test/goldens/linux/` byte for byte.
 final bool _compareGoldens =
     Platform.isLinux && Platform.environment['BISTRE_GOLDENS'] == 'compare';
+
+/// Only rasterize 1.5x PNGs when comparing goldens or explicitly requested by `just ui-gallery`.
+final bool shouldCaptureGalleryPng =
+    _compareGoldens ||
+    Platform.environment['BISTRE_GOLDENS'] == 'write' ||
+    Platform.environment['BISTRE_CAPTURE_GALLERY'] == '1' ||
+    const String.fromEnvironment('BISTRE_CAPTURE_GALLERY') == '1' ||
+    const bool.fromEnvironment('BISTRE_CAPTURE_GALLERY');
 
 Future<void> capturePng(
   WidgetTester tester,
@@ -107,6 +139,13 @@ Future<void> capturePng(
     for (var i = 0; i < 24; i++) {
       await tester.pump(const Duration(milliseconds: 16));
     }
+  }
+  if (!shouldCaptureGalleryPng) {
+    // Drain async `fontsChange` messages from `loadBundledFonts` so teardown
+    // never observes a lingering `RelayoutWhenSystemFontsChangeMixin` callback.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    return;
   }
   await tester.runAsync(() async {
     final renderObject =
@@ -669,21 +708,29 @@ flowchart LR
     String? threadId,
     bool onlyActive = false,
     int limit = 50,
-  }) async => const <EngineAgentRun>[
-    EngineAgentRun(
-      id: 'run-1',
-      threadId: 't-code',
-      mode: 'code',
-      status: 'running',
-      stepIndex: 3,
-      maxSteps: 24,
-      unattendedPolicy: 'pause_and_notify',
-      lastHeartbeatMs: 1700000000000,
-      costMicros: 14200,
-      createdAtMs: 1700000000000,
-      updatedAtMs: 1700000005000,
-    ),
-  ];
+  }) async {
+    final seeded = await super.listAgentRuns(
+      threadId: threadId,
+      onlyActive: onlyActive,
+      limit: limit,
+    );
+    return <EngineAgentRun>[
+      ...seeded,
+      const EngineAgentRun(
+        id: 'run-1',
+        threadId: 't-code',
+        mode: 'code',
+        status: 'running',
+        stepIndex: 3,
+        maxSteps: 24,
+        unattendedPolicy: 'pause_and_notify',
+        lastHeartbeatMs: 1700000000000,
+        costMicros: 14200,
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000005000,
+      ),
+    ];
+  }
 
   @override
   Future<EnginePowerGuardStatus> powerGuardStatus() async =>

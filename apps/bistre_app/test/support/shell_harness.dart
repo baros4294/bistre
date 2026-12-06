@@ -73,15 +73,37 @@ class ShellHarness {
   ]) => l10n.t(key, args);
 }
 
-/// The en, vi and ar catalogs from `l10n/catalog/`.
+Map<String, BistreLocaleCatalog>? _cachedShellCatalogs;
+
+/// The en, vi and ar catalogs cached once per test isolate (reads minified `assets/l10n/`
+/// when present, falling back to `l10n/catalog/`).
 BistreLocalizationController loadShellCatalogs() {
-  final root = Directory('../../l10n/catalog').existsSync()
+  final cached = _cachedShellCatalogs;
+  if (cached != null) {
+    return BistreLocalizationController(catalogs: cached);
+  }
+  final minifiedRoot = Directory('assets/l10n').existsSync()
+      ? Directory('assets/l10n')
+      : Directory('apps/bistre_app/assets/l10n').existsSync()
+      ? Directory('apps/bistre_app/assets/l10n')
+      : null;
+  final fallbackRoot = Directory('../../l10n/catalog').existsSync()
       ? Directory('../../l10n/catalog')
       : Directory('l10n/catalog');
   final catalogs = <String, BistreLocaleCatalog>{};
   for (final code in const <String>['en', 'vi', 'ar']) {
-    final raw = File('${root.path}/$code.bistre-l10n.json').readAsStringSync();
-    catalogs[code] = BistreLocaleCatalog.fromJsonString(raw);
+    final minFile = minifiedRoot == null
+        ? null
+        : File('${minifiedRoot.path}/$code.json');
+    final file = minFile != null && minFile.existsSync()
+        ? minFile
+        : File('${fallbackRoot.path}/$code.bistre-l10n.json');
+    catalogs[code] = BistreLocaleCatalog.fromJsonString(
+      file.readAsStringSync(),
+    );
   }
-  return BistreLocalizationController(catalogs: catalogs);
+  _cachedShellCatalogs = Map<String, BistreLocaleCatalog>.unmodifiable(
+    catalogs,
+  );
+  return BistreLocalizationController(catalogs: _cachedShellCatalogs!);
 }

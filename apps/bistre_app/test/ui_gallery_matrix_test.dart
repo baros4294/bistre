@@ -1,3 +1,6 @@
+@Tags(<String>['gallery'])
+library;
+
 import 'package:bistre_app/design/bistre_theme.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:flutter/widgets.dart';

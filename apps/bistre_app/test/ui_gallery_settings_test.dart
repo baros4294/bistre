@@ -1,3 +1,6 @@
+@Tags(<String>['gallery'])
+library;
+
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';

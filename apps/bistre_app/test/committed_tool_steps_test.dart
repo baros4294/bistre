@@ -2,6 +2,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/features/chat/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/turn_timeline.dart';
+import 'package:bistre_app/features/chat/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -127,14 +129,17 @@ FakeEngineGateway _twoSteps() {
   return gateway;
 }
 
-/// Every timeline row the feed shows with [summary], across all checklists.
-List<List<ToolActivityEntry>> _viewsWith(WidgetTester tester, String summary) =>
-    <List<ToolActivityEntry>>[
-      for (final v in tester.widgetList<ToolTimelineView>(
-        find.byType(ToolTimelineView),
-      ))
-        if (v.entries.any((e) => e.summary == summary)) v.entries,
-    ];
+/// Every unified drawer's steps that include a tool row with [summary].
+List<List<TurnTimelineStep>> _drawersWith(
+  WidgetTester tester,
+  String summary,
+) => <List<TurnTimelineStep>>[
+  for (final d in tester.widgetList<UnifiedThinkingToolDrawer>(
+    find.byType(UnifiedThinkingToolDrawer),
+  ))
+    if (d.steps.any((s) => s is ToolTimelineStep && s.entry.summary == summary))
+      d.steps,
+];
 
 Future<ShellHarness> _open(
   WidgetTester tester,
@@ -157,9 +162,11 @@ Future<ShellHarness> _open(
 
 void main() {
   for (final layout in <ShellLayout>[ShellLayout.desktop, ShellLayout.phone]) {
-    testWidgets('tool steps fold into one checklist ($layout)', (tester) async {
+    testWidgets('tool steps fold into one unified drawer ($layout)', (
+      tester,
+    ) async {
       await _open(tester, _gateway(asked: false), layout);
-      expect(find.byType(ToolTimelineView), findsOneWidget);
+      expect(find.byType(UnifiedThinkingToolDrawer), findsOneWidget);
       // Folded: the tool output is not shown as a message (it used to read as the user's).
       expect(
         find.textContaining('SECRET-NOTE-BODY', findRichText: true),
@@ -169,7 +176,10 @@ void main() {
         find.textContaining('It says hello.', findRichText: true),
         findsOne,
       );
-      await tester.tap(find.textContaining('2/2', findRichText: true));
+      await tester.tap(find.textContaining('steps', findRichText: true));
+      await tester.pumpAndSettle();
+      // Consecutive read+grep fold into a quiet group; expanding reveals both tools.
+      await tester.tap(find.textContaining('2 tool steps'));
       await tester.pumpAndSettle();
       expect(find.textContaining('read note.txt'), findsOneWidget);
       expect(find.textContaining('grep hello'), findsOneWidget);
@@ -207,9 +217,8 @@ void main() {
       tester,
     ) async {
       await _open(tester, _twoSteps(), layout);
-      expect(find.byType(ToolTimelineView), findsOneWidget);
-      // Thinking rows are not counted as steps.
-      await tester.tap(find.textContaining('2/2', findRichText: true));
+      expect(find.byType(UnifiedThinkingToolDrawer), findsOneWidget);
+      await tester.tap(find.textContaining('steps', findRichText: true));
       await tester.pumpAndSettle();
       final ys = <double>[
         for (final text in <String>[
@@ -218,15 +227,14 @@ void main() {
           'Now search for hello.',
           'shell grep hello',
         ])
-          tester.getTopLeft(find.text(text)).dy,
+          tester.getTopLeft(find.textContaining(text, findRichText: true)).dy,
       ];
       expect(ys, List<double>.of(ys)..sort());
       expect(ys.toSet(), hasLength(4));
-      // A thinking row opens to its full text.
-      expect(find.textContaining('More detail.'), findsNothing);
-      await tester.tap(find.text('Open the note first.'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('More detail.'), findsOneWidget);
+      expect(
+        find.textContaining('More detail.', findRichText: true),
+        findsOneWidget,
+      );
       await tester.pump(const Duration(seconds: 9));
     });
   }
@@ -287,11 +295,13 @@ void main() {
     );
     await tester.pump();
     expect(ctrl.liveTurn.value?.thinking, isEmpty);
-    final running = _viewsWith(tester, 'read live.txt');
+    final running = _drawersWith(tester, 'read live.txt');
     expect(running, hasLength(1));
-    expect(running.single.single.status, 'running');
+    final runningTools = running.single.whereType<ToolTimelineStep>().toList();
+    expect(runningTools, hasLength(1));
+    expect(runningTools.single.entry.status, 'running');
 
-    // The result is committed: the row moves into the feed's checklist, shown once.
+    // The result is committed: the row stays once inside the unified drawer with its thought.
     gateway.emit(
       NodeCommittedEvent(
         gateway.seedNode(
@@ -316,9 +326,10 @@ void main() {
       ),
     );
     await tester.pump();
-    final done = _viewsWith(tester, 'read live.txt');
+    final done = _drawersWith(tester, 'read live.txt');
     expect(done, hasLength(1));
-    expect(done.single.map((e) => e.toolName), <String>[kThinkingRow, 'read']);
+    expect(done.single.first, isA<ThoughtTimelineStep>());
+    expect((done.single.last as ToolTimelineStep).entry.toolName, 'read');
     gateway.emit(
       RunFinishedEvent(threadId: thread.id, nodeId: 'live-1', cancelled: false),
     );
