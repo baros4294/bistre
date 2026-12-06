@@ -266,13 +266,9 @@ jobs:
           flutter test --exclude-tags ffi,gallery --total-shards="$TOTAL_SHARDS" --shard-index="$SHARD_INDEX"
 
   flutter-gallery-goldens:
-    name: flutter-gallery-goldens (linux, shard ${{ matrix.shard }})
+    name: flutter-gallery-goldens (linux)
     needs: [plan]
     if: needs.plan.outputs.flutter == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -302,7 +298,7 @@ jobs:
           mkdir -p "${HOME}/.local/share/bistre-ci-fonts"
           cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
       - name: Save Arabic fallback font cache
-        if: github.ref == 'refs/heads/main' && matrix.shard == 0 && steps.arabic-font-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.arabic-font-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
@@ -315,20 +311,18 @@ jobs:
         shell: bash
         env:
           BISTRE_GOLDENS: compare
-          SHARD_INDEX: ${{ matrix.shard }}
-          TOTAL_SHARDS: "2"
         run: |
           set -euo pipefail
           mkdir -p .dart_tool
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          flutter test --tags gallery --total-shards="$TOTAL_SHARDS" --shard-index="$SHARD_INDEX"
+          flutter test test/ui_gallery_matrix_test.dart test/ui_gallery_overlays_test.dart test/ui_gallery_settings_test.dart test/ui_gallery_sheets_test.dart test/ui_gallery_shell_test.dart test/ui_gallery_stress_test.dart
       - name: Upload the Linux gallery captures for review
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ui-gallery-linux-${{ matrix.shard }}
+          name: ui-gallery-linux
           path: apps/bistre_app/build/ui_gallery/
           if-no-files-found: ignore
           retention-days: 14

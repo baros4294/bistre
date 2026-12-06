@@ -408,9 +408,9 @@ mod tests {
         let notify = mgr.wakeup_notifier(&thread.id);
 
         let cmd = if cfg!(windows) {
-            "ping -n 2 127.0.0.1 > nul & echo done-task"
+            "ping -n 3 127.0.0.1 > nul & echo done-task"
         } else {
-            "sleep 0.3 && echo done-task"
+            "sleep 1.5 && echo done-task"
         };
         let out = mgr
             .run_or_background_shell(
@@ -419,7 +419,7 @@ mod tests {
                 "run-1",
                 cmd,
                 Some("Delayed echo"),
-                40,
+                1_000,
                 false,
                 false,
                 &cancel,

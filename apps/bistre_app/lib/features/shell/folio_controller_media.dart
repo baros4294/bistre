@@ -683,7 +683,7 @@ extension FolioControllerMedia on FolioController {
     // (OS dictation -> send passage -> read aloud reply) instead of failing with unsupported WS.
     final supportsRealtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
-    if (!supportsRealtime || !BistreDesktopHost.canCaptureMic) {
+    if (!supportsRealtime) {
       _chatState.liveVoiceHandsFree = true;
       _liveVoiceSessionId = 'hands_free';
       _liveVoiceError = null;
