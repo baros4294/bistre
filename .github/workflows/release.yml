@@ -115,7 +115,12 @@ jobs:
           # Runner paths stay out of the shipped binaries. Desktop targets have no config
           # rustflags, so this replaces nothing (Android keeps its own in the build hook).
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
-        run: cargo build --locked --release -p bistre-daemon -p bistre-ffi
+        run: |
+          set -euo pipefail
+          # Keep bistre-daemon's Cargo feature graph isolated from bistre-ffi so the standalone
+          # second-checkout rebuild below produces byte-identical output.
+          cargo build --locked --release -p bistre-daemon
+          cargo build --locked --release -p bistre-ffi
       # A rebuilder starts from their own checkout: the daemon built again from a second
       # worktree at another path must match the shipped one byte for byte.
       - name: Rebuild the daemon from a second checkout and compare bytes (Linux)
