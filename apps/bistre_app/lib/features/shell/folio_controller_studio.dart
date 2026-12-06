@@ -57,6 +57,7 @@ extension FolioStudioActions on FolioController {
         final idx = siblings.indexWhere((s) => s.id == cursor!.id);
         if (idx >= 0) {
           _selectedChildIndex[parentKey] = idx;
+          _branchSelectionVersion++;
         }
       }
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
@@ -108,8 +109,8 @@ extension FolioStudioActions on FolioController {
       filterLabel: filterLabel,
       filterSpec:
           '*.png;*.jpg;*.jpeg;*.webp;*.gif;*.pdf;*.docx;*.doc;*.dotx;*.odt;'
-          '*.xlsx;*.xls;*.ods;*.pptx;*.ppt;*.odp;*.mp3;*.wav;*.ogg;*.m4a;'
-          '*.flac;*.mp4;*.webm;*.txt;*.md;*.csv;*.tsv;*.json;*.xml;*.yaml;'
+          '*.xlsx;*.xls;*.ods;*.pptx;*.ppt;*.odp;*.mp3;*.wav;*.ogg;*.m4a;*.aac;'
+          '*.flac;*.mp4;*.webm;*.mov;*.txt;*.md;*.csv;*.tsv;*.json;*.xml;*.yaml;'
           '*.yml;*.rs;*.dart;*.py;*.js;*.ts',
     );
     if (path == null || path.trim().isEmpty) return;
@@ -196,9 +197,11 @@ extension FolioStudioActions on FolioController {
       'wav' => 'audio/wav',
       'ogg' => 'audio/ogg',
       'm4a' => 'audio/mp4',
+      'aac' => 'audio/aac',
       'flac' => 'audio/flac',
       'mp4' => 'video/mp4',
       'webm' => 'video/webm',
+      'mov' => 'video/quicktime',
       'csv' => 'text/csv',
       'tsv' => 'text/tab-separated-values',
       'json' => 'application/json',

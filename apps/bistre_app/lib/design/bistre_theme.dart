@@ -727,6 +727,7 @@ class BistreTypography {
       fontFamilyFallback: _proseFallback,
       fontSize: sz,
       height: 1.32,
+      leadingDistribution: TextLeadingDistribution.even,
       fontWeight: FontWeight.w600,
       color: color,
       letterSpacing: -0.35,
@@ -743,6 +744,7 @@ class BistreTypography {
       fontFamilyFallback: _proseFallback,
       fontSize: sz,
       height: 1.36,
+      leadingDistribution: TextLeadingDistribution.even,
       fontWeight: FontWeight.w600,
       color: color,
       letterSpacing: -0.15,
@@ -758,6 +760,7 @@ class BistreTypography {
       fontFamilyFallback: _proseFallback,
       fontSize: config.baseFontSizePx,
       height: config.lineHeightFactor,
+      leadingDistribution: TextLeadingDistribution.even,
       fontWeight: FontWeight.w400,
       color: color,
     );
@@ -773,6 +776,7 @@ class BistreTypography {
       fontFamilyFallback: _proseFallback,
       fontSize: sz,
       height: 1.44,
+      leadingDistribution: TextLeadingDistribution.even,
       fontWeight: FontWeight.w400,
       color: color,
     );
@@ -788,6 +792,7 @@ class BistreTypography {
       fontFamilyFallback: _proseFallback,
       fontSize: sz,
       height: 1.38,
+      leadingDistribution: TextLeadingDistribution.even,
       fontWeight: FontWeight.w600,
       color: color,
     );
@@ -803,6 +808,7 @@ class BistreTypography {
       fontFamilyFallback: _proseFallback,
       fontSize: sz,
       height: 1.34,
+      leadingDistribution: TextLeadingDistribution.even,
       fontWeight: FontWeight.w500,
       color: color,
     );
@@ -821,6 +827,7 @@ class BistreTypography {
       fontFamilyFallback: _monoFallback,
       fontSize: sz,
       height: 1.52,
+      leadingDistribution: TextLeadingDistribution.even,
       fontWeight: FontWeight.w400,
       color: color,
     );

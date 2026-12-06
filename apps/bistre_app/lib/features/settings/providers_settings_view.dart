@@ -407,7 +407,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               child: SmoothScrollable(
                 builder: (_, scroll) => SingleChildScrollView(
                   controller: scroll,
-                  padding: const EdgeInsetsDirectional.fromSTEB(28, 22, 28, 36),
+                  padding: settingsPagePadding(context, top: 22, bottom: 36),
                   child: detailPane,
                 ),
               ),
@@ -513,17 +513,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Flexible(
-                            child: InkText(
-                              p.name,
-                              role: InkTextRole.titleMedium,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          InkText(
+                            p.name,
+                            role: InkTextRole.titleMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(width: 8),
                           WaxSealBadge(
                             label: isActiveGlobal
                                 ? l10n.t(L10nKey.providerStatusActive)
@@ -864,7 +864,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               bottom: QuillInput(
                 controller: _baseUrlCtrl,
                 focusNode: _baseUrlFocus,
-                placeholder: _defaultBaseUrl(p.dialect),
+                placeholder: l10n.t(L10nKey.placeholderServerUrl),
                 maxLines: 1,
                 submitOnEnter: false,
                 onSubmitted: () {},

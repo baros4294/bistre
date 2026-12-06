@@ -242,7 +242,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
               child: SmoothScrollable(
                 builder: (_, scroll) => SingleChildScrollView(
                   controller: scroll,
-                  padding: const EdgeInsetsDirectional.fromSTEB(28, 22, 28, 36),
+                  padding: settingsPagePadding(context, top: 22, bottom: 36),
                   child: editor,
                 ),
               ),

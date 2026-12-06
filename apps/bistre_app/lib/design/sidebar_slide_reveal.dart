@@ -104,14 +104,22 @@ class SidebarDock extends StatefulWidget {
   const SidebarDock({
     super.key,
     required this.open,
-    required this.sidebar,
+    this.sidebar,
+    this.sidebarBuilder,
     required this.child,
     this.trailing = false,
     this.reduceMotionOverride = false,
-  });
+  }) : assert(
+         sidebar != null || sidebarBuilder != null,
+         'SidebarDock requires sidebar or sidebarBuilder',
+       );
 
   final bool open;
-  final Widget sidebar;
+  final Widget? sidebar;
+
+  /// Lazy builder skipped completely while the dock is settled closed, avoiding widget
+  /// rebuilds for hidden trailing panels (Studio, Inspector).
+  final WidgetBuilder? sidebarBuilder;
   final Widget child;
 
   /// The panel sits at the trailing edge (the end in reading order).
@@ -157,7 +165,13 @@ class _SidebarDockState extends State<SidebarDock>
         children: [
           LayoutId(
             id: _DockSlot.sidebar,
-            child: hiddenWhenClosed(RepaintBoundary(child: widget.sidebar)),
+            child: _sidebarDismissed && widget.sidebarBuilder != null
+                ? const SizedBox.shrink()
+                : hiddenWhenClosed(
+                    RepaintBoundary(
+                      child: widget.sidebar ?? widget.sidebarBuilder!(context),
+                    ),
+                  ),
           ),
           LayoutId(
             id: _DockSlot.main,

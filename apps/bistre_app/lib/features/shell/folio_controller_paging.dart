@@ -69,6 +69,7 @@ extension FolioControllerPaging on FolioController {
       _hasEarlierNodes = more;
       // The first loaded messages now have their parents: their old grouping is gone.
       _selectedChildIndex.remove('__root__');
+      _branchSelectionVersion++;
       if (!more) _partialThreadSpendMicros = null;
       _notify();
       return page.isNotEmpty;

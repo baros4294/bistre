@@ -32,7 +32,7 @@ class LanguageSettingsView extends StatelessWidget {
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
-        padding: const EdgeInsetsDirectional.fromSTEB(28, 22, 28, 40),
+        padding: settingsPagePadding(context, top: 22, bottom: 40),
         child: BistreSettingsSection(
           title: l10n.t(L10nKey.settingsLanguageHeading),
           children: [

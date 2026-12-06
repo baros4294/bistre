@@ -155,13 +155,27 @@ class _BistreIconButtonState extends State<BistreIconButton> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final enabled = widget.onPressed != null;
-    final fg =
+    final baseFg =
         widget.color ??
         (widget.active
             ? theme.accentBrass
             : _hovered
             ? theme.inkPrimary
             : theme.inkSecondary);
+    final alphaFactor = !enabled
+        ? 0.40
+        : _pressed
+        ? 0.72
+        : 1.0;
+    final fg = alphaFactor == 1.0
+        ? baseFg
+        : baseFg.withValues(alpha: baseFg.a * alphaFactor);
+    final rawBg = widget.active
+        ? theme.hoverTint
+        : (_hovered ? theme.hoverTint : null);
+    final bg = rawBg == null || alphaFactor == 1.0
+        ? rawBg
+        : rawBg.withValues(alpha: rawBg.a * alphaFactor);
 
     // Taps up to the minimum target land on this button without changing layout (DESIGN §7).
     // Every icon button names itself on hover via `HoverHint`.
@@ -210,28 +224,19 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                         }
                       : null,
                   onTapCancel: () => setState(() => _pressed = false),
-                  child: Opacity(
-                    opacity: !enabled
-                        ? 0.40
-                        : _pressed
-                        ? 0.72
-                        : 1.0,
-                    child: EaseDecoration(
-                      decoration: BoxDecoration(
-                        color: widget.active
-                            ? theme.hoverTint
-                            : (_hovered ? theme.hoverTint : null),
-                        borderRadius: BorderRadius.circular(8),
-                        border: _focused
-                            ? Border.all(color: theme.accentBrass, width: 1.6)
-                            : null,
-                      ),
-                      child: Center(
-                        child: BistreIcon(
-                          widget.icon,
-                          size: widget.size,
-                          color: fg,
-                        ),
+                  child: EaseDecoration(
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(8),
+                      border: _focused
+                          ? Border.all(color: theme.accentBrass, width: 1.6)
+                          : null,
+                    ),
+                    child: Center(
+                      child: BistreIcon(
+                        widget.icon,
+                        size: widget.size,
+                        color: fg,
                       ),
                     ),
                   ),

@@ -21,12 +21,16 @@ class UsageDetailsPill extends StatefulWidget {
     super.key,
     required this.usage,
     required this.summaryText,
+    this.turnUsage,
     this.spokenLabel,
     this.reduceMotionOverride = false,
   });
 
   final NodeUsageMeta usage;
   final String summaryText;
+
+  /// Optional whole-turn aggregated metrics when this reply followed tool steps.
+  final TurnUsageSummary? turnUsage;
 
   /// The line in words for screen readers (the visible line uses arrows).
   final String? spokenLabel;
@@ -41,6 +45,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   final LayerLink _link = LayerLink();
   bool _hovered = false;
   bool _focused = false;
+  bool _showWholeTurn = false;
 
   /// Hover opens the breakdown after a short rest; a click or Enter pins it open.
   static const Duration _hoverDelay = Duration(milliseconds: 500);
@@ -168,7 +173,14 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final dir = Directionality.of(context);
-    final u = widget.usage;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final maxW = (screenW - 24).clamp(200.0, 310.0);
+    final minW = maxW < 220 ? maxW : 220.0;
+    final turn = widget.turnUsage;
+    final hasMulti = turn != null && turn.isMultiRequest;
+    final displayed = hasMulti && _showWholeTurn
+        ? turn.asNodeMeta(base: widget.usage)
+        : widget.usage;
 
     return Stack(
       children: [
@@ -189,52 +201,87 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
             beginOffset: const Offset(0, 0.05),
             reduceMotionOverride: widget.reduceMotionOverride,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 220, maxWidth: 300),
+              constraints: BoxConstraints(minWidth: minW, maxWidth: maxW),
               child: FolioSurface(
                 tone: FolioTone.elevated,
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 10),
                 borderRadius: 10,
                 boxShadow: theme.floatingShadow,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
+                child: StatefulBuilder(
+                  builder: (ctx, setPopoverState) {
+                    final u = hasMulti && _showWholeTurn
+                        ? turn.asNodeMeta(base: widget.usage)
+                        : displayed;
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: InkText(
-                            u.modelId.isNotEmpty
-                                ? u.modelId
-                                : l10n.t(L10nKey.shellRoleAssistant),
-                            role: InkTextRole.labelStrong,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: InkText(
+                                u.modelId.isNotEmpty
+                                    ? u.modelId
+                                    : l10n.t(L10nKey.shellRoleAssistant),
+                                role: InkTextRole.labelStrong,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            BistreIconButton(
+                              icon: BistreUiIcon.close,
+                              size: 11,
+                              dimension: 22,
+                              semanticsLabel: l10n.t(L10nKey.threadCancel),
+                              onPressed: _dismissPopover,
+                            ),
+                          ],
+                        ),
+                        if (u.providerName.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          InkText(
+                            u.providerName,
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
-                          size: 11,
-                          dimension: 22,
-                          semanticsLabel: l10n.t(L10nKey.threadCancel),
-                          onPressed: _popover.hide,
-                        ),
+                        ],
+                        if (hasMulti) ...[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              InkChip(
+                                label: l10n.t(L10nKey.usageScopeLastRequest),
+                                selected: !_showWholeTurn,
+                                onSelected: () {
+                                  _showWholeTurn = false;
+                                  setPopoverState(() {});
+                                },
+                              ),
+                              InkChip(
+                                label: l10n.t(
+                                  L10nKey.usageScopeWholeTurn,
+                                  <String, Object?>{'count': turn.requestCount},
+                                ),
+                                selected: _showWholeTurn,
+                                onSelected: () {
+                                  _showWholeTurn = true;
+                                  setPopoverState(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        const FolioDivider(),
+                        const SizedBox(height: 6),
+                        UsageBreakdownRows(usage: u),
                       ],
-                    ),
-                    if (u.providerName.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      InkText(
-                        u.providerName,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    const FolioDivider(),
-                    const SizedBox(height: 6),
-                    UsageBreakdownRows(usage: u),
-                  ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -268,10 +315,15 @@ class _DetailRow extends StatelessWidget {
             color: theme.inkSecondary,
           ),
         ),
-        InkText(
-          value,
-          role: InkTextRole.captionMeta,
-          color: accent ? theme.accentBrass : theme.inkPrimary,
+        const SizedBox(width: 8),
+        Flexible(
+          child: InkText(
+            value,
+            role: InkTextRole.captionMeta,
+            color: accent ? theme.accentBrass : theme.inkPrimary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ],
     );
@@ -279,7 +331,7 @@ class _DetailRow extends StatelessWidget {
 }
 
 /// The reply's usage in plain rows: sent, reused and saved cache, thinking, received, time to
-/// first word, total time, speed, and cost. Shared by the usage popover and Turn details.
+/// first response / word, total time, speed, and cost. Shared by the usage popover and Turn details.
 class UsageBreakdownRows extends StatelessWidget {
   const UsageBreakdownRows({super.key, required this.usage});
 
@@ -287,11 +339,16 @@ class UsageBreakdownRows extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final u = usage;
+    final prefix = u.usageEstimated ? '~' : '';
     final costValue = u.costKnown
         ? FolioController.formatMicrosUsd(u.costMicros, showSubCent: true)
         : l10n.t(L10nKey.chatCostUnavailableTitle);
+    final showFirstVisible =
+        u.firstVisibleMs > 0 &&
+        (u.firstVisibleMs - u.firstTokenMs).abs() >= 100;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,7 +356,7 @@ class UsageBreakdownRows extends StatelessWidget {
         if (u.hasTokens) ...[
           _DetailRow(
             label: l10n.t(L10nKey.chatUsageInputTokens),
-            value: '${u.inputTokens}',
+            value: '$prefix${u.inputTokens}',
           ),
           if (u.cachedInputTokens > 0) ...[
             const SizedBox(height: 3),
@@ -325,28 +382,46 @@ class UsageBreakdownRows extends StatelessWidget {
           const SizedBox(height: 3),
           _DetailRow(
             label: l10n.t(L10nKey.chatUsageOutputTokens),
-            value: '${u.outputTokens}',
+            value: '$prefix${u.outputTokens}',
           ),
           const SizedBox(height: 3),
         ],
         if (u.firstTokenMs > 0) ...[
           _DetailRow(
-            label: l10n.t(L10nKey.chatUsageTtftLabel),
-            value: '${(u.firstTokenMs / 1000.0).toStringAsFixed(2)}s',
+            label: l10n.t(
+              showFirstVisible
+                  ? L10nKey.usageFirstResponse
+                  : L10nKey.chatUsageTtftLabel,
+            ),
+            value: l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{
+              'value': (u.firstTokenMs / 1000.0).toStringAsFixed(2),
+            }),
+          ),
+          const SizedBox(height: 3),
+        ],
+        if (showFirstVisible) ...[
+          _DetailRow(
+            label: l10n.t(L10nKey.usageFirstWord),
+            value: l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{
+              'value': (u.firstVisibleMs / 1000.0).toStringAsFixed(2),
+            }),
           ),
           const SizedBox(height: 3),
         ],
         if (u.elapsedMs > 0) ...[
           _DetailRow(
             label: l10n.t(L10nKey.chatUsageDurationLabel),
-            value: '${(u.elapsedMs / 1000.0).toStringAsFixed(1)}s',
+            value: l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{
+              'value': (u.elapsedMs / 1000.0).toStringAsFixed(1),
+            }),
           ),
           const SizedBox(height: 3),
         ],
         if (u.tokensPerSecond case final tps?) ...[
           _DetailRow(
             label: l10n.t(L10nKey.chatUsageSpeedLabel),
-            value: '${tps.toStringAsFixed(1)} tok/s',
+            value:
+                '$prefix${l10n.t(L10nKey.usageUnitTokPerSec, <String, Object?>{'value': tps.toStringAsFixed(1)})}',
           ),
           const SizedBox(height: 3),
         ],
@@ -355,6 +430,14 @@ class UsageBreakdownRows extends StatelessWidget {
           value: costValue,
           accent: u.costKnown && u.costMicros > 0,
         ),
+        if (u.usageEstimated) ...[
+          const SizedBox(height: 4),
+          InkText(
+            l10n.t(L10nKey.usageEstimatedNote),
+            role: InkTextRole.captionMeta,
+            color: theme.inkMuted,
+          ),
+        ],
       ],
     );
   }

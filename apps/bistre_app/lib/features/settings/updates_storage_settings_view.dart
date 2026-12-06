@@ -97,7 +97,7 @@ class _UpdatesStorageSettingsViewState
     final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.settingsStorageBackupDb),
       defaultName: 'bistre-backup.sqlite3',
-      filterLabel: 'SQLite Database',
+      filterLabel: l10n.t(L10nKey.fileFilterDatabase),
       filterSpec: '*.sqlite3',
       writeToPath: (path) =>
           widget.controller.backupDatabaseTo(path, notifySuccess: false),
@@ -118,7 +118,7 @@ class _UpdatesStorageSettingsViewState
     final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.settingsStorageExportCurrent),
       defaultName: 'bistre-chat.$ext',
-      filterLabel: ext == 'md' ? 'Markdown (*.md)' : 'JSON (*.json)',
+      filterLabel: l10n.t(L10nKey.fileFilterJson),
       filterSpec: '*.$ext',
       writeToPath: (path) => widget.controller.exportCurrentThreadToFile(
         path,
@@ -142,7 +142,7 @@ class _UpdatesStorageSettingsViewState
     final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.settingsStorageExportAll),
       defaultName: 'bistre-chats.zip',
-      filterLabel: 'Zip (*.zip)',
+      filterLabel: l10n.t(L10nKey.fileFilterZip),
       filterSpec: '*.zip',
       writeToPath: (path) =>
           widget.controller.exportChatsZip(path, notifySuccess: false),
@@ -161,7 +161,7 @@ class _UpdatesStorageSettingsViewState
     final l10n = BistreLocalizations.of(context);
     final chosen = await BistreDesktopHost.pickLocalFile(
       title: l10n.t(L10nKey.settingsStorageImportChats),
-      filterLabel: 'Chats (*.zip, *.json)',
+      filterLabel: l10n.t(L10nKey.fileFilterZip),
       filterSpec: '*.zip;*.json',
     );
     if (chosen == null || chosen.isEmpty) return;
@@ -177,7 +177,7 @@ class _UpdatesStorageSettingsViewState
     final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.settingsStorageExportSettings),
       defaultName: 'bistre-settings.json',
-      filterLabel: 'JSON (*.json)',
+      filterLabel: l10n.t(L10nKey.fileFilterJson),
       filterSpec: '*.json',
       writeToPath: (path) =>
           widget.controller.exportSettingsToFile(path, notifySuccess: false),
@@ -196,7 +196,7 @@ class _UpdatesStorageSettingsViewState
     final l10n = BistreLocalizations.of(context);
     final chosen = await BistreDesktopHost.pickLocalFile(
       title: l10n.t(L10nKey.settingsStorageImportSettings),
-      filterLabel: 'JSON (*.json)',
+      filterLabel: l10n.t(L10nKey.fileFilterJson),
       filterSpec: '*.json',
     );
     if (chosen == null || chosen.isEmpty) return;
@@ -217,7 +217,7 @@ class _UpdatesStorageSettingsViewState
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
-        padding: const EdgeInsetsDirectional.fromSTEB(28, 22, 28, 40),
+        padding: settingsPagePadding(context, top: 22, bottom: 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -319,21 +319,22 @@ class _UpdatesStorageSettingsViewState
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Expanded(
-                                  child: InkText(
-                                    l10n.t(
-                                      L10nKey.settingsOtaUpdateAvailable,
-                                      <String, Object?>{
-                                        'version': check.latestVersion,
-                                      },
-                                    ),
-                                    role: InkTextRole.labelStrong,
-                                    color: theme.inkPrimary,
+                                InkText(
+                                  l10n.t(
+                                    L10nKey.settingsOtaUpdateAvailable,
+                                    <String, Object?>{
+                                      'version': check.latestVersion,
+                                    },
                                   ),
+                                  role: InkTextRole.labelStrong,
+                                  color: theme.inkPrimary,
                                 ),
-                                if (check.downloadSizeBytes > 0) ...[
+                                if (check.downloadSizeBytes > 0)
                                   InkText(
                                     UpdateDownloadProgress.formatBytes(
                                       check.downloadSizeBytes,
@@ -341,8 +342,6 @@ class _UpdatesStorageSettingsViewState
                                     role: InkTextRole.captionMeta,
                                     color: theme.inkMuted,
                                   ),
-                                  const SizedBox(width: 8),
-                                ],
                                 if (check.signatureVerified)
                                   WaxSealBadge(
                                     label: l10n.t(
@@ -557,7 +556,7 @@ class _UpdatesStorageSettingsViewState
                       QuillInput(
                         controller: _feedUrlCtrl,
                         focusNode: _feedUrlFocus,
-                        placeholder: _kDefaultRepoSlug,
+                        placeholder: l10n.t(L10nKey.placeholderOwnerRepo),
                         maxLines: 1,
                         submitOnEnter: false,
                         onSubmitted: () => unawaited(_saveFeedAndCheck()),

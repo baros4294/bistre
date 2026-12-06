@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -8,6 +10,18 @@ import 'bistre_theme.dart';
 import 'ink_primitives.dart';
 import 'label_control_layout.dart';
 import 'press_feedback.dart';
+import 'scroll_edge_fade.dart';
+
+/// Responsive horizontal page padding for settings views: `16 dp` on phones (`< 720 dp`) so
+/// segmented controls and input rows keep generous breathing room, `28 dp` on desktop.
+EdgeInsetsDirectional settingsPagePadding(
+  BuildContext context, {
+  double top = 22,
+  double bottom = 36,
+}) {
+  final horizontal = MediaQuery.sizeOf(context).width < 720 ? 16.0 : 28.0;
+  return EdgeInsetsDirectional.fromSTEB(horizontal, top, horizontal, bottom);
+}
 
 /// Pure `package:flutter/widgets.dart` smooth VSYNC slider with keyboard support,
 /// RTL-aware fill, critically damped thumb glide, visible brass focus ring, and zero layout animations.
@@ -505,49 +519,200 @@ class BistreSegmentedControl<T> extends StatelessWidget {
   final ValueChanged<T> onSelected;
   final bool expand;
 
+  static const double _tilePadH = 9.0;
+  static const double _tileGap = 2.0;
+
+  double _measureTileWidth(
+    BistreSegmentedOption<T> opt,
+    TextStyle style,
+    TextScaler scaler,
+    TextDirection dir,
+  ) {
+    final tp = TextPainter(
+      text: TextSpan(text: opt.label, style: style),
+      maxLines: 1,
+      textDirection: dir,
+      textScaler: scaler,
+    )..layout();
+    final leadingW = opt.leading != null ? 20.0 : 0.0;
+    return tp.width + leadingW + (_tilePadH * 2) + 2.0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(3),
-        child: Row(
-          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            for (var i = 0; i < options.length; i++) ...[
-              if (i > 0) const SizedBox(width: 2),
-              if (expand)
-                // Filled width shared by label length, so a longer word (a translation)
-                // gets the room it needs instead of an equal third.
-                Expanded(
-                  flex: options[i].label.characters.length + 4,
-                  child: _SegmentTile<T>(
-                    option: options[i],
-                    selected: options[i].value == selected,
-                    onTap: () => onSelected(options[i].value),
+    final dir = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = BistreTypography.captionMeta(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    final naturalWidths = <double>[
+      for (final opt in options) _measureTileWidth(opt, style, scaler, dir),
+    ];
+    final totalNeeded =
+        naturalWidths.fold<double>(0.0, (a, b) => a + b) +
+        (options.length > 1 ? (options.length - 1) * _tileGap : 0.0) +
+        8.0;
+
+    return _IntrinsicHintBox(
+      intrinsicWidth: totalNeeded,
+      intrinsicHeight: 38.0,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final avail = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : double.infinity;
+          final fitsSingleRow = totalNeeded <= avail;
+
+          Widget content;
+          if (fitsSingleRow) {
+            content = Row(
+              mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                for (var i = 0; i < options.length; i++) ...[
+                  if (i > 0) const SizedBox(width: _tileGap),
+                  if (expand)
+                    Expanded(
+                      flex: naturalWidths[i].ceil().clamp(1, 10000),
+                      child: _SegmentTile<T>(
+                        option: options[i],
+                        selected: options[i].value == selected,
+                        onTap: () => onSelected(options[i].value),
+                      ),
+                    )
+                  else
+                    _SegmentTile<T>(
+                      option: options[i],
+                      selected: options[i].value == selected,
+                      onTap: () => onSelected(options[i].value),
+                    ),
+                ],
+              ],
+            );
+          } else if (options.length <= 4) {
+            // Multi-row balanced wrap so 2-4 options (e.g. Tool access on 360dp phone or
+            // 200% text) stay 100% readable with zero ellipsis truncation.
+            content = Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final opt in options)
+                  _SegmentTile<T>(
+                    option: opt,
+                    selected: opt.value == selected,
+                    onTap: () => onSelected(opt.value),
                   ),
-                )
-              else
-                // Loose flex: segments keep their natural width but may shrink (with ellipsis)
-                // instead of overflowing on phones at large text.
-                Flexible(
-                  child: _SegmentTile<T>(
-                    option: options[i],
-                    selected: options[i].value == selected,
-                    onTap: () => onSelected(options[i].value),
-                  ),
+              ],
+            );
+          } else {
+            // 5+ options scroll cleanly in a single horizontal strip with edge fade.
+            content = ScrollEdgeFade(
+              axis: Axis.horizontal,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < options.length; i++) ...[
+                      if (i > 0) const SizedBox(width: _tileGap),
+                      _SegmentTile<T>(
+                        option: options[i],
+                        selected: options[i].value == selected,
+                        onTap: () => onSelected(options[i].value),
+                      ),
+                    ],
+                  ],
                 ),
-            ],
-          ],
-        ),
+              ),
+            );
+          }
+
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgSurface,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: theme.borderHairline),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.all(3),
+              child: content,
+            ),
+          );
+        },
       ),
     );
   }
+}
+
+/// Supplies pre-measured intrinsic dimensions for a [LayoutBuilder] child so parents such as
+/// [LabelControlLayout] can query intrinsic width without triggering Flutter's `LayoutBuilder`
+/// intrinsic-dimension assertion.
+class _IntrinsicHintBox extends SingleChildRenderObjectWidget {
+  const _IntrinsicHintBox({
+    required this.intrinsicWidth,
+    required this.intrinsicHeight,
+    required super.child,
+  });
+
+  final double intrinsicWidth;
+  final double intrinsicHeight;
+
+  @override
+  _RenderIntrinsicHintBox createRenderObject(BuildContext context) =>
+      _RenderIntrinsicHintBox(
+        intrinsicWidth: intrinsicWidth,
+        intrinsicHeight: intrinsicHeight,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderIntrinsicHintBox renderObject,
+  ) {
+    renderObject
+      ..intrinsicWidth = intrinsicWidth
+      ..intrinsicHeight = intrinsicHeight;
+  }
+}
+
+class _RenderIntrinsicHintBox extends RenderProxyBox {
+  _RenderIntrinsicHintBox({
+    required double intrinsicWidth,
+    required double intrinsicHeight,
+  }) : _intrinsicWidth = intrinsicWidth,
+       _intrinsicHeight = intrinsicHeight;
+
+  double _intrinsicWidth;
+  set intrinsicWidth(double v) {
+    if (_intrinsicWidth == v) return;
+    _intrinsicWidth = v;
+    markNeedsLayout();
+  }
+
+  double _intrinsicHeight;
+  set intrinsicHeight(double v) {
+    if (_intrinsicHeight == v) return;
+    _intrinsicHeight = v;
+    markNeedsLayout();
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      math.min(_intrinsicWidth, 120.0);
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => _intrinsicWidth;
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _intrinsicHeight;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _intrinsicHeight;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      constraints.constrain(Size(_intrinsicWidth, _intrinsicHeight));
 }
 
 class _SegmentTile<T> extends StatefulWidget {
@@ -609,7 +774,7 @@ class _SegmentTileState<T> extends State<_SegmentTile<T>> {
               ),
               child: Padding(
                 padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 11,
+                  horizontal: 9,
                   vertical: 6,
                 ),
                 child: Row(
@@ -618,7 +783,7 @@ class _SegmentTileState<T> extends State<_SegmentTile<T>> {
                   children: [
                     if (widget.option.leading != null) ...[
                       widget.option.leading!,
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                     ],
                     Flexible(
                       child: InkText(

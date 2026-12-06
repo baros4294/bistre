@@ -21,6 +21,7 @@ import '../chat/chat_overlays.dart';
 import '../chat/content_direction.dart';
 import '../chat/folio_composer.dart';
 import '../chat/folio_message_feed.dart';
+import '../chat/live_run_status_bar.dart';
 import '../chat/session_tree_overlay.dart';
 import '../commands/command_palette.dart';
 import '../inspector/chat_inspector_drawer.dart';
@@ -74,10 +75,93 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   bool _isWideViewport = true;
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
+  late final Map<Type, Action<Intent>> _shellActions;
 
   @override
   void initState() {
     super.initState();
+    _shellActions = <Type, Action<Intent>>{
+      _TogglePaletteIntent: CallbackAction<_TogglePaletteIntent>(
+        onInvoke: (_) {
+          widget.controller.toggleCommandPalette();
+          return null;
+        },
+      ),
+      _NewFolioIntent: CallbackAction<_NewFolioIntent>(
+        onInvoke: (_) {
+          unawaited(widget.controller.createNewFolio());
+          return null;
+        },
+      ),
+      _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
+        onInvoke: (_) {
+          _toggleSidebarAdaptive();
+          return null;
+        },
+      ),
+      _OpenSettingsIntent: CallbackAction<_OpenSettingsIntent>(
+        onInvoke: (_) {
+          widget.controller.openSettings();
+          return null;
+        },
+      ),
+      _OpenShortcutsIntent: CallbackAction<_OpenShortcutsIntent>(
+        onInvoke: (_) {
+          widget.controller.openSettings(SettingsTab.shortcuts);
+          return null;
+        },
+      ),
+      _ToggleSearchIntent: CallbackAction<_ToggleSearchIntent>(
+        onInvoke: (_) {
+          _toggleSearch();
+          return null;
+        },
+      ),
+      _StopReplyIntent: CallbackAction<_StopReplyIntent>(
+        onInvoke: (_) {
+          if (widget.controller.isStreaming) {
+            unawaited(widget.controller.cancelStreaming());
+          }
+          return null;
+        },
+      ),
+      _JumpPromptIntent: CallbackAction<_JumpPromptIntent>(
+        onInvoke: (_) {
+          widget.controller.openSessionTree(onlyUserPrompts: true);
+          return null;
+        },
+      ),
+      _ToggleThemeIntent: CallbackAction<_ToggleThemeIntent>(
+        onInvoke: (_) {
+          widget.controller.toggleTheme();
+          return null;
+        },
+      ),
+      _ToggleLayoutIntent: CallbackAction<_ToggleLayoutIntent>(
+        onInvoke: (_) {
+          widget.controller.toggleLayoutMode();
+          return null;
+        },
+      ),
+      _EscapeIntent: CallbackAction<_EscapeIntent>(
+        onInvoke: (_) {
+          _handleEscape();
+          return null;
+        },
+      ),
+      _NextTabIntent: CallbackAction<_NextTabIntent>(
+        onInvoke: (_) {
+          unawaited(widget.controller.cycleTab(1));
+          return null;
+        },
+      ),
+      _PrevTabIntent: CallbackAction<_PrevTabIntent>(
+        onInvoke: (_) {
+          unawaited(widget.controller.cycleTab(-1));
+          return null;
+        },
+      ),
+    };
     BistreDesktopHost.attachQuickEntryListener(_onQuickEntry);
   }
 
@@ -283,86 +367,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           return Shortcuts(
             shortcuts: _shortcutsFor(ctrl),
             child: Actions(
-              actions: <Type, Action<Intent>>{
-                _TogglePaletteIntent: CallbackAction<_TogglePaletteIntent>(
-                  onInvoke: (_) {
-                    ctrl.toggleCommandPalette();
-                    return null;
-                  },
-                ),
-                _NewFolioIntent: CallbackAction<_NewFolioIntent>(
-                  onInvoke: (_) {
-                    unawaited(ctrl.createNewFolio());
-                    return null;
-                  },
-                ),
-                _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
-                  onInvoke: (_) {
-                    _toggleSidebarAdaptive();
-                    return null;
-                  },
-                ),
-                _OpenSettingsIntent: CallbackAction<_OpenSettingsIntent>(
-                  onInvoke: (_) {
-                    ctrl.openSettings();
-                    return null;
-                  },
-                ),
-                _OpenShortcutsIntent: CallbackAction<_OpenShortcutsIntent>(
-                  onInvoke: (_) {
-                    ctrl.openSettings(SettingsTab.shortcuts);
-                    return null;
-                  },
-                ),
-                _ToggleSearchIntent: CallbackAction<_ToggleSearchIntent>(
-                  onInvoke: (_) {
-                    _toggleSearch();
-                    return null;
-                  },
-                ),
-                _StopReplyIntent: CallbackAction<_StopReplyIntent>(
-                  onInvoke: (_) {
-                    if (ctrl.isStreaming) unawaited(ctrl.cancelStreaming());
-                    return null;
-                  },
-                ),
-                _JumpPromptIntent: CallbackAction<_JumpPromptIntent>(
-                  onInvoke: (_) {
-                    ctrl.openSessionTree(onlyUserPrompts: true);
-                    return null;
-                  },
-                ),
-                _ToggleThemeIntent: CallbackAction<_ToggleThemeIntent>(
-                  onInvoke: (_) {
-                    ctrl.toggleTheme();
-                    return null;
-                  },
-                ),
-                _ToggleLayoutIntent: CallbackAction<_ToggleLayoutIntent>(
-                  onInvoke: (_) {
-                    ctrl.toggleLayoutMode();
-                    return null;
-                  },
-                ),
-                _EscapeIntent: CallbackAction<_EscapeIntent>(
-                  onInvoke: (_) {
-                    _handleEscape();
-                    return null;
-                  },
-                ),
-                _NextTabIntent: CallbackAction<_NextTabIntent>(
-                  onInvoke: (_) {
-                    unawaited(ctrl.cycleTab(1));
-                    return null;
-                  },
-                ),
-                _PrevTabIntent: CallbackAction<_PrevTabIntent>(
-                  onInvoke: (_) {
-                    unawaited(ctrl.cycleTab(-1));
-                    return null;
-                  },
-                ),
-              },
+              actions: _shellActions,
               child: FocusScope(
                 autofocus: true,
                 child: LayoutBuilder(
@@ -416,15 +421,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(child: workspaceBody),
-                        if (!(isWriteMode && ctrl.manuscriptViewActive))
-                          FolioComposer(
-                            controller: ctrl,
-                            focusNode: _composerFocus,
+                        if (!(isWriteMode && ctrl.manuscriptViewActive)) ...[
+                          LiveRunStatusBar(controller: ctrl),
+                          RepaintBoundary(
+                            child: FolioComposer(
+                              controller: ctrl,
+                              focusNode: _composerFocus,
+                            ),
                           ),
+                        ],
                       ],
                     );
 
-                    final runsDock = RunsDockPanel(
+                    Widget buildRunsDock(BuildContext _) => RunsDockPanel(
                       controller: ctrl,
                       storyTabBuilder: (_) => StoryBiblePanel(controller: ctrl),
                       promptTabBuilder: (_) =>
@@ -434,22 +443,26 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     // The header spans the chat and its side panes, so opening the inspector or
                     // Studio never moves New chat, Studio and Settings (DESIGN §6).
                     // The inspector and Studio slide in like the sidebar: the chat takes its
-                    // final width once per toggle instead of re-laying out every frame.
-                    Widget trailingDock(bool open, Widget pane, Widget child) =>
-                        SidebarDock(
-                          open: open,
-                          trailing: true,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          sidebar: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const FolioDivider(vertical: true),
-                              pane,
-                            ],
-                          ),
-                          child: child,
-                        );
+                    // final width once per toggle instead of re-laying out every frame, and
+                    // lazy `sidebarBuilder` skips building them while closed.
+                    Widget trailingDock(
+                      bool open,
+                      WidgetBuilder paneBuilder,
+                      Widget child,
+                    ) => SidebarDock(
+                      open: open,
+                      trailing: true,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      sidebarBuilder: (ctx) => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const FolioDivider(vertical: true),
+                          paneBuilder(ctx),
+                        ],
+                      ),
+                      child: child,
+                    );
                     final chatPanes = Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -463,10 +476,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     final panes = canDockInspector
                         ? trailingDock(
                             ctrl.studioPaneOpen,
-                            runsDock,
+                            buildRunsDock,
                             trailingDock(
                               ctrl.inspectorOpen,
-                              ChatInspectorDrawer(controller: ctrl),
+                              (_) => ChatInspectorDrawer(controller: ctrl),
                               chatPanes,
                             ),
                           )
@@ -497,6 +510,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                             ctrl.previewingAttachment != null);
                     // The docked sidebar listens to its own leaf ValueNotifier so desktop toggling
                     // slides smoothly with 0 shell rebuilds; mobile uses the 1:1 live-peek host.
+                    final desktopSidebar = Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FolioSidebar(
+                          controller: ctrl,
+                          onSelectThreadComplete: () {},
+                        ),
+                        const FolioDivider(vertical: true),
+                      ],
+                    );
                     final baseLayout = ColoredBox(
                       color: theme.bgCanvas,
                       child: isWide
@@ -506,18 +530,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                               builder: (context, open, child) => SidebarDock(
                                 open: open,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                                sidebar: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    FolioSidebar(
-                                      controller: ctrl,
-                                      onSelectThreadComplete: () {},
-                                    ),
-                                    const FolioDivider(vertical: true),
-                                  ],
-                                ),
+                                sidebar: desktopSidebar,
                                 child: child!,
                               ),
                             )
@@ -571,7 +584,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                             onDismiss: ctrl.toggleStudioPane,
                             reduceMotionOverride: ctrl.reduceMotionOverride,
                             alignment: AlignmentDirectional.centerEnd,
-                            child: runsDock,
+                            child: buildRunsDock(context),
                           ),
                         if (ctrl.commandPaletteOpen)
                           CommandPalette(
@@ -865,9 +878,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   builder: (context, _) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Expanded(
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: 180,
+                              maxWidth: (MediaQuery.sizeOf(context).width - 64)
+                                  .clamp(180.0, 420.0),
+                            ),
                             child: QuillInput(
                               controller: _searchController,
                               focusNode: _searchFocus,
@@ -880,19 +901,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                               onChanged: (q) => unawaited(ctrl.updateSearch(q)),
                             ),
                           ),
-                          const SizedBox(width: BistreSpacing.s8),
                           InkChip(
                             label: l10n.t(L10nKey.chatSearchThreadScope),
                             selected: !ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(false),
                           ),
-                          const SizedBox(width: 6),
                           InkChip(
                             label: l10n.t(L10nKey.chatSearchAllScope),
                             selected: ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(true),
                           ),
-                          const SizedBox(width: 4),
                           BistreIconButton(
                             icon: BistreUiIcon.close,
                             size: 14,

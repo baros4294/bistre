@@ -124,7 +124,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
-        padding: const EdgeInsetsDirectional.fromSTEB(28, 22, 28, 40),
+        padding: settingsPagePadding(context, top: 22, bottom: 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -137,19 +137,28 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
                     children: [
-                      BistreIcon(
-                        BistreUiIcon.shield,
-                        size: 16,
-                        color: theme.accentBrass,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: InkText(
-                          l10n.t(L10nKey.settingsBudgetTodaySpend),
-                          role: InkTextRole.titleMedium,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          BistreIcon(
+                            BistreUiIcon.shield,
+                            size: 16,
+                            color: theme.accentBrass,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: InkText(
+                              l10n.t(L10nKey.settingsBudgetTodaySpend),
+                              role: InkTextRole.titleMedium,
+                            ),
+                          ),
+                        ],
                       ),
                       WaxSealBadge(
                         label: spendBadgeLabel,
@@ -236,20 +245,24 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                     bottom: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             SizedBox(
                               width: 156,
                               child: QuillInput(
                                 controller: _customAmountCtrl,
                                 focusNode: _customAmountFocus,
-                                placeholder: _kDefaultAmountHint,
+                                placeholder: l10n.t(
+                                  L10nKey.placeholderAmountUsd,
+                                ),
                                 maxLines: 1,
                                 submitOnEnter: false,
                                 onSubmitted: _applyCustomAmount,
                               ),
                             ),
-                            const SizedBox(width: 8),
                             EngravedButton(
                               label: l10n.t(L10nKey.settingsBudgetApplyAmount),
                               primary: true,
@@ -298,7 +311,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                           child: QuillInput(
                             controller: _chatLimitCtrl,
                             focusNode: _chatLimitFocus,
-                            placeholder: _kDefaultAmountHint,
+                            placeholder: l10n.t(L10nKey.placeholderAmountUsd),
                             maxLines: 1,
                             compact: true,
                             submitOnEnter: false,
@@ -435,6 +448,4 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       ),
     );
   }
-
-  static const String _kDefaultAmountHint = '10.00';
 }

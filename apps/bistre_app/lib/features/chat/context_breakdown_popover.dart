@@ -183,14 +183,19 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             ),
             const SizedBox(width: 8),
             Expanded(child: InkText(label, role: InkTextRole.bodyCompact)),
-            InkText(
-              tokensText,
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
+            const SizedBox(width: 6),
+            Flexible(
+              child: InkText(
+                tokensText,
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 46,
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 42),
               child: InkText(
                 pctText,
                 role: InkTextRole.captionMeta,

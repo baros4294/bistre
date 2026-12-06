@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
@@ -35,9 +36,7 @@ class ComposerAsides extends StatelessWidget {
       children: [
         if (goal != null)
           _GoalStrip(
-            objective: goal.objective,
-            completed: goal.completed,
-            summary: goal.summary,
+            goal: goal,
             onClear: () => unawaited(ctrl.setThreadGoal('')),
           ),
         if (goal != null && ctrl.sideQuestion.isNotEmpty)
@@ -49,22 +48,30 @@ class ComposerAsides extends StatelessWidget {
 }
 
 class _GoalStrip extends StatelessWidget {
-  const _GoalStrip({
-    required this.objective,
-    required this.completed,
-    required this.summary,
-    required this.onClear,
-  });
+  const _GoalStrip({required this.goal, required this.onClear});
 
-  final String objective;
-  final bool completed;
-  final String summary;
+  final EngineThreadGoal goal;
   final VoidCallback onClear;
+
+  static L10nKey _goalStatusKey(String status) => switch (status) {
+    'checking' => L10nKey.studioGoalStatusVerifying,
+    'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
+    'completed' => L10nKey.studioGoalStatusCompleted,
+    'stopped' => L10nKey.studioGoalStatusStopped,
+    _ => L10nKey.studioGoalStatusActive,
+  };
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final completed = goal.completed;
+    final statusBadge = switch (goal.status) {
+      'completed' => WaxSealStatus.ok,
+      'checking' || 'waiting_tasks' => WaxSealStatus.warn,
+      'stopped' => WaxSealStatus.error,
+      _ => WaxSealStatus.neutral,
+    };
     return FolioSurface(
       borderRadius: 11,
       padding: const EdgeInsetsDirectional.fromSTEB(BistreSpacing.s12, 6, 6, 6),
@@ -83,20 +90,31 @@ class _GoalStrip extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  InkText(
-                    l10n.t(
-                      completed
-                          ? L10nKey.composerGoalDone
-                          : L10nKey.composerGoalOpen,
-                      <String, Object?>{'goal': objective},
-                    ),
-                    role: InkTextRole.bodyCompact,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkText(
+                          l10n.t(
+                            completed
+                                ? L10nKey.composerGoalDone
+                                : L10nKey.composerGoalOpen,
+                            <String, Object?>{'goal': goal.objective},
+                          ),
+                          role: InkTextRole.bodyCompact,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      WaxSealBadge(
+                        label: l10n.t(_goalStatusKey(goal.status)),
+                        status: statusBadge,
+                      ),
+                    ],
                   ),
-                  if (completed && summary.isNotEmpty)
+                  if (completed && goal.summary.isNotEmpty)
                     InkText(
-                      summary,
+                      goal.summary,
                       role: InkTextRole.captionMeta,
                       color: theme.inkSecondary,
                       maxLines: 3,

@@ -112,12 +112,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     }
   }
 
-  // MCP transport names are protocol identifiers, not prose copy.
-  static const String _kMcpTransportHttp = 'Streamable HTTP';
-  static const String _kMcpTransportStdio = 'Stdio';
-  static const String _kMcpCommandPlaceholder =
-      'npx -y @modelcontextprotocol/server';
-
   /// Each tool id core checks, with its name in words.
   static const List<(String, L10nKey)> _kPermissionTools = <(String, L10nKey)>[
     ('read_file', L10nKey.settingsAgentToolReadFile),
@@ -155,7 +149,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
-        padding: const EdgeInsetsDirectional.fromSTEB(28, 22, 28, 32),
+        padding: settingsPagePadding(context, top: 22, bottom: 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -390,13 +384,13 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                         runSpacing: 6,
                         children: [
                           InkChip(
-                            label: _kMcpTransportHttp,
+                            label: l10n.t(L10nKey.settingsAgentTransportHttp),
                             selected: _mcpTransport == 'http',
                             onSelected: () =>
                                 setState(() => _mcpTransport = 'http'),
                           ),
                           InkChip(
-                            label: _kMcpTransportStdio,
+                            label: l10n.t(L10nKey.settingsAgentTransportStdio),
                             selected: _mcpTransport == 'stdio',
                             onSelected: () =>
                                 setState(() => _mcpTransport = 'stdio'),
@@ -423,7 +417,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                                     title: l10n.t(
                                       L10nKey.settingsAgentImportMcpJson,
                                     ),
-                                    filterLabel: 'MCP JSON (*.json)',
+                                    filterLabel: l10n.t(L10nKey.fileFilterJson),
                                     filterSpec: '*.json',
                                   );
                               if (picked != null && picked.isNotEmpty) {
@@ -436,59 +430,69 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final nameField = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkText(
+                            l10n.t(L10nKey.settingsAgentMcpNameLabel),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                          ),
+                          const SizedBox(height: 4),
+                          QuillInput(
+                            controller: _mcpNameCtrl,
+                            focusNode: _mcpNameFocus,
+                            placeholder: l10n.t(
+                              L10nKey.settingsAgentMcpServerPlaceholder,
+                            ),
+                            maxLines: 1,
+                            onSubmitted: () => unawaited(_addMcpServer()),
+                          ),
+                        ],
+                      );
+                      final targetField = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkText(
+                            _mcpTransport == 'http'
+                                ? l10n.t(L10nKey.settingsAgentMcpUrlLabel)
+                                : l10n.t(L10nKey.settingsAgentMcpCmdLabel),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                          ),
+                          const SizedBox(height: 4),
+                          QuillInput(
+                            controller: _mcpUrlCtrl,
+                            focusNode: _mcpUrlFocus,
+                            placeholder: _mcpTransport == 'http'
+                                ? l10n.t(L10nKey.placeholderServerUrl)
+                                : l10n.t(L10nKey.placeholderMcpCommand),
+                            maxLines: 1,
+                            onSubmitted: () => unawaited(_addMcpServer()),
+                          ),
+                        ],
+                      );
+                      if (constraints.maxWidth < 460) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            InkText(
-                              l10n.t(L10nKey.settingsAgentMcpNameLabel),
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                            ),
-                            const SizedBox(height: 4),
-                            QuillInput(
-                              controller: _mcpNameCtrl,
-                              focusNode: _mcpNameFocus,
-                              placeholder: l10n.t(
-                                L10nKey.settingsAgentMcpServerPlaceholder,
-                              ),
-                              maxLines: 1,
-                              onSubmitted: () => unawaited(_addMcpServer()),
-                            ),
+                            nameField,
+                            const SizedBox(height: 8),
+                            targetField,
                           ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 3,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            InkText(
-                              _mcpTransport == 'http'
-                                  ? l10n.t(L10nKey.settingsAgentMcpUrlLabel)
-                                  : l10n.t(L10nKey.settingsAgentMcpCmdLabel),
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                            ),
-                            const SizedBox(height: 4),
-                            QuillInput(
-                              controller: _mcpUrlCtrl,
-                              focusNode: _mcpUrlFocus,
-                              placeholder: _mcpTransport == 'http'
-                                  ? l10n.t(L10nKey.providerFieldBaseUrl)
-                                  : _kMcpCommandPlaceholder,
-                              maxLines: 1,
-                              onSubmitted: () => unawaited(_addMcpServer()),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(flex: 2, child: nameField),
+                          const SizedBox(width: 8),
+                          Expanded(flex: 3, child: targetField),
+                        ],
+                      );
+                    },
                   ),
                   // Under the fields, so a long label at large text never squeezes them.
                   const SizedBox(height: 8),
@@ -644,9 +648,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                                 );
                               } else {
                                 if (_webSearchCtrl.text.trim() ==
-                                        'duckduckgo' ||
-                                    _webSearchCtrl.text.trim().isEmpty) {
-                                  _webSearchCtrl.text = 'https://';
+                                    'duckduckgo') {
+                                  _webSearchCtrl.clear();
                                 }
                                 unawaited(
                                   ctrl.setWebSearchEndpoint(

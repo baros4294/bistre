@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'app/app_appearance.dart';
 import 'bridge/bistre_engine.dart';
 import 'design/bistre_theme.dart';
+import 'design/ink_primitives.dart';
 import 'features/chat/markdown_folio_view.dart';
 import 'features/shell/folio_controller.dart';
 import 'features/shell/folio_shell_screen.dart';
@@ -275,6 +276,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
     MarkdownFolioView.clearParseCache();
+    EngravedIcon.clearRasterCache();
   }
 
   void _onMediaPlaybackFailed() =>

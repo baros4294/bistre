@@ -145,13 +145,18 @@ extension FolioRunState on FolioController {
     }
     final live = liveTurn.value;
     if (live != null && live.threadId == node.threadId) {
-      liveTurn.start(live.threadId, live.nodeId);
+      liveTurn.start(
+        live.threadId,
+        live.nodeId,
+        runStartedAtMs: live.runStartedAtMs,
+      );
     }
     final background = _backgroundTurns[node.threadId];
     if (background != null) {
       _backgroundTurns[node.threadId] = LiveTurn(
         threadId: background.threadId,
         nodeId: background.nodeId,
+        runStartedAtMs: background.runStartedAtMs,
       );
     }
   }

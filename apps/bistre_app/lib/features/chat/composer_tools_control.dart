@@ -129,6 +129,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
     final maxPopoverWidth = PopoverPlacement.popoverWidthFor(context, 412);
     final minPopoverWidth = maxPopoverWidth < 340.0 ? maxPopoverWidth : 340.0;
+    final maxPopoverHeight = (MediaQuery.sizeOf(context).height * 0.72).clamp(
+      240.0,
+      560.0,
+    );
     final shift = PopoverPlacement.popoverShiftFor(
       this.context,
       width: maxPopoverWidth,
@@ -160,226 +164,253 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               constraints: BoxConstraints(
                 minWidth: minPopoverWidth,
                 maxWidth: maxPopoverWidth,
+                maxHeight: maxPopoverHeight,
               ),
               child: FolioSurface(
                 tone: FolioTone.elevated,
                 borderRadius: 12,
                 boxShadow: theme.floatingShadow,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkText(
-                            l10n.t(L10nKey.chatToolsTitle),
-                            role: InkTextRole.labelStrong,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: InkText(
+                              l10n.t(L10nKey.chatToolsTitle),
+                              role: InkTextRole.labelStrong,
+                            ),
                           ),
-                        ),
-                        BistreIconButton(
-                          icon: BistreUiIcon.settings,
-                          size: 13,
-                          dimension: 28,
-                          semanticsLabel: l10n.t(L10nKey.settingsTitle),
-                          onPressed: () {
-                            _popover.hide();
-                            ctrl.openSettings(SettingsTab.agent);
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: BistreSpacing.s8),
-                    const FolioDivider(),
-                    const SizedBox(height: BistreSpacing.s8),
-                    // 1. Conversation Mode (Chat / Plan / Build / Write: Option A)
-                    if (ctrl.activeThread != null) ...[
-                      InkText(
-                        l10n.t(L10nKey.chatModeHeading),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkSecondary,
-                      ),
-                      const SizedBox(height: 6),
-                      BistreSegmentedControl<String>(
-                        expand: true,
-                        selected: ctrl.activeThreadMode,
-                        onSelected: (m) =>
-                            unawaited(ctrl.setActiveThreadMode(m)),
-                        options: <BistreSegmentedOption<String>>[
-                          BistreSegmentedOption<String>(
-                            value: 'chat',
-                            label: l10n.t(L10nKey.modeChat),
-                          ),
-                          BistreSegmentedOption<String>(
-                            value: 'plan',
-                            label: l10n.t(L10nKey.modePlan),
-                          ),
-                          BistreSegmentedOption<String>(
-                            value: 'code',
-                            label: l10n.t(L10nKey.modeCode),
-                          ),
-                          BistreSegmentedOption<String>(
-                            value: 'write',
-                            label: l10n.t(L10nKey.modeWrite),
+                          BistreIconButton(
+                            icon: BistreUiIcon.settings,
+                            size: 13,
+                            dimension: 28,
+                            semanticsLabel: l10n.t(L10nKey.settingsTitle),
+                            onPressed: () {
+                              _popover.hide();
+                              ctrl.openSettings(SettingsTab.agent);
+                            },
                           ),
                         ],
                       ),
                       const SizedBox(height: BistreSpacing.s8),
                       const FolioDivider(),
                       const SizedBox(height: BistreSpacing.s8),
-                    ],
-                    // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkText(
-                            l10n.t(L10nKey.settingsTrustPresetHeading),
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkSecondary,
-                          ),
+                      // 1. Conversation Mode (Chat / Plan / Build / Write: Option A)
+                      if (ctrl.activeThread != null) ...[
+                        InkText(
+                          l10n.t(L10nKey.chatModeHeading),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkSecondary,
                         ),
-                        if (hasOverride && asst != null)
-                          EngravedButton(
-                            label: l10n.t(L10nKey.chatToolsResetToGlobal),
-                            compact: true,
-                            onPressed: () => unawaited(
-                              ctrl.saveAssistantTools(
-                                asst.id,
-                                AssistantToolConfig.empty,
-                              ),
+                        const SizedBox(height: 6),
+                        BistreSegmentedControl<String>(
+                          expand: true,
+                          selected: ctrl.activeThreadMode,
+                          onSelected: (m) =>
+                              unawaited(ctrl.setActiveThreadMode(m)),
+                          options: <BistreSegmentedOption<String>>[
+                            BistreSegmentedOption<String>(
+                              value: 'chat',
+                              label: l10n.t(L10nKey.modeChat),
                             ),
-                          ),
+                            BistreSegmentedOption<String>(
+                              value: 'plan',
+                              label: l10n.t(L10nKey.modePlan),
+                            ),
+                            BistreSegmentedOption<String>(
+                              value: 'code',
+                              label: l10n.t(L10nKey.modeCode),
+                            ),
+                            BistreSegmentedOption<String>(
+                              value: 'write',
+                              label: l10n.t(L10nKey.modeWrite),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: BistreSpacing.s8),
+                        const FolioDivider(),
+                        const SizedBox(height: BistreSpacing.s8),
                       ],
-                    ),
-                    if (hasOverride && asst != null) ...[
-                      const SizedBox(height: 2),
-                      InkText(
-                        l10n.t(
-                          L10nKey.chatToolsAssistantOverrideBadge,
-                          <String, Object?>{'assistant': asst.name},
-                        ),
-                        role: InkTextRole.captionMeta,
-                        color: theme.accentBrass,
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    BistreSegmentedControl<String>(
-                      expand: true,
-                      selected: effectivePreset,
-                      onSelected: (v) =>
-                          unawaited(ctrl.setEffectiveTrustPreset(v)),
-                      options: <BistreSegmentedOption<String>>[
-                        BistreSegmentedOption<String>(
-                          value: 'off',
-                          label: l10n.t(L10nKey.settingsTrustOffLabel),
-                        ),
-                        BistreSegmentedOption<String>(
-                          value: 'strict',
-                          label: l10n.t(L10nKey.settingsTrustParchment),
-                        ),
-                        BistreSegmentedOption<String>(
-                          value: 'guided_craft',
-                          label: l10n.t(L10nKey.settingsTrustGuided),
-                        ),
-                        BistreSegmentedOption<String>(
-                          value: 'unchained_sandbox',
-                          label: l10n.t(L10nKey.settingsTrustUnchained),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    InkText(
-                      l10n.t(trustPresetDescriptionKey(effectivePreset)),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                    const SizedBox(height: BistreSpacing.s8),
-                    const FolioDivider(),
-                    const SizedBox(height: BistreSpacing.s8),
-                    // 3. Workspace folder with native OS folder picker
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StatusRow(
-                            icon: BistreUiIcon.folder,
-                            label: l10n.t(L10nKey.chatToolsWorkspace),
-                            // No "Off" caption; the empty detail and the button say it.
-                            detail: workspace.isNotEmpty ? workspace : null,
-                            active: workspace.isNotEmpty,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        EngravedButton(
-                          label: l10n.t(L10nKey.settingsAgentChooseFolder),
-                          compact: true,
-                          onPressed: () {
-                            // A project chat's pick opens Settings; the popover closes first.
-                            if (ctrl.folderProject != null) _popover.hide();
-                            unawaited(
-                              chooseChatFolder(
-                                ctrl,
-                                l10n.t(L10nKey.settingsAgentWorkspaceDir),
-                                add: false,
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: BistreSpacing.s8),
-                    // 4. Web search toggle (DuckDuckGo keyless default or configured endpoint)
-                    Opacity(
-                      opacity: toolsOff ? 0.65 : 1.0,
-                      child: Row(
+                      // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
+                      Row(
                         children: [
                           Expanded(
-                            child: _StatusRow(
-                              icon: BistreUiIcon.globe,
-                              label: l10n.t(L10nKey.chatToolsWebSearch),
-                              detail: toolsOff && webSearch.isNotEmpty
-                                  ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
-                                  : webSearch.isNotEmpty
-                                  ? (webSearch == 'duckduckgo'
-                                        ? l10n.t(L10nKey.settingsAgentWebDdg)
-                                        : webSearch)
-                                  : null,
-                              active: !toolsOff && webSearch.isNotEmpty,
+                            child: InkText(
+                              l10n.t(L10nKey.settingsTrustPresetHeading),
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkSecondary,
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          BistreSwitch(
-                            value: webSearch.isNotEmpty,
-                            semanticsLabel: l10n.t(L10nKey.chatToolsWebSearch),
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            onChanged: (on) => unawaited(
-                              ctrl.setEffectiveWebSearchEndpoint(
-                                on ? 'duckduckgo' : '',
+                          if (hasOverride && asst != null)
+                            EngravedButton(
+                              label: l10n.t(L10nKey.chatToolsResetToGlobal),
+                              compact: true,
+                              onPressed: () => unawaited(
+                                ctrl.saveAssistantTools(
+                                  asst.id,
+                                  AssistantToolConfig.empty,
+                                ),
                               ),
                             ),
+                        ],
+                      ),
+                      if (hasOverride && asst != null) ...[
+                        const SizedBox(height: 2),
+                        InkText(
+                          l10n.t(
+                            L10nKey.chatToolsAssistantOverrideBadge,
+                            <String, Object?>{'assistant': asst.name},
+                          ),
+                          role: InkTextRole.captionMeta,
+                          color: theme.accentBrass,
+                        ),
+                      ],
+                      const SizedBox(height: 6),
+                      BistreSegmentedControl<String>(
+                        expand: true,
+                        selected: effectivePreset,
+                        onSelected: (v) =>
+                            unawaited(ctrl.setEffectiveTrustPreset(v)),
+                        options: <BistreSegmentedOption<String>>[
+                          BistreSegmentedOption<String>(
+                            value: 'off',
+                            label: l10n.t(L10nKey.settingsTrustOffLabel),
+                          ),
+                          BistreSegmentedOption<String>(
+                            value: 'strict',
+                            label: l10n.t(L10nKey.settingsTrustParchment),
+                          ),
+                          BistreSegmentedOption<String>(
+                            value: 'guided_craft',
+                            label: l10n.t(L10nKey.settingsTrustGuided),
+                          ),
+                          BistreSegmentedOption<String>(
+                            value: 'unchained_sandbox',
+                            label: l10n.t(L10nKey.settingsTrustUnchained),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: BistreSpacing.s8),
-                    const FolioDivider(),
-                    const SizedBox(height: BistreSpacing.s8),
-                    InkText(
-                      l10n.t(L10nKey.chatToolsPrefillLabel),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
-                    ),
-                    const SizedBox(height: BistreSpacing.s4),
-                    QuillInput(
-                      controller: _prefillCtrl,
-                      focusNode: _prefillFocus,
-                      placeholder: l10n.t(L10nKey.chatToolsPrefillPlaceholder),
-                      maxLines: 2,
-                      compact: true,
-                      submitOnEnter: false,
-                      onSubmitted: () {},
-                      onChanged: ctrl.setReplyPrefill,
-                    ),
-                  ],
+                      const SizedBox(height: 5),
+                      InkText(
+                        l10n.t(trustPresetDescriptionKey(effectivePreset)),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                      const SizedBox(height: BistreSpacing.s8),
+                      const FolioDivider(),
+                      const SizedBox(height: BistreSpacing.s8),
+                      // 3. Workspace folder with native OS folder picker
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _StatusRow(
+                              icon: BistreUiIcon.folder,
+                              label: l10n.t(L10nKey.chatToolsWorkspace),
+                              // No "Off" caption; the empty detail and the button say it.
+                              detail: workspace.isNotEmpty ? workspace : null,
+                              active: workspace.isNotEmpty,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          EngravedButton(
+                            label: l10n.t(L10nKey.settingsAgentChooseFolder),
+                            compact: true,
+                            onPressed: () {
+                              // A project chat's pick opens Settings; the popover closes first.
+                              if (ctrl.folderProject != null) _popover.hide();
+                              unawaited(
+                                chooseChatFolder(
+                                  ctrl,
+                                  l10n.t(L10nKey.settingsAgentWorkspaceDir),
+                                  add: false,
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: BistreSpacing.s8),
+                      // 4. Web search toggle (DuckDuckGo keyless default or configured endpoint)
+                      Opacity(
+                        opacity: toolsOff ? 0.65 : 1.0,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _StatusRow(
+                                icon: BistreUiIcon.globe,
+                                label: l10n.t(L10nKey.chatToolsWebSearch),
+                                detail: toolsOff && webSearch.isNotEmpty
+                                    ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
+                                    : webSearch.isNotEmpty
+                                    ? (webSearch == 'duckduckgo'
+                                          ? l10n.t(L10nKey.settingsAgentWebDdg)
+                                          : webSearch)
+                                    : null,
+                                active: !toolsOff && webSearch.isNotEmpty,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            BistreSwitch(
+                              value: webSearch.isNotEmpty,
+                              semanticsLabel: l10n.t(
+                                L10nKey.chatToolsWebSearch,
+                              ),
+                              reduceMotionOverride: ctrl.reduceMotionOverride,
+                              onChanged: (on) => unawaited(
+                                ctrl.setEffectiveWebSearchEndpoint(
+                                  on ? 'duckduckgo' : '',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: BistreSpacing.s8),
+                      const FolioDivider(),
+                      const SizedBox(height: BistreSpacing.s8),
+                      InkText(
+                        l10n.t(L10nKey.chatToolsPrefillLabel),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkSecondary,
+                      ),
+                      const SizedBox(height: BistreSpacing.s4),
+                      QuillInput(
+                        controller: _prefillCtrl,
+                        focusNode: _prefillFocus,
+                        placeholder: l10n.t(
+                          L10nKey.chatToolsPrefillPlaceholder,
+                        ),
+                        maxLines: 2,
+                        compact: true,
+                        submitOnEnter: false,
+                        onSubmitted: () {},
+                        onChanged: ctrl.setReplyPrefill,
+                      ),
+                      if (ctrl.activeThread != null &&
+                          const <String>{
+                            'openai',
+                            'anthropic',
+                            'google_gemini',
+                          }.contains(ctrl.activeProvider?.dialect)) ...[
+                        const SizedBox(height: BistreSpacing.s8),
+                        const FolioDivider(),
+                        const SizedBox(height: BistreSpacing.s8),
+                        EngravedButton(
+                          label: l10n.t(L10nKey.composerQueueBatch),
+                          compact: true,
+                          onPressed: () {
+                            final draft = ctrl.currentDraftText.trim();
+                            if (draft.isEmpty) return;
+                            _popover.hide();
+                            unawaited(ctrl.submitBatchPrompt(draft));
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),

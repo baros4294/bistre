@@ -1,5 +1,29 @@
 part of 'folio_composer.dart';
 
+/// Pre-send capability note for audio/video attachments when the active provider/dialect
+/// does not read that modality natively (informing the user that Bistre will transcribe
+/// audio or extract video keyframes before sending).
+String? _mediaFallbackNote(
+  ComposerAttachment att,
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+) {
+  final dialect = ctrl.activeProvider?.dialect ?? '';
+  final mime = att.mimeType.toLowerCase();
+  if (mime.startsWith('video/') && dialect != 'google_gemini') {
+    return l10n.t(L10nKey.composerMediaFallbackVideo);
+  }
+  if (mime.startsWith('audio/')) {
+    final nativeAudio =
+        dialect == 'google_gemini' ||
+        (dialect == 'openai' && (mime == 'audio/wav' || mime == 'audio/mpeg'));
+    if (!nativeAudio) {
+      return l10n.t(L10nKey.composerMediaFallbackAudio);
+    }
+  }
+  return null;
+}
+
 /// Bottom composer controls, measured rather than guessed (any locale, any text size). The
 /// first form that fits in one row wins:
 /// 0. full labels;

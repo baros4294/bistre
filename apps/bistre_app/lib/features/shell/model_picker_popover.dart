@@ -471,14 +471,25 @@ class _ModelOptionRowState extends State<_ModelOptionRow> {
                   vertical: 7,
                 ),
                 child: Row(
+                  crossAxisAlignment:
+                      (showProviderName || p.isLocal || storesReplies)
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.center,
                   children: [
-                    LabIcon(
-                      iconSlug: p.iconSlug,
-                      customIconPath: p.customIconPath,
-                      dialect: p.dialect,
-                      providerName: p.name,
-                      modelId: widget.option.modelId,
-                      size: 15,
+                    Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        top: (showProviderName || p.isLocal || storesReplies)
+                            ? 2.5
+                            : 0,
+                      ),
+                      child: LabIcon(
+                        iconSlug: p.iconSlug,
+                        customIconPath: p.customIconPath,
+                        dialect: p.dialect,
+                        providerName: p.name,
+                        modelId: widget.option.modelId,
+                        size: 15,
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -525,10 +536,17 @@ class _ModelOptionRowState extends State<_ModelOptionRow> {
                     ),
                     if (widget.selected) ...[
                       const SizedBox(width: 6),
-                      BistreIcon(
-                        BistreUiIcon.check,
-                        size: 13,
-                        color: theme.accentBrass,
+                      Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          top: (showProviderName || p.isLocal || storesReplies)
+                              ? 3.5
+                              : 0,
+                        ),
+                        child: BistreIcon(
+                          BistreUiIcon.check,
+                          size: 13,
+                          color: theme.accentBrass,
+                        ),
                       ),
                     ],
                   ],

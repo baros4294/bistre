@@ -8,6 +8,7 @@ import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
+import '../../design/hover_hint.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
 import '../../design/scroll_edge_fade.dart';
@@ -484,86 +485,6 @@ class _FolioComposerState extends State<FolioComposer> {
                     onRetryNow: () => unawaited(ctrl.retryNow()),
                   ),
                 ),
-              if (ctrl.liveVoiceActive || ctrl.liveVoiceError != null)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    bottom: BistreSpacing.s8,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgElevated,
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(
-                        color: ctrl.liveVoiceError != null
-                            ? theme.statusErr.withValues(alpha: 0.5)
-                            : theme.accentBrass.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        12,
-                        6,
-                        8,
-                        6,
-                      ),
-                      child: Row(
-                        children: [
-                          BistreIcon(
-                            BistreUiIcon.audioLines,
-                            size: 14,
-                            color: ctrl.liveVoiceError != null
-                                ? theme.statusErr
-                                : theme.accentBrass,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: InkText(
-                              ctrl.liveVoiceError != null
-                                  ? l10n.tRawKey(ctrl.liveVoiceError!)
-                                  : (ctrl.liveVoiceTranscript.isNotEmpty
-                                        ? l10n.t(
-                                            L10nKey.composerLiveVoiceLine,
-                                            <String, Object?>{
-                                              'speaker':
-                                                  ctrl.liveVoiceTranscriptIsUser
-                                                  ? l10n.t(
-                                                      L10nKey.shellRoleUser,
-                                                    )
-                                                  : l10n.t(
-                                                      L10nKey
-                                                          .shellRoleAssistant,
-                                                    ),
-                                              'text': l10n.isolate(
-                                                ctrl.liveVoiceTranscript,
-                                              ),
-                                            },
-                                          )
-                                        : l10n.t(
-                                            ctrl.liveVoiceState == 'connecting'
-                                                ? L10nKey
-                                                      .composerLiveVoiceConnecting
-                                                : L10nKey
-                                                      .composerLiveVoiceListening,
-                                          )),
-                              role: InkTextRole.captionMeta,
-                              color: ctrl.liveVoiceError != null
-                                  ? theme.statusErr
-                                  : theme.inkPrimary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          EngravedButton(
-                            label: l10n.t(L10nKey.composerLiveVoiceEnd),
-                            compact: true,
-                            onPressed: () => unawaited(ctrl.stopLiveVoice()),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
               if (ComposerAsides.shows(ctrl))
                 Padding(
                   padding: const EdgeInsetsDirectional.only(
@@ -764,57 +685,89 @@ class _FolioComposerState extends State<FolioComposer> {
                           runSpacing: 6,
                           children: [
                             for (final att in ctrl.attachments)
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: theme.bgSurface,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: theme.borderHairline,
-                                  ),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      (MediaQuery.sizeOf(context).width - 64)
+                                          .clamp(120.0, 280.0),
                                 ),
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.fromSTEB(
-                                    8,
-                                    3,
-                                    4,
-                                    3,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: theme.bgSurface,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: theme.borderHairline,
+                                    ),
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      PressableArea(
-                                        label: att.name,
-                                        onPressed: () =>
-                                            ctrl.openAttachmentPreview(att),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            BistreIcon(
-                                              BistreUiIcon.paperclip,
-                                              size: 11,
-                                              color: theme.accentBrass,
-                                            ),
-                                            const SizedBox(width: 5),
-                                            InkText(
-                                              att.name,
-                                              role: InkTextRole.captionMeta,
-                                              color: theme.inkPrimary,
-                                            ),
-                                          ],
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsetsDirectional.fromSTEB(
+                                          8,
+                                          3,
+                                          4,
+                                          3,
                                         ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      BistreIconButton(
-                                        icon: BistreUiIcon.close,
-                                        size: 10,
-                                        dimension: 18,
-                                        semanticsLabel: l10n.t(
-                                          L10nKey.shellRemove,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: PressableArea(
+                                            label: att.name,
+                                            onPressed: () =>
+                                                ctrl.openAttachmentPreview(att),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                BistreIcon(
+                                                  BistreUiIcon.paperclip,
+                                                  size: 11,
+                                                  color: theme.accentBrass,
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Flexible(
+                                                  child: InkText(
+                                                    att.name,
+                                                    role:
+                                                        InkTextRole.captionMeta,
+                                                    color: theme.inkPrimary,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                                if (_mediaFallbackNote(
+                                                      att,
+                                                      ctrl,
+                                                      l10n,
+                                                    )
+                                                    case final note?) ...[
+                                                  const SizedBox(width: 4),
+                                                  HoverHint(
+                                                    message: note,
+                                                    child: BistreIcon(
+                                                      BistreUiIcon.info,
+                                                      size: 11,
+                                                      color: theme.statusWarn,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
                                         ),
-                                        onPressed: () =>
-                                            ctrl.removeAttachment(att.id),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 4),
+                                        BistreIconButton(
+                                          icon: BistreUiIcon.close,
+                                          size: 10,
+                                          dimension: 18,
+                                          semanticsLabel: l10n.t(
+                                            L10nKey.shellRemove,
+                                          ),
+                                          onPressed: () =>
+                                              ctrl.removeAttachment(att.id),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),

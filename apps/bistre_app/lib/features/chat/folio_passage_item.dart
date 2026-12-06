@@ -42,7 +42,10 @@ class _PassageItem extends StatefulWidget {
     this.onTogglePinReply,
     this.onInspectTurnDetails,
     this.onTranslate,
-    this.sourceCount = 0,
+    this.sources = const <EngineGroundingSource>[],
+    this.onOpenLink,
+    this.turnGroup,
+    this.onRewindCheckpoint,
     this.isSpeaking = false,
     this.onSpeak,
     this.isExcluded = false,
@@ -92,8 +95,11 @@ class _PassageItem extends StatefulWidget {
   final VoidCallback? onInspectTurnDetails;
   final VoidCallback? onTranslate;
 
-  /// Web pages this reply used; shown as a globe with a count.
-  final int sourceCount;
+  /// Web pages this reply used; rendered in an inline expandable `N Sources` drawer.
+  final List<EngineGroundingSource> sources;
+  final ValueChanged<String>? onOpenLink;
+  final TurnGroup? turnGroup;
+  final ValueChanged<String>? onRewindCheckpoint;
   final bool isSpeaking;
   final VoidCallback? onSpeak;
   final Future<bool> Function(String edited)? onEditResend;
@@ -208,17 +214,19 @@ class _PassageItemState extends State<_PassageItem>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (isAssistant &&
-                  usage != null &&
-                  usage.hasThinking &&
-                  widget.prefs.showThinkingCards)
-                ReasoningBlock(
-                  thinkingText: usage.thinkingText,
-                  durationMs: usage.thinkingDurationMs,
-                  onQuoteIntoComposer: widget.onQuoteThinking,
-                  onCopyCode: widget.onCopyCode,
+                  widget.turnGroup != null &&
+                  widget.turnGroup!.hasSteps)
+                UnifiedThinkingToolDrawer(
+                  steps: widget.turnGroup!.steps,
+                  totalDurationMs: widget.turnGroup!.totalDurationMs,
+                  hasSignature: widget.turnGroup!.hasSignature,
                   autoCollapse: widget.prefs.autoCollapseThinking,
                   renderMath: widget.prefs.renderMathFormulas,
                   foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                  onCopyCode: widget.onCopyCode,
+                  onQuoteThinking: widget.onQuoteThinking,
+                  onRewindCheckpoint: widget.onRewindCheckpoint,
                 ),
               if (!isAssistant && !widget.prefs.renderUserMarkdown)
                 _collapsedIfLong(
@@ -287,6 +295,13 @@ class _PassageItemState extends State<_PassageItem>
                 const SizedBox(height: 10),
                 _buildMetricsFooter(theme, l10n, usage),
               ],
+              if (isAssistant && widget.sources.isNotEmpty)
+                InlineSourcesDrawer(
+                  sources: widget.sources,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                  onOpenLink: (url) => widget.onOpenLink?.call(url),
+                  onCopyLink: widget.onCopyCode,
+                ),
             ],
           );
     // A left-out message stays readable, dimmed, under a plain note.
@@ -529,27 +544,13 @@ class _PassageItemState extends State<_PassageItem>
             alignment: AlignmentDirectional.centerStart,
             child: UsageDetailsPill(
               usage: usage,
+              turnUsage: widget.turnGroup?.turnUsage,
               summaryText: summary,
               spokenLabel: spoken,
               reduceMotionOverride: widget.reduceMotionOverride,
             ),
           ),
         ),
-        // A reply that used web pages says so in the chat; the count opens them.
-        if (widget.sourceCount > 0 && widget.onInspectTurnDetails != null)
-          EngravedButton(
-            label: widget.sourceCount.toString(),
-            semanticsLabel: l10n.t(L10nKey.chatTurnSources, <String, Object?>{
-              'count': widget.sourceCount,
-            }),
-            compact: true,
-            leading: BistreIcon(
-              BistreUiIcon.globe,
-              size: 12,
-              color: theme.inkSecondary,
-            ),
-            onPressed: widget.onInspectTurnDetails,
-          ),
         if (!usage.costKnown && usage.hasTokens)
           CostUnavailableButton(usage: usage),
       ],

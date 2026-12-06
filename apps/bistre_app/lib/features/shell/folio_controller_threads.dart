@@ -150,6 +150,7 @@ extension FolioThreadActions on FolioController {
       final siblings = _childrenByParent[parentKey];
       if (siblings != null && siblings.isNotEmpty) {
         _selectedChildIndex[parentKey] = siblings.length - 1;
+        _branchSelectionVersion++;
       }
       _notify();
       return true;
@@ -207,7 +208,10 @@ extension FolioThreadActions on FolioController {
         final siblings = _childrenByParent[parentKey];
         if (siblings != null) {
           final idx = siblings.indexWhere((s) => s.id == created.id);
-          if (idx >= 0) _selectedChildIndex[parentKey] = idx;
+          if (idx >= 0) {
+            _selectedChildIndex[parentKey] = idx;
+            _branchSelectionVersion++;
+          }
         }
       }
       _walletSpendMicros = await _gateway.getWalletSpendMicros();
@@ -248,6 +252,7 @@ extension FolioThreadActions on FolioController {
       await _gateway.deleteFromNode(threadId: active.id, nodeId: lastUser.id);
       await _reloadActiveNodes(active.id);
       _selectedChildIndex.clear();
+      _branchSelectionVersion++;
       showToast(L10nKey.toastNodeDeleted);
       _notify();
     } catch (e) {
@@ -263,6 +268,7 @@ extension FolioThreadActions on FolioController {
       await _gateway.clearThreadMessages(active.id);
       await _reloadActiveNodes(active.id);
       _selectedChildIndex.clear();
+      _branchSelectionVersion++;
       _storageStats = await _gateway.getStorageStats();
       showToast(L10nKey.toastMessagesCleared);
       _notify();
@@ -278,6 +284,7 @@ extension FolioThreadActions on FolioController {
       await _gateway.deleteNode(threadId: active.id, nodeId: nodeId);
       await _reloadActiveNodes(active.id);
       _selectedChildIndex.clear();
+      _branchSelectionVersion++;
       _storageStats = await _gateway.getStorageStats();
       showToast(L10nKey.toastNodeDeleted);
       _notify();

@@ -243,21 +243,27 @@ class _StoryEntryTile extends StatelessWidget {
           ],
           if (addingProgression) ...[
             const SizedBox(height: 6),
-            Row(
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 SizedBox(
-                  width: 58,
+                  width: 84,
                   child: QuillInput(
                     controller: chapterCtrl,
                     focusNode: chapterFocus,
-                    placeholder: _chapterTag(2),
+                    placeholder: l10n.t(L10nKey.placeholderChapterTitle),
                     maxLines: 1,
                     submitOnEnter: false,
                     onSubmitted: () {},
                   ),
                 ),
-                const SizedBox(width: 6),
-                Expanded(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 120,
+                    maxWidth: 200,
+                  ),
                   child: QuillInput(
                     controller: deltaCtrl,
                     focusNode: deltaFocus,
@@ -267,7 +273,6 @@ class _StoryEntryTile extends StatelessWidget {
                     onSubmitted: onSaveProgression,
                   ),
                 ),
-                const SizedBox(width: 4),
                 EngravedButton(
                   label: l10n.t(L10nKey.threadSave),
                   compact: true,

@@ -167,7 +167,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
-        padding: const EdgeInsetsDirectional.fromSTEB(28, 18, 28, 36),
+        padding: settingsPagePadding(context, top: 18, bottom: 36),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -333,7 +333,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                         child: QuillInput(
                           controller: _fontSizeCtrl,
                           focusNode: _fontSizeFocus,
-                          placeholder: _kFontSizePlaceholder,
+                          placeholder: '',
                           maxLines: 1,
                           submitOnEnter: false,
                           onSubmitted: () {
@@ -538,7 +538,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                               child: QuillInput(
                                 controller: _hexCtrl,
                                 focusNode: _hexFocus,
-                                placeholder: _kHexPlaceholder,
+                                placeholder: l10n.t(
+                                  L10nKey.placeholderHexColor,
+                                ),
                                 maxLines: 1,
                                 submitOnEnter: false,
                                 onChanged: (_) => setState(() {}),
@@ -890,8 +892,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
         _ => l10n.t(L10nKey.settingsAppearanceAccentWax),
       };
 
-  static const String _kHexPlaceholder = '#A83625';
-  static const String _kFontSizePlaceholder = '15';
   static const String _kPreviewCode =
       'let total = MoneyMicros(1_000_000); // exact integer USD';
 }

@@ -66,10 +66,66 @@ class _QuillSelectionGestureDetectorBuilder
 }
 
 class _VectorPicturePainter extends CustomPainter {
-  const _VectorPicturePainter({required this.pictureInfo, this.color});
+  const _VectorPicturePainter({
+    required this.assetPath,
+    required this.pictureInfo,
+    required this.devicePixelRatio,
+    this.color,
+  });
 
+  final String assetPath;
   final PictureInfo pictureInfo;
+  final double devicePixelRatio;
   final Color? color;
+
+  static const int _kMaxRasterEntries = 192;
+  static final Map<String, ui.Image> _rasterCache = <String, ui.Image>{};
+
+  /// Releases all cached exact-DPR tinted icon textures safely after the current frame.
+  static void clearRasterCache() {
+    if (_rasterCache.isEmpty) return;
+    final doomed = _rasterCache.values.toList(growable: false);
+    _rasterCache.clear();
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      for (final img in doomed) {
+        img.dispose();
+      }
+    });
+  }
+
+  static ui.Image _rasterizeForDpr(
+    String assetPath,
+    PictureInfo pictureInfo,
+    int widthPx,
+    int heightPx,
+  ) {
+    final key = '$assetPath|$widthPx|$heightPx';
+    final existing = _rasterCache.remove(key);
+    if (existing != null) {
+      _rasterCache[key] = existing;
+      return existing;
+    }
+    final srcSize = pictureInfo.size;
+    final recorder = ui.PictureRecorder();
+    final c = Canvas(recorder);
+    c
+      ..scale(widthPx / srcSize.width, heightPx / srcSize.height)
+      ..drawPicture(pictureInfo.picture);
+    final scaled = recorder.endRecording();
+    final image = scaled.toImageSync(widthPx, heightPx);
+    scaled.dispose();
+    _rasterCache[key] = image;
+    if (_rasterCache.length > _kMaxRasterEntries) {
+      final oldestKey = _rasterCache.keys.first;
+      final evicted = _rasterCache.remove(oldestKey);
+      if (evicted != null) {
+        SchedulerBinding.instance.addPostFrameCallback(
+          (_) => evicted.dispose(),
+        );
+      }
+    }
+    return image;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -78,30 +134,101 @@ class _VectorPicturePainter extends CustomPainter {
 
     final fitted = applyBoxFit(BoxFit.contain, srcSize, size);
     final dst = fitted.destination;
-    final sx = dst.width / srcSize.width;
-    final sy = dst.height / srcSize.height;
     final dx = (size.width - dst.width) / 2.0;
     final dy = (size.height - dst.height) / 2.0;
 
-    canvas.save();
     if (color != null) {
-      canvas.saveLayer(
-        Offset.zero & size,
-        Paint()..colorFilter = ColorFilter.mode(color!, BlendMode.srcIn),
+      // Exact-DPR raster mask + single-pass SrcIn fragment tint: zero `canvas.saveLayer`
+      // offscreen passes on Impeller/Skia while keeping 1:1 native physical pixel crispness.
+      final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+      final widthPx = (dst.width * dpr).round().clamp(1, 512);
+      final heightPx = (dst.height * dpr).round().clamp(1, 512);
+      final mask = _rasterizeForDpr(assetPath, pictureInfo, widthPx, heightPx);
+      canvas.drawImageRect(
+        mask,
+        Rect.fromLTWH(0, 0, mask.width.toDouble(), mask.height.toDouble()),
+        Rect.fromLTWH(dx, dy, dst.width, dst.height),
+        Paint()
+          ..colorFilter = ColorFilter.mode(color!, BlendMode.srcIn)
+          ..filterQuality = FilterQuality.low,
       );
+      return;
     }
+
+    final sx = dst.width / srcSize.width;
+    final sy = dst.height / srcSize.height;
     canvas
+      ..save()
       ..translate(dx, dy)
       ..scale(sx, sy)
-      ..drawPicture(pictureInfo.picture);
-    if (color != null) {
-      canvas.restore();
-    }
-    canvas.restore();
+      ..drawPicture(pictureInfo.picture)
+      ..restore();
   }
 
   @override
   bool shouldRepaint(_VectorPicturePainter oldDelegate) =>
       !identical(oldDelegate.pictureInfo, pictureInfo) ||
-      oldDelegate.color != color;
+      oldDelegate.color != color ||
+      oldDelegate.devicePixelRatio != devicePixelRatio ||
+      oldDelegate.assetPath != assetPath;
+}
+
+class _FolioOverlayFade extends StatefulWidget {
+  const _FolioOverlayFade({required this.controller, required this.child});
+
+  final FolioOverlayController controller;
+  final Widget child;
+
+  @override
+  State<_FolioOverlayFade> createState() => _FolioOverlayFadeState();
+}
+
+class _FolioOverlayFadeState extends State<_FolioOverlayFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _opacity = AnimationController(
+    vsync: this,
+    value: 1,
+    duration: BistreMotion.leaving,
+  );
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller._fade = this;
+  }
+
+  @override
+  void dispose() {
+    if (identical(widget.controller._fade, this)) {
+      widget.controller._fade = null;
+    }
+    _opacity.dispose();
+    super.dispose();
+  }
+
+  void _resetVisible() {
+    _opacity.value = 1;
+    if (_closing && mounted) setState(() => _closing = false);
+  }
+
+  void _fadeOut(VoidCallback done) {
+    if (_closing) return;
+    if (BistreMotion.shouldReduceMotion(context)) {
+      done();
+      return;
+    }
+    setState(() => _closing = true);
+    _opacity.reverse().then((_) {
+      if (_closing) done();
+    }).ignore();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: _closing,
+      child: FadeTransition(opacity: _opacity, child: widget.child),
+    );
+  }
 }

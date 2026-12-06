@@ -181,8 +181,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                     child: QuillInput(
                       controller: _endpointCtrl,
                       focusNode: _endpointFocus,
-                      placeholder:
-                          ctrl.dialectDescriptor(p.dialect)?.endpointPath ?? '',
+                      placeholder: l10n.t(L10nKey.placeholderEndpointPath),
                       maxLines: 1,
                       submitOnEnter: false,
                       onSubmitted: () => unawaited(
@@ -293,6 +292,68 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                       unawaited(_persist(_cfg.copyWith(providerTools: v))),
                 ),
               ),
+            if (isAnthropic || isGemini || wire == 'openai_responses') ...[
+              BistreSettingRow(
+                label: l10n.t(L10nKey.settingsProviderServiceTier),
+                description: l10n.t(L10nKey.settingsProviderServiceTierHint),
+                bottom: BistreSegmentedControl<String>(
+                  expand: true,
+                  selected: _cfg.serviceTier,
+                  onSelected: (v) =>
+                      unawaited(_persist(_cfg.copyWith(serviceTier: v))),
+                  options: <BistreSegmentedOption<String>>[
+                    BistreSegmentedOption<String>(
+                      value: 'auto',
+                      label: l10n.t(L10nKey.settingsProviderTierAuto),
+                    ),
+                    BistreSegmentedOption<String>(
+                      value: 'standard',
+                      label: l10n.t(L10nKey.settingsProviderTierStandard),
+                    ),
+                    BistreSegmentedOption<String>(
+                      value: 'flex',
+                      label: l10n.t(L10nKey.settingsProviderTierFlex),
+                    ),
+                    BistreSegmentedOption<String>(
+                      value: 'priority',
+                      label: l10n.t(L10nKey.settingsProviderTierPriority),
+                    ),
+                    if (isAnthropic)
+                      BistreSegmentedOption<String>(
+                        value: 'fast',
+                        label: l10n.t(L10nKey.settingsProviderTierFast),
+                      ),
+                  ],
+                ),
+              ),
+              if (wire == 'openai_responses' || isGemini)
+                BistreSettingRow(
+                  label: l10n.t(L10nKey.settingsProviderBackgroundLongDecode),
+                  description: ctrl.settings.providerStatelessDefault
+                      ? l10n.t(L10nKey.settingsProviderBackgroundPrivateLocked)
+                      : l10n.t(
+                          L10nKey.settingsProviderBackgroundLongDecodeHint,
+                        ),
+                  trailing: Opacity(
+                    opacity: ctrl.settings.providerStatelessDefault ? 0.45 : 1,
+                    child: IgnorePointer(
+                      ignoring: ctrl.settings.providerStatelessDefault,
+                      child: BistreSwitch(
+                        value:
+                            !ctrl.settings.providerStatelessDefault &&
+                            _cfg.backgroundLongDecode,
+                        semanticsLabel: l10n.t(
+                          L10nKey.settingsProviderBackgroundLongDecode,
+                        ),
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                        onChanged: (v) => unawaited(
+                          _persist(_cfg.copyWith(backgroundLongDecode: v)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
             if (isAnthropic || isGemini || wire == 'openai_responses')
               BistreSettingRow(
                 label: l10n.t(
@@ -653,13 +714,13 @@ class _ProviderModelConfigSubpageState
               label: l10n.t(L10nKey.settingsModelContextLimit),
               ctrl: _ctxCtrl,
               focus: _ctxFocus,
-              placeholder: '128000',
+              placeholder: l10n.t(L10nKey.placeholderNumberTokens),
             ),
             _FieldRow(
               label: l10n.t(L10nKey.settingsModelReplyLimit),
               ctrl: _outCtrl,
               focus: _outFocus,
-              placeholder: '8192',
+              placeholder: l10n.t(L10nKey.placeholderNumberTokens),
             ),
           ],
         ),
@@ -671,37 +732,37 @@ class _ProviderModelConfigSubpageState
               label: l10n.t(L10nKey.settingsModelPriceInput),
               ctrl: _inPriceCtrl,
               focus: _inPriceFocus,
-              placeholder: '0.00',
+              placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
             _FieldRow(
               label: l10n.t(L10nKey.settingsModelPriceOutput),
               ctrl: _outPriceCtrl,
               focus: _outPriceFocus,
-              placeholder: '0.00',
+              placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
             _FieldRow(
               label: l10n.t(L10nKey.settingsModelPriceReused),
               ctrl: _cacheReadCtrl,
               focus: _cacheReadFocus,
-              placeholder: '0.00',
+              placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
             _FieldRow(
               label: l10n.t(L10nKey.settingsModelPriceSaved),
               ctrl: _cacheWriteCtrl,
               focus: _cacheWriteFocus,
-              placeholder: '0.00',
+              placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
             _FieldRow(
               label: l10n.t(L10nKey.settingsModelPriceSavedLong),
               ctrl: _cacheLongCtrl,
               focus: _cacheLongFocus,
-              placeholder: '0.00',
+              placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
             _FieldRow(
               label: l10n.t(L10nKey.settingsModelPriceReasoning),
               ctrl: _reasonCtrl,
               focus: _reasonFocus,
-              placeholder: '0.00',
+              placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
             Padding(
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),

@@ -652,6 +652,8 @@ class _InlineRichText extends StatefulWidget {
 
 class _InlineRichTextState extends State<_InlineRichText> {
   final List<TapGestureRecognizer> _linkRecognizers = <TapGestureRecognizer>[];
+  TextSpan? _cachedSpan;
+  Object? _cachedKey;
 
   void _disposeRecognizers() {
     for (final rec in _linkRecognizers) {
@@ -666,15 +668,15 @@ class _InlineRichTextState extends State<_InlineRichText> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  TextSpan _buildSpan(
+    BistreThemeData theme,
+    bool rendersMath,
+    ValueChanged<String>? onOpenLink,
+  ) {
     _disposeRecognizers();
-    final theme = BistreTheme.of(context);
     final text = widget.text;
     final baseStyle = widget.baseStyle;
     final editorialDialogueStyling = widget.editorialDialogueStyling;
-    final rendersMath = _MdDisplay.rendersMath(context);
-    final onOpenLink = _MdDisplay.linkOpener(context);
     final spans = <InlineSpan>[];
     final pattern = editorialDialogueStyling
         ? _InlineRichText._dialogueTokenPattern
@@ -682,13 +684,13 @@ class _InlineRichTextState extends State<_InlineRichText> {
     var cursor = 0;
 
     while (cursor < text.length) {
-      final match = pattern.firstMatch(text.substring(cursor));
+      final match = pattern.allMatches(text, cursor).firstOrNull;
       if (match == null) {
-        spans.add(TextSpan(text: text.substring(cursor)));
+        spans.add(TextSpan(text: cursor == 0 ? text : text.substring(cursor)));
         break;
       }
-      final start = cursor + match.start;
-      final end = cursor + match.end;
+      final start = match.start;
+      final end = match.end;
       if (start > cursor) {
         spans.add(TextSpan(text: text.substring(cursor, start)));
       }
@@ -734,11 +736,7 @@ class _InlineRichTextState extends State<_InlineRichText> {
         }
         cursor = end;
       } else if (raw.startsWith(r'$') && raw.endsWith(r'$')) {
-        if (_InlineRichText._isInlineMathCandidate(
-              text,
-              _AbsoluteMatch(start, end),
-              raw,
-            ) &&
+        if (_InlineRichText._isInlineMathCandidate(text, match, raw) &&
             rendersMath) {
           final renderedMath = MathFolioView.renderInlineUnicode(
             raw.substring(1, raw.length - 1),
@@ -844,32 +842,34 @@ class _InlineRichTextState extends State<_InlineRichText> {
       }
     }
 
-    return Text.rich(TextSpan(style: baseStyle, children: spans));
+    return TextSpan(style: baseStyle, children: spans);
   }
-}
-
-/// Minimal [Match] wrapper carrying absolute offsets into the full paragraph string.
-class _AbsoluteMatch implements Match {
-  const _AbsoluteMatch(this.start, this.end);
 
   @override
-  final int start;
-
-  @override
-  final int end;
-
-  @override
-  String? group(int group) => null;
-  @override
-  String? operator [](int group) => null;
-  @override
-  List<String?> groups(List<int> groupIndices) => const <String?>[];
-  @override
-  int get groupCount => 0;
-  @override
-  String get input => '';
-  @override
-  Pattern get pattern => '';
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final rendersMath = _MdDisplay.rendersMath(context);
+    final onOpenLink = _MdDisplay.linkOpener(context);
+    final key = (
+      widget.text,
+      widget.baseStyle,
+      widget.editorialDialogueStyling,
+      rendersMath,
+      onOpenLink,
+      theme.accentBrass,
+      theme.bgSurface,
+      theme.inkPrimary,
+      theme.inkSecondary,
+      theme.isDark,
+      theme.typography.baseFontSizePx,
+      theme.typography.monoFontFamily,
+    );
+    if (_cachedSpan == null || _cachedKey != key) {
+      _cachedKey = key;
+      _cachedSpan = _buildSpan(theme, rendersMath, onOpenLink);
+    }
+    return Text.rich(_cachedSpan!);
+  }
 }
 
 /// Display math exactly as the model wrote it (math rendering off).

@@ -35,8 +35,12 @@ class ComposerNotice extends StatelessWidget {
     final diag = ctrl.lastDiagnosticKey ?? interrupted?.errorKey;
     if (diag == null) return const SizedBox.shrink();
     final needsContinue = diag == 'diag.provider.reply_truncated';
+    final isHealNotice = diag == 'diag.provider.request_healed';
     final providerReason = ctrl.lastDiagnosticReason;
     final fix = _fixFor(diag, interrupted != null, ctrl, l10n);
+    final displayText = isHealNotice
+        ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
+        : l10n.tRawKey(diag);
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.12),
@@ -61,8 +65,8 @@ class ComposerNotice extends StatelessWidget {
                 dimension: 6,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    // A cut-off reply is a notice, not a failure.
-                    color: needsContinue || interrupted != null
+                    // A cut-off reply or surgical request heal is a notice, not a failure.
+                    color: needsContinue || isHealNotice || interrupted != null
                         ? theme.statusWarn
                         : theme.statusErr,
                     shape: BoxShape.circle,
@@ -79,10 +83,7 @@ class ComposerNotice extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        InkText(
-                          l10n.tRawKey(diag),
-                          role: InkTextRole.bodyCompact,
-                        ),
+                        InkText(displayText, role: InkTextRole.bodyCompact),
                         // The provider's own reason, as it said it.
                         if (providerReason != null)
                           InkText(
@@ -166,5 +167,30 @@ class ComposerNotice extends StatelessWidget {
       ),
       _ => null,
     };
+  }
+
+  static String _healMessageFor(
+    String? detailCode,
+    BistreLocalizationController l10n,
+  ) {
+    final code = (detailCode ?? '').split(';').first.trim();
+    final key = switch (code) {
+      'heal_drop_reasoning' => L10nKey.noticeHealDropReasoning,
+      'heal_drop_tools' => L10nKey.noticeHealDropTools,
+      'heal_strip_sampling_params' => L10nKey.noticeHealStripSampling,
+      'heal_strip_temperature' => L10nKey.noticeHealStripTemperature,
+      'heal_strip_service_tier' => L10nKey.noticeHealStripServiceTier,
+      'heal_strip_openrouter_zdr' => L10nKey.noticeHealStripOpenrouterZdr,
+      'heal_strip_adaptive_thinking' => L10nKey.noticeHealStripAdaptiveThinking,
+      'heal_thinking_level_to_budget' =>
+        L10nKey.noticeHealThinkingBudgetFallback,
+      'heal_fallback_input_files' => L10nKey.noticeHealInputFileFallback,
+      'heal_drop_server_chain' => L10nKey.noticeHealDropServerChain,
+      'heal_strip_system_role' => L10nKey.noticeHealStripSystemRole,
+      _ => null,
+    };
+    return key != null
+        ? l10n.t(key)
+        : l10n.tRawKey('diag.provider.request_healed');
   }
 }

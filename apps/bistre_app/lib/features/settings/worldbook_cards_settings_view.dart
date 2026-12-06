@@ -88,7 +88,7 @@ class _WorldbookCardsSettingsViewState
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
-        padding: const EdgeInsetsDirectional.fromSTEB(28, 22, 28, 40),
+        padding: settingsPagePadding(context, top: 22, bottom: 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -110,7 +110,7 @@ class _WorldbookCardsSettingsViewState
                     onPressed: () => unawaited(
                       ctrl.importCharacterCardFromFile(
                         title: l10n.t(L10nKey.settingsWorldBookImportCard),
-                        filterLabel: 'Character Card (.png, .json, .charx)',
+                        filterLabel: l10n.t(L10nKey.fileFilterCharacterCards),
                       ),
                     ),
                   ),
@@ -146,7 +146,9 @@ class _WorldbookCardsSettingsViewState
                                     title: l10n.t(L10nKey.storyExportCharx),
                                     defaultName:
                                         '${card.name.trim().isEmpty ? 'card' : card.name.trim()}.charx',
-                                    filterLabel: 'Character Archive (*.charx)',
+                                    filterLabel: l10n.t(
+                                      L10nKey.fileFilterCharacterCards,
+                                    ),
                                     filterSpec: '*.charx',
                                     writeToPath: (dest) =>
                                         ctrl.exportCharacterCardCharx(

@@ -13,6 +13,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../../platform/power_guard_host.dart';
 import '../shell/folio_controller.dart';
 import 'chat_files_tab.dart';
+import 'studio_overview_sections.dart';
 
 /// Multi-tab right-hand Studio Pane (`328px` wide, hidden by default) hosting:
 /// - `[Runs]`: OS Sleep & Disruption Guard, active/recent SQLite-journaled runs, `INDETERMINATE_HALT`
@@ -47,8 +48,8 @@ class RunsDockPanel extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final activeTab = controller.studioTab;
 
-    return SizedBox(
-      width: 328,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 328),
       child: ColoredBox(
         color: theme.bgSurface,
         child: Column(
@@ -143,9 +144,15 @@ class _RunsTabBody extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final power = controller.powerStatus;
-    final runs = controller.agentRuns;
+    final allRuns = controller.agentRuns;
+    final subagents = allRuns
+        .where((r) => r.isSubagent)
+        .toList(growable: false);
+    final runs = allRuns.where((r) => !r.isSubagent).toList(growable: false);
     final steering = controller.pendingSteering;
     final todos = controller.threadTodos;
+    final goal = controller.threadGoal;
+    final bgTasks = controller.backgroundTasks;
 
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
@@ -154,6 +161,24 @@ class _RunsTabBody extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (goal != null) ...[
+              StudioGoalSection(
+                goal: goal,
+                onClear: () => unawaited(controller.setThreadGoal('')),
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (bgTasks.isNotEmpty) ...[
+              StudioBackgroundTasksSection(
+                tasks: bgTasks,
+                onKillTask: controller.killBackgroundTask,
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (subagents.isNotEmpty) ...[
+              StudioSubagentsSection(subagents: subagents),
+              const SizedBox(height: 14),
+            ],
             _PowerGuardCard(power: power, controller: controller),
             if (todos.isNotEmpty) ...[
               const SizedBox(height: 14),
@@ -268,8 +293,86 @@ class _RunsTabBody extends StatelessWidget {
                 _RunCard(run: run, controller: controller),
                 const SizedBox(height: 8),
               ],
+            if (controller.batchJobs.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              InkText(
+                l10n.t(L10nKey.studioBatchTitle),
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+              ),
+              const SizedBox(height: 8),
+              for (final job in controller.batchJobs) ...[
+                _BatchJobCard(job: job, controller: controller),
+                const SizedBox(height: 8),
+              ],
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _BatchJobCard extends StatelessWidget {
+  const _BatchJobCard({required this.job, required this.controller});
+
+  final EngineBatchJob job;
+  final FolioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final statusKey = switch (job.status) {
+      'completed' => L10nKey.studioBatchStatusCompleted,
+      'in_progress' => L10nKey.studioBatchStatusInProgress,
+      'failed' || 'cancelled' => L10nKey.studioBatchStatusFailed,
+      _ => L10nKey.studioBatchStatusSubmitted,
+    };
+    final badgeStatus = switch (job.status) {
+      'completed' => WaxSealStatus.ok,
+      'failed' || 'cancelled' => WaxSealStatus.error,
+      _ => WaxSealStatus.neutral,
+    };
+    return FolioSurface(
+      tone: FolioTone.elevated,
+      padding: const EdgeInsetsDirectional.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: InkText(
+                  job.modelId,
+                  role: InkTextRole.labelStrong,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
+            ],
+          ),
+          if (job.errorDetail != null && job.errorDetail!.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            InkText(
+              job.errorDetail!,
+              role: InkTextRole.captionMeta,
+              color: theme.statusErr,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+          if (job.isPending) ...[
+            const SizedBox(height: 8),
+            EngravedButton(
+              label: l10n.t(L10nKey.studioBatchPoll),
+              compact: true,
+              onPressed: () => unawaited(controller.pollBatchJob(job.id)),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -290,6 +393,15 @@ class _SourcesTabBody extends StatelessWidget {
         bodyKey: L10nKey.studioSourcesEmpty,
       );
     }
+    // Map nodeId -> 1-based assistant turn index for clean `Turn X` badges.
+    final turnByNode = <String, int>{};
+    var turnNum = 0;
+    for (final n in controller.visibleBranchNodes) {
+      if (n.role == 'assistant') {
+        turnNum++;
+        turnByNode[n.id] = turnNum;
+      }
+    }
     return SmoothScrollable(
       builder: (_, scroll) => ListView.builder(
         controller: scroll,
@@ -299,6 +411,8 @@ class _SourcesTabBody extends StatelessWidget {
           padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
           child: GroundingSourceRow(
             source: sources[index],
+            citationIndex: index + 1,
+            turnNumber: turnByNode[sources[index].nodeId],
             onOpenLink: () =>
                 unawaited(controller.openWebLink(sources[index].url)),
             onCopyLink: () =>
@@ -310,16 +424,20 @@ class _SourcesTabBody extends StatelessWidget {
   }
 }
 
-/// One source: title, site, the cited passage, Open in browser, and Copy link.
+/// One source: `[index]`, title, site, optional `Turn X` badge, cited passage, Open, and Copy link.
 class GroundingSourceRow extends StatelessWidget {
   const GroundingSourceRow({
     super.key,
     required this.source,
+    this.citationIndex,
+    this.turnNumber,
     required this.onOpenLink,
     required this.onCopyLink,
   });
 
   final EngineGroundingSource source;
+  final int? citationIndex;
+  final int? turnNumber;
   final VoidCallback onOpenLink;
   final VoidCallback onCopyLink;
 
@@ -337,11 +455,17 @@ class GroundingSourceRow extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 2),
-            child: BistreIcon(
-              BistreUiIcon.globe,
-              size: 13,
-              color: theme.accentBrass,
-            ),
+            child: citationIndex != null
+                ? InkText(
+                    '[$citationIndex]',
+                    role: InkTextRole.captionMeta,
+                    color: theme.accentBrass,
+                  )
+                : BistreIcon(
+                    BistreUiIcon.globe,
+                    size: 13,
+                    color: theme.accentBrass,
+                  ),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -355,12 +479,28 @@ class GroundingSourceRow extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                InkText(
-                  source.host,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Row(
+                  children: [
+                    Flexible(
+                      child: InkText(
+                        source.host,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (turnNumber != null) ...[
+                      const SizedBox(width: 6),
+                      InkText(
+                        l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
+                          'turn': turnNumber,
+                        }),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                    ],
+                  ],
                 ),
                 if (cited != null && cited.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -386,7 +526,7 @@ class GroundingSourceRow extends StatelessWidget {
             icon: BistreUiIcon.copy,
             size: 13,
             dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+            semanticsLabel: l10n.t(L10nKey.chatSourcesCopyUrl),
             onPressed: onCopyLink,
           ),
         ],
@@ -506,6 +646,7 @@ class _RunCard extends StatelessWidget {
   static L10nKey _statusKey(String status) => switch (status) {
     'running' => L10nKey.studioRunStatusRunning,
     'waiting_approval' => L10nKey.studioRunStatusWaitingApproval,
+    'waiting_for_tasks' => L10nKey.studioRunStatusWaitingForTasks,
     'backoff_wait' => L10nKey.studioRunStatusBackoffWait,
     'sleep_paused' => L10nKey.studioRunStatusSleepPaused,
     'indeterminate_halt' => L10nKey.studioRunStatusIndeterminateHalt,
@@ -521,7 +662,9 @@ class _RunCard extends StatelessWidget {
     // A run at work is the normal state: calm, not a warning.
     final statusBadge = switch (run.status) {
       'running' => WaxSealStatus.neutral,
-      'waiting_approval' || 'backoff_wait' => WaxSealStatus.warn,
+      'waiting_approval' ||
+      'waiting_for_tasks' ||
+      'backoff_wait' => WaxSealStatus.warn,
       'completed' => WaxSealStatus.ok,
       'indeterminate_halt' || 'failed' => WaxSealStatus.error,
       _ => WaxSealStatus.neutral,

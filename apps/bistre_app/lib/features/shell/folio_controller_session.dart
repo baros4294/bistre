@@ -3,10 +3,77 @@ part of 'folio_controller.dart';
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
 /// [FolioController].
 extension FolioSessionActions on FolioController {
+  /// Active provider resolved with the same precedence as Rust core (`lib.rs`):
+  /// thread override -> assistant default -> Settings > Default Models -> last pick -> ready.
+  EngineProvider? get activeProvider {
+    final overrideId = _activeThread?.providerIdOverride?.trim() ?? '';
+    if (overrideId.isNotEmpty) {
+      for (final p in _providers) {
+        if (p.id == overrideId) return p;
+      }
+    }
+    final asstProviderId = activeAssistant?.defaultProviderId.trim() ?? '';
+    if (asstProviderId.isNotEmpty) {
+      for (final p in _providers) {
+        if (p.id == asstProviderId && p.isEnabled) return p;
+      }
+    }
+    final globalProviderId = _defaultModels.globalProviderId.trim();
+    if (globalProviderId.isNotEmpty) {
+      for (final p in _providers) {
+        if (p.id == globalProviderId && p.isEnabled) return p;
+      }
+    }
+    final settingsProviderId = _settings.activeProviderId.trim();
+    if (settingsProviderId.isNotEmpty) {
+      for (final p in _providers) {
+        if (p.id == settingsProviderId && p.isEnabled) return p;
+      }
+    }
+    for (final p in _providers) {
+      if (p.isReady) return p;
+    }
+    return null;
+  }
+
+  /// Active model resolved with the same precedence as Rust core (`lib.rs`).
+  String get activeModelId {
+    final overrideModel = _activeThread?.modelIdOverride?.trim() ?? '';
+    if (overrideModel.isNotEmpty) return overrideModel;
+    final asstModel = activeAssistant?.defaultModelId.trim() ?? '';
+    if (asstModel.isNotEmpty) return asstModel;
+    final selected = activeProvider;
+    final globalModel = _defaultModels.globalModelId.trim();
+    final globalPid = _defaultModels.globalProviderId.trim();
+    if (globalModel.isNotEmpty &&
+        (globalPid.isEmpty || selected == null || globalPid == selected.id)) {
+      return globalModel;
+    }
+    final settingsModel = _settings.activeModelId.trim();
+    final settingsPid = _settings.activeProviderId.trim();
+    if (settingsModel.isNotEmpty &&
+        (settingsPid.isEmpty ||
+            selected == null ||
+            settingsPid == selected.id)) {
+      return settingsModel;
+    }
+    return selected?.defaultModel ?? '';
+  }
+
+  /// Compact display string for the active provider + model (empty if unconfigured).
+  String get activeProviderModelDisplay {
+    final p = activeProvider;
+    if (p == null || !p.isReady) return '';
+    final m = activeModelId;
+    if (m.isEmpty) return p.name;
+    return m;
+  }
+
   /// A user action failed: [error]'s diagnostic key becomes the notice.
   void _fail(Object error) {
     final key = FolioController.extractDiagnosticKey(error);
     _lastDiagnosticKey = key;
+    _chatState.lastDiagnosticDetail = null;
     _recordUiLog('error', 'action', '$key ($error)');
     _notify();
   }
@@ -48,6 +115,7 @@ extension FolioSessionActions on FolioController {
             final siblings = _childrenByParent[parentKey];
             if (siblings != null && siblings.isNotEmpty) {
               _selectedChildIndex[parentKey] = siblings.length - 1;
+              _branchSelectionVersion++;
             }
           }
           _notify();
@@ -111,6 +179,7 @@ extension FolioSessionActions on FolioController {
           _retryReasonDetail = reason;
         } else {
           _lastDiagnosticKey = event.key;
+          _chatState.lastDiagnosticDetail = event.detailCode;
           _lastDiagnosticReason = RegExp(r'(?:^|;)reason=([^;]+)')
               .firstMatch(event.detailCode ?? '')
               ?.group(1);
@@ -172,6 +241,31 @@ extension FolioSessionActions on FolioController {
       case UpdateDownloadProgressEvent():
         // Leaf-only update: zero shell rebuilds while downloading chunks.
         updateDownloadProgress.value = event.progress;
+      case BackgroundTaskUpdatedEvent():
+        if (_activeThread == null || event.task.threadId == _activeThread!.id) {
+          final next = <EngineBackgroundTask>[
+            event.task,
+            for (final t in _chatState.backgroundTasks)
+              if (t.id != event.task.id) t,
+          ];
+          _chatState.backgroundTasks = next;
+          _notify();
+        }
+      case GoalUpdatedEvent():
+        if (_activeThread?.id == event.threadId) {
+          _chatState.goal = event.objective.trim().isEmpty
+              ? null
+              : EngineThreadGoal(
+                  objective: event.objective,
+                  completed: event.completed,
+                  summary: event.summary,
+                  verification: event.verification,
+                  status: event.status,
+                  checkCount: event.checkCount,
+                  maxChecks: event.maxChecks,
+                );
+          _notify();
+        }
       case EventsLaggedEvent():
         _recordUiLog('warn', 'event_bus', 'events_lagged');
         final threadId = _activeThread?.id;
@@ -355,6 +449,7 @@ extension FolioSessionActions on FolioController {
     _activeThread = thread;
     _activeAssistantId = thread.assistantId;
     _selectedChildIndex.clear();
+    _branchSelectionVersion++;
     _quotedExcerpt = null;
     _nodes = page.nodes;
     _hasEarlierNodes = page.earlier;
@@ -383,6 +478,7 @@ extension FolioSessionActions on FolioController {
     unawaited(refreshChatActionState());
     unawaited(refreshChatFiles());
     unawaited(refreshThreadTodos());
+    unawaited(refreshBackgroundTasks());
   }
 
   /// Reloads the structured task items saved for the active chat by `todo_write`.

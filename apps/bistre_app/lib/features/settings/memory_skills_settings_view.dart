@@ -129,7 +129,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
-        padding: const EdgeInsetsDirectional.fromSTEB(28, 22, 28, 32),
+        padding: settingsPagePadding(context, top: 22, bottom: 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

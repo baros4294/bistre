@@ -209,6 +209,10 @@ class _StreamingPassageCard extends StatelessWidget {
     required this.buffer,
     this.thinkingBuffer = '',
     this.thinkingStartedAtMs,
+    this.runStartedAtMs,
+    this.committedSteps = const <TurnTimelineStep>[],
+    this.committedDurationMs = 0,
+    this.hasSignature = false,
     this.toolActivities = const <ToolActivityEntry>[],
     required this.layoutMode,
     this.prefs = const UiDisplayPrefs(),
@@ -228,6 +232,10 @@ class _StreamingPassageCard extends StatelessWidget {
   final String buffer;
   final String thinkingBuffer;
   final int? thinkingStartedAtMs;
+  final int? runStartedAtMs;
+  final List<TurnTimelineStep> committedSteps;
+  final int committedDurationMs;
+  final bool hasSignature;
   final List<ToolActivityEntry> toolActivities;
   final FolioLayoutMode layoutMode;
   final UiDisplayPrefs prefs;
@@ -250,6 +258,15 @@ class _StreamingPassageCard extends StatelessWidget {
             for (final e in toolActivities)
               if (e.status == 'awaiting_approval') e,
           ];
+    final combinedSteps = <TurnTimelineStep>[
+      ...committedSteps,
+      for (final e in shownTools) ToolTimelineStep(entry: e),
+    ];
+    final liveThinking = prefs.showThinkingCards ? thinkingBuffer : '';
+    final startedAt = runStartedAtMs ?? thinkingStartedAtMs;
+    final liveElapsedMs = startedAt != null
+        ? (DateTime.now().millisecondsSinceEpoch - startedAt).clamp(0, 86400000)
+        : committedDurationMs;
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -273,25 +290,22 @@ class _StreamingPassageCard extends StatelessWidget {
             FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
           ],
         ),
-        if (thinkingBuffer.isNotEmpty && prefs.showThinkingCards) ...[
+        if (combinedSteps.isNotEmpty || liveThinking.isNotEmpty) ...[
           const SizedBox(height: 10),
-          ReasoningBlock(
-            thinkingText: thinkingBuffer,
-            thinkingStartedAtMs: thinkingStartedAtMs,
-            isStreaming: buffer.isEmpty,
-            onQuoteIntoComposer: onQuoteThinking,
-            onCopyCode: onCopyCode,
+          UnifiedThinkingToolDrawer(
+            steps: combinedSteps,
+            liveThinking: liveThinking,
+            totalDurationMs: liveElapsedMs > committedDurationMs
+                ? liveElapsedMs
+                : committedDurationMs,
+            isStreaming: true,
+            hasSignature: hasSignature,
             autoCollapse: prefs.autoCollapseThinking,
             renderMath: prefs.renderMathFormulas,
             foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-          ),
-        ],
-        if (shownTools.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          ToolTimelineView(
-            entries: shownTools,
-            renderMath: prefs.renderMathFormulas,
+            reduceMotionOverride: reduceMotionOverride,
             onCopyCode: onCopyCode,
+            onQuoteThinking: onQuoteThinking,
             onApproveOnce: onApproveToolOnce,
             onApproveChat: onApproveToolChat,
             onDeny: onDenyTool,
@@ -475,6 +489,35 @@ class _GoalCheckNote extends StatelessWidget {
           Expanded(
             child: InkText(
               l10n.t(L10nKey.chatGoalCheckNote),
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A reactive wakeup note core injected when a background shell task or subagent finished.
+class _BackgroundTaskWakeupNote extends StatelessWidget {
+  const _BackgroundTaskWakeupNote();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        vertical: BistreSpacing.s8,
+      ),
+      child: Row(
+        children: [
+          BistreIcon(BistreUiIcon.terminal, size: 12, color: theme.inkMuted),
+          const SizedBox(width: BistreSpacing.s8),
+          Expanded(
+            child: InkText(
+              l10n.t(L10nKey.chatBgTaskWakeupNote),
               role: InkTextRole.captionMeta,
               color: theme.inkMuted,
             ),

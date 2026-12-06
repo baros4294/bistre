@@ -71,14 +71,16 @@ extension FolioBootActions on FolioController {
         loadedAssistants,
         loadedThreads,
         rawUiPrefs,
+        rawDefaultModels,
       ) = await (
         _gateway.loadSettings(),
         _gateway.listProviders(),
         _gateway.listAssistants(),
         _gateway.listThreads(),
         _gateway.getKvMeta(kUiPrefsKvKey),
+        _gateway.getKvMeta('settings.default_models'),
       ).wait;
-      // Read before the first chat opens: it decides which chat that is.
+      // Read before the first chat opens: it decides which chat and default model show on Frame 1.
       try {
         final uiPrefs = rawUiPrefs == null ? null : jsonDecode(rawUiPrefs);
         if (uiPrefs is Map<String, Object?>) {
@@ -86,6 +88,16 @@ extension FolioBootActions on FolioController {
         }
       } on FormatException catch (e) {
         _noteNonFatal('ui_prefs_at_launch', e);
+      }
+      try {
+        final dm = rawDefaultModels == null
+            ? null
+            : jsonDecode(rawDefaultModels);
+        if (dm is Map<String, Object?>) {
+          _defaultModels = DefaultModelsConfig.fromJson(dm);
+        }
+      } on FormatException catch (e) {
+        _noteNonFatal('default_models_at_launch', e);
       }
       _settings = loadedSettings;
       _sidebarOpen = _settings.sidebarOpen;
@@ -143,30 +155,38 @@ extension FolioBootActions on FolioController {
   /// KV prefs, custom fonts) after first paint, notifying only if anything visible changed.
   Future<void> _hydratePostBootMetadata() async {
     try {
-      final (spend, dailySpend, stats, runs, power) = await (
+      final (spend, dailySpend, stats, runs, power, bgTasks) = await (
         _gateway.getWalletSpendMicros(),
         _gateway.getWalletDailySpendMicros(),
         _gateway.getStorageStats(),
         _gateway.listAgentRuns(limit: 30),
         _gateway.powerGuardStatus(),
+        _gateway.listBackgroundTasks(threadId: _activeThread?.id),
       ).wait;
       if (_disposed) return;
       final changed =
           spend != _walletSpendMicros ||
           dailySpend != _walletDailySpendMicros ||
-          runs.isNotEmpty;
+          runs.isNotEmpty ||
+          bgTasks.isNotEmpty;
       _walletSpendMicros = spend;
       _walletDailySpendMicros = dailySpend;
       _storageStats = stats;
       _agentRuns = runs;
       _powerStatus = power;
-      await _restoreUnreadDone();
-      await _loadCachedModelsForProviders();
-      await _loadAgentWorkspaceConfig();
-      await _loadExtendedKvPrefs();
-      await loadAllAssistantTools();
+      _chatState.backgroundTasks = bgTasks;
+      // Run independent post-boot KV/workspace/font hydrations concurrently instead of
+      // paying 6 serial FFI roundtrips after first paint.
+      await Future.wait<void>(<Future<void>>[
+        _restoreUnreadDone(),
+        _loadCachedModelsForProviders(),
+        _loadAgentWorkspaceConfig(),
+        _loadExtendedKvPrefs(),
+        loadAllAssistantTools(),
+        _hydrateCustomFontsFromSettings(),
+      ]);
+      if (_disposed) return;
       unawaited(refreshLibrary());
-      await _hydrateCustomFontsFromSettings();
       unawaited(_loadPendingUpdate());
       unawaited(_restorePendingApprovals());
       if (_settings.otaAutoCheck && !_disposed) {

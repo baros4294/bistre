@@ -166,12 +166,16 @@ class _TemplateChipState extends State<_TemplateChip> {
                 children: [
                   LabIcon(iconSlug: widget.template.iconSlug, size: 16),
                   const SizedBox(width: 7),
-                  InkText(
-                    widget.template.name,
-                    role: InkTextRole.captionMeta,
-                    color: widget.selected
-                        ? theme.inkPrimary
-                        : theme.inkSecondary,
+                  Flexible(
+                    child: InkText(
+                      widget.template.name,
+                      role: InkTextRole.captionMeta,
+                      color: widget.selected
+                          ? theme.inkPrimary
+                          : theme.inkSecondary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
               ),
@@ -475,7 +479,7 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
               bottom: QuillInput(
                 controller: _newUrlCtrl,
                 focusNode: _newUrlFocus,
-                placeholder: _defaultBaseUrl(_newDialect),
+                placeholder: l10n.t(L10nKey.placeholderServerUrl),
                 maxLines: 1,
                 submitOnEnter: false,
                 onSubmitted: () {},

@@ -27,8 +27,9 @@ class ChatTabStrip extends StatelessWidget {
     if (tabs.length < 2) return const SizedBox.shrink();
     final l10n = BistreLocalizations.of(context);
     final activeId = controller.activeThread?.id;
+    final tabH = MediaQuery.textScalerOf(context).scale(32).clamp(32.0, 56.0);
     return SizedBox(
-      height: 32,
+      height: tabH,
       child: Row(
         children: [
           Expanded(

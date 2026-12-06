@@ -12,6 +12,7 @@ class LiveTurn {
     this.text = '',
     this.thinking = '',
     this.thinkingStartedAtMs,
+    this.runStartedAtMs,
   });
 
   final String threadId;
@@ -20,16 +21,21 @@ class LiveTurn {
   final String thinking;
   final int? thinkingStartedAtMs;
 
+  /// Wall-clock start of the outer run (preserved across multi-step tool hops).
+  final int? runStartedAtMs;
+
   LiveTurn copyWith({
     String? text,
     String? thinking,
     int? thinkingStartedAtMs,
+    int? runStartedAtMs,
   }) => LiveTurn(
     threadId: threadId,
     nodeId: nodeId,
     text: text ?? this.text,
     thinking: thinking ?? this.thinking,
     thinkingStartedAtMs: thinkingStartedAtMs ?? this.thinkingStartedAtMs,
+    runStartedAtMs: runStartedAtMs ?? this.runStartedAtMs,
   );
 }
 
@@ -58,8 +64,10 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   /// 80 ms, so a fast stream trails by a fraction of a second, never more.
   static const double catchUpSeconds = 0.08;
 
-  String _pendingText = '';
-  String _pendingThinking = '';
+  final StringBuffer _pendingTextBuf = StringBuffer();
+  final StringBuffer _pendingThinkingBuf = StringBuffer();
+  final StringBuffer _publishedTextBuf = StringBuffer();
+  final StringBuffer _publishedThinkingBuf = StringBuffer();
   int? _frameCallbackId;
   Duration? _lastFrame;
   Duration? _lastPublishFrame;
@@ -68,16 +76,29 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
 
   static bool _never() => false;
 
-  /// Starts a fresh live turn for `threadId` / `nodeId`.
-  void start(String threadId, String nodeId) {
+  /// Starts a fresh live turn for `threadId` / `nodeId`. Pass [runStartedAtMs] to preserve
+  /// the outer run's elapsed clock when starting step 2+ after a tool call.
+  void start(String threadId, String nodeId, {int? runStartedAtMs}) {
     _dropPending();
-    value = LiveTurn(threadId: threadId, nodeId: nodeId);
+    _publishedTextBuf.clear();
+    _publishedThinkingBuf.clear();
+    value = LiveTurn(
+      threadId: threadId,
+      nodeId: nodeId,
+      runStartedAtMs: runStartedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+    );
   }
 
   /// Shows text a turn already has (a chat opened mid-reply), at once and unpaced.
   void seed({required String text, required String thinking}) {
     final turn = value;
     if (turn == null || (text.isEmpty && thinking.isEmpty)) return;
+    _publishedTextBuf
+      ..clear()
+      ..write(text);
+    _publishedThinkingBuf
+      ..clear()
+      ..write(thinking);
     value = turn.copyWith(
       text: text,
       thinking: thinking,
@@ -92,7 +113,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     final turn = value;
     if (turn == null || turn.threadId != threadId || delta.isEmpty) return;
     if (nodeId != null && nodeId.isNotEmpty && turn.nodeId != nodeId) return;
-    _pendingText = '$_pendingText$delta';
+    _pendingTextBuf.write(delta);
     _schedule();
   }
 
@@ -101,7 +122,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     final turn = value;
     if (turn == null || turn.threadId != threadId || delta.isEmpty) return;
     if (nodeId != null && nodeId.isNotEmpty && turn.nodeId != nodeId) return;
-    _pendingThinking = '$_pendingThinking$delta';
+    _pendingThinkingBuf.write(delta);
     _schedule();
   }
 
@@ -131,26 +152,33 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   void flush() {
     _stopFrameCallback();
     final turn = value;
-    if (turn == null || (_pendingText.isEmpty && _pendingThinking.isEmpty)) {
+    if (turn == null ||
+        (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty)) {
       return;
     }
+    final hadThinking = _pendingThinkingBuf.isNotEmpty;
+    if (_pendingTextBuf.isNotEmpty) {
+      _publishedTextBuf.write(_pendingTextBuf.toString());
+      _pendingTextBuf.clear();
+    }
+    if (hadThinking) {
+      _publishedThinkingBuf.write(_pendingThinkingBuf.toString());
+      _pendingThinkingBuf.clear();
+    }
     value = turn.copyWith(
-      text: '${turn.text}$_pendingText',
-      thinking: '${turn.thinking}$_pendingThinking',
+      text: _publishedTextBuf.toString(),
+      thinking: _publishedThinkingBuf.toString(),
       thinkingStartedAtMs:
           turn.thinkingStartedAtMs ??
-          (_pendingThinking.isNotEmpty
-              ? DateTime.now().millisecondsSinceEpoch
-              : null),
+          (hadThinking ? DateTime.now().millisecondsSinceEpoch : null),
     );
-    _pendingText = '';
-    _pendingThinking = '';
   }
 
   void _onVsyncFrame(Duration timestamp) {
     _frameCallbackId = null;
     final turn = value;
-    if (turn == null || (_pendingText.isEmpty && _pendingThinking.isEmpty)) {
+    if (turn == null ||
+        (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty)) {
       _lastFrame = null;
       return;
     }
@@ -168,17 +196,22 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     }
     _lastFrame = null;
     _lastPublishFrame = timestamp;
+    final hadThinking = _pendingThinkingBuf.isNotEmpty;
+    if (_pendingTextBuf.isNotEmpty) {
+      _publishedTextBuf.write(_pendingTextBuf.toString());
+      _pendingTextBuf.clear();
+    }
+    if (hadThinking) {
+      _publishedThinkingBuf.write(_pendingThinkingBuf.toString());
+      _pendingThinkingBuf.clear();
+    }
     value = turn.copyWith(
-      text: '${turn.text}$_pendingText',
-      thinking: '${turn.thinking}$_pendingThinking',
+      text: _publishedTextBuf.toString(),
+      thinking: _publishedThinkingBuf.toString(),
       thinkingStartedAtMs:
           turn.thinkingStartedAtMs ??
-          (_pendingThinking.isNotEmpty
-              ? DateTime.now().millisecondsSinceEpoch
-              : null),
+          (hadThinking ? DateTime.now().millisecondsSinceEpoch : null),
     );
-    _pendingText = '';
-    _pendingThinking = '';
   }
 
   void _revealFrame(Duration timestamp, LiveTurn turn) {
@@ -187,30 +220,43 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
         ? 1 / 60
         : ((timestamp - last).inMicroseconds / 1e6).clamp(0.0, 0.1);
     _lastFrame = timestamp;
-    final (paced, textCarry) = _paced(_pendingText, _carryText, seconds);
+    final pendingText = _pendingTextBuf.toString();
+    final pendingThinking = _pendingThinkingBuf.toString();
+    final (paced, textCarry) = _paced(pendingText, _carryText, seconds);
     final (pacedThinking, thinkCarry) = _paced(
-      _pendingThinking,
+      pendingThinking,
       _carryThinking,
       seconds,
     );
-    final textCount = wholeUnits(_pendingText, paced);
-    final thinkCount = wholeUnits(_pendingThinking, pacedThinking);
+    final textCount = wholeUnits(pendingText, paced);
+    final thinkCount = wholeUnits(pendingThinking, pacedThinking);
     _carryText = textCarry;
     _carryThinking = thinkCarry;
     if (textCount > 0 || thinkCount > 0) {
       _lastPublishFrame = timestamp;
+      if (textCount > 0) {
+        _publishedTextBuf.write(pendingText.substring(0, textCount));
+        _pendingTextBuf.clear();
+        if (textCount < pendingText.length) {
+          _pendingTextBuf.write(pendingText.substring(textCount));
+        }
+      }
+      if (thinkCount > 0) {
+        _publishedThinkingBuf.write(pendingThinking.substring(0, thinkCount));
+        _pendingThinkingBuf.clear();
+        if (thinkCount < pendingThinking.length) {
+          _pendingThinkingBuf.write(pendingThinking.substring(thinkCount));
+        }
+      }
       value = turn.copyWith(
-        text: '${turn.text}${_pendingText.substring(0, textCount)}',
-        thinking:
-            '${turn.thinking}${_pendingThinking.substring(0, thinkCount)}',
+        text: _publishedTextBuf.toString(),
+        thinking: _publishedThinkingBuf.toString(),
         thinkingStartedAtMs:
             turn.thinkingStartedAtMs ??
             (thinkCount > 0 ? DateTime.now().millisecondsSinceEpoch : null),
       );
-      _pendingText = _pendingText.substring(textCount);
-      _pendingThinking = _pendingThinking.substring(thinkCount);
     }
-    if (_pendingText.isEmpty && _pendingThinking.isEmpty) {
+    if (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty) {
       _lastFrame = null;
       return;
     }
@@ -256,13 +302,15 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
 
   void _dropPending() {
     _stopFrameCallback();
-    _pendingText = '';
-    _pendingThinking = '';
+    _pendingTextBuf.clear();
+    _pendingThinkingBuf.clear();
   }
 
   /// Ends the live turn (the committed node replaces it in the feed).
   void clear() {
     _dropPending();
+    _publishedTextBuf.clear();
+    _publishedThinkingBuf.clear();
     if (value != null) value = null;
   }
 

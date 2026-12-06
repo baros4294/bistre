@@ -18,6 +18,21 @@ class _ChatActionState {
 
   /// Bounded in-memory UI diagnostic log lines (redacted, oldest first).
   final List<String> uiLogEntries = <String>[];
+
+  /// Raw `detail_code` from the last `DiagnosticRaisedEvent` (e.g. `heal_drop_reasoning`).
+  String? lastDiagnosticDetail;
+
+  /// Active and recent provider Batch API jobs for the open chat / workspace.
+  List<EngineBatchJob> batchJobs = const <EngineBatchJob>[];
+
+  /// Active and recent background shell tasks for the open chat / workspace.
+  List<EngineBackgroundTask> backgroundTasks = const <EngineBackgroundTask>[];
+
+  /// Whether floating dictation is paused between utterances.
+  bool dictationPaused = false;
+
+  /// True when Live Voice falls back to hands-free turn loop on non-realtime dialects.
+  bool liveVoiceHandsFree = false;
 }
 
 /// Chat actions beside the runs: leaving messages out of the context, a reply edited as a
@@ -28,6 +43,94 @@ extension FolioChatActions on FolioController {
 
   /// The open chat's goal, or null.
   EngineThreadGoal? get threadGoal => _chatState.goal;
+
+  String? get lastDiagnosticDetail => _chatState.lastDiagnosticDetail;
+  List<EngineBatchJob> get batchJobs => _chatState.batchJobs;
+  List<EngineBackgroundTask> get backgroundTasks => _chatState.backgroundTasks;
+  bool get dictationPaused => _chatState.dictationPaused;
+  bool get liveVoiceHandsFree => _chatState.liveVoiceHandsFree;
+  String get currentDraftText => _pendingDraft?.text ?? _restoredDraft;
+
+  void insertDraftText(String text) {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    final nextEpoch = (_draftInsert?.epoch ?? 0) + 1;
+    _draftInsert = (epoch: nextEpoch, text: clean);
+    _notify();
+  }
+
+  Future<void> refreshBatchJobs() async {
+    try {
+      final jobs = await _gateway.listBatchJobs(threadId: _activeThread?.id);
+      if (_disposed) return;
+      _chatState.batchJobs = jobs;
+      _notify();
+    } catch (e) {
+      _noteNonFatal('batch_jobs', e);
+    }
+  }
+
+  Future<bool> submitBatchPrompt(String text) async {
+    final thread = _activeThread;
+    final clean = text.trim();
+    if (thread == null || clean.isEmpty) return false;
+    try {
+      final parentId = visibleBranchNodes.isNotEmpty
+          ? visibleBranchNodes.last.id
+          : null;
+      await _gateway.submitBatchPrompt(
+        threadId: thread.id,
+        parentId: parentId,
+        userContent: clean,
+      );
+      await refreshBatchJobs();
+      showToast(L10nKey.composerBatchSubmitted);
+      return true;
+    } catch (e) {
+      _fail(e);
+      return false;
+    }
+  }
+
+  Future<void> pollBatchJob(String jobId) async {
+    try {
+      await _gateway.pollBatchJob(jobId);
+      await refreshBatchJobs();
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<void> refreshBackgroundTasks() async {
+    try {
+      final tasks = await _gateway.listBackgroundTasks(
+        threadId: _activeThread?.id,
+      );
+      if (_disposed) return;
+      _chatState.backgroundTasks = tasks;
+      _notify();
+    } catch (e) {
+      _noteNonFatal('background_tasks', e);
+    }
+  }
+
+  Future<void> killBackgroundTask(String taskId) async {
+    try {
+      await _gateway.killBackgroundTask(taskId);
+      await refreshBackgroundTasks();
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) async {
+    try {
+      return await _gateway.getBackgroundTaskOutput(taskId);
+    } catch (e) {
+      _noteNonFatal('background_task_output', e);
+      return null;
+    }
+  }
 
   String get sideQuestion => _chatState.sideQuestion;
   String? get sideAnswer => _chatState.sideAnswer;

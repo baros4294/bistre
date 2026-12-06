@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
@@ -799,65 +801,6 @@ class FolioOverlayController extends OverlayPortalController {
   void hideNow() => super.hide();
 }
 
-class _FolioOverlayFade extends StatefulWidget {
-  const _FolioOverlayFade({required this.controller, required this.child});
-
-  final FolioOverlayController controller;
-  final Widget child;
-
-  @override
-  State<_FolioOverlayFade> createState() => _FolioOverlayFadeState();
-}
-
-class _FolioOverlayFadeState extends State<_FolioOverlayFade>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _opacity = AnimationController(
-    vsync: this,
-    value: 1,
-    duration: BistreMotion.leaving,
-  );
-  bool _closing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller._fade = this;
-  }
-
-  @override
-  void dispose() {
-    if (identical(widget.controller._fade, this))
-      widget.controller._fade = null;
-    _opacity.dispose();
-    super.dispose();
-  }
-
-  void _resetVisible() {
-    _opacity.value = 1;
-    if (_closing && mounted) setState(() => _closing = false);
-  }
-
-  void _fadeOut(VoidCallback done) {
-    if (_closing) return;
-    if (BistreMotion.shouldReduceMotion(context)) {
-      done();
-      return;
-    }
-    setState(() => _closing = true);
-    _opacity.reverse().then((_) {
-      if (_closing) done();
-    }).ignore();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      ignoring: _closing,
-      child: FadeTransition(opacity: _opacity, child: widget.child),
-    );
-  }
-}
-
 /// 9. `FolioOverlay`: `OverlayPortal`-backed modal/popover with Escape dismissal. With a
 /// [FolioOverlayController] it fades out on close.
 class FolioOverlay extends StatelessWidget {
@@ -916,6 +859,9 @@ class EngravedIcon extends StatefulWidget {
   final String semanticsLabel;
   final double size;
   final Color? color;
+
+  /// Releases cached exact-DPR tinted icon textures (called on OS memory pressure).
+  static void clearRasterCache() => _VectorPicturePainter.clearRasterCache();
 
   @override
   State<EngravedIcon> createState() => _EngravedIconState();
@@ -978,6 +924,7 @@ class _EngravedIconState extends State<EngravedIcon> {
   @override
   Widget build(BuildContext context) {
     final info = _pictureCache[widget.assetPath] ?? _pictureInfo;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     final Widget vector = SizedBox.square(
       dimension: widget.size,
       child: info == null
@@ -985,7 +932,9 @@ class _EngravedIconState extends State<EngravedIcon> {
           : CustomPaint(
               size: Size.square(widget.size),
               painter: _VectorPicturePainter(
+                assetPath: widget.assetPath,
                 pictureInfo: info,
+                devicePixelRatio: dpr,
                 color: widget.color,
               ),
             ),

@@ -37,9 +37,13 @@ std::wstring DictateOnce(HANDLE cancel) {
       SUCCEEDED(context->CreateGrammar(0, &grammar)) &&
       SUCCEEDED(grammar->LoadDictation(nullptr, SPLO_STATIC)) &&
       SUCCEEDED(grammar->SetDictationState(SPRS_ACTIVE));
-  if (ready) {
+  std::wstring outcome;
+  if (!ready) {
+    outcome = L"__bistre_status:mic_unavailable";
+  } else {
     HANDLE waits[2] = {context->GetNotifyEventHandle(), cancel};
-    if (WaitForMultipleObjects(2, waits, FALSE, kDictationLimitMs) == WAIT_OBJECT_0) {
+    DWORD wait_res = WaitForMultipleObjects(2, waits, FALSE, kDictationLimitMs);
+    if (wait_res == WAIT_OBJECT_0) {
       SPEVENT event{};
       ULONG fetched = 0;
       while (SUCCEEDED(context->GetEvents(1, &event, &fetched)) && fetched == 1) {
@@ -59,6 +63,11 @@ std::wstring DictateOnce(HANDLE cancel) {
           result->Release();
         }
       }
+      outcome = heard.empty() ? L"__bistre_status:no_speech" : heard;
+    } else if (wait_res == WAIT_OBJECT_0 + 1) {
+      outcome = L"__bistre_status:cancelled";
+    } else {
+      outcome = L"__bistre_status:no_speech";
     }
   }
   if (grammar != nullptr) grammar->Release();
@@ -68,5 +77,5 @@ std::wstring DictateOnce(HANDLE cancel) {
   if (category != nullptr) category->Release();
   if (recognizer != nullptr) recognizer->Release();
   CoUninitialize();
-  return heard;
+  return outcome;
 }

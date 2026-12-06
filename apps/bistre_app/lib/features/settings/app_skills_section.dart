@@ -49,7 +49,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
   Future<void> _installFile(String title) async {
     final picked = await BistreDesktopHost.pickLocalFile(
       title: title,
-      filterLabel: 'Skill (*.zip, SKILL.md)',
+      filterLabel: BistreLocalizations.of(context).t(L10nKey.fileFilterZip),
       filterSpec: '*.zip;SKILL.md',
     );
     if (picked != null && picked.isNotEmpty) {

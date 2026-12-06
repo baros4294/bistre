@@ -16,14 +16,24 @@ import '../shell/folio_controller.dart';
 
 part 'story_bible_tiles.dart';
 
-const String _kCardFilterSpecLabel = 'CCv3 PNG / JSON / .charx';
-const String _kDefaultPersonaName = 'Traveler';
 const String _kScopeDisplay = 'display_only';
 const String _kScopePrompt = 'prompt_outgoing';
 const String _kScopeIncoming = 'incoming_commit';
 const String _kCategoryLore = 'lore';
 const String _kCategoryCharacter = 'character';
 const String _kCategoryLocation = 'location';
+
+L10nKey _categoryLabelKey(String cat) => switch (cat) {
+  _kCategoryCharacter => L10nKey.storyCategoryCharacter,
+  _kCategoryLocation => L10nKey.storyCategoryLocation,
+  _ => L10nKey.storyCategoryLore,
+};
+
+L10nKey _scopeLabelKey(String scope) => switch (scope) {
+  _kScopePrompt => L10nKey.storyScopePromptOutgoing,
+  _kScopeIncoming => L10nKey.storyScopeIncomingCommit,
+  _ => L10nKey.storyScopeDisplayOnly,
+};
 
 String _chapterTag(int chapterOrder) => 'Ch $chapterOrder';
 String _depthTag(int depth) => '@D$depth';
@@ -48,7 +58,8 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
       final outcome = await BistreFileTransferHost.saveFileWith(
         title: BistreLocalizations.of(context).t(L10nKey.storyExportCard),
         defaultName: '${card.name.isEmpty ? 'card' : card.name}.png',
-        filterLabel: 'PNG (*.png)',
+        filterLabel: BistreLocalizations.of(context)
+            .t(L10nKey.fileFilterImages),
         filterSpec: '*.png',
         writeToPath: (dest) =>
             ctrl.exportCharacterCardPng(card.id, dest, notifySuccess: false),
@@ -228,7 +239,7 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
                     onPressed: () => unawaited(
                       ctrl.importCharacterCardFromFile(
                         title: l10n.t(L10nKey.storyImportCard),
-                        filterLabel: _kCardFilterSpecLabel,
+                        filterLabel: l10n.t(L10nKey.fileFilterCharacterCards),
                       ),
                     ),
                   ),
@@ -333,7 +344,7 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
                       onPressed: () => unawaited(
                         ctrl.importCharacterCardFromFile(
                           title: l10n.t(L10nKey.storyImportCard),
-                          filterLabel: _kCardFilterSpecLabel,
+                          filterLabel: l10n.t(L10nKey.fileFilterCharacterCards),
                         ),
                       ),
                     ),
@@ -385,7 +396,7 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
                     QuillInput(
                       controller: _personaNameCtrl,
                       focusNode: _personaNameFocus,
-                      placeholder: _kDefaultPersonaName,
+                      placeholder: l10n.t(L10nKey.placeholderPersonaName),
                       maxLines: 1,
                       submitOnEnter: false,
                       onSubmitted: () {},
@@ -442,7 +453,8 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     InkText(
-                      activePersona?.name ?? _kDefaultPersonaName,
+                      activePersona?.name ??
+                          l10n.t(L10nKey.placeholderPersonaName),
                       role: InkTextRole.labelStrong,
                       color: theme.inkPrimary,
                     ),
@@ -519,7 +531,7 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
                           _kCategoryLocation,
                         ])
                           InkChip(
-                            label: cat,
+                            label: l10n.t(_categoryLabelKey(cat)),
                             selected: _entryCategory == cat,
                             onSelected: () =>
                                 setState(() => _entryCategory = cat),
@@ -708,7 +720,7 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
                     QuillInput(
                       controller: _regexPatternCtrl,
                       focusNode: _regexPatternFocus,
-                      placeholder: _kScopeDisplay,
+                      placeholder: l10n.t(L10nKey.placeholderRegexPattern),
                       maxLines: 1,
                       submitOnEnter: false,
                       onSubmitted: () {},
@@ -733,7 +745,7 @@ class _StoryBiblePanelState extends State<StoryBiblePanel> {
                           _kScopeIncoming,
                         ])
                           InkChip(
-                            label: scope,
+                            label: l10n.t(_scopeLabelKey(scope)),
                             selected: _regexScope == scope,
                             onSelected: () =>
                                 setState(() => _regexScope = scope),

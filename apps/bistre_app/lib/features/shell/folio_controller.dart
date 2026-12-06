@@ -124,8 +124,10 @@ class FolioController extends ChangeNotifier {
   int _contextUsageSeq = 0;
 
   /// Asks core again when the chat, the visible branch's newest node, or the context pin
-  /// changed; an older answer never replaces a newer one.
+  /// changed; an older answer never replaces a newer one. Deferred until [BootState.ready]
+  /// so cold start never blocks on tiktoken tokenizer initialization.
   void _syncContextUsage() {
+    if (_bootState != BootState.ready) return;
     final thread = _activeThread?.id;
     final leaf = visibleBranchNodes.lastOrNull?.id;
     final key = '$thread|$leaf|$_pinnedContextNodeId';
@@ -522,52 +524,6 @@ class FolioController extends ChangeNotifier {
   int get readyProviderCount => _providers.where((p) => p.isReady).length;
   bool get hasConfiguredProvider => readyProviderCount > 0;
 
-  EngineProvider? get activeProvider {
-    final overrideId = _activeThread?.providerIdOverride;
-    if (overrideId != null && overrideId.isNotEmpty) {
-      for (final p in _providers) {
-        if (p.id == overrideId) return p;
-      }
-    }
-    final asstProviderId = activeAssistant?.defaultProviderId ?? '';
-    if (asstProviderId.isNotEmpty) {
-      for (final p in _providers) {
-        if (p.id == asstProviderId && p.isEnabled) return p;
-      }
-    }
-    if (_settings.activeProviderId.isNotEmpty) {
-      for (final p in _providers) {
-        if (p.id == _settings.activeProviderId) return p;
-      }
-    }
-    for (final p in _providers) {
-      if (p.isReady) return p;
-    }
-    return null;
-  }
-
-  String get activeModelId {
-    final overrideModel = _activeThread?.modelIdOverride;
-    if (overrideModel != null && overrideModel.isNotEmpty) {
-      return overrideModel;
-    }
-    final asstModel = activeAssistant?.defaultModelId ?? '';
-    if (asstModel.isNotEmpty) return asstModel;
-    if (_settings.activeModelId.isNotEmpty) {
-      return _settings.activeModelId;
-    }
-    return activeProvider?.defaultModel ?? '';
-  }
-
-  /// Compact display string for the active provider + model (empty if unconfigured).
-  String get activeProviderModelDisplay {
-    final p = activeProvider;
-    if (p == null || !p.isReady) return '';
-    final m = activeModelId;
-    if (m.isEmpty) return p.name;
-    return m;
-  }
-
   List<EngineAssistant> get assistants => _assistants;
   List<EngineThread> get threads => _threads;
   EngineThread? get activeThread => _activeThread;
@@ -764,10 +720,21 @@ class FolioController extends ChangeNotifier {
   List<EngineThread> get pinnedThreads =>
       filteredThreads.where((t) => t.isPinned).toList(growable: false);
 
+  int _branchSelectionVersion = 0;
+  List<EngineNode>? _visibleBranchForNodes;
+  int _visibleBranchForVersion = -1;
+  List<EngineNode> _visibleBranchCache = const <EngineNode>[];
+
   /// Walks the active thread's canonical SQLite DAG following the user's selected
   /// sibling branch at every fork point (defaulting to the newest sibling).
+  /// Cached by `_nodes` identity and branch-selection revision so multiple readers per frame
+  /// reuse the exact same list with zero redundant DAG walks.
   List<EngineNode> get visibleBranchNodes {
     if (_nodes.isEmpty) return const <EngineNode>[];
+    if (identical(_visibleBranchForNodes, _nodes) &&
+        _visibleBranchForVersion == _branchSelectionVersion) {
+      return _visibleBranchCache;
+    }
     final childrenByParent = _childrenByParent;
     final result = <EngineNode>[];
     String? currentParent;
@@ -785,7 +752,9 @@ class FolioController extends ChangeNotifier {
       result.add(chosen);
       currentParent = chosen.id;
     }
-    return result;
+    _visibleBranchForNodes = _nodes;
+    _visibleBranchForVersion = _branchSelectionVersion;
+    return _visibleBranchCache = List<EngineNode>.unmodifiable(result);
   }
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
@@ -809,6 +778,7 @@ class FolioController extends ChangeNotifier {
     final current = _selectedChildIndex[parentKey] ?? (siblings.length - 1);
     final next = (current + delta).clamp(0, siblings.length - 1);
     _selectedChildIndex[parentKey] = next;
+    _branchSelectionVersion++;
     notifyListeners();
   }
 
@@ -820,6 +790,7 @@ class FolioController extends ChangeNotifier {
     final idx = siblings.indexWhere((n) => n.id == nodeId);
     if (idx < 0) return;
     _selectedChildIndex[parentKey] = idx;
+    _branchSelectionVersion++;
     notifyListeners();
   }
 

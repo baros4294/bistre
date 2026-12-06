@@ -531,22 +531,83 @@ extension FolioControllerMedia on FolioController {
 
   // --- OS Dictation Mic ---
 
+  static const String _kDictateStatusPrefix = '__bistre_status:';
+
   Future<String?> dictateVoiceOnce() async {
     if (_dictatingActive) {
-      await BistreDesktopHost.stopVoiceDictation();
-      _dictatingActive = false;
-      _notify();
+      await stopDictation();
       return null;
     }
+    if (liveVoiceActive) {
+      await stopLiveVoice();
+    }
+    _chatState.dictationPaused = false;
     _dictatingActive = true;
+    showToast(L10nKey.voicePillListeningToast);
     _notify();
     try {
-      final text = await BistreDesktopHost.dictateVoiceOnce();
-      return text?.trim().isNotEmpty == true ? text!.trim() : null;
+      final raw = await BistreDesktopHost.dictateVoiceOnce();
+      final text = (raw ?? '').trim();
+      if (text.startsWith(_kDictateStatusPrefix)) {
+        final code = text.substring(_kDictateStatusPrefix.length);
+        switch (code) {
+          case 'mic_unavailable':
+            showToast(
+              L10nKey.voiceDictateMicUnavailable,
+              tone: ToastTone.error,
+            );
+          case 'cancelled':
+            if (!_chatState.dictationPaused) {
+              showToast(L10nKey.voiceDictateCancelled);
+            }
+          default:
+            showToast(L10nKey.voiceDictateNoSpeech);
+        }
+        return null;
+      }
+      if (text.isEmpty) {
+        if (!_chatState.dictationPaused) {
+          showToast(L10nKey.voiceDictateNoSpeech);
+        }
+        return null;
+      }
+      return text;
     } finally {
       _dictatingActive = false;
       _notify();
     }
+  }
+
+  Future<void> pauseDictation() async {
+    _chatState.dictationPaused = true;
+    await BistreDesktopHost.stopVoiceDictation();
+    _dictatingActive = false;
+    _notify();
+  }
+
+  Future<void> resumeDictation() async {
+    _chatState.dictationPaused = false;
+    _notify();
+    await continueDictationIntoComposer();
+  }
+
+  Future<void> stopDictation() async {
+    _chatState.dictationPaused = false;
+    await BistreDesktopHost.stopVoiceDictation();
+    _dictatingActive = false;
+    _notify();
+  }
+
+  Future<void> continueDictationIntoComposer() async {
+    final heard = await dictateVoiceOnce();
+    if (heard != null && heard.isNotEmpty) {
+      insertDraftText(heard);
+    }
+  }
+
+  Future<void> escalateDictationToLiveVoice() async {
+    await stopDictation();
+    await toggleLiveVoiceSession();
   }
 
   // --- Live TTS Playback & Live Voice Audio-to-Audio Pill ---
@@ -608,6 +669,9 @@ extension FolioControllerMedia on FolioController {
       await stopLiveVoice();
       return;
     }
+    if (_dictatingActive || _chatState.dictationPaused) {
+      await stopDictation();
+    }
     final provider = activeProvider;
     final model = activeModelId.trim();
     if (provider == null || model.isEmpty) {
@@ -615,6 +679,21 @@ extension FolioControllerMedia on FolioController {
       _notify();
       return;
     }
+    // Non-realtime dialects (Anthropic / Custom OpenAI) run a clean hands-free voice loop
+    // (OS dictation -> send passage -> read aloud reply) instead of failing with unsupported WS.
+    final supportsRealtime =
+        provider.dialect == 'openai' || provider.dialect == 'google_gemini';
+    if (!supportsRealtime || !BistreDesktopHost.canCaptureMic) {
+      _chatState.liveVoiceHandsFree = true;
+      _liveVoiceSessionId = 'hands_free';
+      _liveVoiceError = null;
+      _liveVoiceTranscript = '';
+      _liveVoiceState = 'listening';
+      _notify();
+      await runHandsFreeVoiceTurn();
+      return;
+    }
+    _chatState.liveVoiceHandsFree = false;
     _liveVoiceConnecting = true;
     _liveVoiceError = null;
     _liveVoiceTranscript = '';
@@ -663,16 +742,42 @@ extension FolioControllerMedia on FolioController {
     }
   }
 
+  Future<void> runHandsFreeVoiceTurn() async {
+    if (_liveVoiceSessionId != 'hands_free') return;
+    _liveVoiceState = 'listening';
+    _notify();
+    final raw = await BistreDesktopHost.dictateVoiceOnce();
+    final heard = (raw ?? '').trim();
+    if (_liveVoiceSessionId != 'hands_free') return;
+    if (heard.isEmpty || heard.startsWith(_kDictateStatusPrefix)) {
+      if (heard.endsWith('mic_unavailable')) {
+        showToast(L10nKey.voiceDictateMicUnavailable, tone: ToastTone.error);
+      } else {
+        showToast(L10nKey.voiceDictateNoSpeech);
+      }
+      return;
+    }
+    _liveVoiceTranscript = heard;
+    _liveVoiceTranscriptIsUser = true;
+    _notify();
+    await submitPassage(heard);
+  }
+
   Future<void> stopLiveVoice() async {
     final sid = _liveVoiceSessionId;
+    final wasHandsFree = _chatState.liveVoiceHandsFree;
+    _chatState.liveVoiceHandsFree = false;
     _liveVoiceSessionId = null;
     _liveVoiceState = 'idle';
     // Ending also dismisses a failed session's notice.
     _liveVoiceError = null;
+    if (wasHandsFree) {
+      await BistreDesktopHost.stopVoiceDictation();
+    }
     BistreDesktopHost.detachMicPcmListener();
     await BistreDesktopHost.stopMicCapture();
     await BistreDesktopHost.stopAudioPlayback();
-    if (sid != null) {
+    if (sid != null && sid != 'hands_free') {
       try {
         await _gateway.stopLiveVoiceSession(sid);
       } catch (e) {

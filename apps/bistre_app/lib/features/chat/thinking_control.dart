@@ -120,16 +120,27 @@ class ThinkingEffortPicker extends StatelessWidget {
                 ),
                 Row(
                   children: [
-                    InkText(
-                      l10n.t(L10nKey.chatThinkingFaster),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
+                    Flexible(
+                      child: InkText(
+                        l10n.t(L10nKey.chatThinkingFaster),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    const Spacer(),
-                    InkText(
-                      l10n.t(L10nKey.chatThinkingThorough),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: InkText(
+                          l10n.t(L10nKey.chatThinkingThorough),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ),
                   ],
                 ),

@@ -431,6 +431,8 @@ class ProviderAdvancedConfig {
     this.enableServerCompaction = true,
     this.providerTools = false,
     this.paidProviderTools = false,
+    this.serviceTier = 'auto',
+    this.backgroundLongDecode = false,
     this.modelOverrides = const <String, ModelConfigOverride>{},
   });
 
@@ -455,6 +457,13 @@ class ProviderAdvancedConfig {
   /// Anthropic and OpenAI formats: also send the provider's web search (and OpenAI's code
   /// interpreter), billed per use; core counts the fee after each reply.
   final bool paidProviderTools;
+
+  /// Interactive provider service tier (`auto`, `standard`, `flex`, `priority`, `fast`).
+  final String serviceTier;
+
+  /// Opt-in server-side `background: true` long decode with stream resume (only active when
+  /// server storage is allowed, never under Private requests).
+  final bool backgroundLongDecode;
   final Map<String, ModelConfigOverride> modelOverrides;
 
   /// The API format requests use: a Custom provider's chosen one, else its own.
@@ -477,6 +486,8 @@ class ProviderAdvancedConfig {
     bool? enableServerCompaction,
     bool? providerTools,
     bool? paidProviderTools,
+    String? serviceTier,
+    bool? backgroundLongDecode,
     Map<String, ModelConfigOverride>? modelOverrides,
   }) => ProviderAdvancedConfig(
     customDialect: customDialect ?? this.customDialect,
@@ -491,6 +502,8 @@ class ProviderAdvancedConfig {
         enableServerCompaction ?? this.enableServerCompaction,
     providerTools: providerTools ?? this.providerTools,
     paidProviderTools: paidProviderTools ?? this.paidProviderTools,
+    serviceTier: serviceTier ?? this.serviceTier,
+    backgroundLongDecode: backgroundLongDecode ?? this.backgroundLongDecode,
     modelOverrides: modelOverrides ?? this.modelOverrides,
   );
 
@@ -506,6 +519,8 @@ class ProviderAdvancedConfig {
     'enableServerCompaction': enableServerCompaction,
     'providerTools': providerTools,
     'paidProviderTools': paidProviderTools,
+    'serviceTier': serviceTier,
+    'backgroundLongDecode': backgroundLongDecode,
     'modelOverrides': <String, Object?>{
       for (final e in modelOverrides.entries) e.key: e.value.toJson(),
     },
@@ -535,6 +550,8 @@ class ProviderAdvancedConfig {
       enableServerCompaction: m['enableServerCompaction'] as bool? ?? true,
       providerTools: m['providerTools'] as bool? ?? false,
       paidProviderTools: m['paidProviderTools'] as bool? ?? false,
+      serviceTier: m['serviceTier'] as String? ?? 'auto',
+      backgroundLongDecode: m['backgroundLongDecode'] as bool? ?? false,
       modelOverrides: models,
     );
   }

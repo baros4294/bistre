@@ -551,7 +551,7 @@
       "placeholders": {}
     },
     "provider.setup.body": {
-      "message": "أضف مفتاح OpenAI أو Google Gemini أو Anthropic أو مزوداً مخصصاً للبدء. تُحفظ المفاتيح مشفرة على جهازك.",
+      "message": "أضف مفتاح API لمزوّد ذكاء اصطناعي أو خادماً محلياً لبدء المحادثة. تبقى المفاتيح مشفّرة على هذا الجهاز.",
       "context": "Onboarding card body explaining where to add API keys",
       "tone": "calm_editorial",
       "max_chars": 160,
@@ -628,7 +628,7 @@
       "placeholders": {}
     },
     "provider.field.name_placeholder": {
-      "message": "مثال: Ollama أو OpenRouter",
+      "message": "اسم المزوّد",
       "context": "Placeholder for custom provider display name",
       "tone": "calm_editorial",
       "max_chars": 56,
@@ -920,21 +920,21 @@
       "placeholders": {}
     },
     "settings.assistants.name_placeholder": {
-      "message": "مثال: مساعد البحث",
+      "message": "اسم المساعد",
       "context": "Input placeholder for new assistant name",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
     },
     "settings.assistants.subtitle_placeholder": {
-      "message": "مثال: يجد المصادر ويلخصها",
+      "message": "وصف مختصر للدور",
       "context": "Input placeholder for new assistant description",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
     },
     "settings.assistants.prompt_placeholder": {
-      "message": "مثال: أجب باختصار واذكر المصادر.",
+      "message": "تعليمات النظام لهذا المساعد",
       "context": "Input placeholder for assistant system prompt",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -1459,7 +1459,7 @@
       "placeholders": {}
     },
     "provider.empty_body": {
-      "message": "أضف OpenAI أو Google Gemini أو Anthropic أو Ollama أو أي خادم متوافق لبدء المحادثة.",
+      "message": "أضف مزوّداً سحابياً أو خادماً محلياً متوافقاً لبدء المحادثة.",
       "context": "Empty state body when provider list is empty",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -2590,7 +2590,7 @@
       "placeholders": {}
     },
     "provider.import_placeholder": {
-      "message": "ai-provider:v1:…",
+      "message": "الصق رمز المشاركة",
       "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
       "tone": "concise_action",
       "max_chars": 24,
@@ -2681,7 +2681,7 @@
       "placeholders": {}
     },
     "automations.schedule_placeholder": {
-      "message": "متى: every 30m أو cron مثل 0 9 * * *",
+      "message": "فاصل زمني أو جدول cron",
       "context": "Placeholder for schedule expression input",
       "tone": "calm_editorial",
       "max_chars": 56,
@@ -3479,7 +3479,7 @@
       "placeholders": {
         "model": {
           "type": "string",
-          "example": "gpt-4.1"
+          "example": "model-id"
         },
         "provider": {
           "type": "string",
@@ -4618,7 +4618,7 @@
       "placeholders": {}
     },
     "provider.extra_body_placeholder": {
-      "message": "{\"field\": \"value\"}",
+      "message": "حقول JSON إضافية",
       "context": "Placeholder for extra request fields: a JSON object (shape only)",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -4632,7 +4632,7 @@
       "placeholders": {}
     },
     "provider.headers_placeholder": {
-      "message": "{\"Header-Name\": \"value\"}",
+      "message": "ترويسات JSON مخصّصة",
       "context": "Placeholder for custom HTTP headers: a JSON object of header names to values (shape only, not a real header)",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -5525,20 +5525,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "composer.live_voice_end": {
-      "message": "إنهاء",
-      "context": "Button to end the active live voice session",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "composer.live_voice_listening": {
-      "message": "الصوت المباشر نشط، تحدث الآن",
-      "context": "Status banner shown while live voice session is actively listening",
-      "tone": "calm_editorial",
-      "max_chars": 56,
-      "placeholders": {}
-    },
     "composer.live_voice_line": {
       "message": "{speaker}: {text}",
       "context": "Live voice banner: the latest words heard or spoken; {speaker} is You or the assistant's name, {text} the words",
@@ -5710,7 +5696,7 @@
       "placeholders": {}
     },
     "settings.ota.repo_hint": {
-      "message": "أدخل owner/repo (مثل baros4294/bistre) أو رابط بيان HTTPS مباشر.",
+      "message": "أدخل المالك/المستودع أو رابط HTTPS مباشراً لملف البيان.",
       "context": "Helper description under the Updates repository/feed field",
       "tone": "calm_editorial",
       "max_chars": 92,
@@ -7679,7 +7665,7 @@
       "placeholders": {}
     },
     "skills.link_placeholder": {
-      "message": "رابط GitHub إلى مهارة",
+      "message": "رابط مستودع المهارة أو مسار محلي",
       "context": "Placeholder of the field for a GitHub link to a skill",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -7855,7 +7841,7 @@
       "placeholders": {}
     },
     "settings.assistants.greeting_placeholder": {
-      "message": "مرحبًا. على ماذا نعمل؟",
+      "message": "رسالة الترحيب الافتتاحية",
       "context": "Placeholder of the opening message field",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -7925,7 +7911,7 @@
       "placeholders": {}
     },
     "settings.projects.instructions_placeholder": {
-      "message": "مثال: أجب بالإنجليزية البريطانية.",
+      "message": "تعليمات لمحادثات هذا المشروع",
       "context": "Settings > Projects: placeholder of the instructions field",
       "tone": "calm_editorial",
       "max_chars": 41,
@@ -8297,6 +8283,898 @@
       "context": "Action to clear per-assistant tool overrides",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.peek.worked_for_steps": {
+      "message": "{duration} · {count, plural, one{خطوة واحدة} two{خطوتان} few{{count} خطوات} many{{count} خطوة} other{{count} خطوة}}",
+      "context": "Summary of unified thinking and tool steps",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "duration": {
+          "type": "string",
+          "example": "6s"
+        },
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "chat.peek.thought_step": {
+      "message": "تفكير #{index}",
+      "context": "Label for an individual thinking step in the unified timeline",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "index": {
+          "type": "int",
+          "example": "1"
+        }
+      }
+    },
+    "chat.peek.quiet_read_count": {
+      "message": "قراءة {count}",
+      "context": "Collapsed quiet tool group for read calls",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "chat.peek.quiet_search_count": {
+      "message": "بحث {count}",
+      "context": "Collapsed quiet tool group for search calls",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.peek.quiet_list_count": {
+      "message": "عرض {count}",
+      "context": "Collapsed quiet tool group for list calls",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.peek.quiet_fetch_count": {
+      "message": "جلب {count}",
+      "context": "Collapsed quiet tool group for web fetch calls",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.peek.quiet_group_count": {
+      "message": "{count} خطوات أداة",
+      "context": "Collapsed quiet tool group for mixed read-only calls",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "chat.peek.hidden_steps": {
+      "message": "تم إخفاء {count} خطوات سابقة",
+      "context": "Tail window truncation note inside unified drawer",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "5"
+        }
+      }
+    },
+    "chat.peek.show_all_steps": {
+      "message": "إظهار الكل",
+      "context": "Button to expand hidden earlier steps in unified drawer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.peek.signature_verified": {
+      "message": "تفكير موقّع",
+      "context": "Subtle badge when provider returned a verified thought signature",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.status.thinking_live": {
+      "message": "يفكّر ({meta})",
+      "context": "Live status bar above composer while model is thinking",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "meta": {
+          "type": "string",
+          "example": "42 words · 4s"
+        }
+      }
+    },
+    "chat.status.running_tool": {
+      "message": "يشغّل {tool} ({elapsed})",
+      "context": "Live status bar above composer while a tool executes",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "tool": {
+          "type": "string",
+          "example": "web_fetch"
+        },
+        "elapsed": {
+          "type": "string",
+          "example": "3s"
+        }
+      }
+    },
+    "chat.status.writing_live": {
+      "message": "يكتب ({meta})",
+      "context": "Live status bar above composer while model streams answer",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "meta": {
+          "type": "string",
+          "example": "85 words · 5s"
+        }
+      }
+    },
+    "chat.status.waiting_approval": {
+      "message": "بانتظار الموافقة ({elapsed})",
+      "context": "Live status bar while run is paused on tool approval",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "elapsed": {
+          "type": "string",
+          "example": "4s"
+        }
+      }
+    },
+    "chat.status.word_count": {
+      "message": "{count} كلمة",
+      "context": "Live word count segment in status bar",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "42"
+        }
+      }
+    },
+    "chat.sources.drawer_label": {
+      "message": "{count} مصادر",
+      "context": "Expandable inline sources chip under an assistant reply",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "chat.sources.turn_label": {
+      "message": "الدور {turn}",
+      "context": "Turn number badge on a source card in Studio Sources",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "turn": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.sources.copy_url": {
+      "message": "نسخ الرابط",
+      "context": "Action button on a source card to copy its URL",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "usage.scope.last_request": {
+      "message": "آخر طلب",
+      "context": "Scope pill option showing metrics for the final provider request",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "usage.scope.whole_turn": {
+      "message": "الدور كامل ({count})",
+      "context": "Scope pill option showing summed metrics across all requests in a turn",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "usage.first_response": {
+      "message": "أول استجابة",
+      "context": "Usage detail row showing time to first stream token (including thinking)",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "usage.first_word": {
+      "message": "أول كلمة",
+      "context": "Usage detail row showing time to first visible reply word",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "usage.estimated_note": {
+      "message": "تقدير محلي",
+      "context": "Subtle note in usage popover when token counts were estimated locally",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "usage.unit.seconds": {
+      "message": "{value} ث",
+      "context": "Formatted seconds duration in usage metrics",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1.2"
+        }
+      }
+    },
+    "usage.unit.tok_per_sec": {
+      "message": "{value} رمز/ث",
+      "context": "Formatted token throughput rate in usage metrics",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "48.2"
+        }
+      }
+    },
+    "settings.provider.service_tier": {
+      "message": "فئة الخدمة",
+      "context": "Provider advanced setting label for interactive service tier",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.provider.service_tier_hint": {
+      "message": "اختر التوجيه القياسي أو المرن الأقل تكلفة أو ذي الأولوية الأسرع عند دعم المزوّد.",
+      "context": "Helper text under Service tier selector",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "settings.provider.tier_auto": {
+      "message": "تلقائي",
+      "context": "Automatic service tier option",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.provider.tier_standard": {
+      "message": "قياسي",
+      "context": "Standard service tier option",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.tier_flex": {
+      "message": "مرن",
+      "context": "Flex lower-cost service tier option",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.provider.tier_priority": {
+      "message": "أولوية",
+      "context": "Priority lower-latency service tier option",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.provider.tier_fast": {
+      "message": "سريع",
+      "context": "Fast service tier option",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.provider.background_long_decode": {
+      "message": "الوضع الخلفي للردود الطويلة",
+      "context": "Opt-in toggle for server-side background execution and stream resume",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.provider.background_long_decode_hint": {
+      "message": "يتيح للمزوّد متابعة التوليد عند انقطاع الاتصال واستئناف البث. يتطلب إيقاف الطلبات الخاصة.",
+      "context": "Explanation of background long decode mode",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
+    "settings.provider.background_private_locked": {
+      "message": "أوقف الطلبات الخاصة في الأمان والميزانية للسماح بالوضع الخلفي على الخادم.",
+      "context": "Notice shown when background long decode is disabled by Private requests",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "composer.queue_batch": {
+      "message": "إضافة إلى دفعة",
+      "context": "Composer action to submit prompt via provider Batch API",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "composer.batch_submitted": {
+      "message": "تم إرسال مهمة الدفعة. افتح الاستوديو للتحقق من الرد واستلامه.",
+      "context": "Confirmation notice after submitting a batch prompt",
+      "tone": "calm_editorial",
+      "max_chars": 110,
+      "placeholders": {}
+    },
+    "studio.batch.title": {
+      "message": "مهام الدفعات",
+      "context": "Section title in Studio Runs panel for provider batch jobs",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "studio.batch.poll": {
+      "message": "تحقق",
+      "context": "Button to poll a pending provider batch job",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.batch.status_submitted": {
+      "message": "مُرسلة",
+      "context": "Batch job status when submitted",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.batch.status_in_progress": {
+      "message": "قيد المعالجة",
+      "context": "Batch job status while processing",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.batch.status_completed": {
+      "message": "مكتملة",
+      "context": "Batch job status when completed",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.batch.status_failed": {
+      "message": "فشلت",
+      "context": "Batch job status when failed",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.media.fallback_audio": {
+      "message": "سيُحوَّل الصوت إلى نص قبل الإرسال",
+      "context": "Pre-send note on audio chip when model lacks native audio input",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "composer.media.fallback_video": {
+      "message": "ستُستخرج إطارات الفيديو قبل الإرسال",
+      "context": "Pre-send note on video chip when model lacks native video input",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "voice.pill.listening_toast": {
+      "message": "يستمع... تحدّث الآن",
+      "context": "Top floating toast when dictation starts listening",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "voice.pill.listening": {
+      "message": "يستمع",
+      "context": "Status label inside bottom floating voice control pill",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "voice.pill.paused": {
+      "message": "متوقف مؤقتاً",
+      "context": "Status label inside voice pill when microphone is paused",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "voice.pill.pause_mic": {
+      "message": "إيقاف الميكروفون",
+      "context": "Button inside floating voice pill to pause recording",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "voice.pill.resume_mic": {
+      "message": "استئناف",
+      "context": "Button inside floating voice pill to resume recording",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "voice.pill.continue": {
+      "message": "متابعة",
+      "context": "Button inside floating voice pill to re-listen and append speech",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "voice.pill.stop": {
+      "message": "إيقاف",
+      "context": "Button inside floating voice pill to stop dictation",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "voice.pill.start_live": {
+      "message": "بدء المباشر",
+      "context": "Button inside floating voice pill to escalate to Live Voice mode",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "voice.pill.end_live": {
+      "message": "إنهاء المباشر",
+      "context": "Button inside floating voice pill to end Live Voice session",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "voice.pill.hands_free_mode": {
+      "message": "دون يدين",
+      "context": "Badge inside voice pill when running turn-based hands-free voice loop",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "voice.dictate.no_speech": {
+      "message": "لم يُلتقط أي كلام.",
+      "context": "Notice when speech recognition completes with silence",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "voice.dictate.mic_unavailable": {
+      "message": "الميكروفون أو التعرّف على الصوت غير متاح.",
+      "context": "Notice when OS speech recognition cannot start",
+      "tone": "calm_editorial",
+      "max_chars": 90,
+      "placeholders": {}
+    },
+    "voice.dictate.cancelled": {
+      "message": "تم إيقاف الإملاء.",
+      "context": "Notice when user cancels dictation cleanly",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "placeholder.server_url": {
+      "message": "رابط الخادم",
+      "context": "Generic placeholder for provider or MCP server URL textbox",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "placeholder.endpoint_path": {
+      "message": "مسار API مخصص",
+      "context": "Generic placeholder for custom API path textbox",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "placeholder.mcp_command": {
+      "message": "أمر تشغيل الخادم",
+      "context": "Generic placeholder for stdio MCP server command textbox",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "placeholder.number_tokens": {
+      "message": "عدد الرموز",
+      "context": "Generic placeholder for context or output token limit textbox",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "placeholder.price_per_million": {
+      "message": "السعر لكل مليون رمز",
+      "context": "Generic placeholder for token price textbox",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "placeholder.hex_color": {
+      "message": "رمز اللون الست عشري",
+      "context": "Generic placeholder for custom accent hex color textbox",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "placeholder.amount_usd": {
+      "message": "المبلغ",
+      "context": "Generic placeholder for spending limit dollar amount textbox",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "placeholder.owner_repo": {
+      "message": "المالك/المستودع أو رابط البيان",
+      "context": "Generic placeholder for update source textbox",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "placeholder.persona_name": {
+      "message": "اسم الشخصية",
+      "context": "Generic placeholder for user persona name textbox",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "placeholder.chapter_title": {
+      "message": "عنوان الفصل",
+      "context": "Generic placeholder for story chapter title textbox",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "placeholder.regex_pattern": {
+      "message": "نمط تعبير منتظم",
+      "context": "Generic placeholder for story regex rule pattern textbox",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "story.category.lore": {
+      "message": "خلفية",
+      "context": "Story bible entry category: lore",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "story.category.character": {
+      "message": "شخصية",
+      "context": "Story bible entry category: character",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "story.category.location": {
+      "message": "موقع",
+      "context": "Story bible entry category: location",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "story.scope.display_only": {
+      "message": "للعرض فقط",
+      "context": "Story regex rule scope: display only",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "story.scope.prompt_outgoing": {
+      "message": "الرسالة الصادرة",
+      "context": "Story regex rule scope: outgoing prompt",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "story.scope.incoming_commit": {
+      "message": "الرد الوارد",
+      "context": "Story regex rule scope: incoming reply",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.transport_http": {
+      "message": "HTTP متدفق",
+      "context": "MCP server transport option: Streamable HTTP",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.transport_stdio": {
+      "message": "Stdio",
+      "context": "MCP server transport option: standard I/O process",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "file_filter.json": {
+      "message": "ملفات JSON",
+      "context": "File dialog filter label for JSON files",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "file_filter.zip": {
+      "message": "ملفات ZIP",
+      "context": "File dialog filter label for ZIP archives",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "file_filter.images": {
+      "message": "صور",
+      "context": "File dialog filter label for image files",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "file_filter.database": {
+      "message": "نسخ قواعد البيانات",
+      "context": "File dialog filter label for SQLite database backups",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "file_filter.character_cards": {
+      "message": "بطاقات الشخصيات",
+      "context": "File dialog filter label for character card files",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "notice.heal.drop_reasoning": {
+      "message": "تم إيقاف التفكير لأن هذا النموذج لا يدعمه.",
+      "context": "Specific amber notice when thinking had to be dropped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.drop_tools": {
+      "message": "تم تجاوز الأدوات لأن هذا النموذج لا يدعم استدعاء الأدوات.",
+      "context": "Specific amber notice when tools had to be dropped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_sampling": {
+      "message": "تم استبعاد درجة الحرارة وtop-p لأن التفكير مفعّل.",
+      "context": "Specific amber notice when sampling params were omitted for thinking",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_temperature": {
+      "message": "تم استبعاد درجة الحرارة لهذا النموذج.",
+      "context": "Specific amber notice when temperature was omitted",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
+    "notice.heal.strip_service_tier": {
+      "message": "تمت إعادة فئة الخدمة إلى الافتراضي لأن النموذج لا يدعمها.",
+      "context": "Specific amber notice when service tier was stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_openrouter_zdr": {
+      "message": "التوجيه الصارم دون احتفاظ غير متاح لهذا النموذج.",
+      "context": "Specific amber notice when ZDR routing had to be dropped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_adaptive_thinking": {
+      "message": "انتقل التفكير إلى ميزانية ثابتة لهذا النموذج.",
+      "context": "Specific amber notice when adaptive thinking fell back to budgeted thinking",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.thinking_budget_fallback": {
+      "message": "تم تحويل التفكير إلى ميزانية رموز لهذا النموذج.",
+      "context": "Specific amber notice when thinking level fell back to token budget",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.input_file_fallback": {
+      "message": "أُرسل الملف المرفق كنص مستخرج لهذا النموذج.",
+      "context": "Specific amber notice when PDF/file fell back to extracted text",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.drop_server_chain": {
+      "message": "أُعيد إرسال سجل المحادثة مباشرة بعد انتهاء جلسة الخادم.",
+      "context": "Specific amber notice when server response chain was dropped",
+      "tone": "calm_editorial",
+      "max_chars": 128,
+      "placeholders": {}
+    },
+    "notice.heal.strip_system_role": {
+      "message": "دُمجت تعليمات النظام في الرسالة الأولى لهذا النموذج.",
+      "context": "Specific amber notice when system role was merged into user message",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "studio.run_status.waiting_for_tasks": {
+      "message": "بانتظار المهام",
+      "context": "Run status badge when an agent run paused to wait for background tasks",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "studio.section.goals": {
+      "message": "الأهداف",
+      "context": "Studio overview section title for active and recent goals",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.section.bg_tasks": {
+      "message": "المهام الخلفية",
+      "context": "Studio overview section title for running and completed background shell tasks",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "studio.section.subagents": {
+      "message": "الوكلاء الفرعيون",
+      "context": "Studio overview section title for helper subagent runs",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.see_all": {
+      "message": "عرض الكل",
+      "context": "Expand button under background tasks when more than 3 tasks exist",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.show_less": {
+      "message": "عرض أقل",
+      "context": "Collapse button under expanded background tasks list",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.stop": {
+      "message": "إيقاف",
+      "context": "Button to terminate a running background shell task",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.status_running": {
+      "message": "قيد التشغيل",
+      "context": "Background task status when still executing",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.status_completed": {
+      "message": "مكتملة",
+      "context": "Background task status when exited cleanly",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.status_failed": {
+      "message": "فشلت",
+      "context": "Background task status when exited non-zero",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.status_killed": {
+      "message": "متوقفة",
+      "context": "Background task status when terminated by user or agent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.status_timed_out": {
+      "message": "انتهى الوقت",
+      "context": "Background task status when killed after timeout",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.daemon_badge": {
+      "message": "خدمة خلفية",
+      "context": "Badge on a persistent background server or watcher task",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "studio.goal.status_active": {
+      "message": "نشط",
+      "context": "Goal status badge while the agent works toward the goal",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.goal.status_verifying": {
+      "message": "قيد التحقق",
+      "context": "Goal status badge while checking completion",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.goal.status_waiting_for_tasks": {
+      "message": "بانتظار المهام",
+      "context": "Goal status badge while paused for background tasks",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "studio.goal.status_completed": {
+      "message": "مكتمل",
+      "context": "Goal status badge after goal_complete succeeded",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.goal.status_stopped": {
+      "message": "متوقف",
+      "context": "Goal status badge after checks exhausted or cleared",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.goal.checks_progress": {
+      "message": "تحقق {used}/{max}",
+      "context": "Goal verification check counter shown in Studio",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "used": { "type": "int" },
+        "max": { "type": "int" }
+      }
+    },
+    "chat.bg_task_wakeup_note": {
+      "message": "انتهت المهمة الخلفية؛ جارٍ المتابعة",
+      "context": "Quiet status note in the message feed when a background task wakes the run",
+      "tone": "calm_editorial",
+      "max_chars": 72,
       "placeholders": {}
     }
   }
