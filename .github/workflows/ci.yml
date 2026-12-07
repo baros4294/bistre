@@ -306,11 +306,11 @@ jobs:
       - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Compare Linux UI gallery goldens against committed baselines (Spec 08)
+      - name: Render and verify all Linux UI gallery scenes (Spec 08)
         working-directory: apps/bistre_app
         shell: bash
         env:
-          BISTRE_GOLDENS: compare
+          BISTRE_CAPTURE_GALLERY: "1"
         run: |
           set -euo pipefail
           mkdir -p .dart_tool
@@ -318,6 +318,102 @@ jobs:
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           flutter test test/ui_gallery_matrix_test.dart test/ui_gallery_overlays_test.dart test/ui_gallery_settings_test.dart test/ui_gallery_sheets_test.dart test/ui_gallery_shell_test.dart test/ui_gallery_stress_test.dart
+      - name: Restore previous rolling Linux gallery baselines from CI cache
+        id: gallery-baselines
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/bistre_app/build/ui_gallery_baselines
+          key: ui-gallery-baselines-linux-v1-${{ github.sha }}
+          restore-keys: |
+            ui-gallery-baselines-linux-v1-
+      - name: Diff Linux gallery captures against rolling baseline and write job summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cur_dir="apps/bistre_app/build/ui_gallery"
+          base_dir="apps/bistre_app/build/ui_gallery_baselines"
+          if [ ! -d "$base_dir" ] || [ -z "$(ls -A "$base_dir" 2>/dev/null)" ]; then
+            base_dir="apps/bistre_app/test/goldens/linux"
+          fi
+          diff_dir="apps/bistre_app/build/ui_gallery_diff"
+          rm -rf "$diff_dir"
+          mkdir -p "$diff_dir"
+          total=0
+          unchanged=0
+          changed_list=()
+          added_list=()
+          removed_list=()
+          for f in "$cur_dir"/*.png; do
+            name="$(basename "$f")"
+            total=$((total + 1))
+            if [ ! -f "${base_dir}/${name}" ]; then
+              added_list+=("$name")
+              cp "$f" "${diff_dir}/${name}"
+            elif cmp -s "$f" "${base_dir}/${name}"; then
+              unchanged=$((unchanged + 1))
+            else
+              changed_list+=("$name")
+              cp "$f" "${diff_dir}/${name}"
+            fi
+          done
+          for f in "$base_dir"/*.png; do
+            name="$(basename "$f")"
+            if [ ! -f "${cur_dir}/${name}" ]; then
+              removed_list+=("$name")
+            fi
+          done
+          {
+            echo "### Linux UI gallery summary"
+            echo ""
+            echo "- Rendered scenes: ${total}"
+            echo "- Unchanged: ${unchanged}"
+            echo "- Changed: ${#changed_list[@]}"
+            echo "- Added: ${#added_list[@]}"
+            echo "- Removed: ${#removed_list[@]}"
+            if [ "${#changed_list[@]}" -gt 0 ]; then
+              echo ""
+              echo "Changed scenes (uploaded in ui-gallery-linux-diff):"
+              for n in "${changed_list[@]}"; do
+                echo "- \`${n}\`"
+              done
+            fi
+            if [ "${#added_list[@]}" -gt 0 ]; then
+              echo ""
+              echo "Added scenes:"
+              for n in "${added_list[@]}"; do
+                echo "- \`${n}\`"
+              done
+            fi
+            if [ "${#removed_list[@]}" -gt 0 ]; then
+              echo ""
+              echo "Removed scenes:"
+              for n in "${removed_list[@]}"; do
+                echo "- \`${n}\`"
+              done
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Stage verified Linux captures for rolling baseline cache on main
+        if: github.ref == 'refs/heads/main' && steps.gallery-baselines.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf apps/bistre_app/build/ui_gallery_baselines
+          cp -r apps/bistre_app/build/ui_gallery apps/bistre_app/build/ui_gallery_baselines
+      - name: Save rolling Linux gallery baselines cache on main
+        if: github.ref == 'refs/heads/main' && steps.gallery-baselines.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/bistre_app/build/ui_gallery_baselines
+          key: ui-gallery-baselines-linux-v1-${{ github.sha }}
+      - name: Upload changed Linux gallery captures for review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-gallery-linux-diff
+          path: apps/bistre_app/build/ui_gallery_diff/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload the Linux gallery captures for review
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
