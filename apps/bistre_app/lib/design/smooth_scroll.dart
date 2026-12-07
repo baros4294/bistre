@@ -129,6 +129,7 @@ class _SmoothWheelActivity extends ScrollActivity {
   /// Critically damped angular frequency (rad/s): reaches 98% of target in ~170 ms with
   /// zero overshoot at any display refresh rate (60/120/144/240 Hz).
   static const double _omega = 28.0;
+  static const double _firstTickDtSec = 1.0 / 60.0;
   static const double _maxDtSec = 0.05;
   static const double _settlePosPx = 0.25;
   static const double _settleVelPxPerSec = 4.0;
@@ -138,7 +139,7 @@ class _SmoothWheelActivity extends ScrollActivity {
   double _target;
   double _direction;
   double _velocity = 0.0;
-  Duration _lastElapsed = Duration.zero;
+  Duration? _lastElapsed;
 
   void addDelta(double delta) {
     final dir = delta.sign;
@@ -159,11 +160,12 @@ class _SmoothWheelActivity extends ScrollActivity {
   }
 
   void _onTick(Duration elapsed) {
-    final dtSec = ((elapsed - _lastElapsed).inMicroseconds / 1e6).clamp(
-      0.0,
-      _maxDtSec,
-    );
+    final prev = _lastElapsed;
     _lastElapsed = elapsed;
+    // Step immediately on the first vsync tick (`elapsed == 0`) instead of dropping a frame.
+    final dtSec = prev == null
+        ? _firstTickDtSec
+        : ((elapsed - prev).inMicroseconds / 1e6).clamp(0.0, _maxDtSec);
     if (dtSec <= 0) return;
 
     final minExtent = _position.minScrollExtent;

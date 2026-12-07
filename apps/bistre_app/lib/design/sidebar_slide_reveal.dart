@@ -173,10 +173,10 @@ class _SidebarDockState extends State<SidebarDock>
                     ),
                   ),
           ),
-          LayoutId(
-            id: _DockSlot.main,
-            child: RepaintBoundary(child: widget.child),
-          ),
+          // Omit RepaintBoundary around the main slot: its width animates per frame, so a
+          // boundary here would reallocate a full-viewport GPU surface every frame. Individual
+          // fixed-width message cards and the fixed-width sidebar already carry boundaries.
+          LayoutId(id: _DockSlot.main, child: widget.child),
         ],
       ),
     );

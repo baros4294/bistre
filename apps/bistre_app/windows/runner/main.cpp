@@ -19,21 +19,22 @@ std::wstring ReadEnvVar(const wchar_t* name) {
 }
 
 void ConfigureWindowsRenderer(flutter::DartProject& project) {
-  // D7: Impeller by default (owner decision); `BISTRE_IMPELLER=off` falls back to Skia on a
-  // GPU or driver where Impeller misbehaves. Env overrides remain for live A/B profiling
-  // (`BISTRE_IMPELLER`, `BISTRE_UI_THREAD`, `BISTRE_GPU_PREF`, `BISTRE_ANGLE_PLATFORM`).
+  // Default to Flutter's production Windows backend (`ImpellerSwitch::Default`, Skia) because
+  // Windows Impeller GLES over ANGLE measured ~100x slower raster p95 on integrated GPUs
+  // (Spec 11 §5). `BISTRE_IMPELLER=on|off` remains for live A/B profiling alongside
+  // `BISTRE_UI_THREAD`, `BISTRE_GPU_PREF`, and `BISTRE_ANGLE_PLATFORM`.
   const std::wstring angle = ReadEnvVar(L"BISTRE_ANGLE_PLATFORM");
   if (!angle.empty()) {
     ::SetEnvironmentVariableW(L"ANGLE_DEFAULT_PLATFORM", angle.c_str());
   }
 
   const std::wstring impeller = ReadEnvVar(L"BISTRE_IMPELLER");
-  if (impeller == L"off" || impeller == L"false" || impeller == L"0") {
-    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-  } else if (impeller == L"default") {
-    project.set_impeller_switch(flutter::ImpellerSwitch::Default);
-  } else {
+  if (impeller == L"on" || impeller == L"true" || impeller == L"1") {
     project.set_impeller_switch(flutter::ImpellerSwitch::Enabled);
+  } else if (impeller == L"off" || impeller == L"false" || impeller == L"0") {
+    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+  } else {
+    project.set_impeller_switch(flutter::ImpellerSwitch::Default);
   }
 
   const std::wstring ui_thread = ReadEnvVar(L"BISTRE_UI_THREAD");

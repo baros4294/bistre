@@ -482,14 +482,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                           )
                         : chatPanes;
                     final mainArea = BistreScaffold(
-                      header: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildHeader(theme, l10n, ctrl, isWide: isWide),
-                          crashBanner,
-                          topBanner,
-                        ],
+                      header: RepaintBoundary(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildHeader(theme, l10n, ctrl, isWide: isWide),
+                            crashBanner,
+                            topBanner,
+                          ],
+                        ),
                       ),
                       body: panes,
                       footer: const SizedBox.shrink(),

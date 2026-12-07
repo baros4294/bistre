@@ -460,6 +460,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
     return CustomScrollView(
       controller: _scrollController,
+      // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       slivers: [
         SliverToBoxAdapter(
           child: ctrl.hasEarlierNodes
@@ -722,6 +724,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   ) {
     return CustomScrollView(
       controller: _scrollController,
+      // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       slivers: [
         const SliverToBoxAdapter(child: SizedBox(height: BistreSpacing.s12)),
         SliverList.builder(

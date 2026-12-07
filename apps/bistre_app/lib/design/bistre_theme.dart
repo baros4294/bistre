@@ -290,13 +290,8 @@ class BistreThemeData {
         ]
       : <BoxShadow>[
           BoxShadow(
-            color: inkPrimary.withValues(alpha: 0.05),
+            color: inkPrimary.withValues(alpha: 0.06),
             blurRadius: 6,
-            offset: const Offset(0, 1),
-          ),
-          BoxShadow(
-            color: inkPrimary.withValues(alpha: 0.03),
-            blurRadius: 2,
             offset: const Offset(0, 1),
           ),
         ];
