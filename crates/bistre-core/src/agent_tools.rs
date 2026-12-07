@@ -191,7 +191,9 @@ fn normalize_tool_permission_key(raw: &str) -> &str {
 /// Loads the per-tool permission map. A storage error or a value that is not a JSON object is
 /// an error: the caller then blocks every tool except Tier-0 reads, so a tool the user
 /// turned off never silently comes back.
-fn load_tool_permissions(storage: &StorageHandle) -> BistreResult<HashMap<String, ToolPermission>> {
+pub(crate) fn load_tool_permissions(
+    storage: &StorageHandle,
+) -> BistreResult<HashMap<String, ToolPermission>> {
     let mut out = HashMap::new();
     let Some(raw) = storage.get_kv_meta("agent.tool_permissions")? else {
         return Ok(out);
@@ -572,6 +574,8 @@ pub(crate) async fn dispatch_with_progress(
         thread_id,
         run_id,
         call_id: &call.call_id,
+        arguments_json: &call.arguments_json,
+        summary: crate::tool_batch::running_tool_summary(&call.name, args),
         risk,
     };
     let (out, ()) = tokio::join!(

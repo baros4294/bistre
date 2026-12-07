@@ -16,7 +16,6 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
@@ -32,8 +31,28 @@ pub const SCRUBBED_ENV_VARS: [&str; 3] = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY",
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellKind {
     Pwsh,
+    PowerShell,
     Cmd,
     Sh,
+}
+
+impl ShellKind {
+    /// Stable lowercase shell name for prompts, tool descriptions, and diagnostics.
+    #[must_use]
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Pwsh => "pwsh",
+            Self::PowerShell => "powershell",
+            Self::Cmd => "cmd",
+            Self::Sh => "sh",
+        }
+    }
+
+    /// Whether this shell uses PowerShell syntax and may emit `#< CLIXML` on stderr.
+    #[must_use]
+    pub const fn is_powershell(self) -> bool {
+        matches!(self, Self::Pwsh | Self::PowerShell)
+    }
 }
 
 /// The ONLY constructor for child processes in Bistre crates (raw `Command::new` is banned).
@@ -237,32 +256,86 @@ pub fn find_on_path(exe: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// Returns `true` when `path` points into Windows's Microsoft Store `WindowsApps` `AppExecAlias`
-/// folder. Packaged MSIX `AppExecAlias` shims (such as Store-installed `pwsh.exe`) launch through
-/// the Desktop Bridge outside the caller's Win32 Job Object, allowing grandchildren to outlive
-/// `TerminateJobObject` and `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+/// Returns `true` when `path` points into a Windows Store `WindowsApps` directory
+/// (`...\Microsoft\WindowsApps\*` `AppExecAlias` shims or `...\Program Files\WindowsApps\*`
+/// MSIX packages). Both launch through the Desktop Bridge / `AppModel` runtime whose grandchildren
+/// break out of the caller's Win32 `KillOnCloseJob`, allowing timed-out or crashed runs to leak
+/// descendant processes.
 pub fn is_windows_app_exec_alias(path: &Path) -> bool {
-    let raw = path.to_string_lossy();
-    let mut prev_microsoft = false;
-    for segment in raw.split(['\\', '/']) {
-        if prev_microsoft && segment.eq_ignore_ascii_case("windowsapps") {
-            return true;
-        }
-        prev_microsoft = segment.eq_ignore_ascii_case("microsoft");
-    }
-    false
+    path.to_string_lossy()
+        .split(['\\', '/'])
+        .any(|segment| segment.eq_ignore_ascii_case("windowsapps"))
 }
 
-/// Returns the first non-AppExecAlias `pwsh.exe` on `PATH` so Win32 Job Object containment holds.
+/// Finds a containable non-MSIX `pwsh.exe` (PowerShell 7+) on Windows:
+/// 1. First non-`WindowsApps` `pwsh.exe` on `PATH`.
+/// 2. Standard MSI / user install locations under `%ProgramFiles%` and `%LocalAppData%\Programs`.
 fn containable_pwsh_path() -> Option<&'static Path> {
-    static PWSH: OnceLock<Option<PathBuf>> = OnceLock::new();
-    PWSH.get_or_init(|| {
-        let path = std::env::var_os("PATH")?;
-        std::env::split_paths(&path)
-            .map(|dir| dir.join("pwsh.exe"))
-            .find(|candidate| candidate.is_file() && !is_windows_app_exec_alias(candidate))
-    })
-    .as_deref()
+    #[cfg(not(windows))]
+    {
+        None
+    }
+    #[cfg(windows)]
+    {
+        static PWSH: std::sync::LazyLock<Option<PathBuf>> = std::sync::LazyLock::new(|| {
+            if let Some(path) = std::env::var_os("PATH") {
+                for dir in std::env::split_paths(&path) {
+                    let candidate = dir.join("pwsh.exe");
+                    if candidate.is_file() && !is_windows_app_exec_alias(&candidate) {
+                        return Some(candidate);
+                    }
+                }
+            }
+            if let Some(pf) = std::env::var_os("ProgramFiles") {
+                for sub in ["PowerShell\\7\\pwsh.exe", "PowerShell\\7-preview\\pwsh.exe"] {
+                    let candidate = PathBuf::from(&pf).join(sub);
+                    if candidate.is_file() && !is_windows_app_exec_alias(&candidate) {
+                        return Some(candidate);
+                    }
+                }
+            }
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                let user_msi = PathBuf::from(&local)
+                    .join("Programs")
+                    .join("PowerShell")
+                    .join("7")
+                    .join("pwsh.exe");
+                if user_msi.is_file() && !is_windows_app_exec_alias(&user_msi) {
+                    return Some(user_msi);
+                }
+            }
+            None
+        });
+        PWSH.as_deref()
+    }
+}
+
+/// Finds Windows PowerShell 5.1 (`powershell.exe`) as a containable fallback before `cmd.exe`.
+fn containable_powershell_path() -> Option<&'static Path> {
+    #[cfg(not(windows))]
+    {
+        None
+    }
+    #[cfg(windows)]
+    {
+        static POWERSHELL: std::sync::LazyLock<Option<PathBuf>> = std::sync::LazyLock::new(|| {
+            if let Some(sys_root) = std::env::var_os("SystemRoot") {
+                let canonical = PathBuf::from(sys_root)
+                    .join("System32")
+                    .join("WindowsPowerShell")
+                    .join("v1.0")
+                    .join("powershell.exe");
+                if canonical.is_file() && !is_windows_app_exec_alias(&canonical) {
+                    return Some(canonical);
+                }
+            }
+            let path = std::env::var_os("PATH")?;
+            std::env::split_paths(&path)
+                .map(|dir| dir.join("powershell.exe"))
+                .find(|candidate| candidate.is_file() && !is_windows_app_exec_alias(candidate))
+        });
+        POWERSHELL.as_deref()
+    }
 }
 
 /// Picks the platform shell for a command line.
@@ -270,6 +343,8 @@ pub fn preferred_shell() -> ShellKind {
     if cfg!(windows) {
         if containable_pwsh_path().is_some() {
             ShellKind::Pwsh
+        } else if containable_powershell_path().is_some() {
+            ShellKind::PowerShell
         } else {
             ShellKind::Cmd
         }
@@ -285,6 +360,22 @@ pub fn shell_command(kind: ShellKind, script: &str, cwd: &Path) -> Command {
             let mut c = match containable_pwsh_path() {
                 Some(path) => no_window_command(path),
                 None => no_window_command("pwsh"),
+            };
+            c.args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-OutputFormat",
+                "Text",
+                "-Command",
+                script,
+            ]);
+            c
+        }
+        ShellKind::PowerShell => {
+            let mut c = match containable_powershell_path() {
+                Some(path) => no_window_command(path),
+                None => no_window_command("powershell"),
             };
             c.args([
                 "-NoLogo",
@@ -547,10 +638,12 @@ mod tests {
     {
         let dir = std::env::temp_dir();
         let shell = preferred_shell();
-        let script = if cfg!(windows) {
-            "echo first && ping -n 3 127.0.0.1 > NUL && echo second"
-        } else {
-            "echo first; sleep 2; echo second"
+        let script = match shell {
+            ShellKind::Pwsh | ShellKind::PowerShell => {
+                "Write-Output first; Start-Sleep -Seconds 2; Write-Output second"
+            }
+            ShellKind::Cmd => "echo first && ping -n 3 127.0.0.1 > NUL && echo second",
+            ShellKind::Sh => "echo first; sleep 2; echo second",
         };
         let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
         let run = run_bounded_with_progress(
@@ -592,10 +685,10 @@ mod tests {
         let out = ok.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
         assert!(out.is_ok_and(|s| s.contains("bistre")));
 
-        let sleeper = if cfg!(windows) {
-            "ping -n 30 127.0.0.1 > NUL"
-        } else {
-            "sleep 30"
+        let sleeper = match shell {
+            ShellKind::Pwsh | ShellKind::PowerShell => "Start-Sleep -Seconds 30",
+            ShellKind::Cmd => "ping -n 30 127.0.0.1 > NUL",
+            ShellKind::Sh => "sleep 30",
         };
         let started = std::time::Instant::now();
         let timed_out = run_bounded(
@@ -612,9 +705,34 @@ mod tests {
         assert!(is_windows_app_exec_alias(Path::new(
             r"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\pwsh.exe"
         )));
+        assert!(is_windows_app_exec_alias(Path::new(
+            r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.0.0_x64__8wekyb3d8bbwe\pwsh.exe"
+        )));
         assert!(!is_windows_app_exec_alias(Path::new(
             r"C:\Program Files\PowerShell\7\pwsh.exe"
         )));
+    }
+
+    #[test]
+    fn shell_kind_metadata_matches_powershell_and_display_names() {
+        assert_eq!(ShellKind::Pwsh.display_name(), "pwsh");
+        assert_eq!(ShellKind::PowerShell.display_name(), "powershell");
+        assert_eq!(ShellKind::Cmd.display_name(), "cmd");
+        assert_eq!(ShellKind::Sh.display_name(), "sh");
+        assert!(ShellKind::Pwsh.is_powershell());
+        assert!(ShellKind::PowerShell.is_powershell());
+        assert!(!ShellKind::Cmd.is_powershell());
+        assert!(!ShellKind::Sh.is_powershell());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn preferred_shell_on_windows_prefers_containable_powershell_over_cmd() {
+        let shell = preferred_shell();
+        assert!(
+            shell.is_powershell(),
+            "Windows should select containable pwsh or powershell over cmd, got {shell:?}"
+        );
     }
 
     #[tokio::test]
@@ -625,7 +743,7 @@ mod tests {
         let shell = preferred_shell();
         // The shell starts a grandchild that writes the marker ~3 s later unless the tree dies.
         let script = match shell {
-            ShellKind::Pwsh => format!(
+            ShellKind::Pwsh | ShellKind::PowerShell => format!(
                 "cmd /C \"ping -n 4 127.0.0.1 >NUL & echo leaked> {}\"",
                 marker.display()
             ),

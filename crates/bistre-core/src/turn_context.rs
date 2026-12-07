@@ -104,8 +104,8 @@ pub(crate) fn utc_day_start_unix_ms() -> i64 {
 
 /// Walks parent pointers backward from `leaf_id` to root so branching threads send
 /// only the active conversation branch (never sibling branches) to the LLM provider.
-/// Upper bound on model and steering steps in one run (also stored as the run's `max_steps`).
-pub(crate) const MAX_RUN_STEPS: u32 = 24;
+/// Sentinel `max_steps` value meaning a run has no artificial step-count cap.
+pub(crate) const UNLIMITED_RUN_STEPS: u32 = 0;
 
 /// Minimum interval between partial-text checkpoints of a streaming reply.
 pub(crate) const CHECKPOINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);

@@ -23,6 +23,8 @@ pub(crate) struct ShellProgressTarget<'a> {
     pub(crate) thread_id: &'a str,
     pub(crate) run_id: &'a str,
     pub(crate) call_id: &'a str,
+    pub(crate) arguments_json: &'a str,
+    pub(crate) summary: String,
     pub(crate) risk: ToolRiskTier,
 }
 
@@ -51,9 +53,10 @@ pub(crate) async fn forward_shell_progress(
                 run_id: target.run_id.to_owned(),
                 call_id: target.call_id.to_owned(),
                 tool_name: "shell".to_owned(),
+                arguments_json: target.arguments_json.to_owned(),
                 risk_tier: target.risk,
                 status: "running".to_owned(),
-                summary: "Running shell".to_owned(),
+                summary: target.summary.clone(),
                 output_text: String::from_utf8_lossy(&tail).into_owned(),
                 diff_text: None,
                 checkpoint_id: None,
@@ -79,6 +82,8 @@ mod tests {
                 thread_id: "t",
                 run_id: "r",
                 call_id: "c",
+                arguments_json: r#"{"command":"echo hi"}"#,
+                summary: "shell echo hi".to_owned(),
                 risk: ToolRiskTier::Tier2ExternalSideEffect,
             },
         );

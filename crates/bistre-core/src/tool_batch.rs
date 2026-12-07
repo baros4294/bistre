@@ -37,6 +37,36 @@ pub struct ToolBatchOutcome {
     pub waiting_for_user: bool,
 }
 
+/// Builds a single-line human-readable running summary from a tool name and parsed arguments.
+pub(crate) fn running_tool_summary(name: &str, args: &Value) -> String {
+    for key in ["path", "from", "pattern", "command", "url", "query"] {
+        if let Some(raw) = args.get(key).and_then(Value::as_str) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let flat: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+            let preview = if flat.chars().count() > 120 {
+                let cut: String = flat.chars().take(117).collect();
+                format!("{cut}...")
+            } else {
+                flat
+            };
+            if name == "read" && key == "path" {
+                let start = args.get("start_line").and_then(Value::as_u64);
+                let end = args.get("end_line").and_then(Value::as_u64);
+                return match (start, end) {
+                    (Some(s), Some(e)) => format!("read {preview} L{s}-{e}"),
+                    (Some(s), None) => format!("read {preview} L{s}+"),
+                    _ => format!("read {preview}"),
+                };
+            }
+            return format!("{name} {preview}");
+        }
+    }
+    format!("Running {name}")
+}
+
 /// Executes every tool call emitted by an assistant turn, enforcing `TrustPreset`,
 /// `ToolApprovalBroker` permits, `ReadLedger`, lifecycle hooks, output spilling, and guaranteed
 /// `NodeRole::Tool` pairing (even on denial, cancellation, or error).
@@ -58,7 +88,7 @@ pub(crate) async fn execute_tool_batch(
     thread_id: &str,
     run_id: &str,
     assistant_node_id: &str,
-    step_index: &mut u32,
+    run_step_seq: &mut u32,
     calls: &[StoredToolCall],
     helper: &crate::delegate::HelperContext<'_>,
     run_policy: &RunApprovalPolicy,
@@ -70,7 +100,7 @@ pub(crate) async fn execute_tool_batch(
     let mut waiting_for_user = false;
 
     for call in calls {
-        *step_index = step_index.saturating_add(1);
+        *run_step_seq = run_step_seq.saturating_add(1);
         // Arguments are parsed once; anything but a JSON object (an empty string means
         // no arguments) is an error result with no permit, never an empty `{}` call.
         let parsed_args: Value = if let Some(args) = parse_tool_arguments(&call.arguments_json) {
@@ -390,9 +420,10 @@ pub(crate) async fn execute_tool_batch(
                 run_id: run_id.to_owned(),
                 call_id: call.call_id.clone(),
                 tool_name: call.name.clone(),
+                arguments_json: call.arguments_json.clone(),
                 risk_tier: risk,
                 status: "running".to_owned(),
-                summary: format!("Running {}", call.name),
+                summary: running_tool_summary(&call.name, &parsed_args),
                 output_text: String::new(),
                 diff_text: None,
                 checkpoint_id: None,
@@ -403,7 +434,7 @@ pub(crate) async fn execute_tool_batch(
             "run_step_tool_call",
             storage.record_run_step(
                 run_id.to_owned(),
-                *step_index,
+                *run_step_seq,
                 RunStepKind::ToolCall,
                 call.name.clone(),
                 risk,
@@ -447,6 +478,7 @@ pub(crate) async fn execute_tool_batch(
                         run_id: run_id.to_owned(),
                         call_id: call.call_id.clone(),
                         tool_name: call.name.clone(),
+                        arguments_json: call.arguments_json.clone(),
                         risk_tier: risk,
                         status: "failed".to_owned(),
                         summary: msg.clone(),
@@ -541,6 +573,7 @@ pub(crate) async fn execute_tool_batch(
                         run_id: run_id.to_owned(),
                         call_id: call.call_id.clone(),
                         tool_name: call.name.clone(),
+                        arguments_json: call.arguments_json.clone(),
                         risk_tier: out.risk_tier,
                         status: if out.ok { "completed" } else { "failed" }.to_owned(),
                         summary: out.summary.clone(),
@@ -597,6 +630,7 @@ pub(crate) async fn execute_tool_batch(
                         run_id: run_id.to_owned(),
                         call_id: call.call_id.clone(),
                         tool_name: call.name.clone(),
+                        arguments_json: call.arguments_json.clone(),
                         risk_tier: risk,
                         status: "failed".to_owned(),
                         summary: err_text.clone(),

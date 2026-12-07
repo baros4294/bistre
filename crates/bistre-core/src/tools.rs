@@ -22,7 +22,7 @@ use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDi
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::process_util::{ShellKind, decode_clixml, preferred_shell, shell_command};
+use crate::process_util::{decode_clixml, preferred_shell, shell_command};
 pub use crate::tool_call_ids::{
     MAX_TOOL_CALL_ID_LEN, heal_and_dedup_tool_calls, sanitize_tool_call_id,
 };
@@ -499,7 +499,7 @@ pub fn tool_read(
         tool_name: "read".to_owned(),
         risk_tier: ToolRiskTier::Tier0ReadOnly,
         ok: true,
-        summary: format!("read {rel_path} ({from}..={to}/{total})"),
+        summary: format!("read {rel_path} L{from}-{to} ({total} lines)"),
         output_text: out,
         diff_text: None,
         checkpoint_id: None,
@@ -905,7 +905,7 @@ pub async fn tool_shell_with_progress(
     let mut combined = String::new();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let raw_stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = if shell == ShellKind::Pwsh {
+    let stderr = if shell.is_powershell() {
         decode_clixml(&raw_stderr)
     } else {
         raw_stderr.into_owned()
@@ -931,13 +931,26 @@ pub async fn tool_shell_with_progress(
         tool_name: "shell".to_owned(),
         risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
         ok,
-        summary: format!("shell exit {code}"),
+        summary: format!(
+            "shell (exit {code}) {}",
+            first_line_preview(command_str, 120)
+        ),
         output_text: combined,
         diff_text: None,
         checkpoint_id: None,
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
         media_attachments: Vec::new(),
     })
+}
+
+fn first_line_preview(raw: &str, max_chars: usize) -> String {
+    let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max_chars {
+        return flat;
+    }
+    let keep = max_chars.saturating_sub(3);
+    let cut: String = flat.chars().take(keep).collect();
+    format!("{cut}...")
 }
 
 #[cfg(test)]

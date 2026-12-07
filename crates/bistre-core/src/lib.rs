@@ -41,6 +41,7 @@ pub mod finish;
 pub mod fs_tools;
 pub mod goal;
 pub mod grounding;
+pub(crate) mod harness_prompt;
 pub mod history_limit;
 pub mod history_recall;
 pub mod hooks;
@@ -734,7 +735,7 @@ impl InProcessEngine {
             parent_run_id: None,
             root_node_id: Some(parent_user_node_id.clone()),
             mode: thread.mode,
-            max_steps: engine_runs::MAX_RUN_STEPS,
+            max_steps: engine_runs::UNLIMITED_RUN_STEPS,
             unattended_policy: origin.policy,
             worktree_path: origin.sandbox.map(|p| p.display().to_string()),
         })?;
@@ -765,6 +766,7 @@ impl InProcessEngine {
         let thread_id = thread.id.clone();
         let stream_node_id = pending_id.clone();
         let run_id = durable_run.id.clone();
+        let max_steps = durable_run.max_steps;
 
         active_runs.fetch_add(1, Ordering::SeqCst);
         let power_lease = power.acquire_run_lease(format!("Bistre run {}", thread.title));
@@ -802,6 +804,7 @@ impl InProcessEngine {
                 &system_prompt,
                 gen_params,
                 stateless_default,
+                max_steps,
             )
             .await;
             lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);

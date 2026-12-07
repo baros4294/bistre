@@ -11,8 +11,9 @@ use crate::turn_context::{
     emit_delta, finish_run, is_auto_retryable, near_context_limit,
 };
 pub(crate) use crate::turn_context::{
-    MAX_RUN_STEPS, StreamServices, UnpricedAllowances, load_turn_context, load_turn_context_with,
-    reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
+    StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
+    load_turn_context_with, reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms,
+    with_user_name,
 };
 
 #[expect(
@@ -36,8 +37,10 @@ pub(crate) async fn execute_durable_stream_loop(
     system_prompt: &str,
     gen_params: GenerationParams,
     stateless_default: bool,
+    max_steps: u32,
 ) -> (String, bool) {
     let mut step_index: u32 = 0;
+    let mut run_step_seq: u32 = 0;
     let mut total_cost = MoneyMicros::ZERO;
     let mut cancelled = false;
     let mut failed_key: Option<String> = None;
@@ -250,11 +253,12 @@ pub(crate) async fn execute_durable_stream_loop(
             }
         };
         let step_started = std::time::Instant::now();
+        run_step_seq = run_step_seq.saturating_add(1);
         let step_rec = note_write(
             "run_step_record",
             storage.record_run_step(
                 run_id.to_owned(),
-                step_index,
+                run_step_seq,
                 RunStepKind::LlmCall,
                 model.to_owned(),
                 ToolRiskTier::Tier0ReadOnly,
@@ -810,13 +814,13 @@ pub(crate) async fn execute_durable_stream_loop(
         if cancelled {
             break;
         }
-        if step_index >= MAX_RUN_STEPS {
+        if max_steps > 0 && step_index >= max_steps {
             // The model still wanted to go on; the run says why it stopped.
             if !pending_tool_calls.is_empty() || paused_turn {
                 failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
                 let ev = EngineEvent::DiagnosticRaised {
                     key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={MAX_RUN_STEPS}")),
+                    detail_code: Some(format!("max_steps={max_steps}")),
                 };
                 emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
             }
@@ -856,7 +860,7 @@ pub(crate) async fn execute_durable_stream_loop(
                 thread_id,
                 run_id,
                 asst_id,
-                &mut step_index,
+                &mut run_step_seq,
                 &pending_tool_calls,
                 &crate::delegate::HelperContext {
                     provider,
@@ -876,7 +880,7 @@ pub(crate) async fn execute_durable_stream_loop(
             }
             if cancelled
                 || batch.waiting_for_user
-                || step_index >= MAX_RUN_STEPS
+                || (max_steps > 0 && step_index >= max_steps)
                 || consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES
             {
                 if consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
@@ -888,12 +892,16 @@ pub(crate) async fn execute_durable_stream_loop(
                             detail_code: Some("tool_failure_breaker".to_owned()),
                         },
                     );
-                } else if !cancelled && !batch.waiting_for_user && step_index >= MAX_RUN_STEPS {
+                } else if !cancelled
+                    && !batch.waiting_for_user
+                    && max_steps > 0
+                    && step_index >= max_steps
+                {
                     // Tools ran but no step is left for the model to use their results.
                     failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
                     let ev = EngineEvent::DiagnosticRaised {
                         key: DiagnosticKey::RunStepLimitReached,
-                        detail_code: Some(format!("max_steps={MAX_RUN_STEPS}")),
+                        detail_code: Some(format!("max_steps={max_steps}")),
                     };
                     emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
                 }

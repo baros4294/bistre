@@ -7,7 +7,7 @@ use std::time::Duration;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::{Deserialize, Serialize};
 
-use crate::process_util::{ShellKind, decode_clixml, preferred_shell, run_bounded, shell_command};
+use crate::process_util::{decode_clixml, preferred_shell, run_bounded, shell_command};
 
 /// Supported workspace lifecycle hook events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,7 +153,7 @@ pub async fn run_lifecycle_hooks(
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         let raw_stderr = String::from_utf8_lossy(&output.stderr);
-        let stderr = if shell == ShellKind::Pwsh {
+        let stderr = if shell.is_powershell() {
             decode_clixml(&raw_stderr)
         } else {
             raw_stderr.into_owned()

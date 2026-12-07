@@ -106,6 +106,8 @@ pub enum EngineEvent {
         run_id: String,
         call_id: String,
         tool_name: String,
+        #[serde(default)]
+        arguments_json: String,
         risk_tier: ToolRiskTier,
         status: String,
         summary: String,
@@ -203,11 +205,13 @@ impl EngineEvent {
             }
             Self::ToolApprovalRequested { arguments_json, .. } => arguments_json.clear(),
             Self::ToolExecutionUpdated {
+                arguments_json,
                 summary,
                 output_text,
                 diff_text,
                 ..
             } => {
+                arguments_json.clear();
                 summary.clear();
                 output_text.clear();
                 *diff_text = None;

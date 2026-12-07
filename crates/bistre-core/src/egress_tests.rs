@@ -481,13 +481,13 @@ async fn a_paused_anthropic_turn_resumes_by_itself() -> TestResult {
     Ok(())
 }
 
-/// A run stopped by the step limit says so; it never ends as a silent "complete".
+/// Default runs have no artificial 24-step cap and finish cleanly past 25 rounds.
 #[tokio::test]
-async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
-    let steps = usize::try_from(crate::engine_runs::MAX_RUN_STEPS)? + 1;
-    let script = (0..steps)
-        .map(|_| Scripted::sse(anthropic_frames("more", "pause_turn")))
+async fn a_default_run_continues_past_25_rounds_without_step_limit() -> TestResult {
+    let mut script: Vec<Scripted> = (0..25)
+        .map(|_| Scripted::sse(anthropic_frames("more ", "pause_turn")))
         .collect();
+    script.push(Scripted::sse(anthropic_frames("done", "end_turn")));
     let server = MockServer::start(script).await?;
     let (_dir, engine, thread_id) = anthropic_chat(&server).await?;
     let mut rx = engine.subscribe_events();
@@ -496,10 +496,85 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
         .await?;
     let diags = diagnostics_until_finished(&mut rx, &thread_id).await?;
     assert!(
-        diags
+        !diags
             .iter()
             .any(|(k, _)| *k == DiagnosticKey::RunStepLimitReached),
         "{diags:?}"
+    );
+    let reqs = server.finish().await;
+    assert_eq!(reqs.len(), 26);
+    Ok(())
+}
+
+/// A run created with an explicit nonzero `max_steps` stops at that limit and says so.
+#[tokio::test]
+async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
+    let max_steps: u32 = 3;
+    let script = (0..=usize::try_from(max_steps)?)
+        .map(|_| Scripted::sse(anthropic_frames("more", "pause_turn")))
+        .collect();
+    let server = MockServer::start(script).await?;
+    let (_dir, engine, thread_id) = anthropic_chat(&server).await?;
+    let provider = engine
+        .list_providers()
+        .await?
+        .into_iter()
+        .find(|p| p.name == "Local Anthropic")
+        .ok_or("missing Local Anthropic provider")?;
+    let user_node = engine.storage.append_node(
+        thread_id.clone(),
+        None,
+        bistre_protocol::NodeRole::User,
+        "go".to_owned(),
+        None,
+    )?;
+    let run = engine
+        .storage
+        .create_agent_run(bistre_storage::CreateAgentRunParams {
+            thread_id: thread_id.clone(),
+            parent_run_id: None,
+            root_node_id: Some(user_node.id.clone()),
+            mode: ThreadMode::Chat,
+            max_steps,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    assert_eq!(run.max_steps, max_steps);
+    let mut rx = engine.subscribe_events();
+    let wake = std::sync::Arc::new(tokio::sync::Notify::new());
+    let services = engine.stream_services(&wake);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let keys = crate::credentials::KeyRing::from_vault_text("k");
+    let (_final_node, cancelled) = crate::engine_runs::execute_durable_stream_loop(
+        &engine.storage,
+        &services,
+        &engine.events_tx,
+        &cancel,
+        &thread_id,
+        &run.id,
+        user_node.id,
+        uuid::Uuid::now_v7().to_string(),
+        &provider,
+        &keys,
+        "m",
+        "",
+        bistre_protocol::GenerationParams::default(),
+        false,
+        run.max_steps,
+    )
+    .await;
+    assert!(!cancelled);
+    let mut diags = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let EngineEvent::DiagnosticRaised { key, detail_code } = ev {
+            diags.push((key, detail_code));
+        }
+    }
+    assert!(
+        diags.iter().any(|(k, d)| {
+            *k == DiagnosticKey::RunStepLimitReached && d.as_deref() == Some("max_steps=3")
+        }),
+        "expected RunStepLimitReached with max_steps=3, got: {diags:?}"
     );
     drop(server.finish().await);
     Ok(())

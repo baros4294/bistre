@@ -215,7 +215,11 @@ impl StorageHandle {
     pub fn create_agent_run(&self, input: CreateAgentRunParams) -> BistreResult<AgentRunRecord> {
         let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
-        let max_steps = input.max_steps.clamp(1, 200);
+        let max_steps = if input.max_steps == 0 {
+            0
+        } else {
+            input.max_steps.clamp(1, 500)
+        };
 
         self.write(move |conn| {
             conn.execute(

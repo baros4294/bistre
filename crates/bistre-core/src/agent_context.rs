@@ -149,6 +149,39 @@ fn effective_trust_preset_for_thread(storage: &StorageHandle, thread_id: &str) -
         .unwrap_or(TrustPreset::Off)
 }
 
+fn append_harness_prompt(
+    storage: &StorageHandle,
+    mode: ThreadMode,
+    roots: &[PathBuf],
+    prompt: &mut String,
+) {
+    let todo_enabled = match crate::agent_tools::load_tool_permissions(storage) {
+        Ok(perms) => crate::utility_tools::is_todo_write_enabled(mode, !roots.is_empty(), &perms),
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "tool permissions unreadable; omitting todo_write rules"
+            );
+            false
+        }
+    };
+    if roots.is_empty() && !todo_enabled {
+        return;
+    }
+    let harness = crate::harness_prompt::build_harness_prompt(
+        mode,
+        roots,
+        crate::process_util::preferred_shell(),
+        todo_enabled,
+    );
+    if !harness.is_empty() {
+        if !prompt.trim().is_empty() {
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str(&harness);
+    }
+}
+
 /// Appends workspace instructions (`AGENTS.md` + `CLAUDE.md`), workspace skills index, and
 /// saved memory entries to `prompt` for non-Write chats.
 pub(crate) fn append_agent_prompt_context(
@@ -173,6 +206,7 @@ pub(crate) fn append_agent_prompt_context(
                 Vec::new()
             }
         };
+        append_harness_prompt(storage, mode, &roots, prompt);
         let mut instr = String::new();
         for root in &roots {
             for (path, text) in skills::discover_workspace_instructions(root) {

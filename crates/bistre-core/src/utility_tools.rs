@@ -99,7 +99,7 @@ pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     {
         schemas.push(crate::agent_context::agent_memory_schema());
     }
-    schemas.extend(enabled_schemas(thread_mode, permissions));
+    schemas.extend(enabled_schemas(thread_mode, has_workspace, permissions));
     if thread_mode != ThreadMode::Plan
         && thread_mode != ThreadMode::Write
         && !policy_unreadable
@@ -128,10 +128,25 @@ fn ask_user_schema() -> Value {
     })
 }
 
-/// Returns tool schemas for enabled utility tools. Exposed only when explicitly permitted in
-/// `permissions` (`Allow` or `Ask`) so default prompt-surface goldens remain stable.
+/// Returns whether `todo_write` should be offered to the model for this chat.
+pub(crate) fn is_todo_write_enabled<S: std::hash::BuildHasher>(
+    thread_mode: ThreadMode,
+    has_workspace: bool,
+    permissions: &HashMap<String, ToolPermission, S>,
+) -> bool {
+    thread_mode != ThreadMode::Write
+        && permissions.get("todo_write") != Some(&ToolPermission::Off)
+        && (has_workspace
+            || matches!(
+                permissions.get("todo_write"),
+                Some(ToolPermission::Allow | ToolPermission::Ask)
+            ))
+}
+
+/// Returns tool schemas for enabled utility tools.
 pub fn enabled_schemas<S: std::hash::BuildHasher>(
     thread_mode: ThreadMode,
+    has_workspace: bool,
     permissions: &HashMap<String, ToolPermission, S>,
 ) -> Vec<Value> {
     let mut out = Vec::new();
@@ -167,10 +182,10 @@ pub fn enabled_schemas<S: std::hash::BuildHasher>(
             }
         }));
     }
-    if thread_mode != ThreadMode::Write && is_on("todo_write") {
+    if is_todo_write_enabled(thread_mode, has_workspace, permissions) {
         out.push(json!({
             "name": "todo_write",
-            "description": "Replace the structured task checklist for this chat (up to 64 items).",
+            "description": "Replace the full task checklist for this chat (up to 64 items). Call before editing on any task with 3 or more steps or 2 or more files; keep at most one item in_progress, mark items completed as soon as verified, and always send the complete list including completed and remaining items.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -761,5 +776,24 @@ mod tests {
             .is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn todo_write_is_enabled_by_default_with_workspace_and_respects_off_override() {
+        let empty: HashMap<String, ToolPermission> = HashMap::new();
+        assert!(is_todo_write_enabled(ThreadMode::Code, true, &empty));
+        assert!(is_todo_write_enabled(ThreadMode::Chat, true, &empty));
+        assert!(!is_todo_write_enabled(ThreadMode::Write, true, &empty));
+        assert!(!is_todo_write_enabled(ThreadMode::Code, false, &empty));
+
+        let mut off = HashMap::new();
+        off.insert("todo_write".to_owned(), ToolPermission::Off);
+        assert!(!is_todo_write_enabled(ThreadMode::Code, true, &off));
+
+        let mut allow = HashMap::new();
+        allow.insert("todo_write".to_owned(), ToolPermission::Allow);
+        assert!(is_todo_write_enabled(ThreadMode::Code, false, &allow));
+        let schemas = enabled_schemas(ThreadMode::Code, true, &empty);
+        assert!(schemas.iter().any(|s| s["name"] == "todo_write"));
     }
 }
