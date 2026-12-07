@@ -333,7 +333,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                         ],
                       ),
                       const SizedBox(height: BistreSpacing.s8),
-                      // 4. Web search toggle (DuckDuckGo keyless default or configured endpoint)
+                      // 4. Web search toggle (keyless OSS default or configured endpoint)
                       Opacity(
                         opacity: toolsOff ? 0.65 : 1.0,
                         child: Row(
@@ -345,8 +345,15 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                                 detail: toolsOff && webSearch.isNotEmpty
                                     ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
                                     : webSearch.isNotEmpty
-                                    ? (webSearch == 'duckduckgo'
-                                          ? l10n.t(L10nKey.settingsAgentWebDdg)
+                                    ? (webSearch == 'auto' ||
+                                              webSearch == 'duckduckgo'
+                                          ? l10n.t(
+                                              L10nKey.settingsAgentWebFreeOss,
+                                            )
+                                          : webSearch.startsWith('searxng:')
+                                          ? webSearch.substring(
+                                              'searxng:'.length,
+                                            )
                                           : webSearch)
                                     : null,
                                 active: !toolsOff && webSearch.isNotEmpty,
@@ -361,7 +368,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                               reduceMotionOverride: ctrl.reduceMotionOverride,
                               onChanged: (on) => unawaited(
                                 ctrl.setEffectiveWebSearchEndpoint(
-                                  on ? 'duckduckgo' : '',
+                                  on ? 'auto' : '',
                                 ),
                               ),
                             ),

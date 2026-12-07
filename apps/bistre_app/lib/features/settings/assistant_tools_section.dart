@@ -51,7 +51,7 @@ class AssistantToolsSection extends StatelessWidget {
         ? 'global'
         : value.webSearchEndpoint!.trim().isEmpty
         ? 'off'
-        : 'duckduckgo';
+        : 'auto';
 
     return BistreSettingsSection(
       title: l10n.t(L10nKey.settingsAssistantToolsHeading),
@@ -120,7 +120,7 @@ class AssistantToolsSection extends StatelessWidget {
                       : value.trustPreset;
                   onChanged(
                     value.copyWith(
-                      webSearchEndpoint: 'duckduckgo',
+                      webSearchEndpoint: 'auto',
                       trustPreset: lift,
                     ),
                   );
@@ -136,8 +136,8 @@ class AssistantToolsSection extends StatelessWidget {
                   label: l10n.t(L10nKey.settingsAgentPermOff),
                 ),
                 BistreSegmentedOption<String>(
-                  value: 'duckduckgo',
-                  label: l10n.t(L10nKey.settingsAgentWebDdg),
+                  value: 'auto',
+                  label: l10n.t(L10nKey.settingsAgentWebFreeOss),
                 ),
               ],
             ),

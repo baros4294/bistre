@@ -133,9 +133,6 @@ extension FolioSessionActions on FolioController {
           unawaited(refreshChatFiles());
           unawaited(refreshThreadTodos());
         }
-        if (!event.cancelled && _autoTitledThreads.remove(event.threadId)) {
-          unawaited(regenerateThreadTitle(event.threadId, quiet: true));
-        }
         unawaited(_syncAndroidService());
         if (!event.cancelled && _uiPrefs.desktopNotifyOnComplete) {
           final finishedTitle =
@@ -249,6 +246,7 @@ extension FolioSessionActions on FolioController {
               if (t.id != event.task.id) t,
           ];
           _chatState.backgroundTasks = next;
+          unawaited(_syncAndroidService());
           _notify();
         }
       case GoalUpdatedEvent():
@@ -347,6 +345,8 @@ extension FolioSessionActions on FolioController {
   Future<void> requestAndroidBatteryUnrestricted() async {
     final state =
         await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
+    if (_disposed) return;
+    _chatState.androidPowerState = state;
     try {
       _powerStatus = await _gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
@@ -557,7 +557,7 @@ extension FolioSessionActions on FolioController {
   Future<void> renameThread(String threadId, String newTitle) async {
     final trimmed = newTitle.trim();
     if (trimmed.isEmpty) return;
-    _autoTitledThreads.remove(threadId);
+    _manuallyRenamedThreads.add(threadId);
     try {
       final updated = await _gateway.updateThread(
         threadId: threadId,

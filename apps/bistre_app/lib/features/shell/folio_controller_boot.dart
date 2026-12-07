@@ -193,11 +193,15 @@ extension FolioBootActions on FolioController {
         unawaited(checkForUpdates(background: true));
       }
       if (BistrePowerGuardHost.isAndroid) {
-        final androidState = await BistrePowerGuardHost.getAndroidPowerState();
-        _powerStatus = await _gateway.setAndroidPowerState(
-          fgsActive: androidState.fgsActive,
-          batteryUnrestricted: androidState.batteryUnrestricted,
+        final keepReadyRaw = await _gateway.getKvMeta(
+          'android.keep_ready_in_background',
         );
+        _chatState.androidKeepReadyInBackground =
+            keepReadyRaw == '1' || keepReadyRaw == 'true';
+        await refreshAndroidHostStates();
+        if (_chatState.androidKeepReadyInBackground) {
+          await _syncAndroidService();
+        }
         BistrePowerGuardHost.attachPowerEventListener((eventKind) {
           unawaited(_gateway.notifyPowerEvent(eventKind));
         });

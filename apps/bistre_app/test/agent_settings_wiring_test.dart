@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/settings/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -67,7 +68,78 @@ void main() {
 
       expect(ctrl.toolPermissions['web_search'], 'off');
 
+      // 4. Keyless Web Search selector switches between Free (OSS) (`auto`) and SearXNG (`searxng:<url>`).
+      final freeOssBtn = find.text(shell.t(L10nKey.settingsAgentWebFreeOss));
+      expect(freeOssBtn, findsOneWidget);
+      await tester.ensureVisible(freeOssBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(freeOssBtn);
+      await tester.pumpAndSettle();
+      expect(ctrl.webSearchEndpoint, 'auto');
+
+      final searxBtn = find.text(shell.t(L10nKey.settingsAgentWebSearxng));
+      expect(searxBtn, findsOneWidget);
+      await tester.tap(searxBtn);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(EditableText).last,
+        'http://127.0.0.1:8080',
+      );
+      await tester.tap(find.text(shell.t(L10nKey.threadSave)).last);
+      await tester.pumpAndSettle();
+      expect(ctrl.webSearchEndpoint, 'searxng:http://127.0.0.1:8080');
+
       await tester.pump(const Duration(seconds: 9));
+    },
+  );
+
+  testWidgets(
+    'Android Phone use and Termux setup modals render cleanly on phone 200% text and Arabic RTL',
+    (tester) async {
+      for (final cfg in <(String, double)>[('en', 2.0), ('ar', 1.0)]) {
+        final shell = await ShellHarness.pump(
+          tester,
+          layout: ShellLayout.phone,
+          locale: cfg.$1,
+          textScale: cfg.$2,
+        );
+        final ctx = tester.element(find.byType(Navigator).first);
+        final phoneFuture = showAndroidPhoneUseSetupModal(
+          ctx,
+          controller: shell.controller,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(shell.t(L10nKey.settingsAgentPhoneUseModalTitle)),
+          findsOneWidget,
+        );
+        expect(
+          find.text(shell.t(L10nKey.settingsAgentPhoneUseOpenSettings)),
+          findsOneWidget,
+        );
+        Navigator.of(ctx).pop();
+        await phoneFuture;
+        await tester.pumpAndSettle();
+
+        final termuxFuture = showAndroidTermuxSetupModal(
+          ctx,
+          controller: shell.controller,
+          showReinstallHint: true,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(shell.t(L10nKey.settingsAgentTermuxModalTitle)),
+          findsOneWidget,
+        );
+        expect(
+          find.text(shell.t(L10nKey.settingsAgentTermuxCopyCmd)),
+          findsOneWidget,
+        );
+        Navigator.of(ctx).pop();
+        await termuxFuture;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 }

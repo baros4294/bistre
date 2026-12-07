@@ -236,6 +236,27 @@ void main() {
   );
 
   testWidgets(
+    'Sending the first message triggers automatic title generation immediately without waiting for reply finish',
+    (tester) async {
+      final gw = FakeEngineGateway(seedConnectedOpenAi: true);
+      gw.generatedTitleOverride = 'Auto First Turn Title';
+      gw.seedThread(title: 'New chat', updatedAtMs: 2000);
+
+      final shell = await ShellHarness.pump(tester, gateway: gw);
+
+      final ok = await shell.controller.submitPassage(
+        'How does Rust ownership prevent data races?',
+      );
+      await tester.pumpAndSettle();
+
+      expect(ok, isTrue);
+      // Title generation must have fired immediately on send, before any RunFinishedEvent.
+      expect(gw.callsTo('generateThreadTitle'), hasLength(1));
+      expect(shell.controller.activeThread?.title, 'Auto First Turn Title');
+    },
+  );
+
+  testWidgets(
     'Settings > Updates & Storage App log copies, previews, and clears redacted logs and is searchable',
     (tester) async {
       String? copiedText;

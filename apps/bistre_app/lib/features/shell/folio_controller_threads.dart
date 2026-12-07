@@ -75,9 +75,12 @@ extension FolioThreadActions on FolioController {
     _startingRuns.add(active.id);
     _lastDiagnosticKey = null;
     final visible = visibleBranchNodes;
-    final willAutoTitle = visible.isEmpty && isDefaultThreadTitle(active.title);
-    // Register before sending so a fast reply cannot finish before the flag is set.
-    if (willAutoTitle) _autoTitledThreads.add(active.id);
+    final willAutoTitle =
+        visible.isEmpty &&
+        (isDefaultThreadTitle(active.title) || active.title.trim().isEmpty);
+    if (willAutoTitle) _manuallyRenamedThreads.remove(active.id);
+    // Start Android foreground service eagerly while the Activity is still visible.
+    unawaited(_syncAndroidService());
     _notify();
     try {
       final parentId = visible.isEmpty ? null : visible.last.id;
@@ -106,8 +109,16 @@ extension FolioThreadActions on FolioController {
             title: shortTitle,
           );
           if (_isStillOn(active.id, generation)) _activeThread = renamed;
-        } else {
-          _autoTitledThreads.remove(active.id);
+        }
+        // Trigger AI title generation immediately on the first message in parallel with the reply.
+        if (body.isNotEmpty || fileAttachments.isNotEmpty) {
+          unawaited(
+            regenerateThreadTitle(
+              active.id,
+              quiet: true,
+              respectManualRename: true,
+            ),
+          );
         }
       }
 
@@ -126,7 +137,7 @@ extension FolioThreadActions on FolioController {
       return true;
     } catch (e) {
       _startingRuns.remove(active.id);
-      if (willAutoTitle) _autoTitledThreads.remove(active.id);
+      unawaited(_syncAndroidService());
       _fail(e);
       return false;
     }
@@ -165,12 +176,24 @@ extension FolioThreadActions on FolioController {
   Future<void> regenerateThreadTitle(
     String threadId, {
     bool quiet = false,
+    bool respectManualRename = false,
   }) async {
     if (!_chatState.generatingTitleThreads.add(threadId)) return;
     _notify();
     try {
       final updated = await _gateway.generateThreadTitle(threadId);
       if (_disposed) return;
+      if (respectManualRename && _manuallyRenamedThreads.contains(threadId)) {
+        // Restore the user's manual title if they renamed the chat while generation ran.
+        final manual = _threads
+            .where((t) => t.id == threadId)
+            .firstOrNull
+            ?.title;
+        if (manual != null && manual.isNotEmpty && manual != updated.title) {
+          await _gateway.updateThread(threadId: threadId, title: manual);
+        }
+        return;
+      }
       _threads = _withoutPendingDeletes(await _gateway.listThreads());
       if (_activeThread?.id == updated.id) _activeThread = updated;
       _walletSpendMicros = await _gateway.getWalletSpendMicros();

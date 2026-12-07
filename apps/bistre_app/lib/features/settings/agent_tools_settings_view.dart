@@ -17,8 +17,10 @@ import '../../platform/desktop_host.dart';
 import '../../platform/power_guard_host.dart';
 import '../chat/content_direction.dart';
 import '../shell/folio_controller.dart';
+import 'android_setup_modals.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
+import 'web_search_settings_card.dart';
 import 'workspace_hooks_card.dart';
 
 /// Dedicated Agent, Workspace Tools, MCP Server Manager, and Android Termux Bridge settings tab.
@@ -36,25 +38,24 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   final FocusNode _mcpNameFocus = FocusNode();
   final TextEditingController _mcpUrlCtrl = TextEditingController();
   final FocusNode _mcpUrlFocus = FocusNode();
-  final TextEditingController _webSearchCtrl = TextEditingController();
-  final FocusNode _webSearchFocus = FocusNode();
 
   String _mcpTransport = 'http';
   bool _registryOpen = false;
   bool _discoveringIdBusy = false;
   final Map<String, EngineMcpDiscoveryReport> _mcpReports =
       <String, EngineMcpDiscoveryReport>{};
-  AndroidTermuxStatus? _termuxStatus;
 
   @override
   void initState() {
     super.initState();
-    _webSearchCtrl.text = widget.controller.webSearchEndpoint;
-    unawaited(_probeTermux());
     // After the first frame: a refresh can notify the controller, which must never happen
     // while this view is still being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(widget.controller.refreshWorkspaceHooks());
+      if (!mounted) return;
+      unawaited(widget.controller.refreshWorkspaceHooks());
+      if (BistrePowerGuardHost.isAndroid) {
+        unawaited(widget.controller.refreshAndroidHostStates());
+      }
     });
   }
 
@@ -64,15 +65,50 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     _mcpNameFocus.dispose();
     _mcpUrlCtrl.dispose();
     _mcpUrlFocus.dispose();
-    _webSearchCtrl.dispose();
-    _webSearchFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _probeTermux() async {
-    final status = await BistrePowerGuardHost.getTermuxStatus();
-    if (mounted) {
-      setState(() => _termuxStatus = status);
+  Future<void> _toggleTermuxBridge(bool enabled) async {
+    await widget.controller.setTermuxBridgeEnabled(enabled);
+    if (!enabled || !mounted) return;
+    await widget.controller.refreshAndroidHostStates();
+    if (!mounted) return;
+    final status = widget.controller.androidTermuxStatus;
+    if (status.installed &&
+        status.permissionDeclared &&
+        !status.permissionGranted) {
+      final res = await widget.controller.requestAndroidTermuxPermission();
+      if (!mounted) return;
+      if (!res.granted) {
+        unawaited(
+          showAndroidTermuxSetupModal(
+            context,
+            controller: widget.controller,
+            showReinstallHint: res.status == 'settings_or_reinstall',
+          ),
+        );
+      }
+      return;
+    }
+    if (!status.installed || !status.permissionDeclared) {
+      unawaited(
+        showAndroidTermuxSetupModal(context, controller: widget.controller),
+      );
+    }
+  }
+
+  Future<void> _togglePhoneUse(bool enabled) async {
+    await widget.controller.saveUiPrefs(
+      widget.controller.uiPrefs.copyWith(computerUseEnabled: enabled),
+      quiet: true,
+    );
+    if (!enabled || !BistrePowerGuardHost.isAndroid || !mounted) return;
+    await widget.controller.refreshAndroidHostStates();
+    if (!mounted) return;
+    if (!widget.controller.androidAccessibilityStatus.enabled) {
+      unawaited(
+        showAndroidPhoneUseSetupModal(context, controller: widget.controller),
+      );
     }
   }
 
@@ -597,119 +633,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             ),
             const SizedBox(height: 16),
 
-            // 3. Web Search (Off | DuckDuckGo | Custom URL)
-            FolioSurface(
-              tone: FolioTone.elevated,
-              padding: const EdgeInsetsDirectional.all(18),
-              boxShadow: theme.cardShadow,
-              child: Builder(
-                builder: (context) {
-                  final ep = ctrl.webSearchEndpoint.trim();
-                  final mode = ep.isEmpty
-                      ? 'off'
-                      : (ep == 'duckduckgo' ? 'duckduckgo' : 'custom');
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Wraps below 720 dp so the mode switch never overflows a phone.
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              BistreIcon(
-                                BistreUiIcon.globe,
-                                size: 16,
-                                color: theme.accentBrass,
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: InkText(
-                                  l10n.t(L10nKey.settingsAgentWebSearch),
-                                  role: InkTextRole.titleMedium,
-                                ),
-                              ),
-                            ],
-                          ),
-                          BistreSegmentedControl<String>(
-                            selected: mode,
-                            onSelected: (next) {
-                              if (next == 'off') {
-                                _webSearchCtrl.clear();
-                                unawaited(ctrl.setWebSearchEndpoint(''));
-                              } else if (next == 'duckduckgo') {
-                                _webSearchCtrl.text = 'duckduckgo';
-                                unawaited(
-                                  ctrl.setWebSearchEndpoint('duckduckgo'),
-                                );
-                              } else {
-                                if (_webSearchCtrl.text.trim() ==
-                                    'duckduckgo') {
-                                  _webSearchCtrl.clear();
-                                }
-                                unawaited(
-                                  ctrl.setWebSearchEndpoint(
-                                    _webSearchCtrl.text.trim(),
-                                  ),
-                                );
-                              }
-                            },
-                            options: <BistreSegmentedOption<String>>[
-                              BistreSegmentedOption<String>(
-                                value: 'off',
-                                label: l10n.t(L10nKey.settingsAppearanceOff),
-                              ),
-                              BistreSegmentedOption<String>(
-                                value: 'duckduckgo',
-                                label: l10n.t(L10nKey.settingsAgentWebDdg),
-                              ),
-                              BistreSegmentedOption<String>(
-                                value: 'custom',
-                                label: l10n.t(L10nKey.settingsAgentWebCustom),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      if (mode == 'custom') ...[
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: QuillInput(
-                                controller: _webSearchCtrl,
-                                focusNode: _webSearchFocus,
-                                placeholder: l10n.t(
-                                  L10nKey.providerFieldBaseUrl,
-                                ),
-                                maxLines: 1,
-                                onSubmitted: () => unawaited(
-                                  ctrl.setWebSearchEndpoint(
-                                    _webSearchCtrl.text,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            EngravedButton(
-                              label: l10n.t(L10nKey.threadSave),
-                              compact: true,
-                              onPressed: () => unawaited(
-                                ctrl.setWebSearchEndpoint(_webSearchCtrl.text),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  );
-                },
-              ),
-            ),
+            // 3. Web Search (Off | Free (OSS) | SearXNG | Custom URL)
+            WebSearchSettingsCard(controller: ctrl),
             const SizedBox(height: 16),
 
             // 4. Background & Sleep Survival + Unattended Approval Policy
@@ -804,23 +729,59 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                           ? L10nKey.settingsAgentPhoneUseHint
                           : L10nKey.settingsAgentComputerUseHint,
                     ),
-                    trailing: BistreSwitch(
-                      value: ctrl.uiPrefs.computerUseEnabled,
-                      semanticsLabel: l10n.t(
-                        BistrePowerGuardHost.isAndroid
-                            ? L10nKey.settingsAgentPhoneUse
-                            : L10nKey.settingsAgentComputerUse,
-                      ),
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (v) => unawaited(
-                        ctrl.saveUiPrefs(
-                          ctrl.uiPrefs.copyWith(computerUseEnabled: v),
-                          quiet: true,
+                    trailing: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (BistrePowerGuardHost.isAndroid)
+                          ctrl.androidAccessibilityStatus.enabled
+                              ? WaxSealBadge(
+                                  label: l10n.t(
+                                    L10nKey.settingsAgentPhoneUseEnabled,
+                                  ),
+                                )
+                              : EngravedButton(
+                                  label: l10n.t(
+                                    L10nKey.settingsAgentPhoneUseSetup,
+                                  ),
+                                  compact: true,
+                                  onPressed: () => unawaited(
+                                    showAndroidPhoneUseSetupModal(
+                                      context,
+                                      controller: ctrl,
+                                    ),
+                                  ),
+                                ),
+                        BistreSwitch(
+                          value: ctrl.uiPrefs.computerUseEnabled,
+                          semanticsLabel: l10n.t(
+                            BistrePowerGuardHost.isAndroid
+                                ? L10nKey.settingsAgentPhoneUse
+                                : L10nKey.settingsAgentComputerUse,
+                          ),
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          onChanged: (v) => unawaited(_togglePhoneUse(v)),
                         ),
-                      ),
+                      ],
                     ),
                   ),
-                if (BistrePowerGuardHost.isAndroid)
+                if (BistrePowerGuardHost.isAndroid) ...[
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsSleepAndroidKeepReady),
+                    description: l10n.t(
+                      L10nKey.settingsSleepAndroidKeepReadyDesc,
+                    ),
+                    trailing: BistreSwitch(
+                      value: ctrl.androidKeepReadyInBackground,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsSleepAndroidKeepReady,
+                      ),
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onChanged: (v) =>
+                          unawaited(ctrl.setAndroidKeepReadyInBackground(v)),
+                    ),
+                  ),
                   BistreSettingRow(
                     label: l10n.t(L10nKey.settingsSleepAndroidBattery),
                     trailing: ctrl.powerStatus.androidBatteryUnrestricted
@@ -839,6 +800,32 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                             ),
                           ),
                   ),
+                  if (!ctrl.androidPowerState.notificationsEnabled)
+                    BistreSettingRow(
+                      label: l10n.t(L10nKey.settingsSleepAndroidNotifications),
+                      trailing: EngravedButton(
+                        label: l10n.t(
+                          L10nKey.settingsSleepAndroidNotificationsAllow,
+                        ),
+                        compact: true,
+                        onPressed: () => unawaited(
+                          ctrl.requestAndroidNotificationPermission(),
+                        ),
+                      ),
+                    ),
+                  if (ctrl.androidPowerState.backgroundRestricted ||
+                      ctrl.androidPowerState.isStandbyRestricted)
+                    BistreSettingRow(
+                      label: l10n.t(L10nKey.settingsSleepAndroidBgRestricted),
+                      trailing: EngravedButton(
+                        label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
+                        compact: true,
+                        onPressed: () => unawaited(
+                          BistrePowerGuardHost.openAndroidAppSettings(),
+                        ),
+                      ),
+                    ),
+                ],
               ],
             ),
             // 5. Optional Android Termux Bridge (hidden on Windows/Linux desktops)
@@ -851,27 +838,40 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
-                        BistreIcon(
-                          BistreUiIcon.code,
-                          size: 16,
-                          color: theme.accentBrass,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            BistreIcon(
+                              BistreUiIcon.code,
+                              size: 16,
+                              color: theme.accentBrass,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: InkText(
+                                l10n.t(L10nKey.settingsAgentTermuxTitle),
+                                role: InkTextRole.titleMedium,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: InkText(
-                            l10n.t(L10nKey.settingsAgentTermuxTitle),
-                            role: InkTextRole.titleMedium,
+                        WaxSealBadge(
+                          label: _formatTermuxBadge(
+                            l10n,
+                            ctrl.androidTermuxStatus,
                           ),
+                          status:
+                              ctrl.androidTermuxStatus.installed &&
+                                  ctrl.androidTermuxStatus.permissionGranted
+                              ? WaxSealStatus.ok
+                              : WaxSealStatus.neutral,
                         ),
-                        if (_termuxStatus case final status?)
-                          WaxSealBadge(
-                            label: _formatTermuxBadge(l10n, status),
-                            status: status.installed && status.permissionGranted
-                                ? WaxSealStatus.ok
-                                : WaxSealStatus.neutral,
-                          ),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -881,20 +881,55 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       color: theme.inkSecondary,
                     ),
                     const SizedBox(height: 12),
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         InkChip(
                           label: l10n.t(L10nKey.settingsAppearanceOn),
                           selected: ctrl.settings.termuxBridgeEnabled,
                           onSelected: () =>
-                              unawaited(ctrl.setTermuxBridgeEnabled(true)),
+                              unawaited(_toggleTermuxBridge(true)),
                         ),
-                        const SizedBox(width: 6),
                         InkChip(
                           label: l10n.t(L10nKey.settingsAppearanceOff),
                           selected: !ctrl.settings.termuxBridgeEnabled,
                           onSelected: () =>
-                              unawaited(ctrl.setTermuxBridgeEnabled(false)),
+                              unawaited(_toggleTermuxBridge(false)),
+                        ),
+                        if (ctrl.androidTermuxStatus.installed &&
+                            ctrl.androidTermuxStatus.permissionDeclared &&
+                            !ctrl.androidTermuxStatus.permissionGranted)
+                          EngravedButton(
+                            label: l10n.t(L10nKey.settingsAgentTermuxGrant),
+                            primary: true,
+                            compact: true,
+                            onPressed: () async {
+                              final res = await ctrl
+                                  .requestAndroidTermuxPermission();
+                              if (!context.mounted) return;
+                              if (!res.granted) {
+                                unawaited(
+                                  showAndroidTermuxSetupModal(
+                                    context,
+                                    controller: ctrl,
+                                    showReinstallHint:
+                                        res.status == 'settings_or_reinstall',
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        EngravedButton(
+                          label: l10n.t(L10nKey.settingsAgentTermuxSetup),
+                          compact: true,
+                          onPressed: () => unawaited(
+                            showAndroidTermuxSetupModal(
+                              context,
+                              controller: ctrl,
+                            ),
+                          ),
                         ),
                       ],
                     ),

@@ -10,36 +10,51 @@ class AndroidServicePlan {
     required this.run,
     required this.activeCount,
     required this.holdLocks,
+    this.keepReady = false,
   });
 
   final bool run;
   final int activeCount;
 
-  /// Whether the wake and Wi-Fi locks are held: not while every run waits for the user.
+  /// Whether the wake and Wi-Fi locks are held: never while idle keep-ready or waiting for the user.
   final bool holdLocks;
+
+  /// True when the service stays quietly attached with zero wake locks to prevent OEM 2-second kills.
+  final bool keepReady;
 
   @override
   bool operator ==(Object other) =>
       other is AndroidServicePlan &&
       other.run == run &&
       other.activeCount == activeCount &&
-      other.holdLocks == holdLocks;
+      other.holdLocks == holdLocks &&
+      other.keepReady == keepReady;
 
   @override
-  int get hashCode => Object.hash(run, activeCount, holdLocks);
+  int get hashCode => Object.hash(run, activeCount, holdLocks, keepReady);
 }
 
-/// The service follows the number of live runs (it stopped when any run finished);
-/// While every live run waits for an approval it keeps no wake lock.
+/// The service follows active runs, starting runs, and running background tasks, plus optional
+/// quiet keep-ready mode (zero wake locks); while every active run waits for approval it keeps
+/// no wake lock.
 AndroidServicePlan androidServicePlan({
   required int liveRuns,
   required int waitingForApproval,
   required bool keepAwake,
-}) => AndroidServicePlan(
-  run: keepAwake && liveRuns > 0,
-  activeCount: liveRuns,
-  holdLocks: keepAwake && liveRuns > waitingForApproval,
-);
+  int startingRuns = 0,
+  int activeBackgroundTasks = 0,
+  bool keepReadyInBackground = false,
+}) {
+  final activeWork = liveRuns + startingRuns + activeBackgroundTasks;
+  final activeRunMode = keepAwake && activeWork > 0;
+  final quietKeepReady = !activeRunMode && keepReadyInBackground;
+  return AndroidServicePlan(
+    run: activeRunMode || quietKeepReady,
+    activeCount: activeWork,
+    holdLocks: activeRunMode && activeWork > waitingForApproval,
+    keepReady: quietKeepReady,
+  );
+}
 
 /// Most workspace entries the `@` menu lists.
 const int kMaxWorkspaceEntries = 12;
@@ -292,6 +307,10 @@ extension FolioRunState on FolioController {
     }
     await _reconcileLiveRuns();
     await _restorePendingApprovals();
+    if (BistrePowerGuardHost.isAndroid) {
+      await refreshAndroidHostStates();
+      await _syncAndroidService();
+    }
   }
 
   /// Moves the live text between the leaf notifier and the background buffers when the open
@@ -360,24 +379,35 @@ extension FolioRunState on FolioController {
       ..value = nodeId;
   }
 
-  /// Brings the Android service in line with the live runs.
+  /// Brings the Android service in line with active runs, background tasks, and keep-ready mode.
   Future<void> _syncAndroidService() async {
     if (!BistrePowerGuardHost.isAndroid) return;
     final waiting = _liveRuns.keys
         .where((t) => threadRunState(t) == ThreadRunState.awaitingApproval)
         .length;
+    final activeBg = _chatState.backgroundTasks
+        .where((t) => t.status == 'running')
+        .length;
     final plan = androidServicePlan(
       liveRuns: _liveRuns.length,
       waitingForApproval: waiting,
       keepAwake: _settings.keepAwakeWhileRunning,
+      startingRuns: _startingRuns.length,
+      activeBackgroundTasks: activeBg,
+      keepReadyInBackground: _chatState.androidKeepReadyInBackground,
     );
     final state = plan.run
         ? await BistrePowerGuardHost.startAndroidAgentService(
             activeCount: plan.activeCount,
             holdLocks: plan.holdLocks,
-            summary: _activeThread?.title ?? _defaultThreadTitle,
+            keepReady: plan.keepReady,
+            summary: plan.keepReady
+                ? 'Ready in background'
+                : (_activeThread?.title ?? _defaultThreadTitle),
           )
         : await BistrePowerGuardHost.stopAndroidAgentService();
+    if (_disposed) return;
+    _chatState.androidPowerState = state;
     try {
       _powerStatus = await _gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,

@@ -33,6 +33,19 @@ class _ChatActionState {
 
   /// True when Live Voice falls back to hands-free turn loop on non-realtime dialects.
   bool liveVoiceHandsFree = false;
+
+  /// Opt-in Android quiet foreground service keeping the app ready in background (zero wake locks).
+  bool androidKeepReadyInBackground = false;
+
+  /// Live universal AOSP power/restriction state reported by `MainActivity`.
+  AndroidPowerState androidPowerState = const AndroidPowerState();
+
+  /// Live Android Termux availability and `RUN_COMMAND` permission status.
+  AndroidTermuxStatus androidTermuxStatus = const AndroidTermuxStatus();
+
+  /// Live Android AccessibilityService status for Phone use.
+  AndroidAccessibilityStatus androidAccessibilityStatus =
+      const AndroidAccessibilityStatus();
 }
 
 /// Chat actions beside the runs: leaving messages out of the context, a reply edited as a
@@ -49,7 +62,79 @@ extension FolioChatActions on FolioController {
   List<EngineBackgroundTask> get backgroundTasks => _chatState.backgroundTasks;
   bool get dictationPaused => _chatState.dictationPaused;
   bool get liveVoiceHandsFree => _chatState.liveVoiceHandsFree;
+  bool get androidKeepReadyInBackground =>
+      _chatState.androidKeepReadyInBackground;
+  AndroidPowerState get androidPowerState => _chatState.androidPowerState;
+  AndroidTermuxStatus get androidTermuxStatus => _chatState.androidTermuxStatus;
+  AndroidAccessibilityStatus get androidAccessibilityStatus =>
+      _chatState.androidAccessibilityStatus;
   String get currentDraftText => _pendingDraft?.text ?? _restoredDraft;
+
+  static const String _kAndroidKeepReadyKvKey =
+      'android.keep_ready_in_background';
+
+  Future<void> setAndroidKeepReadyInBackground(bool enabled) async {
+    _chatState.androidKeepReadyInBackground = enabled;
+    try {
+      await _gateway.setKvMeta(_kAndroidKeepReadyKvKey, enabled ? '1' : '0');
+    } catch (e) {
+      _noteNonFatal('android_keep_ready_save', e);
+    }
+    if (enabled &&
+        BistrePowerGuardHost.isAndroid &&
+        !_chatState.androidPowerState.notificationsEnabled) {
+      await requestAndroidNotificationPermission();
+    }
+    await _syncAndroidService();
+    _notify();
+  }
+
+  Future<void> refreshAndroidHostStates() async {
+    if (!BistrePowerGuardHost.isAndroid) return;
+    final (power, termux, a11y) = await (
+      BistrePowerGuardHost.getAndroidPowerState(),
+      BistrePowerGuardHost.getTermuxStatus(),
+      BistrePowerGuardHost.getAccessibilityStatus(),
+    ).wait;
+    if (_disposed) return;
+    _chatState
+      ..androidPowerState = power
+      ..androidTermuxStatus = termux
+      ..androidAccessibilityStatus = a11y;
+    try {
+      _powerStatus = await _gateway.setAndroidPowerState(
+        fgsActive: power.fgsActive,
+        batteryUnrestricted: power.batteryUnrestricted,
+      );
+    } catch (e) {
+      _noteNonFatal('android_power_sync', e);
+    }
+    _notify();
+  }
+
+  Future<void> requestAndroidNotificationPermission() async {
+    final state = await BistrePowerGuardHost.requestNotificationPermission();
+    if (_disposed) return;
+    _chatState.androidPowerState = state;
+    try {
+      _powerStatus = await _gateway.setAndroidPowerState(
+        fgsActive: state.fgsActive,
+        batteryUnrestricted: state.batteryUnrestricted,
+      );
+    } catch (e) {
+      _noteNonFatal('android_notif_perm', e);
+    }
+    _notify();
+  }
+
+  Future<AndroidTermuxPermissionResult> requestAndroidTermuxPermission() async {
+    final res = await BistrePowerGuardHost.requestTermuxPermission();
+    if (!_disposed) {
+      _chatState.androidTermuxStatus = res.termuxStatus;
+      _notify();
+    }
+    return res;
+  }
 
   void insertDraftText(String text) {
     final clean = text.trim();

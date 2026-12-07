@@ -914,7 +914,7 @@ class BistreDesktopHost {
 
   /// Ends a dictation early so it completes with what was heard so far.
   static Future<void> stopVoiceDictation() async {
-    if (!Platform.isWindows) return;
+    if (!(Platform.isWindows || Platform.isAndroid)) return;
     try {
       await _channel.invokeMethod<bool>('stopVoiceDictation');
     } on PlatformException {

@@ -192,7 +192,12 @@ class FolioController extends ChangeNotifier {
     String? pendingCrashReport,
   }) : _gateway = gateway,
        _defaultThreadTitle = defaultThreadTitle,
-       _defaultTitles = <String>{defaultThreadTitle},
+       _defaultTitles = <String>{
+         defaultThreadTitle,
+         'New chat',
+         'Cuộc trò chuyện mới',
+         'محادثة جديدة',
+       },
        _onLocaleSynced = onLocaleSynced,
        _clock = clock,
        _pendingCrashReport = pendingCrashReport;
@@ -379,7 +384,7 @@ class FolioController extends ChangeNotifier {
   EnginePromptReport _promptReport = const EnginePromptReport();
   EngineInspectedRequest? _inspectedRequest;
   String? _inspectedRequestError;
-  final Set<String> _autoTitledThreads = <String>{};
+  final Set<String> _manuallyRenamedThreads = <String>{};
   final _ChatActionState _chatState = _ChatActionState();
   final _LibraryState _library = _LibraryState();
   int _historyMessageLimit = 0;
