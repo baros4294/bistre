@@ -147,18 +147,37 @@ fn v10_migration_clears_old_event_bodies_and_indexes_parents() -> TestResult {
 #[test]
 fn deleting_a_25k_message_chat_removes_every_node() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("big.db"))?;
+    let db_path = dir.path().join("big.db");
+    let storage = StorageHandle::open(&db_path)?;
     let thread = storage.create_thread(None, "long", ThreadMode::Chat, None, None)?;
-    let mut parent: Option<String> = None;
-    for i in 0..25_000 {
-        let role = if i % 2 == 0 {
-            NodeRole::User
-        } else {
-            NodeRole::Assistant
-        };
-        let node = storage.append_node(thread.id.clone(), parent, role, format!("m{i}"), None)?;
-        parent = Some(node.id);
+    // Seed 25,000 linked nodes in one transaction (avoiding 25,000 separate WAL commits
+    // on Windows NTFS) while exercising the full 25k-node delete_thread path and FTS triggers.
+    {
+        let mut conn = Connection::open(&db_path)?;
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
+            )?;
+            let mut parent: Option<String> = None;
+            for i in 0_i64..25_000 {
+                let id = format!("node-{i:06}");
+                let role = if i % 2 == 0 { "user" } else { "assistant" };
+                stmt.execute(rusqlite::params![
+                    &id,
+                    &thread.id,
+                    parent.as_deref(),
+                    role,
+                    format!("m{i}"),
+                    1_700_000_000_000_i64 + i,
+                ])?;
+                parent = Some(id);
+            }
+        }
+        tx.commit()?;
     }
+    assert_eq!(storage.list_nodes(&thread.id)?.len(), 25_000);
     storage.delete_thread(thread.id.clone())?;
     assert_eq!(storage.list_nodes(&thread.id)?, [] as [NodeRecord; 0]);
     Ok(())

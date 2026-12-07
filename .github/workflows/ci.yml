@@ -490,7 +490,7 @@ jobs:
         run: bash .github/scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: flutter-desktop-v2-${{ matrix.os }}
+          shared-key: flutter-desktop-v3-${{ matrix.os }}
           key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}

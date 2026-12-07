@@ -89,8 +89,8 @@ jobs:
       # and RUSTFLAGS). Linux builds clean inside the glibc 2.31 container (never mixing glibc 2.39).
       - if: runner.os == 'Windows'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v2-windows-2025 cache; --locked build
-          shared-key: flutter-desktop-v2-windows-2025
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v3-windows-2025 cache; --locked build
+          shared-key: flutter-desktop-v3-windows-2025
           key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
           cache-workspace-crates: true
           save-if: false
