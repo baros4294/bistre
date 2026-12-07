@@ -526,6 +526,20 @@ pub(crate) fn map_event(e: EngineEvent) -> FfiEngineEvent {
             evt.thread_id = Some(thread_id);
             evt
         }
+        EngineEvent::WindowActionRequested {
+            action,
+            activation_token,
+        } => {
+            let mut evt = FfiEngineEvent::blank("window_action_requested");
+            evt.payload_json = logged_payload(
+                "window_action_requested",
+                serde_json::to_string(&serde_json::json!({
+                    "action": action,
+                    "activation_token": activation_token,
+                })),
+            );
+            evt
+        }
     }
 }
 

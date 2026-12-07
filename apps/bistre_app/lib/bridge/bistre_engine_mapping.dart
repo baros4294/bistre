@@ -292,8 +292,18 @@ BistreEvent _mapEvent(frb.FfiEngineEvent e) => switch (e.kind) {
   'update_download_progress' => _mapUpdateDownloadProgress(e.payloadJson),
   'background_task_updated' => _mapBackgroundTaskUpdated(e.payloadJson),
   'goal_updated' => _mapGoalUpdated(e.payloadJson),
+  'window_action_requested' => _mapWindowActionRequested(e.payloadJson),
   _ => UnknownEngineEvent(e.kind),
 };
+
+BistreEvent _mapWindowActionRequested(String? raw) {
+  final m = _decodeMap(raw);
+  final token = m['activation_token'] as String?;
+  return WindowActionRequestedEvent(
+    action: m['action'] as String? ?? '',
+    activationToken: token != null && token.isNotEmpty ? token : null,
+  );
+}
 
 BistreEvent _mapToolApprovalRequested(String? raw) {
   final m = _decodeMap(raw);

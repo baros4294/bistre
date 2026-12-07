@@ -136,6 +136,9 @@ Future<void> main() async {
   followLanguage();
   l10nController.addListener(followLanguage);
   final bootstrapDone = folioController.bootstrap(dataDir.path);
+  if (Platform.isLinux) {
+    unawaited(bootstrapDone.then((_) => followLanguage()));
+  }
 
   // Opt-in perf probe for `just perf` (Spec 11 §5): metrics are appended as `key=value` lines to
   // the file named by `BISTRE_PERF_PROBE`. Never set in normal use.

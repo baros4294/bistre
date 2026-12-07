@@ -5,10 +5,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../bridge/api/harness.dart' as harness;
 import '../bridge/api/media.dart' as core;
 import 'desktop_window_bounds.dart';
 
 export 'desktop_window_bounds.dart';
+
+part 'desktop_host_helpers.dart';
 
 /// Thin native desktop host bridge (`bistre/desktop_host`).
 ///
@@ -451,25 +454,25 @@ class BistreDesktopHost {
   }
 
   /// The XDG autostart entry that starts [executable] at sign-in.
-  static String linuxAutostartEntry(String executable) {
-    // Desktop Entry `Exec` quoting: the path in double quotes; `"`, `` ` `` and `$` take a
-    // backslash, and a backslash is written four times (string escaping, then quoting).
-    final quoted = executable.replaceAllMapped(
-      RegExp(r'["`$\\]'),
-      (m) => m[0] == '\\' ? r'\\\\' : '\\${m[0]}',
-    );
-    return '[Desktop Entry]\n'
-        'Type=Application\n'
-        'Name=Bistre\n'
-        'Exec="$quoted"\n'
-        'X-GNOME-Autostart-enabled=true\n';
-  }
+  static String linuxAutostartEntry(String executable) =>
+      _linuxAutostartEntryImpl(executable);
 
   /// The tray menu's labels (Open, Quit) in the app's language.
   static Future<void> setTrayLabels({
     required String open,
     required String quit,
   }) async {
+    if (Platform.isLinux) {
+      try {
+        await harness.setKvMeta(
+          key: 'settings.tray_labels',
+          value: jsonEncode(<String, String>{'open': open, 'quit': quit}),
+        );
+      } on Object catch (e) {
+        debugPrint('[bistre] non-fatal linux_tray_labels: $e');
+      }
+      return;
+    }
     if (!Platform.isWindows) return;
     try {
       await _channel.invokeMethod<bool>('setTrayLabels', <String, Object?>{
@@ -480,6 +483,33 @@ class BistreDesktopHost {
       return;
     } on MissingPluginException {
       return;
+    }
+  }
+
+  /// Brings the desktop window to the foreground (Linux GTK honors Wayland [activationToken]).
+  static Future<void> presentWindow({String? activationToken}) async {
+    if (!Platform.isLinux) return;
+    try {
+      await _channel.invokeMethod<bool>('presentWindow', <String, Object?>{
+        if (activationToken != null && activationToken.isNotEmpty)
+          'activationToken': activationToken,
+      });
+    } on PlatformException catch (e) {
+      debugPrint('[bistre] non-fatal present_window: $e');
+    } on MissingPluginException catch (e) {
+      debugPrint('[bistre] non-fatal present_window: $e');
+    }
+  }
+
+  /// Requests a clean exit of the Linux GTK application window (triggered by tray Quit).
+  static Future<void> quitWindow() async {
+    if (!Platform.isLinux) return;
+    try {
+      await _channel.invokeMethod<bool>('quitWindow');
+    } on PlatformException catch (e) {
+      debugPrint('[bistre] non-fatal quit_window: $e');
+    } on MissingPluginException catch (e) {
+      debugPrint('[bistre] non-fatal quit_window: $e');
     }
   }
 
@@ -926,32 +956,8 @@ class BistreDesktopHost {
 
   /// Reads [text] with the system voice (Windows SAPI, Android TextToSpeech, Linux `spd-say` /
   /// `espeak-ng` / `espeak`); returns whether a system voice accepted the utterance.
-  static Future<bool> speakTextAloud(String text) async {
-    final clean = text.trim();
-    if (clean.isEmpty) return true;
-    final bounded = clean.characters.take(4000).toString();
-    if (Platform.isLinux) {
-      try {
-        return await core.linuxSpeakTextAloud(text: bounded);
-      } catch (e) {
-        debugPrint('[bistre] linuxSpeakTextAloud failed: $e');
-        return false;
-      }
-    }
-    if (!(Platform.isAndroid || Platform.isWindows)) return false;
-    try {
-      return await _channel.invokeMethod<bool>(
-            'speakTextAloud',
-            <String, Object?>{'text': bounded},
-          ) ??
-          false;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] speakTextAloud failed: ${e.code}');
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
+  static Future<bool> speakTextAloud(String text) =>
+      _speakTextAloudImpl(_channel, text);
 
   static const MethodChannel _phoneUseChannel = MethodChannel(
     'bistre/phone_use',
@@ -961,40 +967,5 @@ class BistreDesktopHost {
   /// through the native platform bridge and returns `{ok, outputText, imageBase64?}`.
   static Future<Map<String, Object?>> runComputerUseAction(
     Map<String, Object?> action,
-  ) async {
-    try {
-      final res = Platform.isAndroid
-          ? await _phoneUseChannel.invokeMethod<Map<Object?, Object?>>(
-              'phoneUse',
-              action,
-            )
-          : await _channel.invokeMethod<Map<Object?, Object?>>(
-              'computerUse',
-              action,
-            );
-      if (res == null) {
-        return const <String, Object?>{
-          'ok': false,
-          'outputText': 'Native host bridge returned no result.',
-        };
-      }
-      return <String, Object?>{
-        'ok': res['ok'] as bool? ?? false,
-        'outputText': res['outputText'] as String? ?? '',
-        if (res['imageBase64'] is String)
-          'imageBase64': res['imageBase64'] as String,
-      };
-    } on PlatformException catch (e) {
-      return <String, Object?>{
-        'ok': false,
-        'outputText': e.message ?? 'Host action failed.',
-      };
-    } on MissingPluginException {
-      return const <String, Object?>{
-        'ok': false,
-        'outputText':
-            'Native screen-control bridge is unavailable on this host.',
-      };
-    }
-  }
+  ) => _runComputerUseActionImpl(_channel, _phoneUseChannel, action);
 }
