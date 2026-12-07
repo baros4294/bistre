@@ -70,97 +70,96 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
 
-    return RepaintBoundary(
-      child: ValueListenableBuilder<LiveTurn?>(
-        valueListenable: ctrl.liveTurn,
-        builder: (context, turn, _) {
-          final startedMs =
-              turn?.runStartedAtMs ??
-              turn?.thinkingStartedAtMs ??
-              DateTime.now().millisecondsSinceEpoch;
-          final elapsedSec =
-              ((DateTime.now().millisecondsSinceEpoch - startedMs) / 1000)
-                  .clamp(0, 86400)
-                  .floor();
-          final elapsedStr = l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{
-            'value': '$elapsedSec',
-          });
-
-          final activeTools = ctrl.toolActivities;
-          final awaiting = activeTools
-              .where((t) => t.status == 'awaiting_approval')
-              .firstOrNull;
-          final runningTool = activeTools
-              .where((t) => t.status == 'running')
-              .lastOrNull;
-
-          final String message;
-          final Color dotColor;
-          if (awaiting != null) {
-            message = l10n.t(
-              L10nKey.chatStatusWaitingApproval,
-              <String, Object?>{'elapsed': elapsedStr},
+    return SelectionContainer.disabled(
+      child: RepaintBoundary(
+        child: ValueListenableBuilder<LiveTurn?>(
+          valueListenable: ctrl.liveTurn,
+          builder: (context, turn, _) {
+            final startedMs =
+                turn?.runStartedAtMs ??
+                turn?.thinkingStartedAtMs ??
+                DateTime.now().millisecondsSinceEpoch;
+            final elapsedSec =
+                ((DateTime.now().millisecondsSinceEpoch - startedMs) / 1000)
+                    .clamp(0, 86400)
+                    .floor();
+            final elapsedStr = l10n.t(
+              L10nKey.usageUnitSeconds,
+              <String, Object?>{'value': '$elapsedSec'},
             );
-            dotColor = theme.accentWax;
-          } else if (runningTool != null) {
-            message = l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
-              'tool': runningTool.toolName,
-              'elapsed': elapsedStr,
-            });
-            dotColor = theme.accentBrass;
-          } else {
-            final hasAnswer = (turn?.text ?? '').trim().isNotEmpty;
-            final sourceText = hasAnswer ? turn!.text : (turn?.thinking ?? '');
-            final words = _wordCount(sourceText);
-            final parts = <String>[
-              if (words > 0)
-                l10n.t(L10nKey.chatStatusWordCount, <String, Object?>{
-                  'count': words,
-                }),
-              elapsedStr,
-            ];
-            final meta = l10n.joinMeta(parts);
-            message = l10n.t(
-              hasAnswer
-                  ? L10nKey.chatStatusWritingLive
-                  : L10nKey.chatStatusThinkingLive,
-              <String, Object?>{'meta': meta},
-            );
-            dotColor = theme.accentBrass;
-          }
 
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
+            final activeTools = ctrl.toolActivities;
+            final awaiting = activeTools
+                .where((t) => t.status == 'awaiting_approval')
+                .firstOrNull;
+            final runningTool = activeTools
+                .where((t) => t.status == 'running')
+                .lastOrNull;
+
+            final String message;
+            final Color dotColor;
+            if (awaiting != null) {
+              message = l10n.t(
+                L10nKey.chatStatusWaitingApproval,
+                <String, Object?>{'elapsed': elapsedStr},
+              );
+              dotColor = theme.accentWax;
+            } else if (runningTool != null) {
+              message = l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
+                'tool': runningTool.toolName,
+                'elapsed': elapsedStr,
+              });
+              dotColor = theme.accentBrass;
+            } else {
+              final textWords = turn?.resolvedTextWordCount ?? 0;
+              final hasAnswer = textWords > 0;
+              final words = hasAnswer
+                  ? textWords
+                  : (turn?.resolvedThinkingWordCount ?? 0);
+              final parts = <String>[
+                if (words > 0)
+                  l10n.t(L10nKey.chatStatusWordCount, <String, Object?>{
+                    'count': words,
+                  }),
+                elapsedStr,
+              ];
+              final meta = l10n.joinMeta(parts);
+              message = l10n.t(
+                hasAnswer
+                    ? L10nKey.chatStatusWritingLive
+                    : L10nKey.chatStatusThinkingLive,
+                <String, Object?>{'meta': meta},
+              );
+              dotColor = theme.accentBrass;
+            }
+
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox.square(
+                  dimension: 6,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: InkText(
-                  message,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 6),
+                Flexible(
+                  child: InkText(
+                    message,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
-  }
-
-  static int _wordCount(String text) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return 0;
-    return trimmed.split(RegExp(r'\s+')).length;
   }
 }

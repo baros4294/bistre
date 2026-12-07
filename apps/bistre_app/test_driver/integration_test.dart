@@ -3,8 +3,9 @@ import 'package:integration_test/integration_test_driver.dart';
 
 /// Host side of `flutter drive --profile`: prints the benchmark's `reportData` and writes the
 /// streaming timeline (`build/streaming.timeline.json` plus its summary) for attribution
-/// (Spec 11 §1).
+/// (Spec 11 §1), including when a budget assertion fails.
 Future<void> main() => integrationDriver(
+  writeResponseOnFailure: true,
   responseDataCallback: (Map<String, dynamic>? data) async {
     final timeline = data?['timeline'];
     if (timeline is Map<String, dynamic>) {

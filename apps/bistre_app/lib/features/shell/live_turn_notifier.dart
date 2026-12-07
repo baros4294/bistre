@@ -3,6 +3,33 @@ import 'package:flutter/scheduler.dart';
 
 import '../chat/plain_preview.dart';
 
+bool _isWhitespaceUnit(int unit) =>
+    unit == 0x20 ||
+    (unit >= 0x09 && unit <= 0x0D) ||
+    unit == 0x00A0 ||
+    unit == 0x1680 ||
+    (unit >= 0x2000 && unit <= 0x200A) ||
+    unit == 0x2028 ||
+    unit == 0x2029 ||
+    unit == 0x202F ||
+    unit == 0x205F ||
+    unit == 0x3000 ||
+    unit == 0xFEFF;
+
+(int, bool) _advanceWordCount(int count, bool inWord, String segment) {
+  var words = count;
+  var inside = inWord;
+  for (var i = 0; i < segment.length; i++) {
+    final ws = _isWhitespaceUnit(segment.codeUnitAt(i));
+    if (!ws && !inside) words++;
+    inside = !ws;
+  }
+  return (words, inside);
+}
+
+/// Counts whitespace-delimited words in [text] in a single allocation-free pass.
+int countLiveTurnWords(String text) => _advanceWordCount(0, false, text).$1;
+
 /// Immutable snapshot of the reply currently streaming into one thread.
 @immutable
 class LiveTurn {
@@ -11,6 +38,8 @@ class LiveTurn {
     required this.nodeId,
     this.text = '',
     this.thinking = '',
+    this.textWordCount,
+    this.thinkingWordCount,
     this.thinkingStartedAtMs,
     this.runStartedAtMs,
   });
@@ -19,14 +48,26 @@ class LiveTurn {
   final String nodeId;
   final String text;
   final String thinking;
+
+  /// Precomputed whitespace-delimited word counts maintained incrementally by [LiveTurnNotifier]
+  /// so streaming UI status bars never rescan the full buffer every 16 ms frame.
+  final int? textWordCount;
+  final int? thinkingWordCount;
   final int? thinkingStartedAtMs;
 
   /// Wall-clock start of the outer run (preserved across multi-step tool hops).
   final int? runStartedAtMs;
 
+  int get resolvedTextWordCount => textWordCount ?? countLiveTurnWords(text);
+
+  int get resolvedThinkingWordCount =>
+      thinkingWordCount ?? countLiveTurnWords(thinking);
+
   LiveTurn copyWith({
     String? text,
     String? thinking,
+    int? textWordCount,
+    int? thinkingWordCount,
     int? thinkingStartedAtMs,
     int? runStartedAtMs,
   }) => LiveTurn(
@@ -34,6 +75,9 @@ class LiveTurn {
     nodeId: nodeId,
     text: text ?? this.text,
     thinking: thinking ?? this.thinking,
+    textWordCount: textWordCount ?? (text == null ? this.textWordCount : null),
+    thinkingWordCount:
+        thinkingWordCount ?? (thinking == null ? this.thinkingWordCount : null),
     thinkingStartedAtMs: thinkingStartedAtMs ?? this.thinkingStartedAtMs,
     runStartedAtMs: runStartedAtMs ?? this.runStartedAtMs,
   );
@@ -68,6 +112,10 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   final StringBuffer _pendingThinkingBuf = StringBuffer();
   final StringBuffer _publishedTextBuf = StringBuffer();
   final StringBuffer _publishedThinkingBuf = StringBuffer();
+  int _textWordCount = 0;
+  bool _textInWord = false;
+  int _thinkingWordCount = 0;
+  bool _thinkingInWord = false;
   int? _frameCallbackId;
   Duration? _lastFrame;
   Duration? _lastPublishFrame;
@@ -76,15 +124,47 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
 
   static bool _never() => false;
 
+  void _resetPublished() {
+    _publishedTextBuf.clear();
+    _publishedThinkingBuf.clear();
+    _textWordCount = 0;
+    _textInWord = false;
+    _thinkingWordCount = 0;
+    _thinkingInWord = false;
+  }
+
+  void _publishTextSegment(String segment) {
+    _publishedTextBuf.write(segment);
+    final (words, inWord) = _advanceWordCount(
+      _textWordCount,
+      _textInWord,
+      segment,
+    );
+    _textWordCount = words;
+    _textInWord = inWord;
+  }
+
+  void _publishThinkingSegment(String segment) {
+    _publishedThinkingBuf.write(segment);
+    final (words, inWord) = _advanceWordCount(
+      _thinkingWordCount,
+      _thinkingInWord,
+      segment,
+    );
+    _thinkingWordCount = words;
+    _thinkingInWord = inWord;
+  }
+
   /// Starts a fresh live turn for `threadId` / `nodeId`. Pass [runStartedAtMs] to preserve
   /// the outer run's elapsed clock when starting step 2+ after a tool call.
   void start(String threadId, String nodeId, {int? runStartedAtMs}) {
     _dropPending();
-    _publishedTextBuf.clear();
-    _publishedThinkingBuf.clear();
+    _resetPublished();
     value = LiveTurn(
       threadId: threadId,
       nodeId: nodeId,
+      textWordCount: 0,
+      thinkingWordCount: 0,
       runStartedAtMs: runStartedAtMs ?? DateTime.now().millisecondsSinceEpoch,
     );
   }
@@ -93,15 +173,14 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   void seed({required String text, required String thinking}) {
     final turn = value;
     if (turn == null || (text.isEmpty && thinking.isEmpty)) return;
-    _publishedTextBuf
-      ..clear()
-      ..write(text);
-    _publishedThinkingBuf
-      ..clear()
-      ..write(thinking);
+    _resetPublished();
+    _publishTextSegment(text);
+    _publishThinkingSegment(thinking);
     value = turn.copyWith(
       text: text,
       thinking: thinking,
+      textWordCount: _textWordCount,
+      thinkingWordCount: _thinkingWordCount,
       thinkingStartedAtMs:
           turn.thinkingStartedAtMs ??
           (thinking.isNotEmpty ? DateTime.now().millisecondsSinceEpoch : null),
@@ -158,16 +237,18 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     }
     final hadThinking = _pendingThinkingBuf.isNotEmpty;
     if (_pendingTextBuf.isNotEmpty) {
-      _publishedTextBuf.write(_pendingTextBuf.toString());
+      _publishTextSegment(_pendingTextBuf.toString());
       _pendingTextBuf.clear();
     }
     if (hadThinking) {
-      _publishedThinkingBuf.write(_pendingThinkingBuf.toString());
+      _publishThinkingSegment(_pendingThinkingBuf.toString());
       _pendingThinkingBuf.clear();
     }
     value = turn.copyWith(
       text: _publishedTextBuf.toString(),
       thinking: _publishedThinkingBuf.toString(),
+      textWordCount: _textWordCount,
+      thinkingWordCount: _thinkingWordCount,
       thinkingStartedAtMs:
           turn.thinkingStartedAtMs ??
           (hadThinking ? DateTime.now().millisecondsSinceEpoch : null),
@@ -198,16 +279,18 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     _lastPublishFrame = timestamp;
     final hadThinking = _pendingThinkingBuf.isNotEmpty;
     if (_pendingTextBuf.isNotEmpty) {
-      _publishedTextBuf.write(_pendingTextBuf.toString());
+      _publishTextSegment(_pendingTextBuf.toString());
       _pendingTextBuf.clear();
     }
     if (hadThinking) {
-      _publishedThinkingBuf.write(_pendingThinkingBuf.toString());
+      _publishThinkingSegment(_pendingThinkingBuf.toString());
       _pendingThinkingBuf.clear();
     }
     value = turn.copyWith(
       text: _publishedTextBuf.toString(),
       thinking: _publishedThinkingBuf.toString(),
+      textWordCount: _textWordCount,
+      thinkingWordCount: _thinkingWordCount,
       thinkingStartedAtMs:
           turn.thinkingStartedAtMs ??
           (hadThinking ? DateTime.now().millisecondsSinceEpoch : null),
@@ -235,14 +318,14 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     if (textCount > 0 || thinkCount > 0) {
       _lastPublishFrame = timestamp;
       if (textCount > 0) {
-        _publishedTextBuf.write(pendingText.substring(0, textCount));
+        _publishTextSegment(pendingText.substring(0, textCount));
         _pendingTextBuf.clear();
         if (textCount < pendingText.length) {
           _pendingTextBuf.write(pendingText.substring(textCount));
         }
       }
       if (thinkCount > 0) {
-        _publishedThinkingBuf.write(pendingThinking.substring(0, thinkCount));
+        _publishThinkingSegment(pendingThinking.substring(0, thinkCount));
         _pendingThinkingBuf.clear();
         if (thinkCount < pendingThinking.length) {
           _pendingThinkingBuf.write(pendingThinking.substring(thinkCount));
@@ -251,6 +334,8 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
       value = turn.copyWith(
         text: _publishedTextBuf.toString(),
         thinking: _publishedThinkingBuf.toString(),
+        textWordCount: _textWordCount,
+        thinkingWordCount: _thinkingWordCount,
         thinkingStartedAtMs:
             turn.thinkingStartedAtMs ??
             (thinkCount > 0 ? DateTime.now().millisecondsSinceEpoch : null),
@@ -309,8 +394,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   /// Ends the live turn (the committed node replaces it in the feed).
   void clear() {
     _dropPending();
-    _publishedTextBuf.clear();
-    _publishedThinkingBuf.clear();
+    _resetPublished();
     if (value != null) value = null;
   }
 

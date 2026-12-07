@@ -24,6 +24,7 @@ import 'svg_preview_painter.dart';
 export 'code_syntax_highlighter.dart' show highlightCodeSpans;
 
 part 'markdown_cards.dart';
+part 'markdown_code_card.dart';
 
 /// Pure `package:flutter/widgets.dart` editorial Markdown, GFM Table, TeX Math,
 /// Mermaid Vector Diagram, and framed code renderer.
