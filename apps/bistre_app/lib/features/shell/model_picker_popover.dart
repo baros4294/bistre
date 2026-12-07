@@ -7,10 +7,11 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
+import '../../design/disclosure_reveal.dart';
+import '../../design/fuzzy_search.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/popover_placement.dart';
 import '../../design/press_feedback.dart';
-import '../../design/scroll_edge_fade.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -60,6 +61,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   final FocusNode _queryFocus = FocusNode();
   String _providerFilter = '';
   String _vendorFilter = '';
+  String _openFilterMenu = ''; // '' | 'provider' | 'family'
 
   @override
   void dispose() {
@@ -144,27 +146,22 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final vendorCounts = vendorMap.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
-    final tokens = _queryCtrl.text
-        .trim()
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .where((t) => t.isNotEmpty)
-        .toList(growable: false);
-    final matched = <_ModelOption>[
+    final query = _queryCtrl.text.trim();
+    final baseFiltered = <_ModelOption>[
       for (final opt in allOptions)
         if ((_providerFilter.isEmpty || opt.provider.id == _providerFilter) &&
             (_vendorFilter.isEmpty ||
-                opt.vendorGroup.toLowerCase() == _vendorFilter.toLowerCase()) &&
-            (tokens.isEmpty ||
-                tokens.every(
-                  (t) =>
-                      opt.modelId.toLowerCase().contains(t) ||
-                      opt.provider.name.toLowerCase().contains(t) ||
-                      opt.vendorGroup.toLowerCase().contains(t),
-                )))
+                opt.vendorGroup.toLowerCase() == _vendorFilter.toLowerCase()))
           opt,
     ];
-    final filtered = tokens.isEmpty
+    final matched = query.isEmpty
+        ? baseFiltered
+        : fuzzyFilter<_ModelOption>(
+            baseFiltered,
+            query,
+            (opt) => <String>[opt.modelId, opt.provider.name, opt.vendorGroup],
+          );
+    final filtered = query.isEmpty
         ? <_ModelOption>[
             for (final o in matched)
               if (o.provider.id == activeProvId && o.modelId == activeModelId)
@@ -245,6 +242,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                                   _queryCtrl.clear();
                                   _providerFilter = '';
                                   _vendorFilter = '';
+                                  _openFilterMenu = '';
                                 }),
                               ),
                             ],
@@ -252,68 +250,133 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                         ),
                         const SizedBox(height: BistreSpacing.s8),
                       ],
-                      // Provider filter chips in one horizontal row with edge fade.
-                      if (providerCounts.length > 1) ...[
-                        ScrollEdgeFade(
-                          axis: Axis.horizontal,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                InkChip(
-                                  label: l10n.t(L10nKey.chatModelAllProviders),
-                                  selected: _providerFilter.isEmpty,
-                                  onSelected: () => setState(() {
-                                    _providerFilter = '';
-                                    _vendorFilter = '';
-                                  }),
-                                ),
-                                for (final (id, name, _) in providerCounts) ...[
-                                  const SizedBox(width: 6),
-                                  InkChip(
-                                    label: name,
-                                    selected: _providerFilter == id,
-                                    onSelected: () => setState(() {
-                                      _providerFilter = _providerFilter == id
-                                          ? ''
-                                          : id;
-                                      _vendorFilter = '';
-                                    }),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: BistreSpacing.s8),
-                      ],
-                      // Model family filter chips when >=2 vendors exist.
-                      if (vendorCounts.length >= 2) ...[
+                      // Vertical fuzzy-searchable Provider & Family filter dropdowns.
+                      if (providerCounts.length > 1 ||
+                          vendorCounts.length >= 2) ...[
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
                           children: [
-                            InkChip(
-                              label: l10n.t(L10nKey.chatModelAllFamilies),
-                              selected: _vendorFilter.isEmpty,
-                              onSelected: () =>
-                                  setState(() => _vendorFilter = ''),
-                            ),
-                            for (final entry in vendorCounts.take(8))
-                              InkChip(
-                                label: entry.key,
-                                selected:
-                                    _vendorFilter.toLowerCase() ==
-                                    entry.key.toLowerCase(),
-                                onSelected: () => setState(() {
-                                  _vendorFilter =
-                                      _vendorFilter.toLowerCase() ==
-                                          entry.key.toLowerCase()
+                            if (providerCounts.length > 1)
+                              EngravedButton(
+                                key: const ValueKey<String>(
+                                  'model_picker_provider_filter',
+                                ),
+                                label: l10n.t(
+                                  L10nKey.modelsFilterProviderLabel,
+                                  <String, Object?>{
+                                    'name': _providerFilter.isEmpty
+                                        ? l10n.t(L10nKey.chatModelAllProviders)
+                                        : (providerNames[_providerFilter] ??
+                                              l10n.t(
+                                                L10nKey.chatModelAllProviders,
+                                              )),
+                                  },
+                                ),
+                                compact: true,
+                                trailing: BistreIcon(
+                                  _openFilterMenu == 'provider'
+                                      ? BistreUiIcon.chevronUp
+                                      : BistreUiIcon.chevronDown,
+                                  size: 11,
+                                  color: theme.inkMuted,
+                                ),
+                                onPressed: () => setState(() {
+                                  _openFilterMenu =
+                                      _openFilterMenu == 'provider'
                                       ? ''
-                                      : entry.key;
+                                      : 'provider';
+                                }),
+                              ),
+                            if (vendorCounts.length >= 2)
+                              EngravedButton(
+                                key: const ValueKey<String>(
+                                  'model_picker_family_filter',
+                                ),
+                                label: l10n.t(
+                                  L10nKey.modelsFilterFamilyLabel,
+                                  <String, Object?>{
+                                    'name': _vendorFilter.isEmpty
+                                        ? l10n.t(L10nKey.chatModelAllFamilies)
+                                        : _vendorFilter,
+                                  },
+                                ),
+                                compact: true,
+                                trailing: BistreIcon(
+                                  _openFilterMenu == 'family'
+                                      ? BistreUiIcon.chevronUp
+                                      : BistreUiIcon.chevronDown,
+                                  size: 11,
+                                  color: theme.inkMuted,
+                                ),
+                                onPressed: () => setState(() {
+                                  _openFilterMenu = _openFilterMenu == 'family'
+                                      ? ''
+                                      : 'family';
                                 }),
                               ),
                           ],
+                        ),
+                        DisclosureReveal(
+                          open:
+                              _openFilterMenu == 'provider' &&
+                              providerCounts.length > 1,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(top: 6),
+                            child: VerticalFuzzyPicker<(String, String)>(
+                              searchFieldKey: const ValueKey<String>(
+                                'model_picker_provider_search',
+                              ),
+                              items: <(String, String)>[
+                                ('', l10n.t(L10nKey.chatModelAllProviders)),
+                                for (final (id, name, _) in providerCounts)
+                                  (id, name),
+                              ],
+                              maxHeight: 180,
+                              searchPlaceholder: l10n.t(
+                                L10nKey.modelsSearchProviders,
+                              ),
+                              labelOf: (item) => item.$2,
+                              searchFieldsOf: (item) => <String>[item.$2],
+                              isSelected: (item) => _providerFilter == item.$1,
+                              onSelected: (item) => setState(() {
+                                _providerFilter = item.$1;
+                                _vendorFilter = '';
+                                _openFilterMenu = '';
+                              }),
+                            ),
+                          ),
+                        ),
+                        DisclosureReveal(
+                          open:
+                              _openFilterMenu == 'family' &&
+                              vendorCounts.length >= 2,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(top: 6),
+                            child: VerticalFuzzyPicker<(String, String)>(
+                              searchFieldKey: const ValueKey<String>(
+                                'model_picker_family_search',
+                              ),
+                              items: <(String, String)>[
+                                ('', l10n.t(L10nKey.chatModelAllFamilies)),
+                                for (final entry in vendorCounts)
+                                  (entry.key, entry.key),
+                              ],
+                              maxHeight: 180,
+                              searchPlaceholder: l10n.t(
+                                L10nKey.modelsSearchFamilies,
+                              ),
+                              labelOf: (item) => item.$2,
+                              searchFieldsOf: (item) => <String>[item.$2],
+                              isSelected: (item) =>
+                                  _vendorFilter.toLowerCase() ==
+                                  item.$1.toLowerCase(),
+                              onSelected: (item) => setState(() {
+                                _vendorFilter = item.$1;
+                                _openFilterMenu = '';
+                              }),
+                            ),
+                          ),
                         ),
                         const SizedBox(height: BistreSpacing.s8),
                       ],

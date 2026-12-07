@@ -360,6 +360,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
       typography: look.typography,
       reducedEffects: look.reducedEffects,
       syntaxThemeId: look.syntaxThemeId,
+      customTheme: look.customTheme,
     );
   }
 

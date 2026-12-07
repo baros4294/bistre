@@ -113,156 +113,6 @@ class _ProviderListRowState extends State<_ProviderListRow> {
   }
 }
 
-class _TemplateChip extends StatefulWidget {
-  const _TemplateChip({
-    required this.template,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final ProviderPreset template;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  State<_TemplateChip> createState() => _TemplateChipState();
-}
-
-class _TemplateChipState extends State<_TemplateChip> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: widget.selected
-                  ? theme.bgElevated
-                  : (_hovered ? theme.hoverTint : theme.bgSurface),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: widget.selected
-                    ? theme.accentBrass
-                    : theme.borderHairline,
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 10,
-                vertical: 7,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  LabIcon(iconSlug: widget.template.iconSlug, size: 16),
-                  const SizedBox(width: 7),
-                  Flexible(
-                    child: InkText(
-                      widget.template.name,
-                      role: InkTextRole.captionMeta,
-                      color: widget.selected
-                          ? theme.inkPrimary
-                          : theme.inkSecondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LabIconChoiceTile extends StatefulWidget {
-  const _LabIconChoiceTile({
-    required this.entry,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final LabIconEntry entry;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  State<_LabIconChoiceTile> createState() => _LabIconChoiceTileState();
-}
-
-class _LabIconChoiceTileState extends State<_LabIconChoiceTile> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.entry.displayName,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: widget.selected
-                    ? theme.bgSurface
-                    : (_hovered ? theme.hoverTint : theme.bgCanvas),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: widget.selected
-                      ? theme.accentBrass
-                      : theme.borderHairline,
-                  width: widget.selected ? 1.5 : 1,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 8,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LabIcon(iconSlug: widget.entry.slug, size: 16),
-                    const SizedBox(width: 6),
-                    InkText(
-                      widget.entry.displayName,
-                      role: InkTextRole.captionMeta,
-                      color: widget.selected
-                          ? theme.inkPrimary
-                          : theme.inkSecondary,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SelectableModelRow extends StatefulWidget {
   const _SelectableModelRow({
     required this.model,
@@ -427,22 +277,62 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
           color: theme.inkSecondary,
         ),
         const SizedBox(height: BistreSpacing.s16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final tpl in kProviderPresets)
-              _TemplateChip(
-                template: tpl,
-                selected:
-                    _newIconSlug == tpl.iconSlug && _newDialect == tpl.dialect,
-                onTap: () => _openCreateFlow(tpl),
-              ),
+        VerticalFuzzyPicker<ProviderPreset>(
+          searchFieldKey: const ValueKey<String>('provider_template_search'),
+          items: kProviderPresets,
+          maxHeight: 180,
+          searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchTemplates),
+          labelOf: (tpl) => tpl.name,
+          searchFieldsOf: (tpl) => <String>[
+            tpl.name,
+            tpl.dialect,
+            tpl.iconSlug,
           ],
+          leadingOf: (tpl, _) => LabIcon(iconSlug: tpl.iconSlug, size: 18),
+          isSelected: (tpl) =>
+              _newIconSlug == tpl.iconSlug && _newDialect == tpl.dialect,
+          onSelected: _openCreateFlow,
         ),
         const SizedBox(height: BistreSpacing.s16),
         BistreSettingsSection(
           children: [
+            BistreSettingRow(
+              label: l10n.t(L10nKey.providerIconLabel),
+              trailing: EngravedButton(
+                label: l10n.t(L10nKey.providerIconChange),
+                compact: true,
+                leading: LabIcon(iconSlug: _newIconSlug, size: 15),
+                trailing: BistreIcon(
+                  _newIconPickerOpen
+                      ? BistreUiIcon.chevronUp
+                      : BistreUiIcon.chevronDown,
+                  size: 12,
+                  color: theme.inkMuted,
+                ),
+                onPressed: () =>
+                    _rebuild(() => _newIconPickerOpen = !_newIconPickerOpen),
+              ),
+              bottom: _newIconPickerOpen
+                  ? VerticalFuzzyPicker<LabIconEntry>(
+                      searchFieldKey: const ValueKey<String>(
+                        'provider_create_icon_search',
+                      ),
+                      items: LabIconCatalog.all,
+                      maxHeight: 220,
+                      searchPlaceholder: l10n.t(
+                        L10nKey.settingsProvidersSearchIcons,
+                      ),
+                      labelOf: (e) => e.displayName,
+                      searchFieldsOf: (e) => <String>[e.displayName, e.slug],
+                      leadingOf: (e, _) => LabIcon(iconSlug: e.slug, size: 18),
+                      isSelected: (e) => _newIconSlug == e.slug,
+                      onSelected: (e) => _rebuild(() {
+                        _newIconSlug = e.slug;
+                        _newIconPickerOpen = false;
+                      }),
+                    )
+                  : null,
+            ),
             BistreSettingRow(
               label: l10n.t(L10nKey.providerFieldName),
               bottom: QuillInput(
@@ -456,22 +346,24 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.providerDialectLabel),
-              bottom: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final entry in <(String, L10nKey)>[
-                    ('openai', L10nKey.providerDialectOpenai),
-                    ('google_gemini', L10nKey.providerDialectGemini),
-                    ('anthropic', L10nKey.providerDialectAnthropic),
-                    ('custom_openai', L10nKey.providerDialectCustom),
-                  ])
-                    InkChip(
-                      label: l10n.t(entry.$2),
-                      selected: _newDialect == entry.$1,
-                      onSelected: () => _rebuild(() => _newDialect = entry.$1),
-                    ),
+              bottom: VerticalFuzzyPicker<(String, L10nKey)>(
+                searchFieldKey: const ValueKey<String>(
+                  'provider_protocol_search',
+                ),
+                items: const <(String, L10nKey)>[
+                  ('openai', L10nKey.providerDialectOpenai),
+                  ('google_gemini', L10nKey.providerDialectGemini),
+                  ('anthropic', L10nKey.providerDialectAnthropic),
+                  ('custom_openai', L10nKey.providerDialectCustom),
                 ],
+                maxHeight: 168,
+                searchPlaceholder: l10n.t(
+                  L10nKey.settingsProvidersSearchProtocol,
+                ),
+                labelOf: (entry) => l10n.t(entry.$2),
+                searchFieldsOf: (entry) => <String>[l10n.t(entry.$2), entry.$1],
+                isSelected: (entry) => _newDialect == entry.$1,
+                onSelected: (entry) => _rebuild(() => _newDialect = entry.$1),
               ),
             ),
             BistreSettingRow(
@@ -638,5 +530,105 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
         ),
       ),
     ];
+  }
+
+  Widget _buildProviderList(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final activeId = ctrl.activeProvider?.id;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Only primary when no providers exist and the add form is not already open.
+        EngravedButton(
+          label: l10n.t(L10nKey.providerAddButton),
+          primary: !_creating && ctrl.providers.isEmpty,
+          leading: BistreIcon(
+            BistreUiIcon.plus,
+            size: 14,
+            color: (!_creating && ctrl.providers.isEmpty)
+                ? theme.onAccentWax
+                : theme.accentBrass,
+          ),
+          onPressed: () => _openCreateFlow(kProviderPresets.first),
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+        EngravedButton(
+          label: l10n.t(L10nKey.providerImportShareCode),
+          compact: true,
+          leading: BistreIcon(
+            BistreUiIcon.download,
+            size: 13,
+            color: theme.inkSecondary,
+          ),
+          onPressed: _openImportFlow,
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+        Row(
+          children: [
+            Expanded(
+              child: QuillInput(
+                key: const ValueKey<String>('providers_sidebar_search'),
+                controller: _providerSearchCtrl,
+                focusNode: _providerSearchFocus,
+                placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
+                maxLines: 1,
+                compact: true,
+                submitOnEnter: false,
+                onChanged: (_) => _rebuild(() {}),
+                onSubmitted: () {},
+              ),
+            ),
+            if (_providerSearchCtrl.text.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              BistreIconButton(
+                icon: BistreUiIcon.close,
+                size: 12,
+                dimension: 28,
+                semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                onPressed: () => _rebuild(_providerSearchCtrl.clear),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: BistreSpacing.s12),
+        ...(() {
+          final shown = fuzzyFilter<EngineProvider>(
+            ctrl.providers,
+            _providerSearchCtrl.text,
+            (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
+          );
+          if (shown.isEmpty && ctrl.providers.isNotEmpty) {
+            return <Widget>[
+              Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 8,
+                  vertical: 10,
+                ),
+                child: InkText(
+                  l10n.t(L10nKey.commonNoMatches),
+                  role: InkTextRole.captionMeta,
+                  color: theme.inkMuted,
+                ),
+              ),
+            ];
+          }
+          return <Widget>[
+            for (final p in shown) ...[
+              _ProviderListRow(
+                provider: p,
+                selected:
+                    !_creating && _subpage != 'import' && _selectedId == p.id,
+                isActiveGlobal: activeId == p.id && p.isReady,
+                onTap: () => _rebuild(() => _loadProviderIntoForm(p)),
+              ),
+              const SizedBox(height: 4),
+            ],
+          ];
+        })(),
+      ],
+    );
   }
 }

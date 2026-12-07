@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
+import '../../design/disclosure_reveal.dart';
+import '../../design/fuzzy_search.dart';
 import '../../design/ink_primitives.dart';
-import '../../design/scroll_edge_fade.dart';
+import '../../design/press_feedback.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -21,6 +24,19 @@ import 'studio_overview_sections.dart';
 /// - `[Files]`: the chat's files, sent, made, and edited (`chat_files_tab.dart`).
 /// - `[Story]` & `[Prompt]`: Story Bible & Live Prompt Inspector tabs.
 /// - `[Sources]`: web pages the chat's replies used, parsed in core.
+/// Computes top padding so a 14 px task icon aligns optically with line 1 of `bodyCompact`.
+double _todoIconTop(BuildContext context, BistreThemeData theme) {
+  final style = BistreTypography.bodyCompact(
+    theme.inkPrimary,
+    config: theme.typography,
+  );
+  final lineHeight =
+      MediaQuery.textScalerOf(context).scale(style.fontSize ?? 14.0) *
+      (style.height ?? 1.44);
+  final iconRendered = 14.0 * iconScaleOf(context);
+  return ((lineHeight - iconRendered) / 2.0).clamp(0.0, 12.0);
+}
+
 class RunsDockPanel extends StatelessWidget {
   const RunsDockPanel({
     super.key,
@@ -86,25 +102,10 @@ class RunsDockPanel extends StatelessWidget {
             const FolioDivider(),
             Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
-              // Single horizontal strip with edge fade so tabs never wrap an orphan row.
-              child: ScrollEdgeFade(
-                axis: Axis.horizontal,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < _tabs.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 4),
-                        InkChip(
-                          label: l10n.t(_tabs[i].$2),
-                          selected: activeTab == _tabs[i].$1,
-                          onSelected: () =>
-                              controller.setStudioTab(_tabs[i].$1),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+              child: _StudioTabSwitcher(
+                tabs: _tabs,
+                activeTab: activeTab,
+                onSelected: controller.setStudioTab,
               ),
             ),
             const FolioDivider(),
@@ -130,6 +131,106 @@ class RunsDockPanel extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Collapsible vertical fuzzy-searchable tab switcher for Studio (zero horizontal clipping).
+class _StudioTabSwitcher extends StatefulWidget {
+  const _StudioTabSwitcher({
+    required this.tabs,
+    required this.activeTab,
+    required this.onSelected,
+  });
+
+  final List<(StudioTab, L10nKey, BistreUiIcon)> tabs;
+  final StudioTab activeTab;
+  final ValueChanged<StudioTab> onSelected;
+
+  @override
+  State<_StudioTabSwitcher> createState() => _StudioTabSwitcherState();
+}
+
+class _StudioTabSwitcherState extends State<_StudioTabSwitcher> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final active = widget.tabs.firstWhere(
+      (t) => t.$1 == widget.activeTab,
+      orElse: () => widget.tabs.first,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PressableArea(
+          key: const ValueKey<String>('studio_tab_switcher_toggle'),
+          label: l10n.t(active.$2),
+          onPressed: () => setState(() => _open = !_open),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgElevated,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: _open ? theme.accentBrass : theme.borderHairline,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+              child: Row(
+                children: [
+                  BistreIcon(active.$3, size: 14, color: theme.accentWax),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: InkText(
+                      l10n.t(active.$2),
+                      role: InkTextRole.labelStrong,
+                      color: theme.inkPrimary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  BistreIcon(
+                    _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+                    size: 12,
+                    color: theme.inkMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        DisclosureReveal(
+          open: _open,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(top: 6),
+            child: VerticalFuzzyPicker<(StudioTab, L10nKey, BistreUiIcon)>(
+              searchFieldKey: const ValueKey<String>('studio_tabs_search'),
+              items: widget.tabs,
+              maxHeight: 220,
+              searchPlaceholder: l10n.t(L10nKey.studioSearchTabs),
+              labelOf: (t) => l10n.t(t.$2),
+              searchFieldsOf: (t) => <String>[l10n.t(t.$2), t.$1.name],
+              leadingOf: (t, selected) => BistreIcon(
+                t.$3,
+                size: 14,
+                color: selected ? theme.accentWax : theme.inkSecondary,
+              ),
+              isSelected: (t) => t.$1 == widget.activeTab,
+              onSelected: (t) {
+                setState(() => _open = false);
+                widget.onSelected(t.$1);
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -200,14 +301,16 @@ class _RunsTabBody extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Padding(
-                            padding: const EdgeInsetsDirectional.only(top: 2),
+                            padding: EdgeInsetsDirectional.only(
+                              top: _todoIconTop(context, theme),
+                            ),
                             child: BistreIcon(
                               switch (todos[i].status) {
                                 'completed' => BistreUiIcon.check,
                                 'in_progress' => BistreUiIcon.awake,
                                 _ => BistreUiIcon.document,
                               },
-                              size: 12,
+                              size: 14,
                               color: switch (todos[i].status) {
                                 'completed' => theme.statusOk,
                                 'in_progress' => theme.accentBrass,

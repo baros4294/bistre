@@ -9626,6 +9626,268 @@
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
+    },
+    "tool.diff_added": {
+      "message": "+{count}",
+      "context": "Compact added line count badge on an edit tool card",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "count": { "type": "int" }
+      }
+    },
+    "tool.diff_removed": {
+      "message": "-{count}",
+      "context": "Compact removed line count badge on an edit tool card",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "count": { "type": "int" }
+      }
+    },
+    "tool.copy_command": {
+      "message": "Sao chép lệnh",
+      "context": "Hint on button copying a full shell command in a tool card",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.pick_color": {
+      "message": "Chọn màu",
+      "context": "Button opening the interactive color picker",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.customize_surfaces": {
+      "message": "Tùy chỉnh màu sắc",
+      "context": "Disclosure row expanding per-surface custom theme colors",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.appearance.surface_group_surfaces": {
+      "message": "Bề mặt",
+      "context": "Group header for background surface colors in theme customizer",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.surface_group_text": {
+      "message": "Chữ",
+      "context": "Group header for text colors in theme customizer",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.surface_group_accents": {
+      "message": "Màu nhấn và viền",
+      "context": "Group header for accent and border colors in theme customizer",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.surface_group_status": {
+      "message": "Trạng thái",
+      "context": "Group header for success/warning/error colors in theme customizer",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.token_bg_canvas": {
+      "message": "Nền chính",
+      "context": "Label for primary window background color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_bg_surface": {
+      "message": "Thanh bên và thẻ",
+      "context": "Label for sidebar and card surface color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_bg_elevated": {
+      "message": "Khung soạn và cửa sổ nổi",
+      "context": "Label for elevated composer and popup surface color token",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.appearance.token_ink_primary": {
+      "message": "Chữ chính",
+      "context": "Label for main reading text color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_ink_secondary": {
+      "message": "Chữ phụ",
+      "context": "Label for secondary label text color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_ink_muted": {
+      "message": "Chữ mờ",
+      "context": "Label for quiet timestamp and hint text color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_accent_wax": {
+      "message": "Màu nhấn chính",
+      "context": "Label for primary action accent color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_accent_brass": {
+      "message": "Viền nổi bật",
+      "context": "Label for focus ring and active highlight color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_border_hairline": {
+      "message": "Đường viền",
+      "context": "Label for divider and outline border color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_status_ok": {
+      "message": "Thành công",
+      "context": "Label for success status color token",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.token_status_warn": {
+      "message": "Cảnh báo",
+      "context": "Label for warning status color token",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.token_status_err": {
+      "message": "Lỗi",
+      "context": "Label for error status color token",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.auto_contrast": {
+      "message": "Giữ độ tương phản dễ đọc",
+      "context": "Switch keeping custom colors adjusted to WCAG AA readability",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.appearance.reset_all_colors": {
+      "message": "Đặt lại tất cả màu",
+      "context": "Button clearing all custom theme surface color overrides",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.color_hue": {
+      "message": "Sắc độ",
+      "context": "Accessible label for horizontal color hue slider",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.appearance.color_sv": {
+      "message": "Độ bão hòa và độ sáng",
+      "context": "Accessible label for 2D saturation-value color pad",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.appearance.contrast_ratio": {
+      "message": "Tương phản {ratio}:1",
+      "context": "Badge showing WCAG contrast ratio next to color picker",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {
+        "ratio": { "type": "string" }
+      }
+    },
+    "settings.providers.search_providers": {
+      "message": "Tìm nhà cung cấp",
+      "context": "Placeholder in provider sidebar fuzzy search box",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.providers.search_templates": {
+      "message": "Tìm mẫu có sẵn",
+      "context": "Placeholder in Add Provider template fuzzy picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.providers.search_icons": {
+      "message": "Tìm biểu tượng",
+      "context": "Placeholder in provider icon fuzzy picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.providers.search_protocol": {
+      "message": "Tìm định dạng API",
+      "context": "Placeholder in API format fuzzy picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "studio.search_tabs": {
+      "message": "Tìm mục",
+      "context": "Placeholder in Studio vertical tab switcher search input",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "models.search_providers": {
+      "message": "Tìm nhà cung cấp",
+      "context": "Placeholder in Model picker provider filter dropdown",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "models.search_families": {
+      "message": "Tìm nhóm mô hình",
+      "context": "Placeholder in Model picker family filter dropdown",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "models.filter_provider_label": {
+      "message": "Nhà cung cấp: {name}",
+      "context": "Compact trigger label for provider filter dropdown in model picker",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "name": { "type": "string" }
+      }
+    },
+    "models.filter_family_label": {
+      "message": "Nhóm: {name}",
+      "context": "Compact trigger label for family filter dropdown in model picker",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "name": { "type": "string" }
+      }
+    },
+    "common.no_matches": {
+      "message": "Không có kết quả",
+      "context": "Empty state shown inside fuzzy search pickers when nothing matches",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
     }
   }
 }

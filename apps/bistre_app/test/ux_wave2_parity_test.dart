@@ -338,19 +338,22 @@ void main() {
       await tester.tap(subtitle.first);
       await tester.pumpAndSettle();
 
-      // Provider filter chips and family filter chips appear.
+      // Vertical fuzzy-searchable Provider and Family filter dropdowns appear.
       expect(
         find.textContaining(l10n.t(L10nKey.chatModelAllFamilies)),
         findsOneWidget,
       );
-      // Filter down to the local provider chip so its models appear at the top.
-      final localChip = find.textContaining('Local Ollama');
-      await tester.ensureVisible(localChip);
+      // Open the Provider filter dropdown and pick Local Ollama.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('model_picker_provider_filter')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(localChip);
+      final localOption = find.text('Local Ollama');
+      await tester.ensureVisible(localOption);
+      await tester.pumpAndSettle();
+      await tester.tap(localOption);
       await tester.pumpAndSettle();
       expect(find.text('deepseek-ai/deepseek-r1'), findsOneWidget);
-
       // Selecting a model in the chat header switches this chat's active provider and model
       // without mutating the global default provider in settings.
       await tester.tap(find.text('deepseek-ai/deepseek-r1'));

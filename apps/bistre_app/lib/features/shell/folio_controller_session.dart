@@ -133,6 +133,7 @@ extension FolioSessionActions on FolioController {
           // `goal_complete` may have closed the goal; the reply may have made files or todos.
           unawaited(refreshChatActionState());
           unawaited(refreshChatFiles());
+          unawaited(refreshCheckpoints());
           unawaited(refreshThreadTodos());
         }
         unawaited(_syncAndroidService());
@@ -207,6 +208,7 @@ extension FolioSessionActions on FolioController {
             // arguments stay in the expanded detail.
             summary: approvalSummary(event.toolName, event.argumentsJson),
             status: 'awaiting_approval',
+            argumentsJson: event.argumentsJson,
             riskTier: event.riskTier,
             outputText: event.argumentsJson,
             threadId: event.threadId,
@@ -221,6 +223,7 @@ extension FolioSessionActions on FolioController {
               toolName: event.toolName,
               summary: event.summary,
               status: event.status,
+              argumentsJson: event.argumentsJson,
               riskTier: event.riskTier,
               outputText: event.outputText,
               diffText: event.diffText,
@@ -233,6 +236,11 @@ extension FolioSessionActions on FolioController {
           if (event.toolName == 'todo_write' &&
               event.threadId == _activeThread?.id) {
             unawaited(refreshThreadTodos());
+          }
+          if (event.threadId == _activeThread?.id &&
+              event.checkpointId != null &&
+              event.checkpointId!.isNotEmpty) {
+            unawaited(refreshCheckpoints());
           }
         }
       case LocalePackVerifiedEvent():

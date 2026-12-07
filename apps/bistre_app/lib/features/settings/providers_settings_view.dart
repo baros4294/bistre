@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
+import '../../design/fuzzy_search.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/label_control_layout.dart';
 import '../../design/press_feedback.dart';
@@ -43,6 +44,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   bool _creating = false;
   bool _showKey = false;
   bool _iconPickerOpen = false;
+  bool _newIconPickerOpen = false;
   bool _confirmDelete = false;
   bool _shareWithKey = false;
   String _subpage = 'main'; // main | advanced | model
@@ -57,6 +59,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   final TextEditingController _baseUrlCtrl = TextEditingController();
   final TextEditingController _modelCtrl = TextEditingController();
   final TextEditingController _modelFilterCtrl = TextEditingController();
+  final TextEditingController _providerSearchCtrl = TextEditingController();
   final TextEditingController _headersCtrl = TextEditingController();
   final TextEditingController _bodyCtrl = TextEditingController();
   final FocusNode _nameFocus = FocusNode();
@@ -64,6 +67,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   final FocusNode _baseUrlFocus = FocusNode();
   final FocusNode _modelFocus = FocusNode();
   final FocusNode _modelFilterFocus = FocusNode();
+  final FocusNode _providerSearchFocus = FocusNode();
   final FocusNode _headersFocus = FocusNode();
   final FocusNode _bodyFocus = FocusNode();
   String _modelFilter = '';
@@ -130,6 +134,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     _baseUrlCtrl.dispose();
     _modelCtrl.dispose();
     _modelFilterCtrl.dispose();
+    _providerSearchCtrl.dispose();
     _headersCtrl.dispose();
     _bodyCtrl.dispose();
     _nameFocus.dispose();
@@ -137,6 +142,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     _baseUrlFocus.dispose();
     _modelFocus.dispose();
     _modelFilterFocus.dispose();
+    _providerSearchFocus.dispose();
     _headersFocus.dispose();
     _bodyFocus.dispose();
     _newNameCtrl.dispose();
@@ -415,53 +421,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
           ],
         );
       },
-    );
-  }
-
-  Widget _buildProviderList(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
-    final activeId = ctrl.activeProvider?.id;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Only primary when no providers exist and the add form is not already open.
-        EngravedButton(
-          label: l10n.t(L10nKey.providerAddButton),
-          primary: !_creating && ctrl.providers.isEmpty,
-          leading: BistreIcon(
-            BistreUiIcon.plus,
-            size: 14,
-            color: (!_creating && ctrl.providers.isEmpty)
-                ? theme.onAccentWax
-                : theme.accentBrass,
-          ),
-          onPressed: () => _openCreateFlow(kProviderPresets.first),
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        EngravedButton(
-          label: l10n.t(L10nKey.providerImportShareCode),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.download,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed: _openImportFlow,
-        ),
-        const SizedBox(height: BistreSpacing.s12),
-        for (final p in ctrl.providers) ...[
-          _ProviderListRow(
-            provider: p,
-            selected: !_creating && _subpage != 'import' && _selectedId == p.id,
-            isActiveGlobal: activeId == p.id && p.isReady,
-            onTap: () => setState(() => _loadProviderIntoForm(p)),
-          ),
-          const SizedBox(height: 4),
-        ],
-      ],
     );
   }
 
@@ -794,45 +753,62 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                     setState(() => _iconPickerOpen = !_iconPickerOpen),
               ),
               bottom: _iconPickerOpen
-                  ? Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        EngravedButton(
-                          label: l10n.t(L10nKey.providerIconCustomUpload),
-                          compact: true,
-                          onPressed: () =>
-                              unawaited(_pickCustomProviderIcon(p)),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            EngravedButton(
+                              label: l10n.t(L10nKey.providerIconCustomUpload),
+                              compact: true,
+                              onPressed: () =>
+                                  unawaited(_pickCustomProviderIcon(p)),
+                            ),
+                            if (p.customIconPath.isNotEmpty)
+                              EngravedButton(
+                                label: l10n.t(L10nKey.providerIconClearCustom),
+                                compact: true,
+                                onPressed: () => unawaited(
+                                  ctrl.saveProviderConfig(
+                                    providerId: p.id,
+                                    customIconPath: '',
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                        if (p.customIconPath.isNotEmpty)
-                          EngravedButton(
-                            label: l10n.t(L10nKey.providerIconClearCustom),
-                            compact: true,
-                            onPressed: () => unawaited(
+                        const SizedBox(height: BistreSpacing.s8),
+                        VerticalFuzzyPicker<LabIconEntry>(
+                          searchFieldKey: const ValueKey<String>(
+                            'provider_icon_search',
+                          ),
+                          items: LabIconCatalog.all,
+                          maxHeight: 240,
+                          searchPlaceholder: l10n.t(
+                            L10nKey.settingsProvidersSearchIcons,
+                          ),
+                          labelOf: (e) => e.displayName,
+                          searchFieldsOf: (e) => <String>[
+                            e.displayName,
+                            e.slug,
+                          ],
+                          leadingOf: (e, _) =>
+                              LabIcon(iconSlug: e.slug, size: 18),
+                          isSelected: (e) =>
+                              p.customIconPath.isEmpty && p.iconSlug == e.slug,
+                          onSelected: (e) {
+                            setState(() => _iconPickerOpen = false);
+                            unawaited(
                               ctrl.saveProviderConfig(
                                 providerId: p.id,
+                                iconSlug: e.slug,
                                 customIconPath: '',
                               ),
-                            ),
-                          ),
-                        for (final entry in LabIconCatalog.all)
-                          _LabIconChoiceTile(
-                            entry: entry,
-                            selected:
-                                p.customIconPath.isEmpty &&
-                                p.iconSlug == entry.slug,
-                            onTap: () {
-                              setState(() => _iconPickerOpen = false);
-                              unawaited(
-                                ctrl.saveProviderConfig(
-                                  providerId: p.id,
-                                  iconSlug: entry.slug,
-                                  customIconPath: '',
-                                ),
-                              );
-                            },
-                          ),
+                            );
+                          },
+                        ),
                       ],
                     )
                   : null,

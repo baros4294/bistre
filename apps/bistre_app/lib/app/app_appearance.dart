@@ -16,6 +16,7 @@ class AppAppearance {
     this.reduceMotion = false,
     this.syntaxThemeId = '',
     this.textSizePercent = 100,
+    this.customTheme = BistreCustomThemeOverrides.empty,
   });
 
   final bool isDark;
@@ -32,6 +33,7 @@ class AppAppearance {
 
   /// Settings > Appearance > App text size, applied on top of the system text size.
   final int textSizePercent;
+  final BistreCustomThemeOverrides customTheme;
 
   @override
   bool operator ==(Object other) =>
@@ -44,7 +46,8 @@ class AppAppearance {
       other.reducedEffects == reducedEffects &&
       other.reduceMotion == reduceMotion &&
       other.syntaxThemeId == syntaxThemeId &&
-      other.textSizePercent == textSizePercent;
+      other.textSizePercent == textSizePercent &&
+      other.customTheme == customTheme;
 
   @override
   int get hashCode => Object.hash(
@@ -57,5 +60,6 @@ class AppAppearance {
     reduceMotion,
     syntaxThemeId,
     textSizePercent,
+    customTheme,
   );
 }

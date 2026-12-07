@@ -1,46 +1,263 @@
 import 'package:flutter/widgets.dart';
 
-/// Dynamic typography & reading geometry owned by the end user (zero forced presets).
+import 'bistre_theme_metrics.dart';
+export 'bistre_theme_metrics.dart';
+
+/// HSV color space helper and gradient stop provider for [BistreColorPicker].
+///
+/// Keeps all raw `Color` / `HSVColor` math strictly inside `bistre_theme.dart`.
 @immutable
-class BistreTypographyConfig {
-  const BistreTypographyConfig({
-    this.proseFontFamily = 'Inter',
-    this.monoFontFamily = 'JetBrainsMono',
-    this.baseFontSizePx = 15.0,
-    this.lineHeightFactor = 1.6,
-    this.readingWidthPx = BistreSpacing.readingWidthDefault,
-    this.codeScale = 1.0,
+class BistreHsv {
+  const BistreHsv({
+    required this.hue,
+    required this.saturation,
+    required this.value,
   });
 
-  final String proseFontFamily;
-  final String monoFontFamily;
-  final double baseFontSizePx;
-  final double lineHeightFactor;
-  final double readingWidthPx;
+  final double hue;
+  final double saturation;
+  final double value;
 
-  /// Code blocks at this share of the code size that goes with [baseFontSizePx].
-  final double codeScale;
+  factory BistreHsv.fromColor(Color color) {
+    final hsv = HSVColor.fromColor(color);
+    return BistreHsv(
+      hue: hsv.hue,
+      saturation: hsv.saturation,
+      value: hsv.value,
+    );
+  }
 
-  static const BistreTypographyConfig defaults = BistreTypographyConfig();
+  Color toColor() => HSVColor.fromAHSV(
+    1.0,
+    hue.clamp(0.0, 360.0),
+    saturation.clamp(0.0, 1.0),
+    value.clamp(0.0, 1.0),
+  ).toColor();
+
+  String toHex() => colorToHex(toColor());
+
+  static String colorToHex(Color c) {
+    final r = (c.r * 255.0).round().clamp(0, 255);
+    final g = (c.g * 255.0).round().clamp(0, 255);
+    final b = (c.b * 255.0).round().clamp(0, 255);
+    String hex2(int n) => n.toRadixString(16).padLeft(2, '0').toUpperCase();
+    return '#${hex2(r)}${hex2(g)}${hex2(b)}';
+  }
+
+  static List<Color> hueSpectrumColors() => const <Color>[
+    Color(0xFFFF0000),
+    Color(0xFFFFFF00),
+    Color(0xFF00FF00),
+    Color(0xFF00FFFF),
+    Color(0xFF0000FF),
+    Color(0xFFFF00FF),
+    Color(0xFFFF0000),
+  ];
+
+  List<Color> svHorizontalColors() => <Color>[
+    const Color(0xFFFFFFFF),
+    HSVColor.fromAHSV(1.0, hue.clamp(0.0, 360.0), 1.0, 1.0).toColor(),
+  ];
+
+  static List<Color> svVerticalOverlayColors() => const <Color>[
+    Color(0x00000000),
+    Color(0xFF000000),
+  ];
+
+  static Color pickerThumbStroke(Color swatch) =>
+      BistreAccentOption.highContrastInkOn(swatch);
 
   @override
   bool operator ==(Object other) =>
-      other is BistreTypographyConfig &&
-      other.proseFontFamily == proseFontFamily &&
-      other.monoFontFamily == monoFontFamily &&
-      other.baseFontSizePx == baseFontSizePx &&
-      other.lineHeightFactor == lineHeightFactor &&
-      other.readingWidthPx == readingWidthPx &&
-      other.codeScale == codeScale;
+      identical(this, other) ||
+      (other is BistreHsv &&
+          other.hue == hue &&
+          other.saturation == saturation &&
+          other.value == value);
+
+  @override
+  int get hashCode => Object.hash(hue, saturation, value);
+}
+
+/// Optional per-surface custom `#RRGGBB` theme token overrides persisted in `settings.ui_prefs`.
+@immutable
+class BistreCustomThemeOverrides {
+  const BistreCustomThemeOverrides({
+    this.bgCanvas,
+    this.bgSurface,
+    this.bgElevated,
+    this.inkPrimary,
+    this.inkSecondary,
+    this.inkMuted,
+    this.accentWax,
+    this.accentBrass,
+    this.borderHairline,
+    this.statusOk,
+    this.statusWarn,
+    this.statusErr,
+    this.autoContrast = true,
+  });
+
+  static const BistreCustomThemeOverrides empty = BistreCustomThemeOverrides();
+
+  final String? bgCanvas;
+  final String? bgSurface;
+  final String? bgElevated;
+  final String? inkPrimary;
+  final String? inkSecondary;
+  final String? inkMuted;
+  final String? accentWax;
+  final String? accentBrass;
+  final String? borderHairline;
+  final String? statusOk;
+  final String? statusWarn;
+  final String? statusErr;
+  final bool autoContrast;
+
+  bool get isEmpty =>
+      bgCanvas == null &&
+      bgSurface == null &&
+      bgElevated == null &&
+      inkPrimary == null &&
+      inkSecondary == null &&
+      inkMuted == null &&
+      accentWax == null &&
+      accentBrass == null &&
+      borderHairline == null &&
+      statusOk == null &&
+      statusWarn == null &&
+      statusErr == null;
+
+  String? token(String key) => switch (key) {
+    'bgCanvas' => bgCanvas,
+    'bgSurface' => bgSurface,
+    'bgElevated' => bgElevated,
+    'inkPrimary' => inkPrimary,
+    'inkSecondary' => inkSecondary,
+    'inkMuted' => inkMuted,
+    'accentWax' => accentWax,
+    'accentBrass' => accentBrass,
+    'borderHairline' => borderHairline,
+    'statusOk' => statusOk,
+    'statusWarn' => statusWarn,
+    'statusErr' => statusErr,
+    _ => null,
+  };
+
+  BistreCustomThemeOverrides withToken(String key, String? rawHex) {
+    final clean = (rawHex == null || rawHex.trim().isEmpty)
+        ? null
+        : rawHex.trim().toUpperCase();
+    return BistreCustomThemeOverrides(
+      bgCanvas: key == 'bgCanvas' ? clean : bgCanvas,
+      bgSurface: key == 'bgSurface' ? clean : bgSurface,
+      bgElevated: key == 'bgElevated' ? clean : bgElevated,
+      inkPrimary: key == 'inkPrimary' ? clean : inkPrimary,
+      inkSecondary: key == 'inkSecondary' ? clean : inkSecondary,
+      inkMuted: key == 'inkMuted' ? clean : inkMuted,
+      accentWax: key == 'accentWax' ? clean : accentWax,
+      accentBrass: key == 'accentBrass' ? clean : accentBrass,
+      borderHairline: key == 'borderHairline' ? clean : borderHairline,
+      statusOk: key == 'statusOk' ? clean : statusOk,
+      statusWarn: key == 'statusWarn' ? clean : statusWarn,
+      statusErr: key == 'statusErr' ? clean : statusErr,
+      autoContrast: autoContrast,
+    );
+  }
+
+  BistreCustomThemeOverrides copyWithAutoContrast(bool value) =>
+      BistreCustomThemeOverrides(
+        bgCanvas: bgCanvas,
+        bgSurface: bgSurface,
+        bgElevated: bgElevated,
+        inkPrimary: inkPrimary,
+        inkSecondary: inkSecondary,
+        inkMuted: inkMuted,
+        accentWax: accentWax,
+        accentBrass: accentBrass,
+        borderHairline: borderHairline,
+        statusOk: statusOk,
+        statusWarn: statusWarn,
+        statusErr: statusErr,
+        autoContrast: value,
+      );
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    if (bgCanvas != null) 'bgCanvas': bgCanvas,
+    if (bgSurface != null) 'bgSurface': bgSurface,
+    if (bgElevated != null) 'bgElevated': bgElevated,
+    if (inkPrimary != null) 'inkPrimary': inkPrimary,
+    if (inkSecondary != null) 'inkSecondary': inkSecondary,
+    if (inkMuted != null) 'inkMuted': inkMuted,
+    if (accentWax != null) 'accentWax': accentWax,
+    if (accentBrass != null) 'accentBrass': accentBrass,
+    if (borderHairline != null) 'borderHairline': borderHairline,
+    if (statusOk != null) 'statusOk': statusOk,
+    if (statusWarn != null) 'statusWarn': statusWarn,
+    if (statusErr != null) 'statusErr': statusErr,
+    'autoContrast': autoContrast,
+  };
+
+  static BistreCustomThemeOverrides fromJson(Object? raw) {
+    if (raw is! Map<String, Object?>) return empty;
+    String? hex(String k) {
+      final v = raw[k];
+      if (v is! String) return null;
+      return BistreAccentOption.tryParseHex(v) == null
+          ? null
+          : v.trim().toUpperCase();
+    }
+
+    return BistreCustomThemeOverrides(
+      bgCanvas: hex('bgCanvas'),
+      bgSurface: hex('bgSurface'),
+      bgElevated: hex('bgElevated'),
+      inkPrimary: hex('inkPrimary'),
+      inkSecondary: hex('inkSecondary'),
+      inkMuted: hex('inkMuted'),
+      accentWax: hex('accentWax'),
+      accentBrass: hex('accentBrass'),
+      borderHairline: hex('borderHairline'),
+      statusOk: hex('statusOk'),
+      statusWarn: hex('statusWarn'),
+      statusErr: hex('statusErr'),
+      autoContrast: raw['autoContrast'] as bool? ?? true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BistreCustomThemeOverrides &&
+          other.bgCanvas == bgCanvas &&
+          other.bgSurface == bgSurface &&
+          other.bgElevated == bgElevated &&
+          other.inkPrimary == inkPrimary &&
+          other.inkSecondary == inkSecondary &&
+          other.inkMuted == inkMuted &&
+          other.accentWax == accentWax &&
+          other.accentBrass == accentBrass &&
+          other.borderHairline == borderHairline &&
+          other.statusOk == statusOk &&
+          other.statusWarn == statusWarn &&
+          other.statusErr == statusErr &&
+          other.autoContrast == autoContrast);
 
   @override
   int get hashCode => Object.hash(
-    proseFontFamily,
-    monoFontFamily,
-    baseFontSizePx,
-    lineHeightFactor,
-    readingWidthPx,
-    codeScale,
+    bgCanvas,
+    bgSurface,
+    bgElevated,
+    inkPrimary,
+    inkSecondary,
+    inkMuted,
+    accentWax,
+    accentBrass,
+    borderHairline,
+    statusOk,
+    statusWarn,
+    statusErr,
+    autoContrast,
   );
 }
 
@@ -217,10 +434,22 @@ class BistreThemeData {
     BistreTypographyConfig typography = BistreTypographyConfig.defaults,
     bool reducedEffects = false,
     String syntaxThemeId = '',
+    BistreCustomThemeOverrides customTheme = BistreCustomThemeOverrides.empty,
   }) {
     final preset = BistreThemePreset.tryById(themeId);
     final base = preset?.theme ?? (isDark ? warmDark : warmSepia);
-    final effectiveDark = base.isDark;
+
+    Color? optHex(String? hex) =>
+        hex == null ? null : BistreAccentOption.tryParseHex(hex);
+
+    final customCanvas = optHex(customTheme.bgCanvas);
+    final bgCanvas = customCanvas ?? base.bgCanvas;
+    final bgSurface = optHex(customTheme.bgSurface) ?? base.bgSurface;
+    final bgElevated = optHex(customTheme.bgElevated) ?? base.bgElevated;
+    final effectiveDark = customCanvas != null
+        ? customCanvas.computeLuminance() < 0.5
+        : base.isDark;
+
     Color primaryAccent;
     Color brassAccent;
     if (accentPreset == 'preset') {
@@ -241,36 +470,71 @@ class BistreThemeData {
       brassAccent = effectiveDark ? opt.nightBrass : opt.dayBrass;
     }
 
+    primaryAccent = optHex(customTheme.accentWax) ?? primaryAccent;
+    brassAccent = optHex(customTheme.accentBrass) ?? brassAccent;
+
+    final rawInkPrimary = optHex(customTheme.inkPrimary) ?? base.inkPrimary;
+    final rawInkSecondary =
+        optHex(customTheme.inkSecondary) ?? base.inkSecondary;
+    final rawInkMuted = optHex(customTheme.inkMuted) ?? base.inkMuted;
+    final rawStatusOk = optHex(customTheme.statusOk) ?? base.statusOk;
+    final rawStatusWarn = optHex(customTheme.statusWarn) ?? base.statusWarn;
+    final rawStatusErr = optHex(customTheme.statusErr) ?? base.statusErr;
+    final borderHairline =
+        optHex(customTheme.borderHairline) ?? base.borderHairline;
+
+    final hasCustomSurface =
+        customCanvas != null || customTheme.inkPrimary != null;
+    final hoverTint = hasCustomSurface
+        ? rawInkPrimary.withValues(alpha: 0.08)
+        : base.hoverTint;
+    final scrim = customCanvas != null
+        ? (effectiveDark
+              ? const Color(0x8F0D0906)
+              : rawInkPrimary.withValues(alpha: 0.32))
+        : base.scrim;
+    final windowBorder = customCanvas != null
+        ? Color.lerp(bgCanvas, rawInkPrimary, effectiveDark ? 0.16 : 0.18)!
+        : base.windowBorder;
+
     // The four reading surfaces every ink must stay legible on (incl. the hover composite).
     final surfaces = <Color>[
-      base.bgCanvas,
-      base.bgSurface,
-      base.bgElevated,
-      Color.alphaBlend(base.hoverTint, base.bgSurface),
+      bgCanvas,
+      bgSurface,
+      bgElevated,
+      Color.alphaBlend(hoverTint, bgSurface),
     ];
-    Color readable(Color ink) =>
-        BistreAccentOption.readableInk(ink, surfaces, base.inkPrimary);
-    final wax = readable(primaryAccent);
+    final inkTarget = effectiveDark
+        ? const Color(0xFFFFFDF8)
+        : const Color(0xFF19120D);
+    Color adjust(Color ink, Color toward) => customTheme.autoContrast
+        ? BistreAccentOption.readableInk(ink, surfaces, toward)
+        : ink;
+    final inkPrimary = customTheme.autoContrast && customCanvas != null
+        ? BistreAccentOption.readableInk(rawInkPrimary, surfaces, inkTarget)
+        : rawInkPrimary;
+    final wax = adjust(primaryAccent, inkPrimary);
+    final brass = adjust(brassAccent, inkPrimary);
 
     return BistreThemeData(
       isDark: effectiveDark,
-      bgCanvas: base.bgCanvas,
-      bgSurface: base.bgSurface,
-      bgElevated: base.bgElevated,
-      inkPrimary: base.inkPrimary,
-      inkSecondary: readable(base.inkSecondary),
-      inkMuted: readable(base.inkMuted),
+      bgCanvas: bgCanvas,
+      bgSurface: bgSurface,
+      bgElevated: bgElevated,
+      inkPrimary: inkPrimary,
+      inkSecondary: adjust(rawInkSecondary, inkPrimary),
+      inkMuted: adjust(rawInkMuted, inkPrimary),
       accentWax: wax,
       onAccentWax: BistreAccentOption.highContrastInkOn(wax),
-      accentBrass: readable(brassAccent),
-      statusOk: readable(base.statusOk),
-      statusWarn: readable(base.statusWarn),
-      statusErr: readable(base.statusErr),
-      borderHairline: base.borderHairline,
-      selectionFill: brassAccent.withValues(alpha: effectiveDark ? 0.28 : 0.22),
-      hoverTint: base.hoverTint,
-      scrim: base.scrim,
-      windowBorder: base.windowBorder,
+      accentBrass: brass,
+      statusOk: adjust(rawStatusOk, inkPrimary),
+      statusWarn: adjust(rawStatusWarn, inkPrimary),
+      statusErr: adjust(rawStatusErr, inkPrimary),
+      borderHairline: borderHairline,
+      selectionFill: brass.withValues(alpha: effectiveDark ? 0.28 : 0.22),
+      hoverTint: hoverTint,
+      scrim: scrim,
+      windowBorder: windowBorder,
       typography: typography,
       reducedEffects: reducedEffects,
       syntaxThemeId: syntaxThemeId,
@@ -369,28 +633,29 @@ class BistreThemeData {
 
   @override
   bool operator ==(Object other) =>
-      other is BistreThemeData &&
-      other.isDark == isDark &&
-      other.bgCanvas == bgCanvas &&
-      other.bgSurface == bgSurface &&
-      other.bgElevated == bgElevated &&
-      other.inkPrimary == inkPrimary &&
-      other.inkSecondary == inkSecondary &&
-      other.inkMuted == inkMuted &&
-      other.accentWax == accentWax &&
-      other.onAccentWax == onAccentWax &&
-      other.accentBrass == accentBrass &&
-      other.statusOk == statusOk &&
-      other.statusWarn == statusWarn &&
-      other.statusErr == statusErr &&
-      other.borderHairline == borderHairline &&
-      other.selectionFill == selectionFill &&
-      other.hoverTint == hoverTint &&
-      other.scrim == scrim &&
-      other.windowBorder == windowBorder &&
-      other.typography == typography &&
-      other.reducedEffects == reducedEffects &&
-      other.syntaxThemeId == syntaxThemeId;
+      identical(this, other) ||
+      (other is BistreThemeData &&
+          other.isDark == isDark &&
+          other.bgCanvas == bgCanvas &&
+          other.bgSurface == bgSurface &&
+          other.bgElevated == bgElevated &&
+          other.inkPrimary == inkPrimary &&
+          other.inkSecondary == inkSecondary &&
+          other.inkMuted == inkMuted &&
+          other.accentWax == accentWax &&
+          other.onAccentWax == onAccentWax &&
+          other.accentBrass == accentBrass &&
+          other.statusOk == statusOk &&
+          other.statusWarn == statusWarn &&
+          other.statusErr == statusErr &&
+          other.borderHairline == borderHairline &&
+          other.selectionFill == selectionFill &&
+          other.hoverTint == hoverTint &&
+          other.scrim == scrim &&
+          other.windowBorder == windowBorder &&
+          other.typography == typography &&
+          other.reducedEffects == reducedEffects &&
+          other.syntaxThemeId == syntaxThemeId);
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -683,236 +948,6 @@ class BistreSyntaxPalette {
         'slate_dark' => slateDark,
         _ => isDark ? espressoAmber : sepiaWarm,
       };
-}
-
-/// Dynamic typography role factory honoring user-chosen local fonts & exact px size.
-class BistreTypography {
-  const BistreTypography._();
-
-  static const String fontProse = 'Inter';
-  static const String fontMono = 'JetBrainsMono';
-  static const List<String> _proseFallback = <String>[
-    'Inter',
-    'BistreArabicFallback',
-    'Segoe UI',
-    'Noto Sans Arabic',
-    'Tahoma',
-    'Arial',
-  ];
-  static const List<String> _monoFallback = <String>[
-    'JetBrainsMono',
-    'Cascadia Mono',
-    'Consolas',
-    'Inter',
-  ];
-
-  static String _proseFamily(BistreTypographyConfig cfg) =>
-      cfg.proseFontFamily.trim().isEmpty ? fontProse : cfg.proseFontFamily;
-
-  static String _monoFamily(BistreTypographyConfig cfg) =>
-      cfg.monoFontFamily.trim().isEmpty ? fontMono : cfg.monoFontFamily;
-
-  static TextStyle titleLarge(
-    Color color, {
-    BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx * 1.46).clamp(18.0, 36.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.32,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w600,
-      color: color,
-      letterSpacing: -0.35,
-    );
-  }
-
-  static TextStyle titleMedium(
-    Color color, {
-    BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx * 1.08).clamp(14.0, 26.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.36,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w600,
-      color: color,
-      letterSpacing: -0.15,
-    );
-  }
-
-  static TextStyle bodyProse(
-    Color color, {
-    BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: config.baseFontSizePx,
-      height: config.lineHeightFactor,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w400,
-      color: color,
-    );
-  }
-
-  static TextStyle bodyCompact(
-    Color color, {
-    BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx - 1.0).clamp(12.0, 24.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.44,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w400,
-      color: color,
-    );
-  }
-
-  static TextStyle labelStrong(
-    Color color, {
-    BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx - 1.5).clamp(12.0, 21.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.38,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w600,
-      color: color,
-    );
-  }
-
-  static TextStyle captionMeta(
-    Color color, {
-    BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx - 2.5).clamp(11.0, 18.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.34,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w500,
-      color: color,
-    );
-  }
-
-  static TextStyle codeBlock(
-    Color color, {
-    BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = ((config.baseFontSizePx - 1.5) * config.codeScale).clamp(
-      10.0,
-      32.0,
-    );
-    return TextStyle(
-      fontFamily: _monoFamily(config),
-      fontFamilyFallback: _monoFallback,
-      fontSize: sz,
-      height: 1.52,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w400,
-      color: color,
-    );
-  }
-}
-
-/// Frequency-aware motion policy honoring `MediaQuery.maybeReduceMotionOf` (ADR-0011).
-class BistreMotion {
-  const BistreMotion._();
-
-  /// Zero duration for 100+/day and keyboard-initiated interactions.
-  static const Duration instant = Duration.zero;
-
-  static bool shouldReduceMotion(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) {
-    if (reduceMotionOverride) return true;
-    final reduceMotion = MediaQuery.maybeReduceMotionOf(context) ?? false;
-    final disableAnimations =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final accessibleNav =
-        MediaQuery.maybeAccessibleNavigationOf(context) ?? false;
-    return reduceMotion || disableAnimations || accessibleNav;
-  }
-
-  /// Motion timings (`docs/design/design.md` §6): 150 ms arriving,
-  /// 110 ms leaving, 180 ms travelling. Overlays and drawers disappear instantly when closed, so
-  /// closing never waits on an animation.
-  static const Duration arriving = Duration(milliseconds: 150);
-  static const Duration leaving = Duration(milliseconds: 110);
-  static const Duration travelling = Duration(milliseconds: 180);
-
-  /// `leaving`, or zero under reduced motion.
-  static Duration leaveDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => shouldReduceMotion(context, reduceMotionOverride: reduceMotionOverride)
-      ? Duration.zero
-      : leaving;
-
-  /// Crisp ease-out entrance for overlays, popovers, and toasts (transform/opacity only).
-  static Duration overlayDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) {
-    if (shouldReduceMotion(
-      context,
-      reduceMotionOverride: reduceMotionOverride,
-    )) {
-      return Duration.zero;
-    }
-    return arriving;
-  }
-
-  /// Smooth GPU-composited slide/fade duration for drawers and spatial panels (transform/opacity only).
-  static Duration panelDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) {
-    if (shouldReduceMotion(
-      context,
-      reduceMotionOverride: reduceMotionOverride,
-    )) {
-      return Duration.zero;
-    }
-    return travelling;
-  }
-
-  static const Curve easeOut = Curves.easeOutCubic;
-}
-
-/// 8pt spacing scale & layout geometry constants.
-class BistreSpacing {
-  const BistreSpacing._();
-
-  static const double s4 = 4;
-  static const double s8 = 8;
-  static const double s12 = 12;
-  static const double s16 = 16;
-  static const double s24 = 24;
-  static const double s32 = 32;
-  static const double sidebarWidth = 268;
-  static const double inspectorWidth = 312;
-
-  /// Reading-column bounds and default, in logical px; core's `save_settings` clamps to
-  /// the same bounds.
-  static const double readingWidthMin = 600;
-  static const double readingWidthDefault = 760;
-  static const double readingWidthMax = 1120;
 }
 
 class BistreTheme extends InheritedWidget {

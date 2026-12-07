@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_icons.dart';
@@ -696,6 +700,11 @@ class _ToolStepCardState extends State<_ToolStepCard> {
     final cleanOutput = e.outputText.trim();
     final hasOutput = cleanOutput.isNotEmpty;
     final hasDiff = e.diffText != null && e.diffText!.trim().isNotEmpty;
+    final args = _decodeArgsMap(e.argumentsJson);
+    final fullShellCmd = _fullShellCommand(e, args);
+    final summaryText = _enrichedSummary(e, args);
+    final diffCounts = hasDiff ? diffLineCounts(e.diffText!) : null;
+    final canExpand = hasOutput || hasDiff || fullShellCmd.isNotEmpty;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -715,12 +724,10 @@ class _ToolStepCardState extends State<_ToolStepCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             MouseRegion(
-              cursor: (hasOutput || hasDiff)
-                  ? SystemMouseCursors.click
-                  : MouseCursor.defer,
+              cursor: canExpand ? SystemMouseCursors.click : MouseCursor.defer,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: (hasOutput || hasDiff)
+                onTap: canExpand
                     ? () => setState(() => _outputExpanded = !_outputExpanded)
                     : null,
                 child: Row(
@@ -729,13 +736,18 @@ class _ToolStepCardState extends State<_ToolStepCard> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: InkText(
-                        e.summary,
+                        summaryText,
                         role: InkTextRole.captionMeta,
                         color: theme.inkPrimary,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (diffCounts != null &&
+                        (diffCounts.added > 0 || diffCounts.removed > 0)) ...[
+                      const SizedBox(width: 6),
+                      _diffCountBadges(theme, l10n, diffCounts),
+                    ],
                     if (e.durationMs > 0) ...[
                       const SizedBox(width: 6),
                       InkText(
@@ -755,7 +767,7 @@ class _ToolStepCardState extends State<_ToolStepCard> {
                         onPressed: () => widget.onRewindCheckpoint!(cpId),
                       ),
                     ],
-                    if ((hasOutput || hasDiff) && !running) ...[
+                    if (canExpand && (!running || fullShellCmd.isNotEmpty)) ...[
                       const SizedBox(width: 4),
                       BistreIcon(
                         _outputExpanded
@@ -771,7 +783,10 @@ class _ToolStepCardState extends State<_ToolStepCard> {
             ),
             if (awaiting) ...[
               const SizedBox(height: 8),
-              if (hasOutput) ...[
+              if (fullShellCmd.isNotEmpty) ...[
+                _shellCommandBox(theme, l10n, fullShellCmd),
+                const SizedBox(height: 8),
+              ] else if (hasOutput) ...[
                 _boundedMonoPreview(theme, clipText(cleanOutput, 1200)),
                 const SizedBox(height: 8),
               ],
@@ -806,13 +821,97 @@ class _ToolStepCardState extends State<_ToolStepCard> {
                     ),
                 ],
               ),
-            ] else if (_outputExpanded && (hasOutput || hasDiff)) ...[
+            ] else if (_outputExpanded && canExpand) ...[
               const SizedBox(height: 6),
+              if (fullShellCmd.isNotEmpty) ...[
+                _shellCommandBox(theme, l10n, fullShellCmd),
+                if (hasDiff || hasOutput) const SizedBox(height: 6),
+              ],
               if (hasDiff)
-                _boundedMonoPreview(theme, clipText(e.diffText!.trim(), 4000))
-              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  child: SingleChildScrollView(
+                    child: ToolDiffViewer(diffText: e.diffText!.trim()),
+                  ),
+                )
+              else if (hasOutput)
                 _boundedMonoPreview(theme, clipText(cleanOutput, 2400)),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _diffCountBadges(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    ({int added, int removed}) counts,
+  ) {
+    final baseStyle = BistreTypography.captionMeta(
+      theme.inkMuted,
+      config: theme.typography,
+    ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (counts.added > 0)
+          Text(
+            l10n.t(L10nKey.toolDiffAdded, <String, Object?>{
+              'count': counts.added,
+            }),
+            style: baseStyle.copyWith(color: theme.statusOk),
+          ),
+        if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
+        if (counts.removed > 0)
+          Text(
+            l10n.t(L10nKey.toolDiffRemoved, <String, Object?>{
+              'count': counts.removed,
+            }),
+            style: baseStyle.copyWith(color: theme.statusErr),
+          ),
+      ],
+    );
+  }
+
+  Widget _shellCommandBox(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String command,
+  ) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgSurface,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 4, 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  command,
+                  softWrap: true,
+                  style: BistreTypography.codeBlock(
+                    theme.inkPrimary,
+                    config: theme.typography,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            BistreIconButton(
+              icon: BistreUiIcon.copy,
+              size: 12,
+              dimension: 26,
+              semanticsLabel: l10n.t(L10nKey.toolCopyCommand),
+              onPressed: () =>
+                  unawaited(Clipboard.setData(ClipboardData(text: command))),
+            ),
           ],
         ),
       ),
@@ -841,4 +940,53 @@ class _ToolStepCardState extends State<_ToolStepCard> {
       ),
     );
   }
+}
+
+final RegExp _lineRangeInSummaryRe = RegExp(r'\bL\d+(?:-\d+|\+)?\b');
+
+Map<String, Object?> _decodeArgsMap(String raw) {
+  if (raw.isEmpty) return const <String, Object?>{};
+  try {
+    final decoded = jsonDecode(raw);
+    return decoded is Map<String, Object?>
+        ? decoded
+        : const <String, Object?>{};
+  } on FormatException {
+    return const <String, Object?>{};
+  }
+}
+
+String _fullShellCommand(ToolActivityEntry e, Map<String, Object?> args) {
+  if (e.toolName != 'shell') return '';
+  final cmd = args['command'];
+  return cmd is String ? cmd.trim() : '';
+}
+
+String _enrichedSummary(ToolActivityEntry e, Map<String, Object?> args) {
+  final base = e.summary;
+  if (_lineRangeInSummaryRe.hasMatch(base)) return base;
+  if (e.toolName == 'read') {
+    final start =
+        (args['start_line'] as num?)?.toInt() ??
+        (args['offset'] as num?)?.toInt();
+    final end = (args['end_line'] as num?)?.toInt();
+    final limit = (args['limit'] as num?)?.toInt();
+    if (start != null && end != null && end >= start) {
+      final tag = start == end ? 'L$start' : 'L$start-$end';
+      return '$base $tag';
+    }
+    if (start != null && limit != null && limit > 0) {
+      final computedEnd = start + limit - 1;
+      final tag = start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
+      return '$base $tag';
+    }
+    if (start != null) return '$base L$start+';
+  }
+  if (e.toolName == 'edit' ||
+      e.toolName == 'fs_multi_edit' ||
+      e.toolName == 'fs_write') {
+    final range = diffLineRangeLabel(e.diffText);
+    if (range != null) return '$base $range';
+  }
+  return base;
 }

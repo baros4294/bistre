@@ -40,6 +40,7 @@ part 'folio_controller_session.dart';
 part 'folio_controller_shortcuts.dart';
 part 'folio_controller_studio.dart';
 part 'folio_controller_threads.dart';
+part 'ui_display_prefs.dart';
 
 enum FolioLayoutMode { bubbles, openFolio }
 
@@ -173,6 +174,7 @@ class FolioController extends ChangeNotifier {
         ? _uiPrefs.codeSyntaxThemeDark
         : _uiPrefs.codeSyntaxThemeLight,
     textSizePercent: _uiPrefs.textSizePercent,
+    customTheme: _uiPrefs.customTheme,
   );
 
   /// Background refresh failures never interrupt the user; they are logged with their

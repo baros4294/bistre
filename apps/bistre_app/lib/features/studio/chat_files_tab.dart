@@ -13,6 +13,9 @@ import '../../l10n/l10n_keys.g.dart';
 import '../chat/folio_message_feed.dart' show attachmentIconFor, middleEllipsis;
 import '../shell/folio_controller.dart';
 
+/// Pre-image digest sentinel written by core `fs_write` for newly created workspace files.
+const String kAbsentFileDigest = 'absent';
+
 /// Which files the Files tab shows.
 enum ChatFileFilter { all, sent, made, edited }
 
@@ -36,6 +39,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   void initState() {
     super.initState();
     unawaited(widget.controller.refreshChatFiles());
+    unawaited(widget.controller.refreshCheckpoints());
   }
 
   /// The first 8 characters of the file's hash before and after the edit.
@@ -60,11 +64,21 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         })
           f,
     ];
-    final edits =
-        _filter == ChatFileFilter.all || _filter == ChatFileFilter.edited
-        ? ctrl.checkpoints
-        : const <EngineCheckpoint>[];
-    final empty = shown.isEmpty && edits.isEmpty;
+    final createdCheckpoints = <EngineCheckpoint>[
+      for (final cp in ctrl.checkpoints)
+        if (cp.preHashBlake3 == kAbsentFileDigest) cp,
+    ];
+    final editedCheckpoints = <EngineCheckpoint>[
+      for (final cp in ctrl.checkpoints)
+        if (cp.preHashBlake3 != kAbsentFileDigest) cp,
+    ];
+    final checkpoints = switch (_filter) {
+      ChatFileFilter.all => ctrl.checkpoints,
+      ChatFileFilter.sent => const <EngineCheckpoint>[],
+      ChatFileFilter.made => createdCheckpoints,
+      ChatFileFilter.edited => editedCheckpoints,
+    };
+    final empty = shown.isEmpty && checkpoints.isEmpty;
 
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
@@ -124,7 +138,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               ),
               const SizedBox(height: BistreSpacing.s8),
             ],
-            for (final cp in edits) ...[
+            for (final cp in checkpoints) ...[
               FolioSurface(
                 tone: FolioTone.elevated,
                 child: Column(
@@ -133,9 +147,13 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                     Row(
                       children: [
                         BistreIcon(
-                          BistreUiIcon.edit,
+                          cp.preHashBlake3 == kAbsentFileDigest
+                              ? BistreUiIcon.document
+                              : BistreUiIcon.edit,
                           size: 13,
-                          color: theme.accentBrass,
+                          color: cp.preHashBlake3 == kAbsentFileDigest
+                              ? theme.statusOk
+                              : theme.accentBrass,
                         ),
                         const SizedBox(width: 7),
                         Expanded(
@@ -149,11 +167,30 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    InkText(
-                      _hashPair(cp),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
+                    if (cp.preHashBlake3 == kAbsentFileDigest)
+                      Row(
+                        children: [
+                          InkText(
+                            l10n.t(L10nKey.studioFilesMade),
+                            role: InkTextRole.captionMeta,
+                            color: theme.statusOk,
+                          ),
+                          const SizedBox(width: 8),
+                          InkText(
+                            cp.postHashBlake3.length <= 8
+                                ? cp.postHashBlake3
+                                : cp.postHashBlake3.substring(0, 8),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                          ),
+                        ],
+                      )
+                    else
+                      InkText(
+                        _hashPair(cp),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,

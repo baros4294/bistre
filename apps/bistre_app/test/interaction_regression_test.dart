@@ -225,8 +225,13 @@ void main() {
     await tester.tap(find.textContaining(ctrl.activeProvider!.name).first);
     await tester.pumpAndSettle();
     // Cloud providers that keep nothing carry no badge; each provider's icon names it, so
-    // its name shows once, on its filter chip, with no count.
+    // its name is absent from model rows and appears once inside the Provider filter list.
     expect(find.text('gpt-4.1'), findsWidgets);
+    expect(find.text('Google Gemini'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('model_picker_provider_filter')),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Google Gemini'), findsOneWidget);
     expect(find.text(l10n.t(L10nKey.chatModelAllProviders)), findsOneWidget);
     ctrl.dispose();

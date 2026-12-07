@@ -23,6 +23,7 @@ enum BistreUiIcon {
   settings('settings'),
   command('command'),
   send('send'),
+  queue('queue'),
   stop('stop'),
   copy('copy'),
   check('check'),

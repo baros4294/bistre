@@ -21,6 +21,7 @@ class ToolActivityEntry {
     required this.toolName,
     required this.summary,
     required this.status,
+    this.argumentsJson = '',
     this.riskTier = 'tier0_read_only',
     this.outputText = '',
     this.diffText,
@@ -36,6 +37,7 @@ class ToolActivityEntry {
 
   /// One of: `running`, `completed`, `failed`, `awaiting_approval`.
   final String status;
+  final String argumentsJson;
   final String riskTier;
   final String outputText;
   final String? diffText;
@@ -52,6 +54,7 @@ class ToolActivityEntry {
     toolName: toolName,
     summary: summary,
     status: status,
+    argumentsJson: argumentsJson,
     riskTier: riskTier,
     outputText: output,
     diffText: diffText,
@@ -66,6 +69,7 @@ class ToolActivityEntry {
     toolName: toolName,
     summary: summary,
     status: next,
+    argumentsJson: argumentsJson,
     riskTier: riskTier,
     outputText: outputText,
     diffText: diffText,
@@ -640,7 +644,7 @@ class _ToolActivityRowState extends State<_ToolActivityRow> {
                         ],
                         if (entry.diffText != null &&
                             entry.diffText!.trim().isNotEmpty)
-                          _DiffViewer(diffText: entry.diffText!),
+                          ToolDiffViewer(diffText: entry.diffText!),
                         if (entry.outputText.trim().isNotEmpty &&
                             (entry.diffText == null || entry.diffText!.isEmpty))
                           ConstrainedBox(
@@ -732,16 +736,53 @@ List<SplitDiffRow> pairSplitDiffRows(String diffText) {
   return rows;
 }
 
-class _DiffViewer extends StatefulWidget {
-  const _DiffViewer({required this.diffText});
+/// Counts added (`+`) and removed (`-`) content lines in a unified diff,
+/// ignoring file header markers (`+++` and `---`).
+({int added, int removed}) diffLineCounts(String diffText) {
+  var added = 0;
+  var removed = 0;
+  for (final line in diffText.split('\n')) {
+    if (line.startsWith('+') && !line.startsWith('+++')) {
+      added++;
+    } else if (line.startsWith('-') && !line.startsWith('---')) {
+      removed++;
+    }
+  }
+  return (added: added, removed: removed);
+}
+
+final RegExp _hunkHeaderRe = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
+
+/// Formats the new-file line span from unified diff hunk headers (e.g. `L120-128`),
+/// or `null` when no hunk header is present.
+String? diffLineRangeLabel(String? diffText) {
+  if (diffText == null || diffText.isEmpty) return null;
+  int? minStart;
+  int? maxEnd;
+  for (final line in diffText.split('\n')) {
+    final m = _hunkHeaderRe.firstMatch(line);
+    if (m == null) continue;
+    final start = int.tryParse(m.group(1) ?? '');
+    if (start == null) continue;
+    final count = int.tryParse(m.group(2) ?? '') ?? 1;
+    final end = count <= 1 ? start : start + count - 1;
+    if (minStart == null || start < minStart) minStart = start;
+    if (maxEnd == null || end > maxEnd) maxEnd = end;
+  }
+  if (minStart == null || maxEnd == null) return null;
+  return minStart == maxEnd ? 'L$minStart' : 'L$minStart-$maxEnd';
+}
+
+class ToolDiffViewer extends StatefulWidget {
+  const ToolDiffViewer({super.key, required this.diffText});
 
   final String diffText;
 
   @override
-  State<_DiffViewer> createState() => _DiffViewerState();
+  State<ToolDiffViewer> createState() => _ToolDiffViewerState();
 }
 
-class _DiffViewerState extends State<_DiffViewer> {
+class _ToolDiffViewerState extends State<ToolDiffViewer> {
   bool _split = false;
 
   @override

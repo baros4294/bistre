@@ -99,7 +99,8 @@ class _VectorPicturePainter extends CustomPainter {
     int widthPx,
     int heightPx,
   ) {
-    final key = '$assetPath|$widthPx|$heightPx';
+    final key =
+        '$assetPath|${identityHashCode(pictureInfo)}|$widthPx|$heightPx';
     final existing = _rasterCache.remove(key);
     if (existing != null) {
       _rasterCache[key] = existing;
@@ -141,16 +142,22 @@ class _VectorPicturePainter extends CustomPainter {
       // Exact-DPR raster mask + single-pass SrcIn fragment tint: zero `canvas.saveLayer`
       // offscreen passes on Impeller/Skia while keeping 1:1 native physical pixel crispness.
       final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
-      final widthPx = (dst.width * dpr).round().clamp(1, 512);
-      final heightPx = (dst.height * dpr).round().clamp(1, 512);
+      // 2x supersample small UI icons (< 32 physical px) and pixel-snap coordinates so
+      // fine strokes stay crisp instead of bilinearly blurring on 1x/1.25x displays.
+      final targetPx = dst.width * dpr;
+      final scaleMul = targetPx < 32.0 ? 2.0 : 1.0;
+      final widthPx = (dst.width * dpr * scaleMul).round().clamp(1, 512);
+      final heightPx = (dst.height * dpr * scaleMul).round().clamp(1, 512);
       final mask = _rasterizeForDpr(assetPath, pictureInfo, widthPx, heightPx);
+      final snappedDx = (dx * dpr).roundToDouble() / dpr;
+      final snappedDy = (dy * dpr).roundToDouble() / dpr;
       canvas.drawImageRect(
         mask,
         Rect.fromLTWH(0, 0, mask.width.toDouble(), mask.height.toDouble()),
-        Rect.fromLTWH(dx, dy, dst.width, dst.height),
+        Rect.fromLTWH(snappedDx, snappedDy, dst.width, dst.height),
         Paint()
           ..colorFilter = ColorFilter.mode(color!, BlendMode.srcIn)
-          ..filterQuality = FilterQuality.low,
+          ..filterQuality = FilterQuality.medium,
       );
       return;
     }

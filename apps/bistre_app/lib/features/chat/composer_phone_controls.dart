@@ -23,6 +23,7 @@ class ComposerCircleAction extends StatefulWidget {
     required this.onPressed,
     this.primary = false,
     this.muted = false,
+    this.danger = false,
     this.size = 36,
     this.iconSize = 16,
   });
@@ -32,9 +33,9 @@ class ComposerCircleAction extends StatefulWidget {
   final VoidCallback? onPressed;
   final bool primary;
   final bool muted;
+  final bool danger;
   final double size;
   final double iconSize;
-
   @override
   State<ComposerCircleAction> createState() => _ComposerCircleActionState();
 }
@@ -49,11 +50,15 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
     final enabled = widget.onPressed != null;
     final bg = widget.primary && enabled
         ? theme.accentWax
+        : widget.danger && enabled
+        ? theme.statusErr.withValues(alpha: _hovered ? 0.22 : 0.14)
         : _hovered && enabled
         ? theme.hoverTint
         : theme.bgSurface;
     final fg = widget.primary && enabled
         ? theme.onAccentWax
+        : widget.danger && enabled
+        ? theme.statusErr
         : widget.muted || !enabled
         ? theme.inkMuted
         : theme.inkPrimary;
@@ -97,6 +102,10 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
                       shape: BoxShape.circle,
                       border: _focused
                           ? Border.all(color: theme.accentBrass, width: 2)
+                          : widget.danger && enabled
+                          ? Border.all(
+                              color: theme.statusErr.withValues(alpha: 0.45),
+                            )
                           : null,
                       boxShadow: widget.primary && enabled
                           ? theme.cardShadow
@@ -319,26 +328,30 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (ready) ...[
-                EngravedButton(
-                  label: l10n.t(L10nKey.composerSteerNowAction),
-                  compact: true,
-                  onPressed: onSteerNow,
-                ),
-                const SizedBox(width: 6),
                 ComposerCircleAction(
-                  icon: BistreUiIcon.send,
-                  primary: true,
+                  key: const ValueKey<String>('composer_queue'),
+                  icon: BistreUiIcon.queue,
                   size: 34,
                   iconSize: 15,
                   semanticsLabel: l10n.t(L10nKey.composerQueueAction),
                   onPressed: onSend,
                 ),
                 const SizedBox(width: 6),
+                EngravedButton(
+                  key: const ValueKey<String>('composer_steer_now'),
+                  label: l10n.t(L10nKey.composerSteerNowAction),
+                  primary: true,
+                  compact: true,
+                  onPressed: onSteerNow,
+                ),
+                const SizedBox(width: 6),
               ],
               ComposerCircleAction(
+                key: const ValueKey<String>('composer_stop'),
                 icon: BistreUiIcon.stop,
+                danger: true,
                 size: 34,
-                iconSize: 14,
+                iconSize: 13,
                 semanticsLabel: l10n.t(L10nKey.chatActionStop),
                 onPressed: onStop,
               ),
@@ -412,7 +425,10 @@ class ComposerSendActions extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final send = ComposerCircleAction(
-      icon: BistreUiIcon.send,
+      key: ValueKey<String>(
+        streaming ? 'composer_queue_phone' : 'composer_send_phone',
+      ),
+      icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
       primary: true,
       semanticsLabel: l10n.t(
         streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
@@ -424,7 +440,10 @@ class ComposerSendActions extends StatelessWidget {
       children: [
         if (streaming) ...[
           ComposerCircleAction(
+            key: const ValueKey<String>('composer_stop_phone'),
             icon: BistreUiIcon.stop,
+            danger: true,
+            iconSize: 13,
             semanticsLabel: l10n.t(L10nKey.chatActionStop),
             onPressed: onStop,
           ),

@@ -171,8 +171,11 @@ List<ToolActivityEntry> committedToolEntries(
       ToolActivityEntry(
         id: node.id,
         toolName: meta.resultName,
-        summary: call == null ? meta.resultName : _summaryOf(call),
+        summary: call == null
+            ? meta.resultName
+            : _summaryOf(call, diffText: meta.diffText),
         status: meta.isError ? 'failed' : 'completed',
+        argumentsJson: call?.argumentsJson ?? '',
         riskTier: meta.riskTier,
         outputText: node.content,
         diffText: meta.diffText,
@@ -218,7 +221,7 @@ _Call? _callFor(List<EngineNode> nodes, int index, String callId) {
 }
 
 /// A short row label from the call's own arguments (the target it acted on).
-String _summaryOf(_Call call) {
+String _summaryOf(_Call call, {String? diffText}) {
   final args = call.args;
   for (final key in const <String>[
     'path',
@@ -231,10 +234,41 @@ String _summaryOf(_Call call) {
     final v = args[key];
     if (v is String && v.trim().isNotEmpty) {
       final s = v.trim().replaceAll('\n', ' ');
-      return '${call.name} ${clipText(s, 120)}';
+      final base = '${call.name} ${clipText(s, 120)}';
+      if (call.name == 'read' && key == 'path') {
+        final range = _readLineRangeLabel(args);
+        return range == null ? base : '$base $range';
+      }
+      if ((call.name == 'edit' ||
+              call.name == 'fs_multi_edit' ||
+              call.name == 'fs_write') &&
+          key == 'path') {
+        final range = diffLineRangeLabel(diffText);
+        return range == null ? base : '$base $range';
+      }
+      return base;
     }
   }
   return call.name;
+}
+
+String? _readLineRangeLabel(Map<String, Object?> args) {
+  final start =
+      (args['start_line'] as num?)?.toInt() ??
+      (args['offset'] as num?)?.toInt();
+  final end = (args['end_line'] as num?)?.toInt();
+  final limit = (args['limit'] as num?)?.toInt();
+  if (start != null && end != null && end >= start) {
+    return start == end ? 'L$start' : 'L$start-$end';
+  }
+  if (start != null && limit != null && limit > 0) {
+    final computedEnd = start + limit - 1;
+    return start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
+  }
+  if (start != null) {
+    return 'L$start+';
+  }
+  return null;
 }
 
 /// A question the assistant asked, with optional short answers.

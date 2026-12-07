@@ -873,6 +873,7 @@ class _EngravedIconState extends State<EngravedIcon> {
       <String, Future<PictureInfo>>{};
 
   PictureInfo? _pictureInfo;
+  String? _picturePath;
   String? _loadedPath;
 
   @override
@@ -891,15 +892,22 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   void _syncPicture() {
     final path = widget.assetPath;
-    if (_loadedPath == path && _pictureInfo != null) return;
+    if (_loadedPath == path && _picturePath == path && _pictureInfo != null) {
+      return;
+    }
     _loadedPath = path;
 
     final cached = _pictureCache[path];
     if (cached != null) {
       _pictureInfo = cached;
+      _picturePath = path;
       return;
     }
 
+    // Clear stale picture immediately so a prior assetPath can never paint or
+    // poison the raster cache under the new assetPath while loading asynchronously.
+    _pictureInfo = null;
+    _picturePath = null;
     unawaited(_loadAndApply(path));
   }
 
@@ -915,7 +923,10 @@ class _EngravedIconState extends State<EngravedIcon> {
         }
       });
       if (!mounted || widget.assetPath != path) return;
-      setState(() => _pictureInfo = info);
+      setState(() {
+        _pictureInfo = info;
+        _picturePath = path;
+      });
     } on Object {
       final _ = _inFlight.remove(path);
     }
@@ -923,7 +934,9 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   @override
   Widget build(BuildContext context) {
-    final info = _pictureCache[widget.assetPath] ?? _pictureInfo;
+    final info =
+        _pictureCache[widget.assetPath] ??
+        (_picturePath == widget.assetPath ? _pictureInfo : null);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final Widget vector = SizedBox.square(
       dimension: widget.size,

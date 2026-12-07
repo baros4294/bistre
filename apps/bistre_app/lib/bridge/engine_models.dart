@@ -846,6 +846,7 @@ final class ToolExecutionUpdatedEvent extends BistreEvent {
     required this.runId,
     required this.callId,
     required this.toolName,
+    this.argumentsJson = '',
     required this.riskTier,
     required this.status,
     required this.summary,
@@ -859,6 +860,7 @@ final class ToolExecutionUpdatedEvent extends BistreEvent {
   final String runId;
   final String callId;
   final String toolName;
+  final String argumentsJson;
   final String riskTier;
   final String status;
   final String summary;

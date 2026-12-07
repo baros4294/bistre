@@ -65,6 +65,19 @@ extension FolioLibrary on FolioController {
     }
   }
 
+  Future<void> refreshCheckpoints() async {
+    final threadId = _activeThread?.id;
+    if (threadId == null) return;
+    try {
+      final cps = await _gateway.listCheckpoints(threadId);
+      if (_disposed || _activeThread?.id != threadId) return;
+      _checkpoints = cps;
+      _notify();
+    } catch (e) {
+      _noteNonFatal('checkpoints_refresh', e);
+    }
+  }
+
   Future<void> refreshLibrary() async {
     try {
       _library

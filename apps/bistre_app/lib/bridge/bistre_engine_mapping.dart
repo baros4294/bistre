@@ -314,6 +314,7 @@ BistreEvent _mapToolExecutionUpdated(String? raw) {
     runId: m['run_id'] as String? ?? '',
     callId: m['call_id'] as String? ?? '',
     toolName: m['tool_name'] as String? ?? '',
+    argumentsJson: m['arguments_json'] as String? ?? '',
     riskTier: m['risk_tier'] as String? ?? 'tier0_read_only',
     status: m['status'] as String? ?? 'running',
     summary: m['summary'] as String? ?? '',

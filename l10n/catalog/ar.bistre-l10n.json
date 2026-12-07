@@ -9626,6 +9626,268 @@
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
+    },
+    "tool.diff_added": {
+      "message": "+{count}",
+      "context": "Compact added line count badge on an edit tool card",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "count": { "type": "int" }
+      }
+    },
+    "tool.diff_removed": {
+      "message": "-{count}",
+      "context": "Compact removed line count badge on an edit tool card",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "count": { "type": "int" }
+      }
+    },
+    "tool.copy_command": {
+      "message": "نسخ الأمر",
+      "context": "Hint on button copying a full shell command in a tool card",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.pick_color": {
+      "message": "اختيار لون",
+      "context": "Button opening the interactive color picker",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.customize_surfaces": {
+      "message": "تخصيص الألوان",
+      "context": "Disclosure row expanding per-surface custom theme colors",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.appearance.surface_group_surfaces": {
+      "message": "الأسطح",
+      "context": "Group header for background surface colors in theme customizer",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.surface_group_text": {
+      "message": "النصوص",
+      "context": "Group header for text colors in theme customizer",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.surface_group_accents": {
+      "message": "الألوان المميزة والحدود",
+      "context": "Group header for accent and border colors in theme customizer",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.surface_group_status": {
+      "message": "الحالة",
+      "context": "Group header for success/warning/error colors in theme customizer",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.token_bg_canvas": {
+      "message": "الخلفية",
+      "context": "Label for primary window background color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_bg_surface": {
+      "message": "الشريط الجانبي والبطاقات",
+      "context": "Label for sidebar and card surface color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_bg_elevated": {
+      "message": "مربع الكتابة والنوافذ المنبثقة",
+      "context": "Label for elevated composer and popup surface color token",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.appearance.token_ink_primary": {
+      "message": "النص الأساسي",
+      "context": "Label for main reading text color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_ink_secondary": {
+      "message": "النص الثانوي",
+      "context": "Label for secondary label text color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_ink_muted": {
+      "message": "النص الخافت",
+      "context": "Label for quiet timestamp and hint text color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_accent_wax": {
+      "message": "اللون المميز الأساسي",
+      "context": "Label for primary action accent color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_accent_brass": {
+      "message": "تمييز التركيز",
+      "context": "Label for focus ring and active highlight color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_border_hairline": {
+      "message": "الحدود",
+      "context": "Label for divider and outline border color token",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.token_status_ok": {
+      "message": "نجاح",
+      "context": "Label for success status color token",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.token_status_warn": {
+      "message": "تحذير",
+      "context": "Label for warning status color token",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.token_status_err": {
+      "message": "خطأ",
+      "context": "Label for error status color token",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.auto_contrast": {
+      "message": "الحفاظ على تباين واضح",
+      "context": "Switch keeping custom colors adjusted to WCAG AA readability",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.appearance.reset_all_colors": {
+      "message": "إعادة تعيين كل الألوان",
+      "context": "Button clearing all custom theme surface color overrides",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.appearance.color_hue": {
+      "message": "درجة اللون",
+      "context": "Accessible label for horizontal color hue slider",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.appearance.color_sv": {
+      "message": "التشبع والسطوع",
+      "context": "Accessible label for 2D saturation-value color pad",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.appearance.contrast_ratio": {
+      "message": "التباين {ratio}:1",
+      "context": "Badge showing WCAG contrast ratio next to color picker",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {
+        "ratio": { "type": "string" }
+      }
+    },
+    "settings.providers.search_providers": {
+      "message": "البحث في المزودين",
+      "context": "Placeholder in provider sidebar fuzzy search box",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.providers.search_templates": {
+      "message": "البحث في القوالب",
+      "context": "Placeholder in Add Provider template fuzzy picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.providers.search_icons": {
+      "message": "البحث في الأيقونات",
+      "context": "Placeholder in provider icon fuzzy picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.providers.search_protocol": {
+      "message": "البحث في صيغة API",
+      "context": "Placeholder in API format fuzzy picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "studio.search_tabs": {
+      "message": "البحث في الأقسام",
+      "context": "Placeholder in Studio vertical tab switcher search input",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "models.search_providers": {
+      "message": "البحث في المزودين",
+      "context": "Placeholder in Model picker provider filter dropdown",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "models.search_families": {
+      "message": "البحث في الفئات",
+      "context": "Placeholder in Model picker family filter dropdown",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "models.filter_provider_label": {
+      "message": "المزود: {name}",
+      "context": "Compact trigger label for provider filter dropdown in model picker",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "name": { "type": "string" }
+      }
+    },
+    "models.filter_family_label": {
+      "message": "الفئة: {name}",
+      "context": "Compact trigger label for family filter dropdown in model picker",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "name": { "type": "string" }
+      }
+    },
+    "common.no_matches": {
+      "message": "لا توجد نتائج",
+      "context": "Empty state shown inside fuzzy search pickers when nothing matches",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
     }
   }
 }

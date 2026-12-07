@@ -12,6 +12,7 @@ mixin _FakeHarnessAndStory implements BistreEngineGateway {
 
   final Map<String, List<EngineThreadTodoItem>> threadTodos =
       <String, List<EngineThreadTodoItem>>{};
+  final List<EngineCheckpoint> checkpoints = <EngineCheckpoint>[];
 
   @override
   Future<List<EngineThreadTodoItem>> loadThreadTodos(String threadId) async =>
@@ -122,7 +123,10 @@ mixin _FakeHarnessAndStory implements BistreEngineGateway {
   Future<List<EngineCheckpoint>> listCheckpoints(
     String threadId, {
     int limit = 50,
-  }) async => const <EngineCheckpoint>[];
+  }) async => checkpoints
+      .where((c) => c.threadId == threadId)
+      .take(limit)
+      .toList(growable: false);
 
   @override
   Future<String?> setContextStartPin({

@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../design/bistre_color_picker.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
+import '../../design/disclosure_reveal.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
 import '../../design/smooth_scroll.dart';
@@ -18,6 +20,7 @@ import '../../platform/desktop_host.dart';
 import '../../platform/font_manager.dart';
 import '../shell/folio_controller.dart';
 import 'appearance_preferences_extra.dart';
+import 'appearance_theme_customizer.dart';
 
 part 'appearance_settings_rows.dart';
 
@@ -49,6 +52,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
 
   bool _prosePickerOpen = false;
   bool _monoPickerOpen = false;
+  bool _accentPickerOpen = false;
   String _proseFilter = '';
   String _monoFilter = '';
 
@@ -515,50 +519,103 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          SizedBox.square(
-                            dimension: 24,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color:
-                                    BistreAccentOption.tryParseHex(
-                                      _hexCtrl.text,
-                                    ) ??
-                                    theme.accentWax,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: theme.borderHairline),
-                              ),
+                          PressableArea(
+                            label: l10n.t(L10nKey.settingsAppearancePickColor),
+                            onPressed: () => setState(
+                              () => _accentPickerOpen = !_accentPickerOpen,
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 152),
-                              child: QuillInput(
-                                controller: _hexCtrl,
-                                focusNode: _hexFocus,
-                                placeholder: l10n.t(
-                                  L10nKey.placeholderHexColor,
+                            child: SizedBox.square(
+                              dimension: 26,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color:
+                                      BistreAccentOption.tryParseHex(
+                                        _hexCtrl.text,
+                                      ) ??
+                                      theme.accentWax,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: _accentPickerOpen
+                                        ? theme.accentBrass
+                                        : theme.borderHairline,
+                                    width: _accentPickerOpen ? 2 : 1,
+                                  ),
                                 ),
-                                maxLines: 1,
-                                submitOnEnter: false,
-                                onChanged: (_) => setState(() {}),
-                                onSubmitted: _applyCustomHex,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 140),
+                            child: QuillInput(
+                              controller: _hexCtrl,
+                              focusNode: _hexFocus,
+                              placeholder: l10n.t(L10nKey.placeholderHexColor),
+                              maxLines: 1,
+                              submitOnEnter: false,
+                              onChanged: (_) => setState(() {}),
+                              onSubmitted: _applyCustomHex,
+                            ),
+                          ),
                           EngravedButton(
                             label: l10n.t(L10nKey.settingsBudgetApplyAmount),
                             compact: true,
                             onPressed: _applyCustomHex,
                           ),
+                          EngravedButton(
+                            key: const ValueKey<String>(
+                              'appearance_accent_picker_toggle',
+                            ),
+                            label: l10n.t(L10nKey.settingsAppearancePickColor),
+                            compact: true,
+                            trailing: BistreIcon(
+                              _accentPickerOpen
+                                  ? BistreUiIcon.chevronUp
+                                  : BistreUiIcon.chevronDown,
+                              size: 12,
+                              color: theme.inkSecondary,
+                            ),
+                            onPressed: () => setState(
+                              () => _accentPickerOpen = !_accentPickerOpen,
+                            ),
+                          ),
                         ],
+                      ),
+                      DisclosureReveal(
+                        open: _accentPickerOpen,
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(top: 10),
+                          child: BistreColorPicker(
+                            color:
+                                BistreAccentOption.tryParseHex(_hexCtrl.text) ??
+                                theme.accentWax,
+                            contrastAgainst: theme.bgCanvas,
+                            onChanged: (hex) {
+                              if (!_hexFocus.hasFocus &&
+                                  !_hexCtrl.value.composing.isValid) {
+                                _hexCtrl.text = hex;
+                              }
+                              unawaited(
+                                ctrl.updateSettings(
+                                  s.copyWith(
+                                    accentPreset: 'custom',
+                                    customAccentHex: hex,
+                                  ),
+                                  quiet: true,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
+                AppearanceThemeCustomizer(controller: ctrl),
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsAppearanceLayout),
                   trailing: BistreSegmentedControl<String>(

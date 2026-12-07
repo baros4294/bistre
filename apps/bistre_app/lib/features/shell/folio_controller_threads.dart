@@ -596,9 +596,9 @@ extension FolioThreadActions on FolioController {
   String toolPermissionFor(String toolId) =>
       _toolPermissions[toolId] ??
       switch (toolId) {
-        'read_file' || 'grep' || 'glob' => 'allow',
+        'read_file' || 'grep' || 'glob' || 'todo_write' => 'allow',
         // These tools stay hidden from the model until the user turns them on.
-        'agent_delegate' || 'todo_write' || 'calc_eval' || 'dice_roll' => 'off',
+        'agent_delegate' || 'calc_eval' || 'dice_roll' => 'off',
         _ => 'ask',
       };
 
