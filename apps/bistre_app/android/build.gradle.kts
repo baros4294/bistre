@@ -22,12 +22,14 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
     // Prevent Flutter library plugins from downloading a second NDK during Gradle builds.
-    plugins.withId("com.android.library") {
-        extensions.findByName("android")?.let { ext ->
-            val setter = ext.javaClass.methods.firstOrNull {
-                it.name == "setNdkVersion" && it.parameterCount == 1
+    afterEvaluate {
+        if (plugins.hasPlugin("com.android.library")) {
+            extensions.findByName("android")?.let { ext ->
+                val setter = ext.javaClass.methods.firstOrNull {
+                    it.name == "setNdkVersion" && it.parameterCount == 1
+                }
+                setter?.invoke(ext, pinnedNdkVersion)
             }
-            setter?.invoke(ext, pinnedNdkVersion)
         }
     }
 }
