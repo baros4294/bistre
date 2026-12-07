@@ -194,6 +194,16 @@ pub fn spawn_detached_daemon(exe: &Path, data_dir: &Path) -> std::io::Result<()>
 /// and an update's installer or relaunched app (Spec 10). Each gets no window, its own process
 /// group, no parent-death signal, no kill-on-close job, and no provider keys.
 pub fn spawn_detached(exe: &Path, args: &[&OsStr]) -> std::io::Result<()> {
+    spawn_detached_with_env(exe, args, &[])
+}
+
+/// Like [`spawn_detached`], also passing non-secret `extra_env` variables (for example a Linux
+/// Wayland `XDG_ACTIVATION_TOKEN` when relaunching the UI from the system tray).
+pub fn spawn_detached_with_env(
+    exe: &Path,
+    args: &[&OsStr],
+    extra_env: &[(&str, &str)],
+) -> std::io::Result<()> {
     let build = || {
         #[expect(
             clippy::disallowed_methods,
@@ -207,6 +217,9 @@ pub fn spawn_detached(exe: &Path, args: &[&OsStr]) -> std::io::Result<()> {
             .kill_on_drop(false);
         for var in SCRUBBED_ENV_VARS {
             cmd.env_remove(var);
+        }
+        for (k, v) in extra_env {
+            cmd.env(k, v);
         }
         #[cfg(unix)]
         {
