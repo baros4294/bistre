@@ -237,7 +237,8 @@ fn invalid_tool_arguments_are_replayed_raw_never_as_empty_objects() {
     assert_eq!(generate[1]["parts"][0]["functionCall"]["args"], want);
     let interactions =
         build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), None, 0);
-    assert_eq!(interactions[1]["content"][0]["arguments"], want);
+    assert_eq!(interactions[1]["type"], "function_call");
+    assert_eq!(interactions[1]["arguments"], want);
 }
 
 /// Providers that send no call id leave `call_0` on every turn; replayed to a target that
@@ -436,22 +437,24 @@ fn gemini_interactions_function_call_omits_thought_signature_and_converts_to_ste
         rec("t1", NodeRole::Tool, "Result line", Some(result), 3),
     ];
     let ctx = ReplayContext::new(ProviderDialect::GoogleGemini, "g", "m", "", "", Some("t"));
-    let turns = build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), Some(&ctx), 0);
-    // Verified signature goes on a preceding `thought` block, never on `function_call`.
-    assert_eq!(turns[1]["content"][0]["type"], "thought");
-    assert_eq!(turns[1]["content"][0]["signature"], "sig_live_1");
-    assert_eq!(turns[1]["content"][1]["type"], "function_call");
-    assert!(turns[1]["content"][1].get("thought_signature").is_none());
+    let steps = build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), Some(&ctx), 0);
+    // Native step_list: verified signature goes on a preceding `thought` step, never on `function_call`.
+    let types: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s.get("type").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        types,
+        ["user_input", "thought", "function_call", "function_result"]
+    );
+    assert_eq!(steps[1]["signature"], "sig_live_1");
+    assert!(steps[2].get("thought_signature").is_none());
 
     // Without replay_ctx (or without a signature), never emit the generateContent bypass sentinel.
-    let no_ctx_turns =
+    let no_ctx_steps =
         build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), None, 0);
-    assert_eq!(no_ctx_turns[1]["content"][0]["type"], "function_call");
-    assert!(
-        no_ctx_turns[1]["content"][0]
-            .get("thought_signature")
-            .is_none()
-    );
+    assert_eq!(no_ctx_steps[1]["type"], "function_call");
+    assert!(no_ctx_steps[1].get("thought_signature").is_none());
 
     // Deterministic 400 errors ending in "then try again." must stay BadRequest (never Transient).
     let err_sig = "A selected setting isn't available for this model. Unknown parameter 'thought_signature' at 'input[3].content[0]'. Change the model settings or choose another model, then try again.";
@@ -462,29 +465,41 @@ fn gemini_interactions_function_call_omits_thought_signature_and_converts_to_ste
         FailureKind::BadRequest
     );
 
-    // The targeted Gemini heal rewrites turn_list into step_list.
-    let mut body = json!({ "model": "m", "input": turns });
+    // Reverse heal converts step_list to turn_list only if an older proxy explicitly asks for turn_list,
+    // and forward heal converts turn_list back to step_list cleanly.
+    let mut body = json!({ "model": "m", "input": steps });
     let mut cursor = 0;
-    let heal = apply_next_heal_for_dialect(
+    let rev_heal = apply_next_heal_for_dialect(
         ProviderDialect::GoogleGemini,
         &mut body,
         &mut cursor,
+        "Invalid input: this legacy endpoint expects turn_list format.",
+    );
+    assert_eq!(rev_heal, Some(Http400Heal::ConvertGeminiStepsToTurns));
+    assert_eq!(body["input"][0]["role"], "user");
+    assert_eq!(body["input"][1]["role"], "model");
+
+    let mut fwd_cursor = 0;
+    let fwd_heal = apply_next_heal_for_dialect(
+        ProviderDialect::GoogleGemini,
+        &mut body,
+        &mut fwd_cursor,
         err_steps,
     );
-    assert_eq!(heal, Some(Http400Heal::ConvertGeminiTurnsToSteps));
-    let steps = body["input"].as_array().map_or(&[][..], Vec::as_slice);
-    let types: Vec<&str> = steps
+    assert_eq!(fwd_heal, Some(Http400Heal::ConvertGeminiTurnsToSteps));
+    let healed_steps = body["input"].as_array().map_or(&[][..], Vec::as_slice);
+    let healed_types: Vec<&str> = healed_steps
         .iter()
         .filter_map(|s| s.get("type").and_then(Value::as_str))
         .collect();
     assert_eq!(
-        types,
+        healed_types,
         ["user_input", "thought", "function_call", "function_result"]
     );
 }
 
 #[tokio::test]
-async fn gemini_interactions_step_list_heal_and_keep_alive_terminal_stream_exit()
+async fn gemini_interactions_sends_native_step_list_and_exits_on_keep_alive_terminal_frame()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
@@ -494,14 +509,8 @@ async fn gemini_interactions_step_list_heal_and_keep_alive_terminal_stream_exit(
     use crate::providers::{build_http_client, stream_completion};
     use crate::test_support::{MockServer, Scripted, ScriptedBody, keys, provider, user_turn};
 
-    let err_400 = json!({
-        "error": {
-            "message": "The model couldn't process this request. When using the steps-based API version, use step_list input format instead of turn_list. Change the request as described, then try again."
-        }
-    });
-    let terminal_sse = "data: {\"event_type\":\"interaction.complete\",\"interaction\":{\"id\":\"i_steps_1\",\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"Healed steps reply\"}]}]}}\n\n";
+    let terminal_sse = "data: {\"event_type\":\"interaction.complete\",\"interaction\":{\"id\":\"i_steps_1\",\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"Native steps reply\"}]}]}}\n\n";
     let server = MockServer::start(vec![
-        Scripted::json(400, &err_400),
         // Hold the socket open after the hard terminal SSE frame to prove streaming exits
         // immediately instead of stalling until the 90 s idle timeout.
         Scripted {
@@ -522,7 +531,7 @@ async fn gemini_interactions_step_list_heal_and_keep_alive_terminal_stream_exit(
             &http,
             &profile,
             &keys(&["test-key"]),
-            "gemini-test",
+            "models/gemini-test",
             "",
             &user_turn("Hello steps"),
             GenerationParams::default(),
@@ -533,28 +542,115 @@ async fn gemini_interactions_step_list_heal_and_keep_alive_terminal_stream_exit(
     )
     .await??;
     let elapsed = started.elapsed();
-    assert_eq!(out.full_text, "Healed steps reply");
+    assert_eq!(out.full_text, "Native steps reply");
     assert!(
         elapsed < Duration::from_secs(3),
         "stream should exit immediately on interaction.complete, took {elapsed:?}"
     );
+    assert_eq!(out.applied_heals, Vec::<String>::new());
+    assert_eq!(out.notices, Vec::new());
+
+    let recorded = server.finish().await;
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].path, "/v1beta/interactions");
+    let first_body = recorded[0].body_json()?;
+    assert_eq!(first_body["model"], "gemini-test");
+    assert_eq!(first_body["input"][0]["type"], "user_input");
+    assert_eq!(first_body["input"][0]["content"][0]["text"], "Hello steps");
+    Ok(())
+}
+
+#[tokio::test]
+async fn gemini_step_list_400_never_silently_downgrades_while_404_falls_back_and_exits_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    use bistre_protocol::GenerationParams;
+
+    use crate::providers::{build_http_client, stream_completion};
+    use crate::test_support::{MockServer, Scripted, ScriptedBody, keys, provider, user_turn};
+
+    // Case 1: A step_list/turn_list 400 must fail directly and NEVER silently downgrade to generateContent.
+    let err_400 = json!({
+        "error": {
+            "message": "The model couldn't process this request. When using the steps-based API version, use step_list input format instead of turn_list."
+        }
+    });
+    let no_fallback_server = MockServer::start(vec![Scripted::json(400, &err_400)]).await?;
+    let http = build_http_client()?;
+    let cancel = AtomicBool::new(false);
+    let err = stream_completion(
+        &http,
+        &provider(ProviderDialect::GoogleGemini, no_fallback_server.base()),
+        &keys(&["test-key"]),
+        "gemini-test",
+        "",
+        &user_turn("Check no downgrade"),
+        GenerationParams::default(),
+        false,
+        &cancel,
+        |_| {},
+    )
+    .await
+    .err()
+    .ok_or("expected HTTP 400 error without fallback")?;
+    assert!(
+        err.detail_code
+            .as_deref()
+            .is_some_and(|d| d.contains("step_list")),
+        "expected provider reason preserved, got {:?}",
+        err.detail_code
+    );
+    let no_fb_reqs = no_fallback_server.finish().await;
+    assert_eq!(no_fb_reqs.len(), 1);
+    assert_eq!(no_fb_reqs[0].path, "/v1beta/interactions");
+
+    // Case 2: HTTP 404 on /v1beta/interactions falls back to streamGenerateContent, records the
+    // fallback in applied_heals, and exits immediately on finishReason + usageMetadata even when
+    // the keep-alive socket stays open.
+    let gc_sse = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Fallback reply\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":12,\"candidatesTokenCount\":4}}\n\n";
+    let fallback_server = MockServer::start(vec![
+        Scripted::json(404, &json!({"error": {"message": "Not Found"}})),
+        Scripted {
+            status: 200,
+            headers: vec![("Content-Type".to_owned(), "text/event-stream".to_owned())],
+            body: ScriptedBody::PartialThenHang(gc_sse.as_bytes().to_vec()),
+        },
+    ])
+    .await?;
+    let started = Instant::now();
+    let out = tokio::time::timeout(
+        Duration::from_secs(5),
+        stream_completion(
+            &http,
+            &provider(ProviderDialect::GoogleGemini, fallback_server.base()),
+            &keys(&["test-key"]),
+            "gemini-test",
+            "",
+            &user_turn("Fallback check"),
+            GenerationParams::default(),
+            false,
+            &cancel,
+            |_| {},
+        ),
+    )
+    .await??;
+    assert_eq!(out.full_text, "Fallback reply");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "streamGenerateContent should exit immediately on finishReason + usageMetadata"
+    );
     assert!(
         out.applied_heals
             .iter()
-            .any(|detail| detail == "heal_gemini_step_list"),
-        "expected heal_gemini_step_list in applied_heals, got {:?}",
+            .any(|h| h == "fallback_gemini_generate_content"),
+        "expected fallback_gemini_generate_content in applied_heals, got {:?}",
         out.applied_heals
     );
-    assert!(
-        out.notices.is_empty(),
-        "silent wire normalization should not emit user-facing notice, got {:?}",
-        out.notices
-    );
-
-    let recorded = server.finish().await;
-    assert_eq!(recorded.len(), 2);
-    let second_body = recorded[1].body_json()?;
-    assert_eq!(second_body["input"][0]["type"], "user_input");
-    assert_eq!(second_body["input"][0]["content"][0]["text"], "Hello steps");
+    let fb_reqs = fallback_server.finish().await;
+    assert_eq!(fb_reqs.len(), 2);
+    assert_eq!(fb_reqs[0].path, "/v1beta/interactions");
+    assert!(fb_reqs[1].path.contains(":streamGenerateContent"));
     Ok(())
 }

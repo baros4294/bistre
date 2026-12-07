@@ -144,12 +144,14 @@ pub fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
 }
 
 fn extract_gemini_delta(val: &Value) -> Option<String> {
-    if val.get("event_type").and_then(Value::as_str) == Some("step.delta")
-        && val
-            .get("delta")
-            .and_then(|d| d.get("type"))
-            .and_then(Value::as_str)
-            == Some("text")
+    if matches!(
+        val.get("event_type").and_then(Value::as_str),
+        Some("step.delta" | "content.delta")
+    ) && val
+        .get("delta")
+        .and_then(|d| d.get("type"))
+        .and_then(Value::as_str)
+        == Some("text")
         && let Some(text) = val
             .get("delta")
             .and_then(|d| d.get("text"))
@@ -160,11 +162,20 @@ fn extract_gemini_delta(val: &Value) -> Option<String> {
     if let Some(steps) = val
         .pointer("/interaction/steps")
         .or_else(|| val.get("steps"))
+        .or_else(|| val.pointer("/interaction/outputs"))
+        .or_else(|| val.get("outputs"))
         .and_then(Value::as_array)
     {
         let mut combined = String::new();
         for step in steps {
-            if step.get("type").and_then(Value::as_str) != Some("model_output") {
+            let kind = step.get("type").and_then(Value::as_str);
+            if kind == Some("text") {
+                if let Some(t) = step.get("text").and_then(Value::as_str) {
+                    combined.push_str(t);
+                }
+                continue;
+            }
+            if kind != Some("model_output") {
                 continue;
             }
             if let Some(parts) = step.get("content").and_then(Value::as_array) {
@@ -253,12 +264,14 @@ pub fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<
             None
         }
         ProviderDialect::GoogleGemini => {
-            if val.get("event_type").and_then(Value::as_str) == Some("step.delta")
-                && val
-                    .get("delta")
-                    .and_then(|d| d.get("type"))
-                    .and_then(Value::as_str)
-                    == Some("thought_summary")
+            if matches!(
+                val.get("event_type").and_then(Value::as_str),
+                Some("step.delta" | "content.delta")
+            ) && val
+                .get("delta")
+                .and_then(|d| d.get("type"))
+                .and_then(Value::as_str)
+                == Some("thought_summary")
             {
                 return val
                     .pointer("/delta/content/text")
@@ -650,6 +663,15 @@ pub(crate) fn is_hard_terminal_frame(dialect: ProviderDialect, val: &Value) -> b
                         | "error"
                 )
             ) || crate::long_decode::is_gemini_continuation_frame(val)
+                || (val
+                    .pointer("/candidates/0/finishReason")
+                    .and_then(Value::as_str)
+                    .is_some_and(|r| {
+                        !r.is_empty()
+                            && !r.eq_ignore_ascii_case("FINISH_REASON_UNSPECIFIED")
+                            && !r.eq_ignore_ascii_case("CONTINUATION")
+                    })
+                    && (val.get("usageMetadata").is_some() || val.get("usage_metadata").is_some()))
         }
         ProviderDialect::CustomOpenAi => false,
     }

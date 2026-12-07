@@ -435,7 +435,8 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
             obj.insert("tools".to_owned(), Value::Array(all));
         }
     }
-    obj.insert("model".to_owned(), Value::String(model.to_owned()));
+    let clean_model = model.strip_prefix("models/").unwrap_or(model);
+    obj.insert("model".to_owned(), Value::String(clean_model.to_owned()));
     if !system_prompt.trim().is_empty() {
         obj.insert(
             "system_instruction".to_owned(),

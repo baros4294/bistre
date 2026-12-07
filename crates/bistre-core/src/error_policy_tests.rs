@@ -326,3 +326,36 @@ fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
     assert!(anth.get("cache_control").is_none());
     assert!(anth["system"][0].get("cache_control").is_none());
 }
+
+#[test]
+fn gemini_fallback_policy_blocks_schema_and_effort_errors_and_allows_unsupported_endpoints() {
+    assert!(should_fallback_gemini_to_generate_content(404, "Not found"));
+    assert!(should_fallback_gemini_to_generate_content(
+        405,
+        "Method not allowed"
+    ));
+    assert!(should_fallback_gemini_to_generate_content(
+        501,
+        "Not implemented"
+    ));
+    assert!(should_fallback_gemini_to_generate_content(
+        400,
+        "This model is not supported on the Interactions API."
+    ));
+    assert!(!should_fallback_gemini_to_generate_content(
+        400,
+        "When using the steps-based API version, use step_list input format instead of turn_list."
+    ));
+    assert!(!should_fallback_gemini_to_generate_content(
+        400,
+        "API key not valid. Please pass a valid API key."
+    ));
+    assert!(!should_fallback_gemini_to_generate_content(
+        400,
+        "Invalid thinking_level: must be one of low, medium, high"
+    ));
+    assert!(!should_fallback_gemini_to_generate_content(
+        400,
+        "Input is too long: maximum context length exceeded"
+    ));
+}

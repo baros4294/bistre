@@ -362,6 +362,7 @@ pub(crate) async fn execute_durable_stream_loop(
             background_long_decode: prov_adv.background_long_decode,
             model_supports_reasoning: model_rates.and_then(|r| r.reasoning),
             cached_caps,
+            disable_continuation: false,
         };
         let flush_frame = || {
             let text = core::mem::take(&mut *bistre_protocol::lock_or_recover(

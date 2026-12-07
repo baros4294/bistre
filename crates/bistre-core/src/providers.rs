@@ -88,6 +88,9 @@ pub struct StreamRequestOptions<'a> {
     pub model_supports_reasoning: Option<bool>,
     /// Persistent negative capabilities cached for this `(endpoint, model)`.
     pub(crate) cached_caps: Vec<crate::capability_cache::CachedCapability>,
+    /// Disables multi-hop client-side Gemini continuation loops (used for short utility calls
+    /// such as title generation).
+    pub disable_continuation: bool,
 }
 
 pub use crate::tps_metrics::insert_stream_usage_meta;
@@ -245,6 +248,19 @@ pub async fn dispatch(
     .map(|(resp, _)| resp)
 }
 
+fn log_http_status_error(wire: &WireRequest, status: u16, kind: FailureKind, body_text: &str) {
+    let reason_preview: String = body_text.chars().take(280).collect();
+    crate::diag_log::record(
+        "warn",
+        "http",
+        &format!(
+            "status={status} kind={kind:?} dialect={} url={} body={reason_preview}",
+            wire.dialect.as_str(),
+            crate::diag_log::sanitize_url(&wire.url)
+        ),
+    );
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Single transport dispatch returning both the HTTP response and the final sent wire."
@@ -296,16 +312,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
         let resp_headers = resp.headers().clone();
         let body_text = read_error_body(resp).await;
         let kind = classify_http_failure(status, &body_text);
-        let reason_preview: String = body_text.chars().take(280).collect();
-        crate::diag_log::record(
-            "warn",
-            "http",
-            &format!(
-                "status={status} kind={kind:?} dialect={} url={} body={reason_preview}",
-                wire.dialect.as_str(),
-                crate::diag_log::sanitize_url(&wire.url)
-            ),
-        );
+        log_http_status_error(&wire, status, kind, &body_text);
         if allow_heal_and_fallback
             && matches!(status, 400 | 422)
             && kind == FailureKind::BadRequest
@@ -349,11 +356,18 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
         }
         let allow_fallback = allow_heal_and_fallback
             && match wire.dialect {
-                ProviderDialect::GoogleGemini => matches!(status, 400 | 404 | 405 | 422 | 501),
+                ProviderDialect::GoogleGemini => {
+                    crate::error_policy::should_fallback_gemini_to_generate_content(
+                        status, &body_text,
+                    )
+                }
                 ProviderDialect::OpenAi => matches!(status, 404 | 405 | 501),
                 _ => false,
             };
         if allow_fallback && let Some(fallback) = wire.fallback.take() {
+            if wire.dialect == ProviderDialect::GoogleGemini {
+                applied_heals.push("fallback_gemini_generate_content".to_owned());
+            }
             crate::diag_log::record(
                 "info",
                 "http",
@@ -885,7 +899,7 @@ where
             .await;
         }
         // Gemini client-side Long Decode continuation loop (up to MAX_CONTINUATION_HOPS).
-        if provider.dialect == ProviderDialect::GoogleGemini {
+        if provider.dialect == ProviderDialect::GoogleGemini && !options.disable_continuation {
             crate::long_decode::run_gemini_continuation_hops(
                 client,
                 &baseline_wire,

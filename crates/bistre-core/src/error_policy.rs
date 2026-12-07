@@ -241,6 +241,7 @@ pub fn may_retry_stream(full_text: &str, tool_calls_emitted: usize) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Http400Heal {
     ConvertGeminiTurnsToSteps,
+    ConvertGeminiStepsToTurns,
     StripOpaqueThoughtSignatures,
     StripContextManagement,
     StripReplyPrefill,
@@ -274,6 +275,7 @@ impl Http400Heal {
     pub const fn code(self) -> &'static str {
         match self {
             Self::ConvertGeminiTurnsToSteps => "heal_gemini_step_list",
+            Self::ConvertGeminiStepsToTurns => "heal_gemini_turn_list",
             Self::StripOpaqueThoughtSignatures => "heal_strip_thought_signatures",
             Self::StripContextManagement => "heal_strip_context_management",
             Self::StripReplyPrefill => "heal_strip_reply_prefill",
@@ -300,6 +302,7 @@ impl Http400Heal {
         !matches!(
             self,
             Self::ConvertGeminiTurnsToSteps
+                | Self::ConvertGeminiStepsToTurns
                 | Self::ToggleMaxTokensField
                 | Self::StripContextManagement
                 | Self::StripAnthropicThinkingDisplay
@@ -322,6 +325,10 @@ impl Http400Heal {
                 .get_mut("input")
                 .and_then(Value::as_array_mut)
                 .is_some_and(crate::wire_history_gemini::convert_gemini_turn_list_to_step_list),
+            Self::ConvertGeminiStepsToTurns => obj
+                .get_mut("input")
+                .and_then(Value::as_array_mut)
+                .is_some_and(crate::wire_history_gemini::convert_gemini_step_list_to_turn_list),
             Self::StripOpaqueThoughtSignatures => strip_opaque_thought_signatures(obj),
             Self::StripContextManagement => obj.remove("context_management").is_some(),
             Self::StripReplyPrefill => {
@@ -688,9 +695,18 @@ pub fn apply_next_heal_for_dialect(
     let lower = scan(error_body);
     if dialect == bistre_protocol::ProviderDialect::GoogleGemini
         && (lower.contains("step_list") || lower.contains("steps-based"))
+        && !lower.contains("use turn_list")
         && Http400Heal::ConvertGeminiTurnsToSteps.apply(body)
     {
         return Some(Http400Heal::ConvertGeminiTurnsToSteps);
+    }
+    if dialect == bistre_protocol::ProviderDialect::GoogleGemini
+        && lower.contains("turn_list")
+        && !lower.contains("use step_list")
+        && !lower.contains("steps-based")
+        && Http400Heal::ConvertGeminiStepsToTurns.apply(body)
+    {
+        return Some(Http400Heal::ConvertGeminiStepsToTurns);
     }
     if (lower.contains("signature")
         || lower.contains("encrypted_content")
@@ -837,6 +853,47 @@ pub fn says_reasoning_unsupported(error_body: &str) -> bool {
         || lower.contains("adaptive")
         || is_effort_value_rejection(&lower);
     about_reasoning && unsupported && !syntax_only
+}
+
+/// Decides whether a failed Google Gemini Interactions request may fall back to
+/// `streamGenerateContent`. Never silently downgrades on `step_list`/`turn_list` schema errors,
+/// auth/quota/overflow errors, or explicit parameter/effort rejections; allows fallback only when
+/// the endpoint or model does not support Interactions (`404`/`405`/`501`, or a `400`/`422`
+/// reporting that Interactions or the endpoint is unsupported).
+#[must_use]
+pub fn should_fallback_gemini_to_generate_content(status: u16, error_body: &str) -> bool {
+    if matches!(status, 404 | 405 | 501) {
+        return true;
+    }
+    if !matches!(status, 400 | 422) {
+        return false;
+    }
+    if classify_http_failure(status, error_body) != FailureKind::BadRequest {
+        return false;
+    }
+    let lower = scan(error_body);
+    if lower.contains("step_list")
+        || lower.contains("turn_list")
+        || lower.contains("steps-based")
+        || lower.contains("api key")
+        || lower.contains("api_key")
+        || is_effort_value_rejection(&lower)
+    {
+        return false;
+    }
+    [
+        "interactions",
+        "not supported",
+        "unsupported",
+        "not available",
+        "not found",
+        "unknown name",
+        "cannot find",
+        "unimplemented",
+        "does not support",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
 }
 
 #[cfg(test)]

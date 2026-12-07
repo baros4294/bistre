@@ -824,7 +824,19 @@ pub(crate) fn append_transient_images(
                     "mime_type": "image/png",
                 }));
             }
-            items.push(json!({ "role": "user", "content": parts }));
+            if let Some(last) = items.last_mut()
+                && last.get("type").and_then(Value::as_str) == Some("user_input")
+                && let Some(arr) = last.get_mut("content").and_then(Value::as_array_mut)
+            {
+                arr.extend(parts);
+            } else if items
+                .iter()
+                .any(|item| item.get("role").is_some() && item.get("type").is_none())
+            {
+                items.push(json!({ "role": "user", "content": parts }));
+            } else {
+                items.push(json!({ "type": "user_input", "content": parts }));
+            }
         }
     }
 }

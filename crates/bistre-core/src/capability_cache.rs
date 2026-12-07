@@ -22,6 +22,7 @@ const MAX_CACHE_ENTRIES: usize = 256;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum CachedCapability {
     GeminiStepList,
+    GeminiTurnList,
     NoStreamOptions,
     UseMaxCompletionTokens,
     NoSamplingWithThinking,
@@ -38,6 +39,7 @@ impl CachedCapability {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::GeminiStepList => "gemini_step_list",
+            Self::GeminiTurnList => "gemini_turn_list",
             Self::NoStreamOptions => "no_stream_options",
             Self::UseMaxCompletionTokens => "use_max_completion_tokens",
             Self::NoSamplingWithThinking => "no_sampling_with_thinking",
@@ -55,6 +57,7 @@ impl CachedCapability {
     pub(crate) fn from_heal_code(code: &str) -> Option<Self> {
         match code {
             "heal_gemini_step_list" => Some(Self::GeminiStepList),
+            "heal_gemini_turn_list" => Some(Self::GeminiTurnList),
             "heal_strip_stream_options" => Some(Self::NoStreamOptions),
             "heal_toggle_max_tokens_field" => Some(Self::UseMaxCompletionTokens),
             "heal_strip_sampling_params" => Some(Self::NoSamplingWithThinking),
@@ -121,6 +124,7 @@ pub(crate) fn active_capabilities(
     let map = load_map(storage, now_ms);
     let all = [
         CachedCapability::GeminiStepList,
+        CachedCapability::GeminiTurnList,
         CachedCapability::NoStreamOptions,
         CachedCapability::UseMaxCompletionTokens,
         CachedCapability::NoSamplingWithThinking,
@@ -184,6 +188,9 @@ pub(crate) fn apply_cached_capabilities(caps: &[CachedCapability], body: &mut Va
         match cap {
             CachedCapability::GeminiStepList => {
                 changed |= Http400Heal::ConvertGeminiTurnsToSteps.apply(body);
+            }
+            CachedCapability::GeminiTurnList => {
+                changed |= Http400Heal::ConvertGeminiStepsToTurns.apply(body);
             }
             CachedCapability::NoStreamOptions => {
                 changed |= Http400Heal::StripStreamOptions.apply(body);

@@ -23,8 +23,9 @@ use crate::wire_history::{
     retain_turn_attachments, user_text_with_summary_prefix,
 };
 
-/// Builds Google Gemini Interactions API (`/v1beta/interactions`) input turns with Files API URIs,
-/// verified `thought` signatures, and `function_call` / `function_result` turns.
+/// Builds Google Gemini Interactions API (`/v1beta/interactions`) input in the native steps-based
+/// `step_list` format (`user_input`, `thought`, `function_call`, `function_result`, `model_output`)
+/// with Files API URIs and verified thought signatures.
 pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
@@ -49,105 +50,127 @@ pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
                 let text = prepend_omitted_notes(&omitted, user_text_with_summary_prefix(node));
                 let mut parts = encode_gemini_interactions_atts(data_dir, gemini_uris, &atts);
                 parts.push(json!({ "type": "text", "text": text }));
-                out.push(json!({ "role": "user", "content": parts }));
+                out.push(json!({ "type": "user_input", "content": parts }));
             }
             NodeRole::Assistant => {
-                let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
-                // Only reasoning made before the newest compaction lost its prefix.
-                let stale = made_before_compaction(compaction_at, node);
-                let mut parts: Vec<Value> = Vec::new();
-                let mut emitted_sigs: HashSet<String> = HashSet::new();
-                if let Some(ctx) = replay_ctx {
-                    for blk in safe_reasoning_blocks_for_target(&meta, ctx, stale) {
-                        if let ReasoningBlock::GeminiThought {
-                            text,
-                            signature: Some(sig),
-                        } = blk
-                        {
-                            emitted_sigs.insert(sig.clone());
-                            let mut thought_obj = serde_json::Map::new();
-                            thought_obj.insert("type".to_owned(), json!("thought"));
-                            if !text.trim().is_empty() {
-                                thought_obj.insert(
-                                    "summary".to_owned(),
-                                    json!([{ "type": "text", "text": text }]),
-                                );
-                            }
-                            thought_obj.insert("signature".to_owned(), json!(sig));
-                            parts.push(Value::Object(thought_obj));
-                        }
-                    }
-                }
-                let mut text = node.content.clone();
-                if let Some(ctx) = replay_ctx
-                    && let Some(handoff) = cross_provider_reasoning_handoff_for_node(
-                        &meta,
-                        ctx,
-                        last_asst == Some(idx),
-                    )
-                {
-                    text = format!("[Prior reasoning summary]\n{handoff}\n\n{text}");
-                }
-                if !text.is_empty() || meta.tool_calls.is_empty() {
-                    parts.push(json!({ "type": "text", "text": text }));
-                }
-                for call in &meta.tool_calls {
-                    if let Some(wire_id) = ids.call(idx, &call.call_id) {
-                        let args_val = replay_tool_input(&call.arguments_json);
-                        // Interactions `function_call` has no `thought_signature` field; verified
-                        // signatures travel on a preceding `thought` item instead.
-                        if let Some(ctx) = replay_ctx {
-                            let sig = gemini_function_call_signature(
-                                call,
-                                meta.origin.as_ref(),
-                                ctx,
-                                stale,
-                            );
-                            if sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS
-                                && emitted_sigs.insert(sig.to_owned())
-                            {
-                                parts.push(json!({
-                                    "type": "thought",
-                                    "signature": sig,
-                                }));
-                            }
-                        }
-                        parts.push(json!({
-                            "type": "function_call",
-                            "id": wire_id,
-                            "name": call.name,
-                            "arguments": args_val,
-                        }));
-                    }
-                }
-                if parts.is_empty() {
-                    parts.push(json!({ "type": "text", "text": "" }));
-                }
-                out.push(json!({ "role": "model", "content": parts }));
+                push_gemini_interactions_assistant_steps(
+                    &mut out,
+                    node,
+                    idx,
+                    &ids,
+                    replay_ctx,
+                    compaction_at,
+                    last_asst == Some(idx),
+                );
             }
             NodeRole::Tool => {
                 let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
                 if let Some(res) = meta.tool_result
                     && let Some(wire_id) = ids.result(idx)
                 {
-                    let mut parts = vec![json!({
+                    out.push(json!({
                         "type": "function_result",
                         "call_id": wire_id,
                         "name": res.name,
                         "is_error": res.is_error,
                         "result": node.content,
-                    })];
-                    parts.extend(encode_gemini_interactions_atts(
+                    }));
+                    let media = encode_gemini_interactions_atts(
                         data_dir,
                         gemini_uris,
                         &res.media_attachments,
-                    ));
-                    out.push(json!({ "role": "user", "content": parts }));
+                    );
+                    if !media.is_empty() {
+                        out.push(json!({
+                            "type": "user_input",
+                            "content": media,
+                        }));
+                    }
                 }
             }
         }
     }
     out
+}
+
+fn push_gemini_interactions_assistant_steps(
+    out: &mut Vec<Value>,
+    node: &NodeRecord,
+    idx: usize,
+    ids: &ToolIdPlan,
+    replay_ctx: Option<&ReplayContext>,
+    compaction_at: Option<i64>,
+    is_last_assistant: bool,
+) {
+    let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
+    // Only reasoning made before the newest compaction lost its prefix.
+    let stale = made_before_compaction(compaction_at, node);
+    let before_len = out.len();
+    let mut emitted_sigs: HashSet<String> = HashSet::new();
+    if let Some(ctx) = replay_ctx {
+        for blk in safe_reasoning_blocks_for_target(&meta, ctx, stale) {
+            if let ReasoningBlock::GeminiThought {
+                text,
+                signature: Some(sig),
+            } = blk
+            {
+                emitted_sigs.insert(sig.clone());
+                let mut thought_obj = serde_json::Map::new();
+                thought_obj.insert("type".to_owned(), json!("thought"));
+                if !text.trim().is_empty() {
+                    thought_obj.insert(
+                        "summary".to_owned(),
+                        json!([{ "type": "text", "text": text }]),
+                    );
+                }
+                thought_obj.insert("signature".to_owned(), json!(sig));
+                out.push(Value::Object(thought_obj));
+            }
+        }
+    }
+    let mut text = node.content.clone();
+    if let Some(ctx) = replay_ctx
+        && let Some(handoff) =
+            cross_provider_reasoning_handoff_for_node(&meta, ctx, is_last_assistant)
+    {
+        text = format!("[Prior reasoning summary]\n{handoff}\n\n{text}");
+    }
+    if !text.is_empty() || meta.tool_calls.is_empty() {
+        out.push(json!({
+            "type": "model_output",
+            "content": [{ "type": "text", "text": text }],
+        }));
+    }
+    for call in &meta.tool_calls {
+        if let Some(wire_id) = ids.call(idx, &call.call_id) {
+            let args_val = replay_tool_input(&call.arguments_json);
+            // Interactions `function_call` has no `thought_signature` field; verified
+            // signatures travel on a preceding `thought` step instead.
+            if let Some(ctx) = replay_ctx {
+                let sig = gemini_function_call_signature(call, meta.origin.as_ref(), ctx, stale);
+                if sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS
+                    && emitted_sigs.insert(sig.to_owned())
+                {
+                    out.push(json!({
+                        "type": "thought",
+                        "signature": sig,
+                    }));
+                }
+            }
+            out.push(json!({
+                "type": "function_call",
+                "id": wire_id,
+                "name": call.name,
+                "arguments": args_val,
+            }));
+        }
+    }
+    if out.len() == before_len {
+        out.push(json!({
+            "type": "model_output",
+            "content": [{ "type": "text", "text": "" }],
+        }));
+    }
 }
 
 /// Converts a Gemini Interactions `turn_list` (`[{role, content}]`) into a steps-based
@@ -217,6 +240,62 @@ pub(crate) fn convert_gemini_turn_list_to_step_list(input: &mut Vec<Value>) -> b
         }
     }
     *input = steps;
+    true
+}
+
+/// Reverse compatibility helper: converts a steps-based `step_list` back into legacy `turn_list`
+/// (`[{role, content}]`) only when an older proxy explicitly rejects `step_list` for `turn_list`.
+/// Returns `false` if `input` is already turn-formatted or empty.
+pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> bool {
+    let has_steps = input
+        .iter()
+        .any(|item| item.get("type").is_some() && item.get("role").is_none());
+    if !has_steps {
+        return false;
+    }
+    let mut turns: Vec<Value> = Vec::with_capacity(input.len());
+    let mut cur_role: Option<&'static str> = None;
+    let mut cur_parts: Vec<Value> = Vec::new();
+    let flush = |turns: &mut Vec<Value>,
+                 cur_role: &mut Option<&'static str>,
+                 cur_parts: &mut Vec<Value>| {
+        if let Some(role) = cur_role.take()
+            && !cur_parts.is_empty()
+        {
+            turns.push(json!({
+                "role": role,
+                "content": core::mem::take(cur_parts),
+            }));
+        }
+    };
+    for item in input.drain(..) {
+        if item.get("role").is_some() && item.get("type").is_none() {
+            flush(&mut turns, &mut cur_role, &mut cur_parts);
+            turns.push(item);
+            continue;
+        }
+        let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+        let target_role = match kind {
+            "thought" | "function_call" | "model_output" => "model",
+            _ => "user",
+        };
+        if cur_role != Some(target_role) {
+            flush(&mut turns, &mut cur_role, &mut cur_parts);
+            cur_role = Some(target_role);
+        }
+        match kind {
+            "user_input" | "model_output" => {
+                if let Some(parts) = item.get("content").and_then(Value::as_array) {
+                    cur_parts.extend(parts.iter().cloned());
+                } else if let Some(text) = item.get("text").and_then(Value::as_str) {
+                    cur_parts.push(json!({ "type": "text", "text": text }));
+                }
+            }
+            _ => cur_parts.push(item),
+        }
+    }
+    flush(&mut turns, &mut cur_role, &mut cur_parts);
+    *input = turns;
     true
 }
 

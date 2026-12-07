@@ -45,8 +45,8 @@ impl StreamState {
         let event_type = val.get("event_type").and_then(Value::as_str).unwrap_or("");
         match event_type {
             "step.start" => self.capture_gemini_step_start(val),
-            "step.stop" => self.resume_server_tool(),
-            "step.delta" => self.capture_gemini_step_delta(val),
+            "step.stop" | "content.stop" => self.resume_server_tool(),
+            "step.delta" | "content.delta" => self.capture_gemini_step_delta(val),
             _ => {}
         }
         if let Some(outputs) = val
