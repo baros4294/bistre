@@ -2,6 +2,20 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.6.1
+
+### Termux background execution, mobile selection, and blockquote Markdown
+
+- Fixed Android Termux `RUN_COMMAND` result bundle parsing (`TermuxBridge.kt`) to treat `Activity.RESULT_OK` (-1) as the no-error sentinel for `"err"` instead of 0, and switched `RunCommandService` dispatch to `ContextCompat.startForegroundService` on API 26+ (with `RUN_COMMAND_BACKGROUND = true` and `RUN_COMMAND_SESSION_ACTION = "0"`) so agent shell commands run even when Termux is closed.
+- Fixed mobile text selection handles and toolbar overlap (`bistre_selection_controls.dart`): enlarged drag handles to a 32x32 opaque touch target and positioned the Copy / Select all toolbar 16 px above the selection by default, flipping below the lower handle with 36 px clearance near the top safe area or pinning to the top safe inset on viewport-spanning selections.
+- Added recursive Markdown parsing inside `>` blockquotes (`markdown_folio_view.dart`, bounded at 6 levels) so bullet lists (`-`, `*`, `+`), numbered lists, headings, code fences, tables, horizontal rules, and nested quotes render as structured blocks instead of raw text.
+
+### Desktop smoothness, Windows tray restore, caching, and README badge
+
+- Switched the Windows runner default renderer back to `flutter::ImpellerSwitch::Default` (Skia on Windows, keeping `BISTRE_IMPELLER=on|off`), removed the resizing full-viewport `RepaintBoundary` on `SidebarDock`'s main pane, fixed the dropped first frame in `SmoothScrollController`, added `scrollCacheExtent: ScrollCacheExtent.pixels(640)` to `FolioMessageFeed`, and simplified light-mode `cardShadow` to one blur pass for smoother desktop scrolling and sidebar transitions on integrated GPUs.
+- Fixed Windows system tray restore (`flutter_window.cpp`): Bistre now opens maximized by default when no saved window bounds exist and preserves its exact maximized state or restored `WINDOWPLACEMENT` when hiding to and restoring from the system tray or global hotkey.
+- Upgraded `just prune` (`storage_qc.dart`) to tiered budget-aware pruning that keeps `target/release/` while under the 4 GiB cap (clearing `target/debug/incremental/` first when over budget), added `.github/scripts/sync-crate-mtime.py` across CI and release Rust jobs so unchanged workspace crates skip recompilation after checkout, and added an inline Windows 11 4-pane SVG icon to the `Download for Windows` badge in `README.md`.
+
 ## v1.6.0
 
 ### Keyless OSS web search and immediate chat auto-title
