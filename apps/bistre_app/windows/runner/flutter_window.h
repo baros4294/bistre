@@ -71,7 +71,11 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> host_channel_;
   std::unique_ptr<HostMedia> media_;
   bool has_shown_ = false;
-  bool pending_maximized_ = false;
+  // Open maximized by default on first launch until saved bounds say otherwise.
+  bool pending_maximized_ = true;
+  bool tray_hidden_maximized_ = true;
+  bool has_tray_placement_ = false;
+  WINDOWPLACEMENT tray_placement_{};
   bool tray_enabled_ = false;
 
   // The Flutter view accepts dropped files while this is set (`RegisterFileDrop`).
@@ -86,6 +90,7 @@ class FlutterWindow : public Win32Window {
   std::wstring tray_quit_label_;
   bool quitting_ = false;
   void ShowTrayMenu();
+  void RestoreFromTray();
   struct PlayChunk {
     WAVEHDR hdr{};
     std::vector<uint8_t> pcm;

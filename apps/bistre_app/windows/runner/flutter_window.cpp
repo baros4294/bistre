@@ -43,41 +43,28 @@ COLORREF RgbIntToColorRef(int64_t rgb) {
   return RGB(r, g, b);
 }
 
-std::string GetStringArg(const flutter::EncodableMap& args,
-                         const char* key,
+std::string GetStringArg(const flutter::EncodableMap& args, const char* key,
                          const std::string& fallback = "") {
   auto it = args.find(flutter::EncodableValue(key));
   if (it != args.end()) {
-    if (const auto* s = std::get_if<std::string>(&it->second)) {
-      return *s;
-    }
+    if (const auto* s = std::get_if<std::string>(&it->second)) return *s;
   }
   return fallback;
 }
 
-int64_t GetIntArg(const flutter::EncodableMap& args,
-                  const char* key,
-                  int64_t fallback = 0) {
+int64_t GetIntArg(const flutter::EncodableMap& args, const char* key, int64_t fallback = 0) {
   auto it = args.find(flutter::EncodableValue(key));
   if (it != args.end()) {
-    if (const auto* v32 = std::get_if<int32_t>(&it->second)) {
-      return *v32;
-    }
-    if (const auto* v64 = std::get_if<int64_t>(&it->second)) {
-      return *v64;
-    }
+    if (const auto* v32 = std::get_if<int32_t>(&it->second)) return *v32;
+    if (const auto* v64 = std::get_if<int64_t>(&it->second)) return *v64;
   }
   return fallback;
 }
 
-bool GetBoolArg(const flutter::EncodableMap& args,
-                const char* key,
-                bool fallback = false) {
+bool GetBoolArg(const flutter::EncodableMap& args, const char* key, bool fallback = false) {
   auto it = args.find(flutter::EncodableValue(key));
   if (it != args.end()) {
-    if (const auto* b = std::get_if<bool>(&it->second)) {
-      return *b;
-    }
+    if (const auto* b = std::get_if<bool>(&it->second)) return *b;
   }
   return fallback;
 }
@@ -205,12 +192,8 @@ void FlutterWindow::OnDestroy() {
 
 void FlutterWindow::EnsureTrayIcon(bool enable) {
   HWND hwnd = GetHandle();
-  if (hwnd == nullptr) {
-    return;
-  }
-  if (enable) {
-    tray_for_balloon_only_ = false;
-  }
+  if (hwnd == nullptr) return;
+  if (enable) tray_for_balloon_only_ = false;
   if (enable && !tray_icon_added_) {
     NOTIFYICONDATAW nid{};
     nid.cbSize = sizeof(nid);
@@ -220,9 +203,7 @@ void FlutterWindow::EnsureTrayIcon(bool enable) {
     nid.uCallbackMessage = kTrayCallbackMsg;
     nid.hIcon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
     wcsncpy_s(nid.szTip, L"Bistre", _TRUNCATE);
-    if (Shell_NotifyIconW(NIM_ADD, &nid)) {
-      tray_icon_added_ = true;
-    }
+    if (Shell_NotifyIconW(NIM_ADD, &nid)) tray_icon_added_ = true;
   } else if (!enable && tray_icon_added_) {
     NOTIFYICONDATAW nid{};
     nid.cbSize = sizeof(nid);
@@ -233,18 +214,13 @@ void FlutterWindow::EnsureTrayIcon(bool enable) {
   }
 }
 
-void FlutterWindow::ShowTrayBalloon(const std::wstring& title,
-                                    const std::wstring& body,
+void FlutterWindow::ShowTrayBalloon(const std::wstring& title, const std::wstring& body,
                                     bool play_sound) {
   HWND hwnd = GetHandle();
-  if (hwnd == nullptr) {
-    return;
-  }
+  if (hwnd == nullptr) return;
   const bool was_added = tray_icon_added_;
   EnsureTrayIcon(true);
-  if (!tray_icon_added_) {
-    return;
-  }
+  if (!tray_icon_added_) return;
   NOTIFYICONDATAW nid{};
   nid.cbSize = sizeof(nid);
   nid.hWnd = hwnd;
@@ -254,13 +230,9 @@ void FlutterWindow::ShowTrayBalloon(const std::wstring& title,
   wcsncpy_s(nid.szInfoTitle, title.c_str(), _TRUNCATE);
   wcsncpy_s(nid.szInfo, body.c_str(), _TRUNCATE);
   Shell_NotifyIconW(NIM_MODIFY, &nid);
-  if (play_sound) {
-    MessageBeep(MB_OK);
-  }
+  if (play_sound) MessageBeep(MB_OK);
   // With the tray off, the icon stays only while the balloon shows.
-  if (!was_added && !tray_enabled_) {
-    tray_for_balloon_only_ = true;
-  }
+  if (!was_added && !tray_enabled_) tray_for_balloon_only_ = true;
 }
 
 void FlutterWindow::QueueWav(const std::vector<uint8_t>& wav) {
@@ -397,12 +369,31 @@ void FlutterWindow::ShowTrayMenu() {
       menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, nullptr));
   DestroyMenu(menu);
   if (chosen == kTrayMenuOpen) {
-    ShowWindow(hwnd, SW_RESTORE);
-    SetForegroundWindow(hwnd);
+    RestoreFromTray();
   } else if (chosen == kTrayMenuQuit) {
     quitting_ = true;
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
   }
+}
+
+void FlutterWindow::RestoreFromTray() {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr) return;
+  if (has_tray_placement_) {
+    WINDOWPLACEMENT wp = tray_placement_;
+    wp.length = sizeof(WINDOWPLACEMENT);
+    wp.showCmd = tray_hidden_maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+    SetWindowPlacement(hwnd, &wp);
+    ShowWindow(hwnd, static_cast<int>(wp.showCmd));
+  } else {
+    const int cmd = (pending_maximized_ || IsZoomed(hwnd))
+                        ? SW_SHOWMAXIMIZED
+                        : (IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+    ShowWindow(hwnd, cmd);
+  }
+  SetForegroundWindow(hwnd);
+  UpdateWindow(hwnd);
+  if (flutter_controller_) flutter_controller_->ForceRedraw();
 }
 
 void FlutterWindow::StartDictation(
@@ -648,6 +639,13 @@ void FlutterWindow::HandleDesktopHostCall(
       int h = static_cast<int>(GetIntArg(*args, "height", 820));
       bool maximized = GetBoolArg(*args, "maximized", false);
       pending_maximized_ = maximized;
+      tray_hidden_maximized_ = maximized;
+      if (w >= 720 && h >= 520) {
+        tray_placement_.length = sizeof(WINDOWPLACEMENT);
+        tray_placement_.rcNormalPosition = {x, y, x + w, y + h};
+        tray_placement_.showCmd = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+        has_tray_placement_ = true;
+      }
 
       WINDOWPLACEMENT cur{};
       cur.length = sizeof(WINDOWPLACEMENT);
@@ -854,24 +852,15 @@ void FlutterWindow::DrainMicChunks() {
 }
 
 void FlutterWindow::EmitWindowBoundsChanged() {
-  if (!host_channel_ || !has_shown_) {
-    return;
-  }
   HWND hwnd = GetHandle();
-  if (hwnd == nullptr) {
-    return;
-  }
+  if (!host_channel_ || !has_shown_ || hwnd == nullptr) return;
   WINDOWPLACEMENT wp{};
   wp.length = sizeof(WINDOWPLACEMENT);
-  if (!GetWindowPlacement(hwnd, &wp)) {
-    return;
-  }
+  if (!GetWindowPlacement(hwnd, &wp)) return;
   const RECT& r = wp.rcNormalPosition;
   flutter::EncodableMap map;
-  map[flutter::EncodableValue("x")] =
-      flutter::EncodableValue(static_cast<int32_t>(r.left));
-  map[flutter::EncodableValue("y")] =
-      flutter::EncodableValue(static_cast<int32_t>(r.top));
+  map[flutter::EncodableValue("x")] = flutter::EncodableValue(static_cast<int32_t>(r.left));
+  map[flutter::EncodableValue("y")] = flutter::EncodableValue(static_cast<int32_t>(r.top));
   map[flutter::EncodableValue("width")] =
       flutter::EncodableValue(static_cast<int32_t>(r.right - r.left));
   map[flutter::EncodableValue("height")] =
@@ -879,8 +868,7 @@ void FlutterWindow::EmitWindowBoundsChanged() {
   map[flutter::EncodableValue("maximized")] =
       flutter::EncodableValue(wp.showCmd == SW_SHOWMAXIMIZED);
   host_channel_->InvokeMethod(
-      "onWindowBoundsChanged",
-      std::make_unique<flutter::EncodableValue>(map));
+      "onWindowBoundsChanged", std::make_unique<flutter::EncodableValue>(map));
 }
 
 LRESULT
@@ -890,6 +878,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // With the tray on, closing the window keeps Bistre running in the tray (before the
   // engine turns the close into an app exit); Quit in the tray menu closes it.
   if (message == WM_CLOSE && tray_enabled_ && tray_icon_added_ && !quitting_) {
+    WINDOWPLACEMENT wp{};
+    wp.length = sizeof(WINDOWPLACEMENT);
+    if (GetWindowPlacement(hwnd, &wp)) {
+      tray_placement_ = wp;
+      tray_hidden_maximized_ = (wp.showCmd == SW_SHOWMAXIMIZED) || (IsZoomed(hwnd) != FALSE);
+      has_tray_placement_ = true;
+    }
     EmitWindowBoundsChanged();
     ShowWindow(hwnd, SW_HIDE);
     return 0;
@@ -969,18 +964,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       if (lparam == NIN_BALLOONUSERCLICK || lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK ||
           lparam == WM_RBUTTONUP) {
-        ShowWindow(hwnd, SW_RESTORE);
-        SetForegroundWindow(hwnd);
-        if (flutter_controller_) {
-          flutter_controller_->ForceRedraw();
-        }
+        RestoreFromTray();
         return 0;
       }
       break;
     case WM_HOTKEY:
       if (wparam == kQuickEntryHotkeyId) {
-        ShowWindow(hwnd, SW_RESTORE);
-        SetForegroundWindow(hwnd);
+        RestoreFromTray();
         if (host_channel_) host_channel_->InvokeMethod("onQuickEntry", nullptr);
         return 0;
       }
