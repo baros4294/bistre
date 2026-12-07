@@ -1,6 +1,6 @@
-//! Pure-Rust Linux StatusNotifierItem system tray (`ksni 0.3.8`) inside `bistre-daemon` (ADR-0003).
+//! Pure-Rust Linux `StatusNotifierItem` system tray (`ksni 0.3.8`) inside `bistre-daemon` (ADR-0003).
 //!
-//! Zero C/GTK dependencies; works across Wayland (GNOME AppIndicator, KDE Plasma, sway/waybar,
+//! Zero C/GTK dependencies; works across Wayland (GNOME `AppIndicator`, KDE Plasma, sway/waybar,
 //! COSMIC) and X11. Respects `settings.ui_prefs` (`systemTrayEnabled`) and `settings.tray_labels`
 //! live without restarting the daemon, and passes Wayland XDG activation tokens on window focus.
 
@@ -50,12 +50,19 @@ impl BistreTray {
     }
 
     fn trigger_open(&self) {
-        let token = read_xdg_activation_token();
-        if self.apps.any() {
-            self.engine.emit_window_action("open".to_owned(), token);
+        if let Some(token) = ksni::current_xdg_activation_token() {
+            dispatch_open(&self.engine, &self.apps, Some(token));
             return;
         }
-        launch_sibling_ui(token.as_deref());
+        // KDE Plasma may deliver the Wayland activation token right after the D-Bus callback;
+        // wait 1 ms asynchronously without blocking a runtime worker thread.
+        let engine = Arc::clone(&self.engine);
+        let apps = Arc::clone(&self.apps);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            let token = ksni::current_xdg_activation_token();
+            dispatch_open(&engine, &apps, token);
+        });
     }
 
     fn trigger_quit(&self) {
@@ -114,14 +121,12 @@ impl ksni::Tray for BistreTray {
     }
 }
 
-/// KDE Plasma may deliver the Wayland activation token immediately after the D-Bus callback;
-/// wait 1 ms once before giving up, per `ksni::current_xdg_activation_token` guidance.
-fn read_xdg_activation_token() -> Option<String> {
-    if let Some(tok) = ksni::current_xdg_activation_token() {
-        return Some(tok);
+fn dispatch_open(engine: &InProcessEngine, apps: &AttachedApps, token: Option<String>) {
+    if apps.any() {
+        engine.emit_window_action("open".to_owned(), token);
+        return;
     }
-    std::thread::sleep(Duration::from_millis(1));
-    ksni::current_xdg_activation_token()
+    launch_sibling_ui(token.as_deref());
 }
 
 /// Launches the sibling `bistre_app` binary next to `bistre-daemon` when the user clicks Open
