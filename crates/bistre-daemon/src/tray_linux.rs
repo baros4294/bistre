@@ -142,11 +142,13 @@ fn launch_sibling_ui(activation_token: Option<&str>) {
         );
         return;
     }
-    let mut cmd = bistre_core::process_util::no_window_command(&candidate);
+    let mut extra_env: Vec<(&str, &str)> = Vec::new();
     if let Some(token) = activation_token.filter(|t| !t.trim().is_empty()) {
-        cmd.env("XDG_ACTIVATION_TOKEN", token);
+        extra_env.push(("XDG_ACTIVATION_TOKEN", token));
     }
-    if let Err(err) = bistre_core::process_util::spawn_detached(cmd) {
+    if let Err(err) =
+        bistre_core::process_util::spawn_detached_with_env(&candidate, &[], &extra_env)
+    {
         tracing::warn!(error = %err, "failed to launch bistre_app from Linux tray");
     }
 }
