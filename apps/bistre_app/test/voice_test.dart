@@ -141,22 +141,11 @@ void main() {
     testWidgets(
       'FloatingVoicePill renders as a compact single-row capsule without overflow (${cfg.$1})',
       (tester) async {
-        final dictateCompleter = Completer<String?>();
         const host = MethodChannel('bistre/desktop_host');
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(host, (
-          call,
-        ) async {
-          if (call.method == 'dictateVoiceOnce') {
-            return dictateCompleter.future;
-          }
-          if (call.method == 'stopVoiceDictation') {
-            if (!dictateCompleter.isCompleted) {
-              dictateCompleter.complete(null);
-            }
-            return true;
-          }
-          return null;
-        });
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          host,
+          (call) async => call.method == 'stopVoiceDictation' ? true : null,
+        );
         addTearDown(
           () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
             host,
@@ -172,10 +161,9 @@ void main() {
         );
         final ctrl = shell.controller;
 
-        // Start OS dictation so FloatingVoicePill enters active Listening state.
-        unawaited(ctrl.dictateVoiceOnce());
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
+        // Paused dictation renders FloatingVoicePill on every host OS (including Linux CI).
+        await ctrl.pauseDictation();
+        await tester.pumpAndSettle();
 
         final pillFinder = find.byType(FloatingVoicePill);
         expect(pillFinder, findsOneWidget);
@@ -186,8 +174,8 @@ void main() {
           lessThanOrEqualTo(cfg.$4 > 1.5 ? 72.0 : 54.0),
           reason: 'Voice pill wrapped or grew too tall: $rect',
         );
-        expect(find.text(shell.t(L10nKey.voicePillListening)), findsOneWidget);
-        expect(find.text(shell.t(L10nKey.voicePillPauseMic)), findsOneWidget);
+        expect(find.text(shell.t(L10nKey.voicePillPaused)), findsOneWidget);
+        expect(find.text(shell.t(L10nKey.voicePillResumeMic)), findsOneWidget);
         // Redundant Continue button is absent during OS dictation.
         expect(find.text(shell.t(L10nKey.voicePillContinue)), findsNothing);
         // Icon-only Start Live and Stop actions remain accessible.
@@ -206,13 +194,6 @@ void main() {
         );
         expect(stopBtn, findsOneWidget);
 
-        // Tap Pause Mic -> transitions to Paused / Resume Mic.
-        await tester.tap(find.text(shell.t(L10nKey.voicePillPauseMic)));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
-        expect(find.text(shell.t(L10nKey.voicePillPaused)), findsOneWidget);
-        expect(find.text(shell.t(L10nKey.voicePillResumeMic)), findsOneWidget);
-
         // Tap Stop -> dismisses pill cleanly.
         await tester.tap(stopBtn);
         await tester.pumpAndSettle();
@@ -222,6 +203,65 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'FloatingVoicePill transitions from active Listening to Paused and Stop',
+    (tester) async {
+      final dictateCompleter = Completer<String?>();
+      const host = MethodChannel('bistre/desktop_host');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(host, (
+        call,
+      ) async {
+        if (call.method == 'dictateVoiceOnce') {
+          return dictateCompleter.future;
+        }
+        if (call.method == 'stopVoiceDictation') {
+          if (!dictateCompleter.isCompleted) {
+            dictateCompleter.complete(null);
+          }
+          return true;
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          host,
+          null,
+        ),
+      );
+
+      final shell = await ShellHarness.pump(tester, layout: ShellLayout.phone);
+      final ctrl = shell.controller;
+
+      unawaited(ctrl.dictateVoiceOnce());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final pillFinder = find.byType(FloatingVoicePill);
+      expect(pillFinder, findsOneWidget);
+      expect(tester.getRect(pillFinder).height, lessThanOrEqualTo(54.0));
+      expect(find.text(shell.t(L10nKey.voicePillListening)), findsOneWidget);
+      expect(find.text(shell.t(L10nKey.voicePillPauseMic)), findsOneWidget);
+
+      await tester.tap(find.text(shell.t(L10nKey.voicePillPauseMic)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text(shell.t(L10nKey.voicePillPaused)), findsOneWidget);
+      expect(find.text(shell.t(L10nKey.voicePillResumeMic)), findsOneWidget);
+
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) =>
+              w is BistreIconButton &&
+              w.semanticsLabel == shell.t(L10nKey.voicePillStop),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(FloatingVoicePill), findsNothing);
+      await tester.pump(const Duration(seconds: 9));
+    },
+    skip: !(Platform.isWindows || Platform.isAndroid),
+  );
 }
 
 /// The desktop host channel, answering whether the microphone starts.
