@@ -112,10 +112,11 @@ class MarkdownFolioView extends StatelessWidget {
   Widget _buildBlock(
     BuildContext context,
     BistreThemeData theme,
-    _MdBlock block,
-  ) {
+    _MdBlock block, {
+    bool inQuote = false,
+  }) {
     final typo = theme.typography;
-    final proseStyle = compact
+    final proseStyle = compact || inQuote
         ? BistreTypography.bodyCompact(theme.inkSecondary, config: typo)
         : BistreTypography.bodyProse(theme.inkPrimary, config: typo);
     return switch (block) {
@@ -123,12 +124,12 @@ class MarkdownFolioView extends StatelessWidget {
         padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s4),
         child: InkText(
           block.text,
-          role: compact
+          role: compact || inQuote
               ? InkTextRole.labelStrong
               : (block.level <= 2
                     ? InkTextRole.titleMedium
                     : InkTextRole.labelStrong),
-          color: compact ? theme.inkSecondary : theme.inkPrimary,
+          color: compact || inQuote ? theme.inkSecondary : theme.inkPrimary,
         ),
       ),
       _MdRule() => const Padding(
@@ -153,12 +154,14 @@ class MarkdownFolioView extends StatelessWidget {
             BistreSpacing.s12,
             8,
           ),
-          child: _InlineRichText(
-            text: block.text,
-            baseStyle: BistreTypography.bodyCompact(
-              theme.inkSecondary,
-              config: typo,
-            ).copyWith(fontStyle: FontStyle.italic),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < block.blocks.length; i++) ...[
+                if (i > 0) const SizedBox(height: 6),
+                _buildBlock(context, theme, block.blocks[i], inQuote: true),
+              ],
+            ],
           ),
         ),
       ),
@@ -208,7 +211,9 @@ class MarkdownFolioView extends StatelessWidget {
       ),
       _MdParagraph() => _InlineRichText(
         text: block.text,
-        baseStyle: proseStyle,
+        baseStyle: inQuote
+            ? proseStyle.copyWith(fontStyle: FontStyle.italic)
+            : proseStyle,
         editorialDialogueStyling: editorialDialogueStyling,
       ),
     };
@@ -285,9 +290,10 @@ class MarkdownFolioView extends StatelessWidget {
   static final RegExp _tableRulePattern = RegExp(r'^:?-{2,}:?$');
   static final RegExp _headingPattern = RegExp(r'^(#{1,3})\s+(.*)$');
   static final RegExp _rulePattern = RegExp(r'^([-*_])(?:\s*\1){2,}\s*$');
-  static final RegExp _bulletPattern = RegExp(r'^[-*]\s+(.*)$');
+  static final RegExp _bulletPattern = RegExp(r'^[-*+]\s+(.*)$');
   static final RegExp _numberedPattern = RegExp(r'^(\d+\.)\s+(.*)$');
-  static final RegExp _listStartPattern = RegExp(r'^([-*]|\d+\.)\s+');
+  static final RegExp _listStartPattern = RegExp(r'^([-*+]|\d+\.)\s+');
+  static const int _kMaxQuoteDepth = 6;
 
   static bool _containsMathDelimiter(String source, [int start = 0]) =>
       source.contains(r'$', start) ||
@@ -443,7 +449,10 @@ class MarkdownFolioView extends StatelessWidget {
     return source.substring(codeStart) == last.code ? codeStart : -1;
   }
 
-  static _ParsedBlocksWithBoundary _parseBlocksWithBoundary(String source) {
+  static _ParsedBlocksWithBoundary _parseBlocksWithBoundary(
+    String source, {
+    int depth = 0,
+  }) {
     final normalized = source.contains('\r')
         ? source.replaceAll('\r\n', '\n')
         : source;
@@ -598,11 +607,26 @@ class MarkdownFolioView extends StatelessWidget {
 
       if (trimmed.startsWith('>')) {
         final quoteLines = <String>[];
-        while (i < lines.length && lines[i].trim().startsWith('>')) {
-          quoteLines.add(lines[i].trim().substring(1).trim());
+        while (i < lines.length && lines[i].trimLeft().startsWith('>')) {
+          final afterMarker = lines[i].trimLeft().substring(1);
+          // Strip at most one leading space after `>` so inner code/list indentation survives.
+          quoteLines.add(
+            afterMarker.startsWith(' ')
+                ? afterMarker.substring(1)
+                : afterMarker,
+          );
           i++;
         }
-        blocks.add(_MdQuote(text: quoteLines.join(' ')));
+        final innerSource = quoteLines.join('\n');
+        final innerBlocks = depth < _kMaxQuoteDepth
+            ? _parseBlocksWithBoundary(innerSource, depth: depth + 1).blocks
+            : <_MdBlock>[
+                if (innerSource.trim().isNotEmpty)
+                  _MdParagraph(text: quoteLines.join(' ').trim()),
+              ];
+        if (innerBlocks.isNotEmpty) {
+          blocks.add(_MdQuote(blocks: innerBlocks));
+        }
         continue;
       }
 
@@ -703,8 +727,8 @@ final class _MdHeading extends _MdBlock {
 }
 
 final class _MdQuote extends _MdBlock {
-  const _MdQuote({required this.text});
-  final String text;
+  const _MdQuote({required this.blocks});
+  final List<_MdBlock> blocks;
 }
 
 final class _MdListItem extends _MdBlock {

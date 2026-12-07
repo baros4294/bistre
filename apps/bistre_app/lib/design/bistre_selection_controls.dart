@@ -13,6 +13,9 @@ class BistreSelectionControls extends TextSelectionControls
     with TextSelectionHandleControls {
   BistreSelectionControls();
 
+  static const double _handleHitSize = 32;
+  static const double _handleDotSize = 14;
+
   @override
   Widget buildHandle(
     BuildContext context,
@@ -22,15 +25,26 @@ class BistreSelectionControls extends TextSelectionControls
   ]) {
     final theme = BistreTheme.of(context);
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: SizedBox(
-        width: 14,
-        height: 14,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.accentWax,
-            shape: BoxShape.circle,
-            border: Border.all(color: theme.bgElevated, width: 1.5),
+        width: _handleHitSize,
+        height: _handleHitSize,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: SizedBox(
+              width: _handleDotSize,
+              height: _handleDotSize,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.accentWax,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: theme.bgElevated, width: 1.5),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -39,11 +53,12 @@ class BistreSelectionControls extends TextSelectionControls
 
   @override
   Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) {
-    return const Offset(7, 0);
+    return const Offset(_handleHitSize / 2, 4);
   }
 
   @override
-  Size getHandleSize(double textLineHeight) => const Size(14, 14);
+  Size getHandleSize(double textLineHeight) =>
+      const Size(_handleHitSize, _handleHitSize);
 }
 
 /// Pure `package:flutter/widgets.dart` context menu for `EditableText` inside `QuillInput`
@@ -127,10 +142,18 @@ Widget _bistreContextMenu(
   }
   if (visible.isEmpty) return const SizedBox.shrink();
 
-  final anchor = anchors.secondaryAnchor ?? anchors.primaryAnchor;
+  final mediaPadding = MediaQuery.paddingOf(context);
+  final viewInsets = MediaQuery.viewInsetsOf(context);
 
   return CustomSingleChildLayout(
-    delegate: _ToolbarLayoutDelegate(anchor: anchor),
+    delegate: _ToolbarLayoutDelegate(
+      primaryAnchor: anchors.primaryAnchor,
+      secondaryAnchor: anchors.secondaryAnchor,
+      topInset: mediaPadding.top,
+      bottomInset: mediaPadding.bottom > viewInsets.bottom
+          ? mediaPadding.bottom
+          : viewInsets.bottom,
+    ),
     child: FolioSurface(
       tone: FolioTone.elevated,
       borderRadius: 10,
@@ -155,29 +178,84 @@ Widget _bistreContextMenu(
   );
 }
 
-class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
-  const _ToolbarLayoutDelegate({required this.anchor});
+/// Computes a toolbar position that keeps both selection handles unobstructed: prefers above
+/// [primaryAnchor], flips below [secondaryAnchor] with handle clearance when near the top edge,
+/// and pins to the top safe area for viewport-spanning selections.
+Offset computeBistreSelectionToolbarOffset({
+  required Size viewportSize,
+  required Size toolbarSize,
+  required Offset primaryAnchor,
+  Offset? secondaryAnchor,
+  double topInset = 0,
+  double bottomInset = 0,
+}) {
+  const edgeMargin = 8.0;
+  const aboveGap = 16.0;
+  // Clears the 32 px handle hit box so touch drags are never intercepted by the menu.
+  const belowHandleClearance = 36.0;
 
-  final Offset anchor;
+  final maxDx = (viewportSize.width - toolbarSize.width - edgeMargin).clamp(
+    edgeMargin,
+    double.infinity,
+  );
+  final minDy = topInset + edgeMargin;
+  final maxDy =
+      (viewportSize.height - bottomInset - toolbarSize.height - edgeMargin)
+          .clamp(minDy, double.infinity);
+
+  final aboveDy = primaryAnchor.dy - toolbarSize.height - aboveGap;
+  final double dy;
+  final double anchorX;
+  if (aboveDy >= minDy && aboveDy <= maxDy) {
+    dy = aboveDy;
+    anchorX = primaryAnchor.dx;
+  } else {
+    final bottomAnchor = secondaryAnchor ?? primaryAnchor;
+    final belowDy = bottomAnchor.dy + belowHandleClearance;
+    if (belowDy <= maxDy) {
+      dy = belowDy.clamp(minDy, maxDy);
+      anchorX = bottomAnchor.dx;
+    } else {
+      dy = minDy;
+      anchorX = primaryAnchor.dx;
+    }
+  }
+  final dx = (anchorX - toolbarSize.width / 2).clamp(edgeMargin, maxDx);
+  return Offset(dx, dy);
+}
+
+class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
+  const _ToolbarLayoutDelegate({
+    required this.primaryAnchor,
+    required this.secondaryAnchor,
+    required this.topInset,
+    required this.bottomInset,
+  });
+
+  final Offset primaryAnchor;
+  final Offset? secondaryAnchor;
+  final double topInset;
+  final double bottomInset;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       constraints.loosen();
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final dx = (anchor.dx - childSize.width / 2).clamp(
-      8.0,
-      (size.width - childSize.width - 8.0).clamp(8.0, double.infinity),
-    );
-    final dy = anchor.dy.clamp(
-      8.0,
-      (size.height - childSize.height - 8.0).clamp(8.0, double.infinity),
-    );
-    return Offset(dx, dy);
-  }
+  Offset getPositionForChild(Size size, Size childSize) =>
+      computeBistreSelectionToolbarOffset(
+        viewportSize: size,
+        toolbarSize: childSize,
+        primaryAnchor: primaryAnchor,
+        secondaryAnchor: secondaryAnchor,
+        topInset: topInset,
+        bottomInset: bottomInset,
+      );
 
   @override
   bool shouldRelayout(_ToolbarLayoutDelegate oldDelegate) =>
-      oldDelegate.anchor != anchor;
+      oldDelegate.primaryAnchor != primaryAnchor ||
+      oldDelegate.secondaryAnchor != secondaryAnchor ||
+      oldDelegate.topInset != topInset ||
+      oldDelegate.bottomInset != bottomInset;
 }
