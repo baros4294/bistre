@@ -2,6 +2,19 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.6.2
+
+### Gemini Interactions native step_list and reliable title generation
+
+- Switched `build_gemini_interactions_input_with_ctx` (`wire_history_gemini.rs`) to emit Google Gemini Interactions API's steps-based `step_list` format (`user_input`, `thought`, `function_call`, `function_result`, `model_output`) natively, stripped any leading `models/` prefix in `gemini_interactions_body`, added legacy `content.delta` and `/interaction/outputs` parsing, and added reverse `ConvertGeminiStepsToTurns` compatibility healing only for gateways that explicitly ask for `turn_list`.
+- Scoped Gemini Interactions fallback (`error_policy::should_fallback_gemini_to_generate_content`) so `step_list`/`turn_list` schema mismatches, auth/quota/overflow errors, and explicit effort rejections never silently downgrade to `streamGenerateContent`; fallback now runs only on HTTP 404, 405, 501, or unsupported-Interactions 400/422 responses, records `fallback_gemini_generate_content` in `applied_heals`, and exits `streamGenerateContent` immediately on `finishReason` plus `usageMetadata` without stalling on keep-alive sockets.
+- Fixed stuck auto-title and manual Regenerate title flows (`utility.rs`, `folio_controller.dart`, `folio_controller_session.dart`): background utility calls now share the 24 h `capability_cache` and `model_supports_reasoning`, `UtilitySlot::Title` disables multi-hop continuations, raises its output budget from 256 to 1,024 tokens so always-thinking models emit visible title text, enforces a 30 s hard timeout (`title_timeout`), and preserves `;reason=...` payloads in `FolioController._fail` so `ComposerNotice` shows the provider's actual reason instead of only a generic network message.
+
+### Minimap 5-second scroll cooldown and compact voice pill redesign
+
+- Added a 5-second scroll cooldown (`_kNavRailScrollCooldown`) for `MessageNavRail` in `while_scrolling` mode (`folio_message_feed.dart`, `message_nav_rail.dart`): the rail starts hidden, appears immediately on user or wheel scroll (ignoring programmatic scroll-to-bottom and streaming auto-follow), pauses its cooldown while hovered or while the `Message Map` popover is open, resets on rail navigation taps, and keeps pointer hit-testing inside `IgnorePointer` so the hidden rail never blocks margin wheel scrolling or message actions.
+- Redesigned `FloatingVoicePill` (`floating_voice_pill.dart`) from a wrapping two-row button bar into a centered single-row capsule (`borderRadius: 22`) with a pulsing wax status dot (`StreamingPulseDot`), flexible single-line status text, a 1 px hairline divider, a quiet borderless Pause/Resume toggle, an icon-only `Start Live` button, and a circular tonal `Stop` button, verified across desktop, 360 dp phone, 200% text scale, and Arabic RTL.
+
 ## v1.6.1
 
 ### Termux background execution, mobile selection, and blockquote Markdown
