@@ -113,6 +113,25 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
   } else if (has_map && g_strcmp0(method, "copyPicture") == 0) {
     g_autoptr(FlValue) copied = fl_value_new_bool(copy_picture(args));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(copied));
+  } else if (g_strcmp0(method, "presentWindow") == 0) {
+    if (has_map) {
+      const gchar* token = string_arg(args, "activationToken");
+      if (token != nullptr && *token != '\0') {
+        gtk_window_set_startup_id(window, token);
+      }
+    }
+    gtk_window_present(window);
+    g_autoptr(FlValue) shown = fl_value_new_bool(TRUE);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(shown));
+  } else if (g_strcmp0(method, "quitWindow") == 0) {
+    GApplication* app = g_application_get_default();
+    if (app != nullptr) {
+      g_application_quit(app);
+    } else {
+      gtk_widget_destroy(GTK_WIDGET(window));
+    }
+    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }

@@ -12,10 +12,14 @@
 mod power_linux;
 #[cfg(windows)]
 mod power_win32;
+mod tray_config;
+#[cfg(target_os = "linux")]
+mod tray_linux;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bistre_core::InProcessEngine;
@@ -162,11 +166,16 @@ fn next_cron_due_ms(engine: &InProcessEngine) -> Option<i64> {
     }
 }
 
-/// Whether an active-scoped daemon has nothing to stay for: no app is attached and either no
-/// work is live or the user turned off "keep running while a run is active". Unreadable
-/// settings keep it running (the default), so a broken file never ends a run.
-fn is_idle(engine: &InProcessEngine, apps: &AttachedApps, active_scoped: bool) -> bool {
-    if !active_scoped || apps.any() {
+/// Whether an active-scoped daemon has nothing to stay for: no app is attached, no Linux tray icon
+/// is active, and either no work is live or the user turned off "keep running while a run is
+/// active". Unreadable settings keep it running (the default), so a broken file never ends a run.
+fn is_idle(
+    engine: &InProcessEngine,
+    apps: &AttachedApps,
+    active_scoped: bool,
+    tray_active: bool,
+) -> bool {
+    if !active_scoped || apps.any() || tray_active {
         return false;
     }
     if engine.active_work_count() == 0 {
@@ -192,9 +201,11 @@ fn spawn_idle_and_cron_task(
     shutdown: Arc<Notify>,
     apps: Arc<AttachedApps>,
     active_scoped: bool,
+    tray_active: Arc<AtomicBool>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut events = engine.subscribe_events();
+        let tray_changed = engine.tray_config_changed();
         loop {
             let now_ms = unix_now_ms();
             match bistre_core::cron::poll_due_cron_jobs(&engine.storage(), now_ms) {
@@ -231,7 +242,12 @@ fn spawn_idle_and_cron_task(
             let until_cron = next_cron_due_ms(&engine).map_or(MAX_SCHEDULE_SLEEP, |due| {
                 Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
             });
-            let idle = is_idle(&engine, &apps, active_scoped);
+            let idle = is_idle(
+                &engine,
+                &apps,
+                active_scoped,
+                tray_active.load(Ordering::Relaxed),
+            );
             let deadline = tokio::time::Instant::now() + housekeeping_wait(until_cron, idle);
             // Only events that change whether work is running wake the housekeeping;
             // the stream of deltas during a run does not (each wake re-reads the schedule).
@@ -246,12 +262,20 @@ fn spawn_idle_and_cron_task(
                         _ => break Wake::Event,
                     },
                     () = apps.changed().notified() => break Wake::Event,
+                    () = tray_changed.notified() => break Wake::Event,
                 }
             };
             match woke {
                 Wake::Closed => break,
                 Wake::Deadline => {
-                    if idle && is_idle(&engine, &apps, active_scoped) {
+                    if idle
+                        && is_idle(
+                            &engine,
+                            &apps,
+                            active_scoped,
+                            tray_active.load(Ordering::Relaxed),
+                        )
+                    {
                         tracing::info!(
                             "active-scoped daemon idle after window close; shutting down cleanly"
                         );
@@ -289,6 +313,25 @@ async fn run_health_check_and_exit(engine: &InProcessEngine) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHandle<()> {
+    let mut power_rx = engine.power_coordinator().subscribe();
+    tokio::spawn(async move {
+        loop {
+            match power_rx.recv().await {
+                Ok(evt) => {
+                    if let Err(err) = engine.reconcile_power_event(evt) {
+                        tracing::warn!(key = err.key.as_key(), "power event handling failed");
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "power event listener lagged");
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    })
 }
 
 // Two workers: enough for IPC plus one run, and far less idle RSS than one per core.
@@ -357,32 +400,28 @@ async fn main() -> ExitCode {
     #[cfg(windows)]
     let _win32_watcher = power_win32::Win32SuspendWatcher::register(engine.power_coordinator());
 
-    let power_engine = Arc::clone(&engine);
-    let mut power_rx = engine.power_coordinator().subscribe();
-    let power_task = tokio::spawn(async move {
-        loop {
-            match power_rx.recv().await {
-                Ok(evt) => {
-                    if let Err(err) = power_engine.reconcile_power_event(evt) {
-                        tracing::warn!(key = err.key.as_key(), "power event handling failed");
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, "power event listener lagged");
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
+    let power_task = spawn_power_event_task(Arc::clone(&engine));
 
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
     let shutdown_notify = Arc::new(Notify::new());
     let apps = Arc::new(AttachedApps::default());
+    let tray_active = Arc::new(AtomicBool::new(false));
+    #[cfg(target_os = "linux")]
+    let tray_stop = Arc::new(Notify::new());
+    #[cfg(target_os = "linux")]
+    let tray_task = tray_linux::spawn_linux_tray_task(
+        Arc::clone(&engine),
+        Arc::clone(&apps),
+        Arc::clone(&shutdown_notify),
+        Arc::clone(&tray_stop),
+        Arc::clone(&tray_active),
+    );
     let idle_task = spawn_idle_and_cron_task(
         Arc::clone(&engine),
         Arc::clone(&shutdown_notify),
         Arc::clone(&apps),
         cli.active_scoped,
+        Arc::clone(&tray_active),
     );
 
     let ipc_engine = Arc::clone(&engine);
@@ -411,6 +450,16 @@ async fn main() -> ExitCode {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    {
+        tray_stop.notify_one();
+        if tokio::time::timeout(Duration::from_secs(1), tray_task)
+            .await
+            .is_err()
+        {
+            tracing::warn!("Linux tray shutdown timed out");
+        }
+    }
     ipc_task.abort();
     idle_task.abort();
     power_task.abort();
@@ -677,12 +726,13 @@ mod housekeeping_tests {
             last_status: "idle".to_owned(),
         })?;
         let apps = AttachedApps::default();
-        assert!(!is_idle(&engine, &apps, true));
+        assert!(!is_idle(&engine, &apps, true, false));
         let mut settings = storage.load_settings()?;
         settings.daemon_keep_alive_when_active = false;
         storage.save_settings(settings)?;
-        assert!(is_idle(&engine, &apps, true));
-        assert!(!is_idle(&engine, &apps, false));
+        assert!(is_idle(&engine, &apps, true, false));
+        assert!(!is_idle(&engine, &apps, true, true));
+        assert!(!is_idle(&engine, &apps, false, false));
         Ok(())
     }
 

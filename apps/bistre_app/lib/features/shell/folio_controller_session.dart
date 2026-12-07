@@ -280,6 +280,16 @@ extension FolioSessionActions on FolioController {
         if (threadId != null) unawaited(_refreshAfterRun(threadId));
         unawaited(_reconcileLiveRuns());
         unawaited(_restorePendingApprovals());
+      case WindowActionRequestedEvent():
+        if (event.action == 'open') {
+          unawaited(
+            BistreDesktopHost.presentWindow(
+              activationToken: event.activationToken,
+            ),
+          );
+        } else if (event.action == 'quit') {
+          unawaited(BistreDesktopHost.quitWindow());
+        }
       case UnknownEngineEvent():
         debugPrint('Ignoring unknown engine event kind: ${event.kind}');
     }

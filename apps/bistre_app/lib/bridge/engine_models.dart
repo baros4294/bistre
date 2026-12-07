@@ -892,3 +892,12 @@ final class LocalePackVerifiedEvent extends BistreEvent {
   final String packId;
   final String semver;
 }
+
+final class WindowActionRequestedEvent extends BistreEvent {
+  const WindowActionRequestedEvent({
+    required this.action,
+    this.activationToken,
+  });
+  final String action;
+  final String? activationToken;
+}

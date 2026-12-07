@@ -1,0 +1,253 @@
+//! Pure-Rust Linux StatusNotifierItem system tray (`ksni 0.3.8`) inside `bistre-daemon` (ADR-0003).
+//!
+//! Zero C/GTK dependencies; works across Wayland (GNOME AppIndicator, KDE Plasma, sway/waybar,
+//! COSMIC) and X11. Respects `settings.ui_prefs` (`systemTrayEnabled`) and `settings.tray_labels`
+//! live without restarting the daemon, and passes Wayland XDG activation tokens on window focus.
+
+#![cfg(target_os = "linux")]
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use bistre_core::InProcessEngine;
+use bistre_core::daemon_serve::AttachedApps;
+use ksni::TrayMethods;
+use tokio::sync::Notify;
+
+use crate::tray_config::{
+    TrayLabels, escape_dbusmenu_label, fallback_argb32_icon_24, tray_enabled_in_storage,
+    tray_labels_in_storage,
+};
+
+struct BistreTray {
+    labels: TrayLabels,
+    engine: Arc<InProcessEngine>,
+    apps: Arc<AttachedApps>,
+    shutdown: Arc<Notify>,
+    icon_pixmap: Vec<ksni::Icon>,
+}
+
+impl BistreTray {
+    fn new(
+        labels: TrayLabels,
+        engine: Arc<InProcessEngine>,
+        apps: Arc<AttachedApps>,
+        shutdown: Arc<Notify>,
+    ) -> Self {
+        let (width, height, data) = fallback_argb32_icon_24();
+        Self {
+            labels,
+            engine,
+            apps,
+            shutdown,
+            icon_pixmap: vec![ksni::Icon {
+                width,
+                height,
+                data,
+            }],
+        }
+    }
+
+    fn trigger_open(&self) {
+        let token = read_xdg_activation_token();
+        if self.apps.any() {
+            self.engine.emit_window_action("open".to_owned(), token);
+            return;
+        }
+        launch_sibling_ui(token.as_deref());
+    }
+
+    fn trigger_quit(&self) {
+        self.engine.emit_window_action("quit".to_owned(), None);
+        self.shutdown.notify_one();
+    }
+}
+
+impl ksni::Tray for BistreTray {
+    fn id(&self) -> String {
+        "bistre".to_owned()
+    }
+
+    fn category(&self) -> ksni::Category {
+        ksni::Category::ApplicationStatus
+    }
+
+    fn title(&self) -> String {
+        "Bistre".to_owned()
+    }
+
+    fn status(&self) -> ksni::Status {
+        ksni::Status::Active
+    }
+
+    fn icon_name(&self) -> String {
+        "bistre".to_owned()
+    }
+
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        self.icon_pixmap.clone()
+    }
+
+    fn activate(&mut self, _x: i32, _y: i32) {
+        self.trigger_open();
+    }
+
+    fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
+        // Keep waiting for StatusNotifierWatcher (panel restart or slow desktop boot).
+        true
+    }
+
+    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        vec![
+            ksni::MenuItem::Standard(ksni::menu::StandardItem {
+                label: escape_dbusmenu_label(&self.labels.open),
+                activate: Box::new(|tray: &mut Self| tray.trigger_open()),
+                ..ksni::menu::StandardItem::default()
+            }),
+            ksni::MenuItem::Standard(ksni::menu::StandardItem {
+                label: escape_dbusmenu_label(&self.labels.quit),
+                activate: Box::new(|tray: &mut Self| tray.trigger_quit()),
+                ..ksni::menu::StandardItem::default()
+            }),
+        ]
+    }
+}
+
+/// KDE Plasma may deliver the Wayland activation token immediately after the D-Bus callback;
+/// wait 1 ms once before giving up, per `ksni::current_xdg_activation_token` guidance.
+fn read_xdg_activation_token() -> Option<String> {
+    if let Some(tok) = ksni::current_xdg_activation_token() {
+        return Some(tok);
+    }
+    std::thread::sleep(Duration::from_millis(1));
+    ksni::current_xdg_activation_token()
+}
+
+/// Launches the sibling `bistre_app` binary next to `bistre-daemon` when the user clicks Open
+/// while no Flutter window is attached.
+fn launch_sibling_ui(activation_token: Option<&str>) {
+    let Ok(exe) = std::env::current_exe() else {
+        tracing::warn!("could not resolve bistre-daemon executable path for tray open");
+        return;
+    };
+    let Some(dir) = exe.parent() else {
+        return;
+    };
+    let candidate = dir.join("bistre_app");
+    if !candidate.is_file() {
+        tracing::warn!(
+            path = %candidate.display(),
+            "sibling bistre_app binary not found for tray open"
+        );
+        return;
+    }
+    let mut cmd = bistre_core::process_util::no_window_command(&candidate);
+    if let Some(token) = activation_token.filter(|t| !t.trim().is_empty()) {
+        cmd.env("XDG_ACTIVATION_TOKEN", token);
+    }
+    if let Err(err) = bistre_core::process_util::spawn_detached(cmd) {
+        tracing::warn!(error = %err, "failed to launch bistre_app from Linux tray");
+    }
+}
+
+fn is_sandboxed() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some()
+        || std::env::var_os("SNAP").is_some()
+        || std::path::Path::new("/.flatpak-info").exists()
+}
+
+/// Spawns the event-driven Linux tray lifecycle manager. Reacts immediately whenever Flutter
+/// updates `settings.ui_prefs` or `settings.tray_labels` in `kv_meta`, and unregisters cleanly
+/// when `tray_stop` fires.
+pub(crate) fn spawn_linux_tray_task(
+    engine: Arc<InProcessEngine>,
+    apps: Arc<AttachedApps>,
+    shutdown: Arc<Notify>,
+    tray_stop: Arc<Notify>,
+    tray_active: Arc<AtomicBool>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let config_changed = engine.tray_config_changed();
+        let mut handle: Option<ksni::Handle<BistreTray>> = None;
+
+        loop {
+            let want = tray_enabled_in_storage(&engine);
+            let labels = tray_labels_in_storage(&engine);
+            reconcile_tray(
+                want,
+                labels,
+                &mut handle,
+                &engine,
+                &apps,
+                &shutdown,
+                &tray_active,
+            )
+            .await;
+
+            tokio::select! {
+                () = config_changed.notified() => {}
+                () = tray_stop.notified() => break,
+            }
+        }
+
+        if let Some(h) = handle.take() {
+            h.shutdown().await;
+        }
+        tray_active.store(false, Ordering::Relaxed);
+    })
+}
+
+async fn reconcile_tray(
+    want: bool,
+    labels: TrayLabels,
+    handle: &mut Option<ksni::Handle<BistreTray>>,
+    engine: &Arc<InProcessEngine>,
+    apps: &Arc<AttachedApps>,
+    shutdown: &Arc<Notify>,
+    tray_active: &Arc<AtomicBool>,
+) {
+    if !want {
+        if let Some(h) = handle.take() {
+            h.shutdown().await;
+        }
+        tray_active.store(false, Ordering::Relaxed);
+        return;
+    }
+
+    if let Some(existing) = handle.as_ref() {
+        if !existing.is_closed() {
+            let _updated = existing
+                .update(|tray: &mut BistreTray| {
+                    tray.labels = labels;
+                })
+                .await;
+            tray_active.store(true, Ordering::Relaxed);
+            return;
+        }
+        *handle = None;
+    }
+
+    let tray = BistreTray::new(
+        labels,
+        Arc::clone(engine),
+        Arc::clone(apps),
+        Arc::clone(shutdown),
+    );
+    match tray
+        .disable_dbus_name(is_sandboxed())
+        .assume_sni_available(true)
+        .spawn()
+        .await
+    {
+        Ok(h) => {
+            *handle = Some(h);
+            tray_active.store(true, Ordering::Relaxed);
+            tracing::info!("Linux StatusNotifierItem tray active");
+        }
+        Err(err) => {
+            tray_active.store(false, Ordering::Relaxed);
+            tracing::warn!(error = %err, "Linux system tray unavailable on this session");
+        }
+    }
+}
