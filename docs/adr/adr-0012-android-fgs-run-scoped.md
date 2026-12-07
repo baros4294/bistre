@@ -14,11 +14,13 @@
 4. Expose an opt-in Android Battery Optimization exemption button (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) in Settings → Agent & Sleep without ever nagging or blocking normal chat usage.
 
 ## Status Update
-- The service follows the number of live runs (`androidServicePlan` in the app): it stays while any run is live (it stopped when any run finished) and its notification counts them.
+- The service follows starting runs, live runs, and running background tasks (`androidServicePlan` in the app), starting eagerly on message send while the Activity is still visible so strict ROMs cannot block foreground service promotion after app switching.
+- Optional opt-in `Keep app ready in background` (`android.keep_ready_in_background`, default off): keeps `BistreAgentService` quietly attached with zero wake locks and zero Wi-Fi locks (`holdLocks = false`) and a low-importance notification so aggressive Android background killers keep the process at perceptible priority without OEM-specific hardcoding; `onTaskRemoved` stops the service when swiped away with no active runs.
+- Universal AOSP restriction diagnostics (`PowerManager.isIgnoringBatteryOptimizations`, `ActivityManager.isBackgroundRestricted`, `NotificationManagerCompat.areNotificationsEnabled`, `UsageStatsManager.appStandbyBucket`) refresh on `onAppResumed()` alongside runtime `POST_NOTIFICATIONS` and one-tap `ACTION_APPLICATION_DETAILS_SETTINGS` / `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- Termux Bridge requests `com.termux.permission.RUN_COMMAND` at runtime via `ActivityCompat.requestPermissions`, detects silent OS denial (e.g., install-order mismatch when Bistre was installed before Termux) or missing permission declaration, and opens a guided in-app setup modal with App Info, in-place APK reinstall note, copyable `allow-external-apps = true` setup command, and Open Termux.
 - While every live run waits for an approval, the service keeps running but holds no wake or Wi-Fi lock.
 - `START_NOT_STICKY`: after the process is killed the system does not bring back a service with no run behind it (it was `START_REDELIVER_INTENT`); the app starts it again when a run starts.
-- `onTaskRemoved` stops the service when nothing runs.
-- Test: `apps/bistre_app/test/android_service_plan_test.dart`. Device check on Android [UNVERIFIED until run on a device].
+- Test: `apps/bistre_app/test/android_service_plan_test.dart`. Device check on Android `[UNVERIFIED until run on a device]`.
 
 ## Rejected Alternatives
 - Always-on Android foreground service: Drains battery and triggers OS ANR kills when idle.

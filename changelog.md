@@ -2,6 +2,21 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.6.0
+
+### Keyless OSS web search and immediate chat auto-title
+
+- Replaced the DuckDuckGo-only default web search backend (`web_search`) with a keyless `Free (OSS)` (`auto`) engine (`crates/bistre-core/src/web_search.rs`) that rotates healthy public SearXNG instances from `https://searx.space/data/instances.json` (2 MiB cap, 6 h cache, 15 m per-host failure cooldown), falls back to Marginalia Search API v2 and Wikipedia Action API, and falls back to serialized 1.2 s paced DuckDuckGo HTML with bot-CAPTCHA (`error-lite`, HTTP 202/403/429) detection.
+- Added keyless `SearXNG` (supporting both loopback `http://127.0.0.1` and public HTTPS endpoints) and `Custom` JSON URL options in `WebSearchSettingsCard` (`Off | Free (OSS) | SearXNG | Custom`), replacing `DuckDuckGo` across Settings, Assistant overrides, and the composer Tools popover.
+- Triggered automatic chat title generation immediately after the first user message is submitted in parallel with the assistant reply instead of waiting for the reply to finish or requiring manual regeneration, while respecting manual renames and all bundled default titles (`New chat`, `Cuộc trò chuyện mới`, `محادثة جديدة`).
+
+### Android dictation, Termux and Accessibility setup, and background survival
+
+- Replaced the foreground `RecognizerIntent` Activity launch on Android with a background `SpeechRecognizer` + `RecognitionListener` controller (`AndroidSpeechDictation.kt`), keeping Google Speech Synthesis off-screen while dictating, requesting `RECORD_AUDIO` at runtime, preserving partial transcripts on manual stop, and falling back to on-device recognition on Android 12+.
+- Added guided Termux `RUN_COMMAND` permission onboarding on Android: in-app runtime `ActivityCompat.requestPermissions`, Play Store vs F-Droid `getPermissionInfo` detection, silent OS denial detection (under 250 ms) for apps installed before Termux, and a guided setup modal with App Info, in-place APK reinstall guidance, copyable `allow-external-apps = true` + `termux-reload-settings` command, and Open Termux.
+- Added live Accessibility status detection (`getAccessibilityStatus`), AOSP highlighted Accessibility Settings deep-link (`openAccessibilitySettings`), and an automatic guided Phone use setup modal (including Android 13+ sideloaded APK restricted-settings guidance) when enabling Phone use on Android.
+- Upgraded Android background execution (`ADR-0012`) using universal AOSP APIs without OEM hardcoding: eager foreground service start on send and active background tasks, Android 13+ `POST_NOTIFICATIONS` permission check, an opt-in quiet `Keep app ready in background` foreground service mode (zero `WakeLock`/`WifiLock`, stops on `onTaskRemoved`), and live AOSP power diagnostics (`isIgnoringBatteryOptimizations`, `isBackgroundRestricted`, `areNotificationsEnabled`, `appStandbyBucket`) refreshed on app resume.
+
 ## v1.5.0
 
 ### Thinking controls, empty chat layout, and inline live status
