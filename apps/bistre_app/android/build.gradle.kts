@@ -11,9 +11,25 @@ val newBuildDir: Directory =
         .get()
 rootProject.layout.buildDirectory.value(newBuildDir)
 
+val pinnedNdkVersion =
+    Regex("""ndkVersion\s*=\s*"([^"]+)"""")
+        .find(file("app/build.gradle.kts").readText())
+        ?.groupValues
+        ?.get(1)
+        ?: error("ndkVersion not found in app/build.gradle.kts")
+
 subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
+    // Prevent Flutter library plugins from downloading a second NDK during Gradle builds.
+    plugins.withId("com.android.library") {
+        extensions.findByName("android")?.let { ext ->
+            val setter = ext.javaClass.methods.firstOrNull {
+                it.name == "setNdkVersion" && it.parameterCount == 1
+            }
+            setter?.invoke(ext, pinnedNdkVersion)
+        }
+    }
 }
 subprojects {
     project.evaluationDependsOn(":app")

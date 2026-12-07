@@ -146,7 +146,7 @@ debug = false
 
 [profile.release]
 lto = "thin"
-codegen-units = 1
+codegen-units = 16
 panic = "abort"
 strip = "symbols"
 opt-level = 3

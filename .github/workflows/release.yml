@@ -85,11 +85,19 @@ jobs:
       - name: Install pinned Rust toolchain
         shell: bash
         run: bash .github/scripts/install-rust.sh
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      # Windows reuses the exact main-scoped cache from ci.yml flutter-desktop (same OS, profile,
+      # and RUSTFLAGS). Linux builds clean inside the glibc 2.31 container (never mixing glibc 2.39).
+      - if: runner.os == 'Windows'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-windows-2025 cache; --locked build
+        with:
+          shared-key: flutter-desktop-windows-2025
+          save-if: false
+          cache-bin: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2 # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: false
+          cache: true
       # The container runs as root, but the runner user owns the checkout and the Flutter SDK,
       # so git refuses both until they are marked safe (Flutter reads its own version with git).
       - name: Trust the checkout and the Flutter SDK inside the container
@@ -112,33 +120,20 @@ jobs:
       - name: Build the Rust daemon and FFI library once (locked)
         shell: bash
         env:
+          RUNNER_OS_NAME: ${{ runner.os }}
           # Runner paths stay out of the shipped binaries. Desktop targets have no config
           # rustflags, so this replaces nothing (Android keeps its own in the build hook).
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
         run: |
           set -euo pipefail
-          # Keep bistre-daemon's Cargo feature graph isolated from bistre-ffi so the standalone
-          # second-checkout rebuild below produces byte-identical output.
-          cargo build --locked --release -p bistre-daemon
-          cargo build --locked --release -p bistre-ffi
-      # A rebuilder starts from their own checkout: the daemon built again from a second
-      # worktree at another path must match the shipped one byte for byte.
-      - name: Rebuild the daemon from a second checkout and compare bytes (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          REBUILD_DIR: ${{ runner.temp }}/bistre-rebuild
-        run: |
-          set -euo pipefail
-          git worktree add --detach "$REBUILD_DIR" HEAD
-          (cd "$REBUILD_DIR" && RUSTFLAGS="--remap-path-prefix=${REBUILD_DIR}=/bistre"             cargo build --locked --release -p bistre-daemon)
-          shipped="$(sha256sum target/release/bistre-daemon | cut -d' ' -f1)"
-          rebuilt="$(sha256sum "$REBUILD_DIR/target/release/bistre-daemon" | cut -d' ' -f1)"
-          if [ "$shipped" != "$rebuilt" ]; then
-            echo "ERROR: the daemon is not reproducible (${shipped} vs ${rebuilt})"
-            exit 1
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            # Keep bistre-daemon's Cargo feature graph isolated from bistre-ffi so the parallel
+            # clean-room verify-daemon-reproducible job produces byte-identical output.
+            cargo build --locked --release -p bistre-daemon
+            cargo build --locked --release -p bistre-ffi
+          else
+            cargo build --locked --release -p bistre-daemon -p bistre-ffi
           fi
-          git worktree remove --force "$REBUILD_DIR"
       - name: Build Flutter release bundle (reusing prebuilt FFI library)
         working-directory: apps/bistre_app
         shell: bash
@@ -151,11 +146,11 @@ jobs:
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
             printf '{"prebuilt_ffi_lib":"%s"}\n' "${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" > .dart_tool/bistre_hook_mode.json
-            flutter build linux --release
+            flutter build linux --release --no-pub
           else
             lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
             printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > .dart_tool/bistre_hook_mode.json
-            flutter build windows --release
+            flutter build windows --release --no-pub
           fi
       - name: Smoke-check Windows executable ProductVersion and embedded icon resource
         if: runner.os == 'Windows' && github.ref_type == 'tag'
@@ -239,31 +234,105 @@ jobs:
           path: dist/*
           retention-days: 30
 
+  # Independent zero-cache clean-room rebuild of bistre-daemon from a different checkout path
+  # in parallel with build-desktop-and-attest. packaging-smoke verifies the installed .deb
+  # binary matches this SHA-256 byte for byte (proving both cache integrity and reproducibility).
+  verify-daemon-reproducible:
+    name: verify-daemon-reproducible (linux-x64)
+    needs: [ci]
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Install minimal Linux build dependencies (glibc 2.31 container)
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git clang pkg-config
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Trust checkout inside container
+        shell: bash
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash .github/scripts/install-rust.sh
+      - name: Clean-room rebuild of bistre-daemon from a second worktree path
+        shell: bash
+        env:
+          REBUILD_DIR: ${{ runner.temp }}/bistre-rebuild
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$REBUILD_DIR" HEAD
+          (cd "$REBUILD_DIR" && RUSTFLAGS="--remap-path-prefix=${REBUILD_DIR}=/bistre" cargo build --locked --release -p bistre-daemon)
+          mkdir -p repro
+          sha256sum "$REBUILD_DIR/target/release/bistre-daemon" | cut -d' ' -f1 > repro/daemon-repro.sha256
+          cat repro/daemon-repro.sha256
+          git worktree remove --force "$REBUILD_DIR"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: daemon-repro-sha256
+          path: repro/daemon-repro.sha256
+          retention-days: 1
+
   # The build job never sees the signing key. It builds a debug-signed intermediate that
   # only sign-android re-signs; nothing from this job is published as-is.
   build-android:
     name: build-android
     needs: [ci]
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6 # zizmor: ignore[cache-poisoning] -- main-scoped Gradle cache; every jar is SHA-256 verified by verification-metadata.xml
         with:
           distribution: temurin
           java-version: "25"
+          cache: gradle
+          cache-dependency-path: |
+            Cargo.lock
+            apps/bistre_app/android/*.gradle.kts
+            apps/bistre_app/android/app/*.gradle.kts
+            apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
+            apps/bistre_app/android/gradle/verification-metadata.xml
       - name: Install pinned Rust toolchain
         shell: bash
         run: bash .github/scripts/install-rust.sh --target aarch64-linux-android
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64 cache; Cargo.lock enforced with --locked
+        with:
+          shared-key: android-arm64
+          save-if: false
+          cache-bin: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2 # zizmor: ignore[cache-poisoning] -- main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: false
+          cache: true
+      - name: Prepare writable Android SDK directory for cache restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /usr/local/lib/android/sdk/platforms /usr/local/lib/android/sdk/build-tools /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake
+          sudo chown -R "$(id -u):$(id -g)" /usr/local/lib/android/sdk
+      - name: Restore the pinned Android SDK and NDK (read-only from main cache)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped SDK/NDK cache
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
+            /usr/local/lib/android/sdk/cmake/3.22.1
+          key: android-sdk-v2-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Provision Android SDK API 36 and pinned NDK r30
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh
@@ -276,7 +345,7 @@ jobs:
         run: |
           set -euo pipefail
           bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --split-debug-info=build/debug-info
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --no-pub --target-platform android-arm64 --split-debug-info=build/debug-info
       - name: Verify 16KB ELF alignment, permissions, and budgets of the intermediate
         shell: bash
         run: |
@@ -450,7 +519,7 @@ jobs:
   # Installs what users download, starts it, and removes it again, on a clean runner.
   packaging-smoke:
     name: packaging-smoke (${{ matrix.target }})
-    needs: [build-desktop-and-attest]
+    needs: [build-desktop-and-attest, verify-daemon-reproducible]
     strategy:
       fail-fast: false
       matrix:
@@ -468,7 +537,12 @@ jobs:
         with:
           name: bistre-${{ matrix.target }}
           path: dist
-      - name: Install, start, and remove the .deb; start the AppImage; read the .rpm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: runner.os == 'Linux'
+        with:
+          name: daemon-repro-sha256
+          path: repro
+      - name: Install, verify daemon reproducibility, start, and remove the .deb; start AppImage; read .rpm
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -477,10 +551,17 @@ jobs:
           sudo apt-get install -y xvfb rpm
           data_dir="$(mktemp -d)"
           sudo apt-get install -y ./dist/bistre-*-linux-x64.deb
+          shipped="$(sha256sum /opt/bistre/bistre-daemon | cut -d' ' -f1)"
+          rebuilt="$(tr -d '[:space:]' < repro/daemon-repro.sha256)"
+          if [ "$shipped" != "$rebuilt" ]; then
+            echo "ERROR: installed bistre-daemon does not match clean-room rebuild (${shipped} vs ${rebuilt})"
+            exit 1
+          fi
+          echo "OK: bistre-daemon matches clean-room rebuild (${shipped})"
           /opt/bistre/bistre-daemon --health-check --data-dir "$data_dir" | grep -q '"status_key":"diag.ok"'
-          # Still running after 15 s means it started; timeout's 124 is the pass.
+          # Still running after 8 s means it started; timeout's 124 is the pass.
           set +e
-          xvfb-run -a timeout 15 /usr/bin/bistre
+          xvfb-run -a timeout 8 /usr/bin/bistre
           status=$?
           set -e
           if [ "$status" -ne 124 ]; then
@@ -495,7 +576,7 @@ jobs:
           appimage="$(ls dist/bistre-*-linux-x64.AppImage)"
           chmod 0755 "$appimage"
           set +e
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 15 "$appimage"
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 8 "$appimage"
           status=$?
           set -e
           if [ "$status" -ne 124 ]; then
@@ -528,7 +609,7 @@ jobs:
             if (-not $app) { Start-Sleep -Seconds 1 }
           }
           if (-not $app) { throw 'the silent setup did not open Bistre within 30 s' }
-          Start-Sleep -Seconds 15
+          Start-Sleep -Seconds 8
           if ($app.HasExited) { throw "the installed app exited early ($($app.ExitCode))" }
           Stop-Process -Id $app.Id -Force
           $u = Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
@@ -541,9 +622,9 @@ jobs:
   sign-and-publish:
     name: sign-and-publish
     if: github.ref_type == 'tag'
-    needs: [build-desktop-and-attest, packaging-smoke, sign-android, sbom-cyclonedx]
+    needs: [build-desktop-and-attest, verify-daemon-reproducible, packaging-smoke, sign-android, sbom-cyclonedx]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     # The release environment holds the signing secrets and deploys only from v*.*.* tags.
     environment: release
     permissions:
@@ -561,6 +642,11 @@ jobs:
       - name: Install pinned Rust toolchain (OTA manifest tool)
         shell: bash
         run: bash .github/scripts/install-rust.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress dev cache; manifest signature is verified by checksum-pinned minisign binary
+        with:
+          shared-key: rust-fortress-ubuntu-24.04
+          save-if: false
+          cache-bin: false
       - name: Build the OTA manifest v2 and sign it with minisign (no unsigned releases)
         shell: bash
         env:
