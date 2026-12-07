@@ -89,8 +89,10 @@ jobs:
       # and RUSTFLAGS). Linux builds clean inside the glibc 2.31 container (never mixing glibc 2.39).
       - if: runner.os == 'Windows'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-windows-2025 cache; --locked build
-          shared-key: flutter-desktop-windows-2025
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v2-windows-2025 cache; --locked build
+          shared-key: flutter-desktop-v2-windows-2025
+          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          cache-workspace-crates: true
           save-if: false
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
@@ -300,17 +302,16 @@ jobs:
           java-version: "25"
           cache: gradle
           cache-dependency-path: |
-            Cargo.lock
-            apps/bistre_app/android/*.gradle.kts
-            apps/bistre_app/android/app/*.gradle.kts
             apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
             apps/bistre_app/android/gradle/verification-metadata.xml
       - name: Install pinned Rust toolchain
         shell: bash
         run: bash .github/scripts/install-rust.sh --target aarch64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64 cache; Cargo.lock enforced with --locked
-          shared-key: android-arm64
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v2 cache; Cargo.lock enforced with --locked
+          shared-key: android-arm64-v2
+          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          cache-workspace-crates: true
           save-if: false
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
@@ -659,8 +660,10 @@ jobs:
         shell: bash
         run: bash .github/scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress dev cache; manifest signature is verified by checksum-pinned minisign binary
-          shared-key: rust-fortress-ubuntu-24.04
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress-v2 dev cache; manifest signature is verified by checksum-pinned minisign binary
+          shared-key: rust-fortress-v2-ubuntu-24.04
+          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          cache-workspace-crates: true
           save-if: false
           cache-bin: false
       - name: Build the OTA manifest v2 and sign it with minisign (no unsigned releases)

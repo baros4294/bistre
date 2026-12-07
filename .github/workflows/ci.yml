@@ -177,7 +177,9 @@ jobs:
         run: bash .github/scripts/install-rust.sh --component rustfmt,clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: rust-fortress-${{ matrix.os }}
+          shared-key: rust-fortress-v2-${{ matrix.os }}
+          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
@@ -445,7 +447,9 @@ jobs:
         run: bash .github/scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: flutter-ffi-${{ matrix.os }}
+          shared-key: flutter-ffi-v2-${{ matrix.os }}
+          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
@@ -486,7 +490,9 @@ jobs:
         run: bash .github/scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: flutter-desktop-${{ matrix.os }}
+          shared-key: flutter-desktop-v2-${{ matrix.os }}
+          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
@@ -540,13 +546,20 @@ jobs:
           # Launch-verify the release binary in CI so broken bundles never ship.
           # --skip-streaming avoids re-running streaming_frame_probe_test.dart (already run in `flutter test`).
           xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --rss-report-only
-      - name: Profile-mode streaming benchmark and idle app-owned memory check (Spec 11, xvfb)
+      - name: Profile-mode streaming benchmark (Spec 11 frame timings, xvfb)
         if: runner.os == 'Linux'
+        working-directory: apps/bistre_app
         shell: bash
-        # UI-thread build p99 over 16 ms fails; Dart heap + external over 80 MB fails.
+        # UI-thread build p99 over 16 ms fails; raster p99 is reported (software GL on xvfb).
         run: |
           set -euo pipefail
-          (cd apps/bistre_app && xvfb-run -a flutter drive --profile -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart)
+          xvfb-run -a flutter drive --profile -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart
+      - name: Enforce the app-owned idle memory budget (Spec 11, Linux profile build, xvfb)
+        if: runner.os == 'Linux'
+        shell: bash
+        # Dart heap + external of the idle profile app over the VM service: budget 60 MB, fail > 80.
+        run: |
+          set -euo pipefail
           (cd apps/bistre_app && flutter build linux --profile)
           xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --skip-streaming --skip-desktop --app-memory --strict
       - name: Upload the streaming timeline for attribution
@@ -596,9 +609,6 @@ jobs:
           # re-downloads them and trips Maven's rate limit (HTTP 429).
           cache: gradle
           cache-dependency-path: |
-            Cargo.lock
-            apps/bistre_app/android/*.gradle.kts
-            apps/bistre_app/android/app/*.gradle.kts
             apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
             apps/bistre_app/android/gradle/verification-metadata.xml
       - name: Install pinned Rust toolchain
@@ -606,7 +616,9 @@ jobs:
         run: bash .github/scripts/install-rust.sh --component clippy --target aarch64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: android-arm64
+          shared-key: android-arm64-v2
+          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
