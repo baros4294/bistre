@@ -22,17 +22,23 @@ const List<StorageBudget> storageBudgets = <StorageBudget>[
 /// Maximum size of a single verification log under `.bistre-local/`.
 const int maxVerificationLogBytes = 2 * mib;
 
-/// The only `target/` entries worth keeping: the host debug profile (every check and test)
-/// and the Android build (slow to rebuild). Release and other targets rebuild at task end.
+/// The `target/` directories worth keeping under budget: host debug (every check and test),
+/// host release (fast incremental desktop release builds), and Android (slow to rebuild).
+/// When `target/` still exceeds its budget after Tier 1 pruning, Tier 2 drops
+/// `target/debug/incremental/` and Tier 3 drops `target/release/`.
 const Set<String> keptTargetDirs = <String>{
   'debug',
+  'release',
   'tmp',
   'aarch64-linux-android',
 };
 
 /// Number of newest nested `build/<crate>/<hash>/` units kept per unit kind.
-const int keepBuildUnitsDebug = 2;
+const int keepBuildUnitsDebug = 1;
 const int keepBuildUnitsRelease = 1;
+
+/// Number of newest hashed `.dart_tool/flutter_build/<hash>` sessions kept.
+const int keepFlutterBuildSessions = 1;
 
 /// Measured size of one budgeted bucket.
 class BucketUsage {
@@ -98,12 +104,22 @@ String renderDiskReport(List<BucketUsage> usage) {
   return buf.toString();
 }
 
-/// Cache pruner. Never runs `cargo clean` and never touches sources: it removes `target/`
-/// directories outside [keptTargetDirs], the stray workspace-root `build/`, superseded
-/// incremental sessions, stale nested build units, orphaned flat `deps/`, stale hashed `deps/`
-/// files, and oversized verification logs.
-PruneReport pruneWorkspace(Directory repoRoot) {
+/// Tiered cache pruner. Never runs `cargo clean` and never touches sources.
+/// Tier 1 (always): removes stray workspace-root `build/`, `target/` directories outside
+/// [keptTargetDirs], superseded incremental sessions, stale nested build units, orphaned flat
+/// `deps/`, stale hashed `deps/` files, superseded Flutter build sessions, and oversized logs.
+/// Tier 2 (if `target/` still exceeds [targetMaxBytes]): clears `target/debug/incremental/`.
+/// Tier 3 (if `target/` still exceeds [targetMaxBytes]): clears `target/release/`.
+/// Flutter over-budget (if `apps/bistre_app/build/` exceeds [flutterBuildMaxBytes]): removes
+/// UI gallery captures and transient Gradle intermediates while preserving `native_assets/`.
+PruneReport pruneWorkspace(
+  Directory repoRoot, {
+  int? targetMaxBytes,
+  int? flutterBuildMaxBytes,
+}) {
   final report = PruneReport();
+  final targetBudget = targetMaxBytes ?? storageBudgets[0].maxBytes;
+  final flutterBudget = flutterBuildMaxBytes ?? storageBudgets[1].maxBytes;
   final target = Directory('${repoRoot.path}/target');
   _deleteRecorded(Directory('${repoRoot.path}/build'), report);
   if (target.existsSync()) {
@@ -120,6 +136,24 @@ PruneReport pruneWorkspace(Directory repoRoot) {
       if (!orphaned) pruneStaleDeps(profileDir, report);
       pruneNestedBuildUnits(profileDir, keep, report);
     }
+    if (directorySize(target) > targetBudget) {
+      _deleteRecorded(Directory('${target.path}/debug/incremental'), report);
+    }
+    if (directorySize(target) > targetBudget) {
+      _deleteRecorded(Directory('${target.path}/release'), report);
+    }
+  }
+  final flutterBuild = Directory('${repoRoot.path}/apps/bistre_app/build');
+  if (flutterBuild.existsSync() &&
+      directorySize(flutterBuild) > flutterBudget) {
+    _deleteRecorded(Directory('${flutterBuild.path}/ui_gallery'), report);
+    _deleteRecorded(Directory('${flutterBuild.path}/ui_gallery_diff'), report);
+    if (directorySize(flutterBuild) > flutterBudget) {
+      _deleteRecorded(
+        Directory('${flutterBuild.path}/app/intermediates'),
+        report,
+      );
+    }
   }
   pruneFlutterBuildSessions(
     Directory('${repoRoot.path}/apps/bistre_app/.dart_tool/flutter_build'),
@@ -129,13 +163,13 @@ PruneReport pruneWorkspace(Directory repoRoot) {
   return report;
 }
 
-/// Keeps the two newest hashed `flutter_build/<hash>` session directories so `.dart_tool/`
+/// Keeps the newest hashed `flutter_build/<hash>` session directory so `.dart_tool/`
 /// stays within its 512 MiB budget without removing `dart_plugin_registrant.dart`.
 void pruneFlutterBuildSessions(Directory flutterBuildDir, PruneReport report) {
   if (!flutterBuildDir.existsSync()) return;
   final sessions = flutterBuildDir.listSync().whereType<Directory>().toList()
     ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
-  for (final stale in sessions.skip(2)) {
+  for (final stale in sessions.skip(keepFlutterBuildSessions)) {
     _deleteRecorded(stale, report);
   }
 }

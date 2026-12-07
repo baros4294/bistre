@@ -114,11 +114,11 @@ void main() {
       final report = pruneWorkspace(root);
 
       expect(libOld.existsSync(), isFalse);
-      expect(libMid.existsSync(), isTrue);
+      expect(libMid.existsSync(), isFalse);
       expect(libNew.existsSync(), isTrue);
       expect(testOld.existsSync(), isTrue, reason: 'different unit kind');
       expect(macroOld.existsSync(), isTrue, reason: 'holds a proc-macro DLL');
-      expect(report.removedEntries, 1);
+      expect(report.removedEntries, 3);
     });
 
     test('keeps one incremental session per crate stem', () {
@@ -163,7 +163,7 @@ void main() {
       expect(renderDiskReport(<BucketUsage>[usage]), contains('[OVER BUDGET]'));
     });
 
-    test('keeps only the debug and Android caches and drops stray builds', () {
+    test('keeps debug, release, and Android caches under budget and drops stray builds', () {
       final root = _tmp();
       for (final dir in <String>[
         'target/debug/deps',
@@ -180,13 +180,64 @@ void main() {
       final report = pruneWorkspace(root);
       bool kept(String rel) => Directory('${root.path}/$rel').existsSync();
       expect(kept('target/debug'), isTrue);
+      expect(kept('target/release'), isTrue);
       expect(kept('target/aarch64-linux-android'), isTrue);
       expect(kept('target/tmp'), isTrue);
       expect(kept('apps/bistre_app/build/native_assets'), isTrue);
-      expect(kept('target/release'), isFalse);
       expect(kept('target/x86_64-pc-windows-msvc'), isFalse);
       expect(kept('build'), isFalse);
-      expect(report.reclaimedBytes, 9);
+      expect(report.reclaimedBytes, 6);
+    });
+
+    test(
+      'tiered pruning drops debug incremental before release when over budget',
+      () {
+        final root = _tmp();
+        Directory('${root.path}/target/debug/incremental/crate-0aaa')
+            .createSync(recursive: true);
+        File('${root.path}/target/debug/incremental/crate-0aaa/data.bin')
+            .writeAsBytesSync(List<int>.filled(200, 1));
+        Directory('${root.path}/target/release/deps')
+            .createSync(recursive: true);
+        File('${root.path}/target/release/deps/lib.rlib')
+            .writeAsBytesSync(List<int>.filled(100, 2));
+
+        // Budget 150 B: Tier 2 clears incremental (200 B) and keeps release (100 B).
+        pruneWorkspace(root, targetMaxBytes: 150);
+        expect(
+          Directory('${root.path}/target/debug/incremental').existsSync(),
+          isFalse,
+        );
+        expect(Directory('${root.path}/target/release').existsSync(), isTrue);
+
+        // Budget 50 B: Tier 3 drops target/release/ when still over budget.
+        pruneWorkspace(root, targetMaxBytes: 50);
+        expect(Directory('${root.path}/target/release').existsSync(), isFalse);
+      },
+    );
+
+    test('flutter build over-budget prunes gallery captures while keeping native_assets', () {
+      final root = _tmp();
+      Directory('${root.path}/apps/bistre_app/build/native_assets')
+          .createSync(recursive: true);
+      File('${root.path}/apps/bistre_app/build/native_assets/lib.dll')
+          .writeAsBytesSync(List<int>.filled(40, 1));
+      Directory('${root.path}/apps/bistre_app/build/ui_gallery')
+          .createSync(recursive: true);
+      File('${root.path}/apps/bistre_app/build/ui_gallery/scene.png')
+          .writeAsBytesSync(List<int>.filled(120, 2));
+
+      pruneWorkspace(root, flutterBuildMaxBytes: 80);
+
+      expect(
+        Directory('${root.path}/apps/bistre_app/build/ui_gallery').existsSync(),
+        isFalse,
+      );
+      expect(
+        Directory('${root.path}/apps/bistre_app/build/native_assets')
+            .existsSync(),
+        isTrue,
+      );
     });
 
     test('cargoHashedStem strips the trailing hash only', () {

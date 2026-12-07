@@ -182,6 +182,15 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
+      - name: Restore cached source timestamps so unchanged crates skip recompilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+            python3 .github/scripts/sync-crate-mtime.py
+          else
+            python .github/scripts/sync-crate-mtime.py
+          fi
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: ${{ runner.os == 'Linux' && 'cargo-nextest@0.9.152,cargo-deny@0.22.0' || 'cargo-nextest@0.9.152' }}
@@ -452,6 +461,15 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
+      - name: Restore cached source timestamps so unchanged crates skip recompilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+            python3 .github/scripts/sync-crate-mtime.py
+          else
+            python .github/scripts/sync-crate-mtime.py
+          fi
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -495,6 +513,15 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
+      - name: Restore cached source timestamps so unchanged crates skip recompilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+            python3 .github/scripts/sync-crate-mtime.py
+          else
+            python .github/scripts/sync-crate-mtime.py
+          fi
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -621,6 +648,15 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
+      - name: Restore cached source timestamps so unchanged crates skip recompilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+            python3 .github/scripts/sync-crate-mtime.py
+          else
+            python .github/scripts/sync-crate-mtime.py
+          fi
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}

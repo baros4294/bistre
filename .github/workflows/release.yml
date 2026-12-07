@@ -95,6 +95,16 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
+      - name: Restore cached source timestamps so unchanged crates skip recompilation
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+            python3 .github/scripts/sync-crate-mtime.py
+          else
+            python .github/scripts/sync-crate-mtime.py
+          fi
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -314,6 +324,15 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
+      - name: Restore cached source timestamps so unchanged crates skip recompilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+            python3 .github/scripts/sync-crate-mtime.py
+          else
+            python .github/scripts/sync-crate-mtime.py
+          fi
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: # zizmor: ignore[cache-poisoning] -- main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -666,6 +685,15 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
+      - name: Restore cached source timestamps so unchanged crates skip recompilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+            python3 .github/scripts/sync-crate-mtime.py
+          else
+            python .github/scripts/sync-crate-mtime.py
+          fi
       - name: Build the OTA manifest v2 and sign it with minisign (no unsigned releases)
         shell: bash
         env:
