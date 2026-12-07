@@ -89,6 +89,19 @@ void main() {
       size: GallerySize.phone,
       prepare: (s) => s.openComposerTray(),
     );
+    for (final (suffix, size) in const <(String, Size)>[
+      ('desktop', GallerySize.desktop),
+      ('phone', GallerySize.phone),
+    ]) {
+      await g.shoot(
+        'overlay-voice-pill-$suffix',
+        size: size,
+        prepare: (s) async {
+          await s.tester.runAsync(s.ctrl.pauseDictation);
+          await s.tester.pumpAndSettle();
+        },
+      );
+    }
     await g.shoot(
       'overlay-slash-menu',
       prepare: (s) async {

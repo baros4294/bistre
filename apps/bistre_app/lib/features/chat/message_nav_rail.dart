@@ -29,6 +29,7 @@ class MessageNavRail extends StatefulWidget {
     required this.onJumpNext,
     required this.onJumpLatest,
     required this.onJumpToIndex,
+    this.onHoverChanged,
     this.reduceMotionOverride = false,
   });
 
@@ -39,6 +40,7 @@ class MessageNavRail extends StatefulWidget {
   final VoidCallback onJumpNext;
   final VoidCallback onJumpLatest;
   final ValueChanged<int> onJumpToIndex;
+  final ValueChanged<bool>? onHoverChanged;
   final bool reduceMotionOverride;
 
   @override
@@ -173,80 +175,84 @@ class _MessageNavRailState extends State<MessageNavRail> {
         child: FolioOverlay(
           controller: _mapOverlay,
           overlayBuilder: _buildMapPopover,
-          child: CompositedTransformTarget(
-            key: _railKey,
-            link: _mapLink,
-            child: FolioSurface(
-              tone: FolioTone.elevated,
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 3,
-                vertical: 4,
-              ),
-              borderRadius: 12,
-              boxShadow: theme.cardShadow,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HoverHint(
-                    message: l10n.t(L10nKey.chatNavTop),
-                    child: BistreIconButton(
-                      icon: BistreUiIcon.chevronUp,
-                      size: 13,
-                      dimension: 28,
-                      semanticsLabel: l10n.t(L10nKey.chatNavTop),
-                      onPressed: widget.onJumpTop,
+          child: MouseRegion(
+            onEnter: (_) => widget.onHoverChanged?.call(true),
+            onExit: (_) => widget.onHoverChanged?.call(false),
+            child: CompositedTransformTarget(
+              key: _railKey,
+              link: _mapLink,
+              child: FolioSurface(
+                tone: FolioTone.elevated,
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 3,
+                  vertical: 4,
+                ),
+                borderRadius: 12,
+                boxShadow: theme.cardShadow,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HoverHint(
+                      message: l10n.t(L10nKey.chatNavTop),
+                      child: BistreIconButton(
+                        icon: BistreUiIcon.chevronUp,
+                        size: 13,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.chatNavTop),
+                        onPressed: widget.onJumpTop,
+                      ),
                     ),
-                  ),
-                  HoverHint(
-                    message: l10n.t(L10nKey.chatNavPrev),
-                    child: BistreIconButton(
-                      icon: BistreUiIcon.arrowBack,
-                      size: 12,
-                      dimension: 28,
-                      semanticsLabel: l10n.t(L10nKey.chatNavPrev),
-                      onPressed: widget.onJumpPrev,
+                    HoverHint(
+                      message: l10n.t(L10nKey.chatNavPrev),
+                      child: BistreIconButton(
+                        icon: BistreUiIcon.arrowBack,
+                        size: 12,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.chatNavPrev),
+                        onPressed: widget.onJumpPrev,
+                      ),
                     ),
-                  ),
-                  HoverHint(
-                    message: l10n.t(L10nKey.chatNavMap),
-                    child: BistreIconButton(
-                      icon: BistreUiIcon.branchTree,
-                      size: 13,
-                      dimension: 28,
-                      active: _mapOverlay.isShowing,
-                      semanticsLabel: l10n.t(L10nKey.chatNavMap),
-                      onPressed: () {
-                        _selectedRow = 0;
-                        _mapOverlay.toggle();
-                        if (_mapOverlay.isShowing) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _filterFocus.requestFocus();
-                          });
-                        }
-                      },
+                    HoverHint(
+                      message: l10n.t(L10nKey.chatNavMap),
+                      child: BistreIconButton(
+                        icon: BistreUiIcon.branchTree,
+                        size: 13,
+                        dimension: 28,
+                        active: _mapOverlay.isShowing,
+                        semanticsLabel: l10n.t(L10nKey.chatNavMap),
+                        onPressed: () {
+                          _selectedRow = 0;
+                          _mapOverlay.toggle();
+                          if (_mapOverlay.isShowing) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) _filterFocus.requestFocus();
+                            });
+                          }
+                        },
+                      ),
                     ),
-                  ),
-                  HoverHint(
-                    message: l10n.t(L10nKey.chatNavNext),
-                    child: BistreIconButton(
-                      icon: BistreUiIcon.chevronEnd,
-                      size: 12,
-                      dimension: 28,
-                      semanticsLabel: l10n.t(L10nKey.chatNavNext),
-                      onPressed: widget.onJumpNext,
+                    HoverHint(
+                      message: l10n.t(L10nKey.chatNavNext),
+                      child: BistreIconButton(
+                        icon: BistreUiIcon.chevronEnd,
+                        size: 12,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.chatNavNext),
+                        onPressed: widget.onJumpNext,
+                      ),
                     ),
-                  ),
-                  HoverHint(
-                    message: l10n.t(L10nKey.chatJumpToLatest),
-                    child: BistreIconButton(
-                      icon: BistreUiIcon.chevronDown,
-                      size: 13,
-                      dimension: 28,
-                      semanticsLabel: l10n.t(L10nKey.chatJumpToLatest),
-                      onPressed: widget.onJumpLatest,
+                    HoverHint(
+                      message: l10n.t(L10nKey.chatJumpToLatest),
+                      child: BistreIconButton(
+                        icon: BistreUiIcon.chevronDown,
+                        size: 13,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.chatJumpToLatest),
+                        onPressed: widget.onJumpLatest,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

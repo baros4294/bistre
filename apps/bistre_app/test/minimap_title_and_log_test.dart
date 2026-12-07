@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer_notice.dart';
 import 'package:bistre_app/features/chat/message_nav_rail.dart';
 import 'package:bistre_app/features/settings/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/settings_workspace.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -339,6 +341,161 @@ void main() {
         findsNothing,
       );
       await tester.pump(const Duration(seconds: 4));
+    },
+  );
+
+  testWidgets(
+    'MessageNavRail while_scrolling appears on scroll, stays for 5 s, pauses on hover, and fades out',
+    (tester) async {
+      final gw = FakeEngineGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Long thread', updatedAtMs: 2000);
+      for (var i = 0; i < 16; i++) {
+        gw.addSeedNode(
+          EngineNode(
+            id: 'n$i',
+            threadId: thread.id,
+            parentId: i == 0 ? null : 'n${i - 1}',
+            role: i.isEven ? 'user' : 'assistant',
+            content:
+                'Turn $i with enough text to fill vertical viewport space cleanly.\n'
+                'Second line of turn $i for scrolling verification.',
+            createdAtMs: 1000 + i * 100,
+          ),
+        );
+      }
+
+      final shell = await ShellHarness.pump(tester, gateway: gw);
+      await shell.controller.saveUiPrefs(
+        shell.controller.uiPrefs.copyWith(
+          messageNavVisibility: 'while_scrolling',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double railOpacity() {
+        final rail = find.byType(MessageNavRail);
+        expect(rail, findsOneWidget);
+        final anim = tester.widget<AnimatedOpacity>(
+          find.descendant(of: rail, matching: find.byType(AnimatedOpacity)),
+        );
+        return anim.opacity;
+      }
+
+      // Starts hidden after opening and anchoring at the bottom.
+      expect(railOpacity(), 0.0);
+
+      // User scroll reveals the rail immediately.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 260));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(railOpacity(), 1.0);
+
+      // Still visible right before the 5 s cooldown expires.
+      await tester.pump(const Duration(milliseconds: 4600));
+      expect(railOpacity(), 1.0);
+
+      // Fades out once 5 s of inactivity has elapsed.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(railOpacity(), 0.0);
+
+      // Scroll again, hover the rail, and verify cooldown pauses while hovered.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(railOpacity(), 1.0);
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await gesture.moveTo(tester.getCenter(find.byType(MessageNavRail)));
+      await tester.pump();
+
+      await tester.pump(const Duration(seconds: 6));
+      expect(railOpacity(), 1.0);
+
+      // Leaving the rail restarts the 5 s cooldown.
+      await gesture.moveTo(const Offset(10, 10));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4800));
+      expect(railOpacity(), 1.0);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(railOpacity(), 0.0);
+
+      // Hidden mode never shows the rail even while scrolling.
+      await shell.controller.saveUiPrefs(
+        shell.controller.uiPrefs.copyWith(messageNavVisibility: 'hidden'),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 180));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(railOpacity(), 0.0);
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
+
+  testWidgets(
+    'Failed title generation surfaces provider reason in ComposerNotice instead of hiding detail',
+    (tester) async {
+      // Unit assertions for diagnostic detail and reason parsing across wrapper formats.
+      expect(
+        FolioController.extractDiagnosticDetail(
+          StateError(
+            'AnyhowException(diag.provider.request_failed:http_400;reason=Step list required)',
+          ),
+        ),
+        'http_400;reason=Step list required',
+      );
+      expect(
+        FolioController.extractDiagnosticReason(
+          FolioController.extractDiagnosticDetail(
+            'Exception: diag.provider.request_failed:http_400;reason=Field (x) invalid',
+          ),
+        ),
+        'Field (x) invalid',
+      );
+      expect(
+        FolioController.extractDiagnosticDetail(
+          'AnyhowException(diag.ota.verify_failed:sig_mismatch)',
+        ),
+        'sig_mismatch',
+      );
+
+      final gw = FakeEngineGateway(seedConnectedOpenAi: true);
+      gw.generateThreadTitleError = StateError(
+        'AnyhowException(diag.provider.request_failed:http_400;reason=Model rejected title request)',
+      );
+      final thread = gw.seedThread(title: 'New chat', updatedAtMs: 2000);
+      gw.addSeedNode(
+        EngineNode(
+          id: 'u1',
+          threadId: thread.id,
+          role: 'user',
+          content: 'Explain Raft consensus',
+          createdAtMs: 1000,
+        ),
+      );
+
+      final shell = await ShellHarness.pump(tester, gateway: gw);
+      final regenButtons = find.byWidgetPredicate(
+        (w) =>
+            w is BistreIconButton &&
+            w.semanticsLabel == shell.t(L10nKey.threadRegenerateTitle),
+      );
+      await tester.tap(regenButtons.first);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ComposerNotice), findsOneWidget);
+      expect(
+        shell.controller.lastDiagnosticReason,
+        'Model rejected title request',
+      );
+      expect(
+        find.textContaining('Model rejected title request'),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 9));
     },
   );
 }

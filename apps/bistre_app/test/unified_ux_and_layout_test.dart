@@ -1,5 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/bistre_controls.dart';
+import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer_notice.dart';
 import 'package:bistre_app/features/chat/floating_voice_pill.dart';
@@ -221,8 +222,14 @@ void main() {
       final jumpRect = tester.getRect(find.byType(JumpToLatestPill));
       final voiceRect = tester.getRect(find.byType(FloatingVoicePill));
       expect(jumpRect.overlaps(voiceRect), isFalse);
+      expect(voiceRect.height, lessThanOrEqualTo(54.0));
       expect(find.text('Resume Mic'), findsOneWidget);
-      expect(find.text('Start Live'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is BistreIconButton && w.semanticsLabel == 'Start Live',
+        ),
+        findsOneWidget,
+      );
     },
   );
 

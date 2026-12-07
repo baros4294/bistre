@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/ink_primitives.dart';
+import 'package:bistre_app/features/chat/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -129,6 +131,97 @@ void main() {
       findsOneWidget,
     );
   }, skip: !Platform.isWindows); // The live-voice mic is a Windows host call.
+
+  for (final cfg in <(String, ShellLayout, String, double)>[
+    ('phone 360dp LTR', ShellLayout.phone, 'en', 1.0),
+    ('desktop 1280dp LTR', ShellLayout.desktop, 'en', 1.0),
+    ('phone 360dp 200% text', ShellLayout.phone, 'en', 2.0),
+    ('phone 360dp Arabic RTL', ShellLayout.phone, 'ar', 1.0),
+  ]) {
+    testWidgets(
+      'FloatingVoicePill renders as a compact single-row capsule without overflow (${cfg.$1})',
+      (tester) async {
+        final dictateCompleter = Completer<String?>();
+        const host = MethodChannel('bistre/desktop_host');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(host, (
+          call,
+        ) async {
+          if (call.method == 'dictateVoiceOnce') {
+            return dictateCompleter.future;
+          }
+          if (call.method == 'stopVoiceDictation') {
+            if (!dictateCompleter.isCompleted) {
+              dictateCompleter.complete(null);
+            }
+            return true;
+          }
+          return null;
+        });
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            host,
+            null,
+          ),
+        );
+
+        final shell = await ShellHarness.pump(
+          tester,
+          layout: cfg.$2,
+          locale: cfg.$3,
+          textScale: cfg.$4,
+        );
+        final ctrl = shell.controller;
+
+        // Start OS dictation so FloatingVoicePill enters active Listening state.
+        unawaited(ctrl.dictateVoiceOnce());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        final pillFinder = find.byType(FloatingVoicePill);
+        expect(pillFinder, findsOneWidget);
+        final rect = tester.getRect(pillFinder);
+        // Single-row compact capsule height (never wraps into a tall two-row lozenge).
+        expect(
+          rect.height,
+          lessThanOrEqualTo(cfg.$4 > 1.5 ? 72.0 : 54.0),
+          reason: 'Voice pill wrapped or grew too tall: $rect',
+        );
+        expect(find.text(shell.t(L10nKey.voicePillListening)), findsOneWidget);
+        expect(find.text(shell.t(L10nKey.voicePillPauseMic)), findsOneWidget);
+        // Redundant Continue button is absent during OS dictation.
+        expect(find.text(shell.t(L10nKey.voicePillContinue)), findsNothing);
+        // Icon-only Start Live and Stop actions remain accessible.
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is BistreIconButton &&
+                w.semanticsLabel == shell.t(L10nKey.voicePillStartLive),
+          ),
+          findsOneWidget,
+        );
+        final stopBtn = find.byWidgetPredicate(
+          (w) =>
+              w is BistreIconButton &&
+              w.semanticsLabel == shell.t(L10nKey.voicePillStop),
+        );
+        expect(stopBtn, findsOneWidget);
+
+        // Tap Pause Mic -> transitions to Paused / Resume Mic.
+        await tester.tap(find.text(shell.t(L10nKey.voicePillPauseMic)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text(shell.t(L10nKey.voicePillPaused)), findsOneWidget);
+        expect(find.text(shell.t(L10nKey.voicePillResumeMic)), findsOneWidget);
+
+        // Tap Stop -> dismisses pill cleanly.
+        await tester.tap(stopBtn);
+        await tester.pumpAndSettle();
+        expect(find.byType(FloatingVoicePill), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 9));
+      },
+    );
+  }
 }
 
 /// The desktop host channel, answering whether the microphone starts.

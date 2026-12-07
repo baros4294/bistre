@@ -61,12 +61,18 @@ class FolioMessageFeed extends StatefulWidget {
 }
 
 class _FolioMessageFeedState extends State<FolioMessageFeed> {
+  static const Duration _kNavRailScrollCooldown = Duration(seconds: 5);
+
   final ScrollController _scrollController = SmoothScrollController();
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
   final BistreSelectionControls _selectionControls = BistreSelectionControls();
   bool _autoFollow = true;
   bool _showJumpToLatest = false;
   bool _liveScrollScheduled = false;
+  bool _programmaticScroll = false;
+  bool _navRailScrollActive = false;
+  bool _navRailHovering = false;
+  Timer? _navRailHideTimer;
   double? _lastViewport;
   late int _lastNodeCount;
   late int _lastStreamLen;
@@ -94,6 +100,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   @override
   void dispose() {
+    _navRailHideTimer?.cancel();
+    _navRailHideTimer = null;
     widget.controller.removeListener(_onControllerUpdated);
     widget.controller.liveTurn.removeListener(_onLiveTurnGrew);
     widget.controller.revealRequest.removeListener(_onRevealRequested);
@@ -103,13 +111,46 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     super.dispose();
   }
 
+  void _jumpProgrammatically(double offset) {
+    _programmaticScroll = true;
+    try {
+      _scrollController.jumpTo(offset);
+    } finally {
+      _programmaticScroll = false;
+    }
+  }
+
+  /// Shows the message nav rail in `while_scrolling` mode and schedules auto-hide after 5 s
+  /// of scroll inactivity (paused while hovered).
+  void _bumpNavRailScrollCooldown() {
+    if (widget.controller.messageNavVisibility != 'while_scrolling') return;
+    if (!_navRailScrollActive) {
+      setState(() => _navRailScrollActive = true);
+    }
+    _navRailHideTimer?.cancel();
+    if (_navRailHovering) return;
+    _navRailHideTimer = Timer(_kNavRailScrollCooldown, () {
+      _navRailHideTimer = null;
+      if (!mounted || _navRailHovering) return;
+      if (_navRailScrollActive) {
+        setState(() => _navRailScrollActive = false);
+      }
+    });
+  }
+
+  void _resetNavRailScrollCooldown() {
+    _navRailHideTimer?.cancel();
+    _navRailHideTimer = null;
+    _navRailScrollActive = false;
+  }
+
   /// Opens a chat at its newest message. Lazily built slivers only estimate their extent, so
   /// the jump repeats on the next frame until the true end is reached.
   void _anchorAtBottom([int attempts = 3]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
       final pos = _scrollController.position;
-      _scrollController.jumpTo(pos.maxScrollExtent);
+      _jumpProgrammatically(pos.maxScrollExtent);
       if (attempts > 1) _anchorAtBottom(attempts - 1);
     });
   }
@@ -141,7 +182,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       if (!mounted || !_scrollController.hasClients) return;
       final pos = _scrollController.position;
       if (pos.pixels < pos.maxScrollExtent) {
-        _scrollController.jumpTo(pos.maxScrollExtent);
+        _jumpProgrammatically(pos.maxScrollExtent);
       }
     });
   }
@@ -157,6 +198,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       _lastNodeCount = visibleCount;
       _lastStreamLen = streamLen;
       _autoFollow = true;
+      _resetNavRailScrollCooldown();
       _codeWrapOverrides.clear();
       _anchorAtBottom();
       return;
@@ -172,7 +214,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (grew && _autoFollow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scrollController.hasClients) return;
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        _jumpProgrammatically(_scrollController.position.maxScrollExtent);
       });
     }
   }
@@ -198,13 +240,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (shrank && _autoFollow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scrollController.hasClients) return;
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        _jumpProgrammatically(_scrollController.position.maxScrollExtent);
       });
     }
     return false;
   }
 
   bool _handleUserScroll(UserScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification.direction != ScrollDirection.idle) {
+      _bumpNavRailScrollCooldown();
+    }
     if (notification.direction == ScrollDirection.forward) {
       _autoFollow = false;
     } else if (notification.direction == ScrollDirection.idle &&
@@ -215,6 +261,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       if (dist < 28) {
         _autoFollow = true;
       }
+    }
+    return false;
+  }
+
+  bool _handleScrollUpdate(ScrollUpdateNotification notification) {
+    if (notification.depth != 0 || _programmaticScroll) return false;
+    if ((notification.scrollDelta ?? 0).abs() > 0) {
+      _bumpNavRailScrollCooldown();
     }
     return false;
   }
@@ -292,9 +346,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       }
       final total = widget.controller.visibleBranchNodes.length;
       final frac = total <= 1 ? 0.0 : (index / (total - 1)).clamp(0.0, 1.0);
-      _scrollController.jumpTo(
-        frac * _scrollController.position.maxScrollExtent,
-      );
+      _jumpProgrammatically(frac * _scrollController.position.maxScrollExtent);
       if (attempts > 1) _revealIndex(index, attempts - 1);
     });
   }
@@ -333,14 +385,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 contextMenuBuilder: buildBistreSelectableContextMenu,
                 child: NotificationListener<ScrollMetricsNotification>(
                   onNotification: _handleMetrics,
-                  child: NotificationListener<UserScrollNotification>(
-                    onNotification: _handleUserScroll,
-                    child: RawScrollbar(
-                      controller: _scrollController,
-                      thumbColor: theme.inkMuted.withValues(alpha: 0.22),
-                      radius: const Radius.circular(999),
-                      thickness: 4,
-                      child: _buildFeedContent(context, theme, l10n, ctrl),
+                  child: NotificationListener<ScrollUpdateNotification>(
+                    onNotification: _handleScrollUpdate,
+                    child: NotificationListener<UserScrollNotification>(
+                      onNotification: _handleUserScroll,
+                      child: RawScrollbar(
+                        controller: _scrollController,
+                        thumbColor: theme.inkMuted.withValues(alpha: 0.22),
+                        radius: const Radius.circular(999),
+                        thickness: 4,
+                        child: _buildFeedContent(context, theme, l10n, ctrl),
+                      ),
                     ),
                   ),
                 ),
@@ -356,13 +411,24 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     visible:
                         ctrl.messageNavVisibility == 'always' ||
                         (ctrl.messageNavVisibility == 'while_scrolling' &&
-                            _showJumpToLatest),
+                            _navRailScrollActive),
                     reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onHoverChanged: (hovering) {
+                      _navRailHovering = hovering;
+                      if (hovering) {
+                        _navRailHideTimer?.cancel();
+                        _navRailHideTimer = null;
+                      } else if (_navRailScrollActive) {
+                        _bumpNavRailScrollCooldown();
+                      }
+                    },
                     onJumpTop: () {
+                      _bumpNavRailScrollCooldown();
                       _autoFollow = false;
                       _scrollToOffset(0);
                     },
                     onJumpPrev: () {
+                      _bumpNavRailScrollCooldown();
                       if (!_scrollController.hasClients) return;
                       _autoFollow = false;
                       _scrollToOffset(
@@ -371,14 +437,21 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       );
                     },
                     onJumpNext: () {
+                      _bumpNavRailScrollCooldown();
                       if (!_scrollController.hasClients) return;
                       _scrollToOffset(
                         _scrollController.position.pixels +
                             _scrollController.position.viewportDimension * 0.75,
                       );
                     },
-                    onJumpLatest: _jumpToLatest,
-                    onJumpToIndex: _jumpToTurnIndex,
+                    onJumpLatest: () {
+                      _bumpNavRailScrollCooldown();
+                      _jumpToLatest();
+                    },
+                    onJumpToIndex: (index) {
+                      _bumpNavRailScrollCooldown();
+                      _jumpToTurnIndex(index);
+                    },
                   ),
                 ),
               ),
@@ -390,7 +463,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   padding: const EdgeInsetsDirectional.fromSTEB(
                     16,
                     0,
-                    40,
+                    16,
                     BistreSpacing.s12,
                   ),
                   child: Column(
