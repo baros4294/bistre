@@ -144,6 +144,28 @@ pub fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
 }
 
 fn extract_gemini_delta(val: &Value) -> Option<String> {
+    if val.get("event_type").and_then(Value::as_str) == Some("step.start")
+        && let Some(step) = val.get("step")
+        && step.get("type").and_then(Value::as_str) == Some("model_output")
+    {
+        if let Some(parts) = step.get("content").and_then(Value::as_array) {
+            let mut combined = String::new();
+            for p in parts {
+                if p.get("type").and_then(Value::as_str) == Some("text")
+                    && let Some(t) = p.get("text").and_then(Value::as_str)
+                {
+                    combined.push_str(t);
+                }
+            }
+            if !combined.is_empty() {
+                return Some(combined);
+            }
+        } else if let Some(t) = step.get("text").and_then(Value::as_str)
+            && !t.is_empty()
+        {
+            return Some(t.to_owned());
+        }
+    }
     if matches!(
         val.get("event_type").and_then(Value::as_str),
         Some("step.delta" | "content.delta")
@@ -264,6 +286,16 @@ pub fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<
             None
         }
         ProviderDialect::GoogleGemini => {
+            if val.get("event_type").and_then(Value::as_str) == Some("step.start")
+                && let Some(step) = val.get("step")
+                && step.get("type").and_then(Value::as_str) == Some("thought")
+                && let Some(summary) = step.get("summary")
+            {
+                let text = crate::wire_stream_gemini::extract_gemini_thought_summary(summary);
+                if !text.is_empty() {
+                    return Some(text);
+                }
+            }
             if matches!(
                 val.get("event_type").and_then(Value::as_str),
                 Some("step.delta" | "content.delta")
@@ -427,13 +459,23 @@ fn merge_openai_usage_block(u: &Value, usage: &mut UsageMetrics) {
     {
         usage.output_tokens = v;
     }
-    if let Some(v) = u
+    if let Some(d) = u
         .get("input_tokens_details")
         .or_else(|| u.get("prompt_tokens_details"))
-        .and_then(|d| d.get("cached_tokens"))
-        .and_then(Value::as_u64)
     {
-        usage.cached_input_tokens = v;
+        if let Some(v) = d.get("cached_tokens").and_then(Value::as_u64) {
+            usage.cached_input_tokens = v;
+        }
+        if let Some(v) = d.get("cache_write_tokens").and_then(Value::as_u64) {
+            usage.cache_creation_input_tokens = v;
+        }
+        if let Some(v) = d
+            .get("cache_write_tokens_details")
+            .and_then(|w| w.get("ttl_12h_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.cache_creation_1h_input_tokens = v;
+        }
     }
     if let Some(v) = u
         .get("output_tokens_details")
@@ -578,6 +620,9 @@ fn merge_gemini_usage_frame(val: &Value, usage: &mut UsageMetrics) {
             .and_then(Value::as_u64)
         {
             usage.reasoning_tokens = v;
+        }
+        if let Some(v) = u.get("initial_input_tokens").and_then(Value::as_u64) {
+            usage.initial_input_tokens = v;
         }
     }
 }

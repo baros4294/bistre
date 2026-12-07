@@ -11,99 +11,7 @@
   ],
   "tools": [
     {
-      "description": "Compute a unified diff between two text snippets.",
-      "input_schema": {
-        "properties": {
-          "after": {
-            "type": "string"
-          },
-          "before": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "before",
-          "after"
-        ],
-        "type": "object"
-      },
-      "name": "diff"
-    },
-    {
-      "description": "Capability-scoped workspace file edit verified by blake3 anchor hash with automatic rewind checkpoint.",
-      "input_schema": {
-        "properties": {
-          "expected_hash": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "replacement": {
-            "type": "string"
-          },
-          "target": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path",
-          "target",
-          "replacement"
-        ],
-        "type": "object"
-      },
-      "name": "edit"
-    },
-    {
-      "description": "Delete one workspace file (not a folder). A rewind checkpoint keeps its content.",
-      "input_schema": {
-        "properties": {
-          "path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "type": "object"
-      },
-      "name": "fs_delete"
-    },
-    {
-      "description": "List one workspace folder: names, folders marked with a trailing slash, and file sizes.",
-      "input_schema": {
-        "properties": {
-          "path": {
-            "description": "Folder relative to the workspace; empty for the top.",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "name": "fs_list"
-    },
-    {
-      "description": "Move or rename one workspace file. Never replaces an existing file.",
-      "input_schema": {
-        "properties": {
-          "from": {
-            "type": "string"
-          },
-          "to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "from",
-          "to"
-        ],
-        "type": "object"
-      },
-      "name": "fs_move"
-    },
-    {
-      "description": "Apply several exact text replacements to one workspace file in order; all apply or none do.",
+      "description": "Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.",
       "input_schema": {
         "properties": {
           "edits": {
@@ -126,37 +34,26 @@
           },
           "path": {
             "type": "string"
-          }
-        },
-        "required": [
-          "path",
-          "edits"
-        ],
-        "type": "object"
-      },
-      "name": "fs_multi_edit"
-    },
-    {
-      "description": "Create a workspace file, or replace a whole file you have read in full. Creates missing folders.",
-      "input_schema": {
-        "properties": {
-          "content": {
+          },
+          "replace_all": {
+            "type": "boolean"
+          },
+          "replacement": {
             "type": "string"
           },
-          "path": {
+          "target": {
             "type": "string"
           }
         },
         "required": [
-          "path",
-          "content"
+          "path"
         ],
         "type": "object"
       },
-      "name": "fs_write"
+      "name": "edit"
     },
     {
-      "description": "Find workspace files matching a glob pattern respecting .gitignore.",
+      "description": "Find workspace files matching a glob pattern.",
       "input_schema": {
         "properties": {
           "pattern": {
@@ -171,7 +68,7 @@
       "name": "glob"
     },
     {
-      "description": "Search workspace text files using ripgrep regex engine respecting .gitignore.",
+      "description": "Search workspace text files with regex.",
       "input_schema": {
         "properties": {
           "pattern": {
@@ -189,7 +86,7 @@
       "name": "grep"
     },
     {
-      "description": "Read a workspace UTF-8 file with line numbers and blake3 line-hash anchors.",
+      "description": "Read a workspace file (numbered lines), list a folder, or open a thread spill `blob:<name>`.",
       "input_schema": {
         "properties": {
           "end_line": {
@@ -210,30 +107,19 @@
       "name": "read"
     },
     {
-      "description": "Run a bounded shell command inside the bound workspace directory. Long commands exceeding wait_ms (or with background=true) run asynchronously and wake you automatically on completion; end your turn instead of polling.",
+      "description": "Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.",
       "input_schema": {
         "properties": {
           "background": {
-            "description": "Start immediately in background and return a task handle.",
             "type": "boolean"
           },
           "command": {
             "type": "string"
           },
           "is_daemon": {
-            "description": "Long-running server/watcher that stays alive without waking the agent.",
             "type": "boolean"
           },
-          "label": {
-            "description": "Short 2-5 word label shown in Studio Background Tasks.",
-            "type": "string"
-          },
           "timeout_secs": {
-            "description": "Optional synchronous timeout in seconds (1-300).",
-            "type": "integer"
-          },
-          "wait_ms": {
-            "description": "Milliseconds to wait before promoting to a background task (1000-60000, default 15000).",
             "type": "integer"
           }
         },
@@ -245,34 +131,7 @@
       "name": "shell"
     },
     {
-      "description": "List, inspect output, send stdin, or terminate background shell tasks in this chat.",
-      "input_schema": {
-        "properties": {
-          "action": {
-            "enum": [
-              "list",
-              "status",
-              "send_input",
-              "kill"
-            ],
-            "type": "string"
-          },
-          "input": {
-            "type": "string"
-          },
-          "task_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "action"
-        ],
-        "type": "object"
-      },
-      "name": "task_control"
-    },
-    {
-      "description": "Fetch a public HTTP/HTTPS URL and extract clean readable text.",
+      "description": "Fetch a public HTTP/HTTPS URL as clean Markdown or text.",
       "input_schema": {
         "properties": {
           "url": {
@@ -287,16 +146,21 @@
       "name": "web_fetch"
     },
     {
-      "cache_control": {
-        "type": "ephemeral"
-      },
-      "description": "Search the public web for up-to-date information and return ranked results with titles, URLs, and snippets.",
+      "description": "Search the public web and return ranked results.",
       "input_schema": {
         "properties": {
           "max_results": {
             "type": "integer"
           },
           "query": {
+            "type": "string"
+          },
+          "topic": {
+            "enum": [
+              "general",
+              "code",
+              "papers"
+            ],
             "type": "string"
           }
         },
@@ -306,6 +170,28 @@
         "type": "object"
       },
       "name": "web_search"
+    },
+    {
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "description": "Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).",
+      "input_schema": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "type": "object"
+      },
+      "name": "write"
     }
   ]
 }

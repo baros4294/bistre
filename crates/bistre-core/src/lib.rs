@@ -23,6 +23,7 @@ pub mod compaction;
 pub mod computer_use;
 pub mod context_breakdown;
 pub mod context_exclusion;
+pub(crate) mod context_prune;
 pub mod credentials;
 pub mod cron;
 pub mod custom_headers;
@@ -74,6 +75,7 @@ pub mod power;
 pub mod process_util;
 pub mod projects;
 pub mod provider_backoff;
+mod provider_heal;
 pub mod provider_prefs;
 pub mod providers;
 pub mod raw_exchange;
@@ -83,6 +85,7 @@ pub mod registry;
 mod registry_parse;
 pub mod replay_policy;
 pub mod request_body;
+mod run_commit;
 pub mod settings_bundle;
 mod shell_progress;
 pub mod skill_install;
@@ -105,6 +108,7 @@ pub mod vault_key;
 pub mod voice;
 pub mod wallet;
 pub(crate) mod web_search;
+pub(crate) mod web_search_engines;
 pub mod web_tools;
 pub mod wire_history;
 mod wire_history_gemini;
@@ -235,6 +239,8 @@ pub struct InProcessEngine {
     host_actions: Arc<computer_use::HostActionBroker>,
     /// Event-driven background shell and async subagent task coordinator.
     bg_tasks: Arc<bg_tasks::BackgroundTaskManager>,
+    /// Signaled whenever `settings.ui_prefs` or `settings.tray_labels` changes in `kv_meta`.
+    tray_config_changed: Arc<Notify>,
 }
 
 impl std::fmt::Debug for InProcessEngine {
@@ -387,12 +393,29 @@ impl InProcessEngine {
             live_voice: Arc::new(voice::LiveVoiceManager::new()),
             host_actions: Arc::new(computer_use::HostActionBroker::new()),
             bg_tasks,
+            tray_config_changed: Arc::new(Notify::new()),
         }))
     }
 
     /// Returns the shared `PowerCoordinator` so desktop daemons or Android shims can report power transitions.
     pub fn power_coordinator(&self) -> Arc<PowerCoordinator> {
         Arc::clone(&self.power)
+    }
+
+    /// Returns a signal notified whenever tray settings or labels change in `kv_meta`.
+    pub fn tray_config_changed(&self) -> Arc<Notify> {
+        Arc::clone(&self.tray_config_changed)
+    }
+
+    /// Broadcasts a daemon-initiated desktop window action (`"open"` or `"quit"`) to attached apps.
+    pub fn emit_window_action(&self, action: String, activation_token: Option<String>) {
+        emit(
+            &self.events_tx,
+            EngineEvent::WindowActionRequested {
+                action,
+                activation_token,
+            },
+        );
     }
 
     /// Returns the number of active runs plus enabled scheduled jobs (active-scoped daemon lifecycle check).

@@ -12,8 +12,8 @@ use crate::replay_policy::StoredToolCall;
 use crate::tool_spill::spill_off_worker;
 use crate::tools::classify_tool_risk;
 use bistre_protocol::{
-    BistreError, DiagnosticKey, EngineEvent, RunStatus, RunStepKind, ToolApprovalDecision,
-    ToolRiskTier, TrustPreset, lock_or_recover,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, RunStatus, RunStepKind,
+    ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
@@ -67,6 +67,163 @@ pub(crate) fn running_tool_summary(name: &str, args: &Value) -> String {
     format!("Running {name}")
 }
 
+/// Formats the concise 1-line resource meter appended to the end of each tool batch (never to
+/// the system prompt, preserving 100% prompt-cache prefix hits).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Pure formatting helper taking immutable run counters."
+)]
+pub(crate) fn format_turn_meter(
+    turn: u32,
+    ctx_tokens: u64,
+    ctx_window: Option<u64>,
+    cum_in: u64,
+    cum_cached: u64,
+    cum_out: u64,
+    total_cost: bistre_protocol::MoneyMicros,
+    show_cost: bool,
+    elapsed_secs: u64,
+) -> String {
+    let fmt_k = |n: u64| -> String {
+        if n >= 1_000 {
+            format!("{}.{}k", n / 1_000, (n % 1_000) / 100)
+        } else {
+            n.to_string()
+        }
+    };
+    let ctx_part = match ctx_window.filter(|&w| w > 0) {
+        Some(win) => {
+            let pct = ctx_tokens.saturating_mul(100) / win;
+            format!("ctx {}/{} ({pct}%)", fmt_k(ctx_tokens), fmt_k(win))
+        }
+        None => format!("ctx {}", fmt_k(ctx_tokens)),
+    };
+    let cache_pct = cum_cached
+        .saturating_mul(100)
+        .checked_div(cum_in)
+        .unwrap_or(0);
+    let cost_part = if show_cost {
+        let micros = total_cost.as_micros().max(0);
+        let cents = micros / 10_000;
+        format!(" | ${}.{:02}", cents / 100, cents % 100)
+    } else {
+        String::new()
+    };
+    format!(
+        "[meter: turn {turn} | {ctx_part} | in {} ({cache_pct}% cached) out {}{cost_part} | {elapsed_secs}s]",
+        fmt_k(cum_in),
+        fmt_k(cum_out),
+    )
+}
+
+/// Pre-executes the leading contiguous run of auto-approved read-only calls (`read`, `grep`,
+/// `glob`, `web_fetch`, `web_search`) concurrently when `calls.len() >= 2` and no pre-tool
+/// workspace hooks are active, returning `(index -> (result, duration_ms))`.
+async fn prefetch_parallel_reads(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    cancel_flag: &Arc<AtomicBool>,
+    thread_id: &str,
+    run_id: &str,
+    calls: &[StoredToolCall],
+) -> std::collections::HashMap<usize, (BistreResult<crate::tools::ToolExecutionOutput>, i64)> {
+    let mut out = std::collections::HashMap::new();
+    if calls.len() < 2
+        || catalog.trust_preset == TrustPreset::Off
+        || catalog.trust_preset == TrustPreset::Strict
+        || cancel_flag.load(Ordering::SeqCst)
+    {
+        return out;
+    }
+    if catalog
+        .workspace_root
+        .as_deref()
+        .is_some_and(|ws| ws.join(".bistre").join("hooks.json").exists())
+    {
+        return out;
+    }
+    let mut ready: Vec<(usize, StoredToolCall, Value)> = Vec::new();
+    for (idx, call) in calls.iter().enumerate() {
+        if !matches!(
+            call.name.as_str(),
+            "read" | "grep" | "glob" | "web_fetch" | "web_search"
+        ) {
+            break;
+        }
+        let Some(args) = parse_tool_arguments(&call.arguments_json) else {
+            break;
+        };
+        if classify_tool_risk(&call.name, &args) != ToolRiskTier::Tier0ReadOnly {
+            break;
+        }
+        let explicit_perm = catalog.permissions.get(permission_key(&call.name)).copied();
+        if matches!(
+            explicit_perm,
+            Some(ToolPermission::Off | ToolPermission::Ask)
+        ) {
+            break;
+        }
+        let denied = lock_or_recover(&services.thread_auto_approvals, "approval_memory")
+            .was_denied(run_id, &call.name, &args);
+        if denied {
+            break;
+        }
+        let permit = services.broker.issue(thread_id, &call.name, &args);
+        if services
+            .broker
+            .claim(&permit, thread_id, &call.name, &args)
+            .is_err()
+        {
+            break;
+        }
+        ready.push((idx, call.clone(), args));
+    }
+    if ready.len() < 2 {
+        return out;
+    }
+    let mut join_set = tokio::task::JoinSet::new();
+    for (idx, call, args) in ready {
+        let storage_c = Arc::clone(storage);
+        let services_c = services.clone();
+        let catalog_c = catalog.clone();
+        let tid_c = thread_id.to_owned();
+        let rid_c = run_id.to_owned();
+        join_set.spawn(async move {
+            let started = Instant::now();
+            let res = crate::agent_tools::dispatch_read_only_prefetch(
+                &storage_c,
+                &services_c,
+                &catalog_c,
+                &tid_c,
+                &rid_c,
+                &call.name,
+                &args,
+            )
+            .await;
+            let dur = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
+            (idx, res, dur)
+        });
+    }
+    loop {
+        tokio::select! {
+            biased;
+            () = crate::providers::until_cancelled(cancel_flag) => {
+                join_set.abort_all();
+                break;
+            }
+            next = join_set.join_next() => match next {
+                Some(Ok((idx, res, dur))) => {
+                    out.insert(idx, (res, dur));
+                }
+                Some(Err(_)) => {}
+                None => break,
+            }
+        }
+    }
+    out
+}
+
 /// Executes every tool call emitted by an assistant turn, enforcing `TrustPreset`,
 /// `ToolApprovalBroker` permits, `ReadLedger`, lifecycle hooks, output spilling, and guaranteed
 /// `NodeRole::Tool` pairing (even on denial, cancellation, or error).
@@ -92,14 +249,38 @@ pub(crate) async fn execute_tool_batch(
     calls: &[StoredToolCall],
     helper: &crate::delegate::HelperContext<'_>,
     run_policy: &RunApprovalPolicy,
+    meter_footer: Option<&str>,
 ) -> ToolBatchOutcome {
     let mut parent_id = assistant_node_id.to_owned();
     let mut any_succeeded = false;
     let mut all_failed = true;
     let mut cancelled = false;
     let mut waiting_for_user = false;
+    let mut prefetched = prefetch_parallel_reads(
+        storage,
+        services,
+        catalog,
+        cancel_flag,
+        thread_id,
+        run_id,
+        calls,
+    )
+    .await;
+    let last_idx = calls.len().saturating_sub(1);
 
-    for call in calls {
+    for (call_idx, call) in calls.iter().enumerate() {
+        let append_meter = |mut text: String| -> String {
+            if call_idx == last_idx
+                && let Some(meter) = meter_footer
+                && !meter.is_empty()
+            {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(meter);
+            }
+            text
+        };
         *run_step_seq = run_step_seq.saturating_add(1);
         // Arguments are parsed once; anything but a JSON object (an empty string means
         // no arguments) is an error result with no permit, never an empty `{}` call.
@@ -507,36 +688,43 @@ pub(crate) async fn execute_tool_batch(
             }
         }
 
-        let exec_res = tokio::select! {
-            biased;
-            () = crate::providers::until_cancelled(cancel_flag) => {
-                cancelled = true;
-                Err(BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled"))
-            }
-            r = async {
-                if call.name == "computer_use" {
-                    services
-                        .host_actions
-                        .execute(events_tx, cancel_flag, thread_id, run_id, &parsed_args)
-                        .await
-                } else {
-                    dispatch_with_progress(
-                        storage,
-                        services,
-                        catalog,
-                        helper,
-                        events_tx,
-                        thread_id,
-                        run_id,
-                        call,
-                        risk,
-                        &parsed_args,
-                    )
-                    .await
+        let (exec_res, duration_ms) = if let Some((res, dur)) = prefetched.remove(&call_idx) {
+            (res, dur)
+        } else {
+            let res = tokio::select! {
+                biased;
+                () = crate::providers::until_cancelled(cancel_flag) => {
+                    cancelled = true;
+                    Err(BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled"))
                 }
-            } => r,
+                r = async {
+                    if call.name == "computer_use" {
+                        services
+                            .host_actions
+                            .execute(events_tx, cancel_flag, thread_id, run_id, &parsed_args)
+                            .await
+                    } else {
+                        dispatch_with_progress(
+                            storage,
+                            services,
+                            catalog,
+                            helper,
+                            events_tx,
+                            thread_id,
+                            run_id,
+                            call,
+                            risk,
+                            &parsed_args,
+                        )
+                        .await
+                    }
+                } => r,
+            };
+            (
+                res,
+                i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
+            )
         };
-        let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
 
         match exec_res {
             Ok(out) => {
@@ -545,8 +733,14 @@ pub(crate) async fn execute_tool_batch(
                     "tool",
                     &format!("name={} ok={} duration_ms={duration_ms}", call.name, out.ok),
                 );
-                let spilled =
-                    spill_off_worker(&services.data_dir, &call.call_id, &out.output_text).await;
+                let spilled = spill_off_worker(
+                    &services.data_dir,
+                    thread_id,
+                    &call.call_id,
+                    &out.output_text,
+                )
+                .await;
+                let committed_text = append_meter(spilled.clone());
                 if out.ok {
                     any_succeeded = true;
                     all_failed = false;
@@ -577,7 +771,7 @@ pub(crate) async fn execute_tool_batch(
                         risk_tier: out.risk_tier,
                         status: if out.ok { "completed" } else { "failed" }.to_owned(),
                         summary: out.summary.clone(),
-                        output_text: spilled.clone(),
+                        output_text: spilled,
                         diff_text: out.diff_text.clone(),
                         checkpoint_id: out.checkpoint_id.clone(),
                         duration_ms,
@@ -591,7 +785,7 @@ pub(crate) async fn execute_tool_batch(
                     &parent_id,
                     call,
                     out.risk_tier,
-                    &spilled,
+                    &committed_text,
                     !out.ok,
                     out.media_attachments,
                     out.diff_text,

@@ -397,7 +397,7 @@ pub(crate) fn project_turn_history(
         ),
         crate::history_limit::load(storage),
     );
-    let quantized = compaction::compact_tool_outputs_quantized(&effective, 2_000);
+    let quantized = compaction::compact_tool_outputs_quantized(&effective, 1_200);
     // An assistant turn with no text and no tool call (a stopped reply that only
     // thought) is never sent back: providers reject an empty assistant message.
     let sendable: Vec<NodeRecord> = crate::replay_policy::answer_dangling_tool_calls(quantized)
@@ -606,7 +606,15 @@ pub(crate) fn compact_before_send(
             return None;
         }
     };
-    match compaction::create_reversible_compaction(storage, thread_id, &branch, 4, None) {
+    let created = compaction::create_hierarchical_compaction(
+        storage,
+        thread_id,
+        &branch,
+        compaction::DEFAULT_KEEP_RECENT_TOKENS,
+        None,
+    )
+    .or_else(|_| compaction::create_reversible_compaction(storage, thread_id, &branch, 4, None));
+    match created {
         Ok(summary) => {
             let id = summary.id.clone();
             let ev = EngineEvent::NodeCommitted { node: summary };
@@ -958,36 +966,5 @@ pub(crate) async fn try_run_media_route(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A daily or per-chat limit, or one that cannot be read, holds back the provider's
-    /// tools.
-    #[test]
-    fn any_spending_limit_counts_and_an_unreadable_one_counts_too()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("cap.sqlite"))?;
-        assert!(
-            spending_capped(&storage, "t1"),
-            "the default daily limit counts"
-        );
-        let mut settings = storage.load_settings()?;
-        settings.wallet_daily_ceiling_micros = None;
-        storage.save_settings(settings)?;
-        assert!(!spending_capped(&storage, "t1"));
-        storage.set_kv_meta("thread_spend_limit:t1".to_owned(), "500000".to_owned())?;
-        assert!(spending_capped(&storage, "t1"));
-        assert!(!spending_capped(&storage, "t2"));
-        storage.set_kv_meta("thread_spend_limit:t2".to_owned(), "lots".to_owned())?;
-        assert!(
-            spending_capped(&storage, "t2"),
-            "a malformed limit fails closed"
-        );
-        settings = storage.load_settings()?;
-        settings.wallet_daily_ceiling_micros = Some(MoneyMicros::from_micros(1_000_000));
-        storage.save_settings(settings)?;
-        assert!(spending_capped(&storage, "t3"));
-        Ok(())
-    }
-}
+#[path = "turn_context_tests.rs"]
+mod tests;

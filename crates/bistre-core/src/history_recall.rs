@@ -80,7 +80,7 @@ pub fn dispatch(
 ) -> BistreResult<ToolExecutionOutput> {
     let (branch, pin) = active_branch(storage, thread_id)?;
     let (summary, output_text) = match tool_name {
-        SEARCH => search(&branch, pin.as_deref(), args)?,
+        SEARCH => search(storage, thread_id, &branch, pin.as_deref(), args)?,
         OPEN => open(&branch, pin.as_deref(), args)?,
         _ => {
             return Err(BistreError::with_detail(
@@ -119,6 +119,8 @@ fn active_branch(
 }
 
 fn search(
+    storage: &StorageHandle,
+    thread_id: &str,
     branch: &[NodeRecord],
     pin: Option<&str>,
     args: &Value,
@@ -137,25 +139,83 @@ fn search(
             "empty_query",
         ));
     };
+    let condensed = crate::compaction::condensed_messages(branch, pin);
+    let condensed_by_id: std::collections::HashMap<&str, &NodeRecord> =
+        condensed.iter().map(|n| (n.id.as_str(), n)).collect();
+    let latest_summary_id = branch
+        .iter()
+        .rev()
+        .find(|n| n.role == NodeRole::CompactionSummary)
+        .map(|n| n.id.as_str());
+
+    // Prefer SQLite FTS5 + CJK trigram index (`nodes_fts` / `nodes_fts_tri`), falling back to
+    // case-insensitive word scan if FTS returns nothing or misses multi-word substrings.
     let mut matches = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut more = false;
-    for node in crate::compaction::condensed_messages(branch, pin) {
-        let lower = node.content.to_lowercase();
-        if !words.iter().all(|w| lower.contains(w.as_str())) {
-            continue;
+    match storage.search_nodes(
+        query.trim(),
+        Some(thread_id),
+        u32::try_from(MAX_MATCHES * 3).unwrap_or(60),
+    ) {
+        Ok(fts_hits) => {
+            for hit in fts_hits {
+                let Some(node) = condensed_by_id.get(hit.node_id.as_str()) else {
+                    continue;
+                };
+                let lower = node.content.to_lowercase();
+                if !words.iter().all(|w| lower.contains(w.as_str())) {
+                    continue;
+                }
+                if matches.len() == MAX_MATCHES {
+                    more = true;
+                    break;
+                }
+                seen.insert(node.id.as_str());
+                let mut row = json!({
+                    "id": node.id,
+                    "role": node.role.as_str(),
+                    "text": hit.snippet,
+                });
+                if let Some(sid) = latest_summary_id {
+                    row["summary_id"] = json!(sid);
+                }
+                matches.push(row);
+            }
         }
-        if matches.len() == MAX_MATCHES {
-            more = true;
-            break;
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "history_search FTS lookup failed; falling back to branch scan"
+            );
         }
-        let at = lower
-            .find(first_word.as_str())
-            .map_or(0, |byte| lower[..byte].chars().count());
-        matches.push(json!({
-            "id": node.id,
-            "role": node.role.as_str(),
-            "text": snippet(&node.content, at),
-        }));
+    }
+    if matches.len() < MAX_MATCHES {
+        for node in &condensed {
+            if seen.contains(node.id.as_str()) {
+                continue;
+            }
+            let lower = node.content.to_lowercase();
+            if !words.iter().all(|w| lower.contains(w.as_str())) {
+                continue;
+            }
+            if matches.len() == MAX_MATCHES {
+                more = true;
+                break;
+            }
+            let at = lower
+                .find(first_word.as_str())
+                .map_or(0, |byte| lower[..byte].chars().count());
+            let mut row = json!({
+                "id": node.id,
+                "role": node.role.as_str(),
+                "text": snippet(&node.content, at),
+            });
+            if let Some(sid) = latest_summary_id {
+                row["summary_id"] = json!(sid);
+            }
+            matches.push(row);
+        }
     }
     let label = query.trim().chars().take(MAX_STEP_LABEL_CHARS).collect();
     Ok((
@@ -181,8 +241,21 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
         .unwrap_or(0);
     let node = branch[start..]
         .iter()
-        .find(|n| n.id == id && n.role != NodeRole::CompactionSummary)
+        .find(|n| n.id == id)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "not_in_chat"))?;
+    if node.role == NodeRole::CompactionSummary {
+        let mut body = node.content.clone();
+        if let Some(meta) = node
+            .provider_meta_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        {
+            body.push_str("\n\n[summary_meta: ");
+            body.push_str(&meta.to_string());
+            body.push(']');
+        }
+        return Ok(("summary".to_owned(), body));
+    }
     let offset = match args.get("offset") {
         None | Some(Value::Null) => 0,
         Some(v) => v

@@ -32,67 +32,15 @@ pub const FS_TOOL_NAMES: [&str; 5] = [
     "fs_write",
 ];
 
-/// `fs_list` always; the four writing tools only when writes are allowed.
+/// Exposes `write` when writes are enabled (replaces `fs_write` in the hot catalog while keeping
+/// `fs_write`, `fs_multi_edit`, `fs_list`, `fs_move`, and `fs_delete` dispatch handlers).
 pub fn schemas(include_write_tools: bool) -> Vec<Value> {
-    let mut out = vec![json!({
-        "name": "fs_list",
-        "description": "List one workspace folder: names, folders marked with a trailing slash, and file sizes.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": { "type": "string", "description": "Folder relative to the workspace; empty for the top." }
-            }
-        }
-    })];
     if !include_write_tools {
-        return out;
+        return Vec::new();
     }
-    out.push(json!({
-        "name": "fs_delete",
-        "description": "Delete one workspace file (not a folder). A rewind checkpoint keeps its content.",
-        "parameters": {
-            "type": "object",
-            "properties": { "path": { "type": "string" } },
-            "required": ["path"]
-        }
-    }));
-    out.push(json!({
-        "name": "fs_move",
-        "description": "Move or rename one workspace file. Never replaces an existing file.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "from": { "type": "string" },
-                "to": { "type": "string" }
-            },
-            "required": ["from", "to"]
-        }
-    }));
-    out.push(json!({
-        "name": "fs_multi_edit",
-        "description": "Apply several exact text replacements to one workspace file in order; all apply or none do.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": { "type": "string" },
-                "edits": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "target": { "type": "string" },
-                            "replacement": { "type": "string" }
-                        },
-                        "required": ["target", "replacement"]
-                    }
-                }
-            },
-            "required": ["path", "edits"]
-        }
-    }));
-    out.push(json!({
-        "name": "fs_write",
-        "description": "Create a workspace file, or replace a whole file you have read in full. Creates missing folders.",
+    vec![json!({
+        "name": "write",
+        "description": "Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).",
         "parameters": {
             "type": "object",
             "properties": {
@@ -101,8 +49,47 @@ pub fn schemas(include_write_tools: bool) -> Vec<Value> {
             },
             "required": ["path", "content"]
         }
-    }));
-    out
+    })]
+}
+
+/// Optional `fs_move` and `fs_delete` schemas for environments without shell or explicit opt-in.
+pub(crate) fn extra_manage_schemas() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "fs_delete",
+            "description": "Delete one workspace file (saves rewind checkpoint).",
+            "parameters": {
+                "type": "object",
+                "properties": { "path": { "type": "string" } },
+                "required": ["path"]
+            }
+        }),
+        json!({
+            "name": "fs_move",
+            "description": "Move or rename one workspace file without overwriting.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from": { "type": "string" },
+                    "to": { "type": "string" }
+                },
+                "required": ["from", "to"]
+            }
+        }),
+    ]
+}
+
+/// Lists one folder inside `workspace_root` (used by both `read` on a directory and `fs_list`).
+pub(crate) fn list_dir_at(workspace_root: &Path, rel: &str) -> BistreResult<ToolExecutionOutput> {
+    let dir = open_root(workspace_root)?;
+    let clean = rel.trim().trim_start_matches("./");
+    if !clean.is_empty() && is_forbidden_secret_path(clean) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "tier3_secret_path_blocked",
+        ));
+    }
+    list(&dir, clean)
 }
 
 /// Runs one `fs_*` tool against the workspace root its path names.
@@ -127,7 +114,7 @@ pub(crate) fn run(
             let (root, rel) = resolve(roots, raw)?;
             list(&open_root(&root)?, &rel)?
         }
-        "fs_write" => {
+        "write" | "fs_write" => {
             let raw = arg("path")?;
             let (root, rel) = resolve(roots, raw)?;
             let content = arg("content")?;

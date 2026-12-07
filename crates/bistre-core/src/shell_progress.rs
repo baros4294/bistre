@@ -66,6 +66,100 @@ pub(crate) async fn forward_shell_progress(
     }
 }
 
+/// Runs a bounded workspace shell command (no console window, whole-tree kill on timeout),
+/// sending output pieces to `progress` while the command runs.
+pub async fn tool_shell_with_progress(
+    workspace_root: &std::path::Path,
+    command_str: &str,
+    timeout_secs: u64,
+    progress: Option<mpsc::Sender<Vec<u8>>>,
+) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
+    let started = Instant::now();
+    if crate::tools::classify_tool_risk("shell", &serde_json::json!({ "command": command_str }))
+        == ToolRiskTier::Tier3Blocked
+    {
+        return Err(bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::ToolTierBlocked,
+            "tier3_shell_blocked",
+        ));
+    }
+
+    let clamped_timeout = Duration::from_secs(timeout_secs.clamp(1, 3_600));
+    let shell = crate::process_util::preferred_shell();
+    let output = crate::process_util::run_bounded_with_progress(
+        crate::process_util::shell_command(shell, command_str, workspace_root),
+        clamped_timeout,
+        progress,
+    )
+    .await
+    .map_err(|err| {
+        if err.detail_code.as_deref() == Some("process_timeout") {
+            bistre_protocol::BistreError::with_detail(
+                bistre_protocol::DiagnosticKey::ProviderRequestFailed,
+                "shell_timeout",
+            )
+        } else {
+            bistre_protocol::BistreError::with_detail(
+                bistre_protocol::DiagnosticKey::InternalError,
+                "shell_spawn",
+            )
+        }
+    })?;
+
+    let mut combined = String::new();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let raw_stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = if shell.is_powershell() {
+        crate::process_util::decode_clixml(&raw_stderr)
+    } else {
+        raw_stderr.into_owned()
+    };
+    if !stdout.is_empty() {
+        combined.push_str(&stdout);
+    }
+    if !stderr.is_empty() {
+        if !combined.is_empty() {
+            combined.push('\n');
+        }
+        combined.push_str("[stderr]\n");
+        combined.push_str(&stderr);
+    }
+    if combined.len() > crate::tools::MAX_TOOL_OUTPUT_BYTES {
+        crate::web_tools::truncate_utf8_in_place(
+            &mut combined,
+            crate::tools::MAX_TOOL_OUTPUT_BYTES,
+        );
+        combined.push_str("\n...[truncated]");
+    }
+
+    let ok = output.status.success();
+    let code = output.status.code().unwrap_or(-1);
+    Ok(crate::tools::ToolExecutionOutput {
+        tool_name: "shell".to_owned(),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        ok,
+        summary: format!(
+            "shell (exit {code}) {}",
+            first_line_preview(command_str, 120)
+        ),
+        output_text: combined,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
+        media_attachments: Vec::new(),
+    })
+}
+
+fn first_line_preview(raw: &str, max_chars: usize) -> String {
+    let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max_chars {
+        return flat;
+    }
+    let keep = max_chars.saturating_sub(3);
+    let cut: String = flat.chars().take(keep).collect();
+    format!("{cut}...")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

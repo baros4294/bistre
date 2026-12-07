@@ -245,7 +245,10 @@ pub enum Http400Heal {
     StripOpaqueThoughtSignatures,
     StripContextManagement,
     StripReplyPrefill,
+    DowngradeAnthropicTopLevelCacheToBlock,
     StripPromptCacheControl,
+    DowngradeAnthropicApiVersion,
+    StripGeminiApiRevision,
     StripInclude,
     FallbackInputFileToExtractedText,
     StripAnthropicThinkingDisplay,
@@ -279,7 +282,10 @@ impl Http400Heal {
             Self::StripOpaqueThoughtSignatures => "heal_strip_thought_signatures",
             Self::StripContextManagement => "heal_strip_context_management",
             Self::StripReplyPrefill => "heal_strip_reply_prefill",
+            Self::DowngradeAnthropicTopLevelCacheToBlock => "heal_downgrade_anthropic_top_cache",
             Self::StripPromptCacheControl => "heal_strip_prompt_cache_control",
+            Self::DowngradeAnthropicApiVersion => "heal_anthropic_api_version_legacy",
+            Self::StripGeminiApiRevision => "heal_strip_gemini_api_revision",
             Self::StripInclude => "heal_strip_include",
             Self::FallbackInputFileToExtractedText => "heal_fallback_input_file",
             Self::StripAnthropicThinkingDisplay => "heal_strip_thinking_display",
@@ -305,6 +311,9 @@ impl Http400Heal {
                 | Self::ConvertGeminiStepsToTurns
                 | Self::ToggleMaxTokensField
                 | Self::StripContextManagement
+                | Self::DowngradeAnthropicTopLevelCacheToBlock
+                | Self::DowngradeAnthropicApiVersion
+                | Self::StripGeminiApiRevision
                 | Self::StripAnthropicThinkingDisplay
                 | Self::GeminiThinkingLevelToBudget
                 | Self::StripStreamOptions
@@ -345,7 +354,11 @@ impl Http400Heal {
                     false
                 }
             }
+            Self::DowngradeAnthropicTopLevelCacheToBlock => {
+                downgrade_anthropic_top_level_cache(obj)
+            }
             Self::StripPromptCacheControl => strip_prompt_cache_controls(obj),
+            Self::DowngradeAnthropicApiVersion | Self::StripGeminiApiRevision => false,
             Self::StripInclude => obj.remove("include").is_some(),
             Self::FallbackInputFileToExtractedText => fallback_input_files_to_text(obj),
             Self::StripAnthropicThinkingDisplay => obj
@@ -580,11 +593,46 @@ fn strip_opaque_thought_signatures(obj: &mut serde_json::Map<String, Value>) -> 
     changed
 }
 
-/// Strips prompt caching directives (`cache_control`, `prompt_cache_key`) when a gateway or
-/// older model endpoint rejects caching fields with HTTP 400.
+/// Replaces Anthropic top-level `cache_control` (rejected by Amazon Bedrock `bedrock-runtime`)
+/// with an explicit block-level `cache_control` on the trailing message content block.
+fn downgrade_anthropic_top_level_cache(obj: &mut serde_json::Map<String, Value>) -> bool {
+    let Some(cc) = obj.remove("cache_control") else {
+        return false;
+    };
+    if let Some(messages) = obj.get_mut("messages").and_then(Value::as_array_mut)
+        && let Some(last_msg) = messages.last_mut().and_then(Value::as_object_mut)
+    {
+        match last_msg.get_mut("content") {
+            Some(Value::String(text)) if !text.is_empty() => {
+                let s = core::mem::take(text);
+                last_msg.insert(
+                    "content".to_owned(),
+                    serde_json::json!([{ "type": "text", "text": s, "cache_control": cc }]),
+                );
+            }
+            Some(Value::Array(blocks)) => {
+                if let Some(block) = blocks.iter_mut().rev().find_map(|b| {
+                    let b_obj = b.as_object_mut()?;
+                    let ty = b_obj.get("type").and_then(Value::as_str).unwrap_or("");
+                    (!matches!(ty, "thinking" | "redacted_thinking")).then_some(b_obj)
+                }) {
+                    block.entry("cache_control".to_owned()).or_insert(cc);
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// Strips prompt caching directives (`cache_control`, `prompt_cache_key`, `prompt_cache_options`,
+/// `session_id`) when a gateway or older model endpoint rejects caching fields with HTTP 400.
 fn strip_prompt_cache_controls(obj: &mut serde_json::Map<String, Value>) -> bool {
     let mut changed = obj.remove("cache_control").is_some();
     changed |= obj.remove("prompt_cache_key").is_some();
+    changed |= obj.remove("prompt_cache_options").is_some();
+    changed |= obj.remove("prompt_cache_retention").is_some();
+    changed |= obj.remove("session_id").is_some();
     if let Some(system_blocks) = obj.get_mut("system").and_then(Value::as_array_mut) {
         for block in system_blocks.iter_mut() {
             if let Some(b_obj) = block.as_object_mut() {
@@ -724,7 +772,15 @@ pub fn apply_next_heal_for_dialect(
     if lower.contains("prefill") && Http400Heal::StripReplyPrefill.apply(body) {
         return Some(Http400Heal::StripReplyPrefill);
     }
-    if (lower.contains("cache_control") || lower.contains("prompt_cache"))
+    if dialect == bistre_protocol::ProviderDialect::Anthropic
+        && lower.contains("cache_control")
+        && Http400Heal::DowngradeAnthropicTopLevelCacheToBlock.apply(body)
+    {
+        return Some(Http400Heal::DowngradeAnthropicTopLevelCacheToBlock);
+    }
+    if (lower.contains("cache_control")
+        || lower.contains("prompt_cache")
+        || lower.contains("session_id"))
         && Http400Heal::StripPromptCacheControl.apply(body)
     {
         return Some(Http400Heal::StripPromptCacheControl);

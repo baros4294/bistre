@@ -25,13 +25,11 @@ fn capability_scoped_read_edit_diff_rewind_and_tier3_secret_blocks() -> TestResu
     );
     assert!(tool_read(&workspace, ".env", None, None).is_err());
 
-    // Read produces blake3 line-hash anchors.
+    // Read produces clean numbered lines without per-line hash noise.
     let read_out = Some(tool_read(&workspace, "hello.rs", Some(1), Some(3))?);
-    assert!(
-        read_out
-            .as_ref()
-            .is_some_and(|r| r.output_text.contains("2#"))
-    );
+    assert!(read_out.as_ref().is_some_and(
+        |r| r.output_text.contains("2:     let x = 1;") && !r.output_text.contains("2#")
+    ));
 
     // Edit verifies hash, saves pre-image checkpoint, writes atomically, produces unified diff.
     let storage = StorageHandle::open(dir.path().join("tools.sqlite"))?;
@@ -169,16 +167,16 @@ fn stale_read_guard_near_miss_hints_crlf_edits_and_truncation_footer() -> TestRe
         Some("target_not_found;near_line=3".to_owned())
     );
 
-    // Partial reads end with the truncation footer.
+    // Partial reads end with the truncation footer (default page size 400 lines).
     let mut lines = String::new();
-    for i in 0..300 {
+    for i in 0..450 {
         push_line(&mut lines, format_args!("line {i}"));
     }
     assert!(std::fs::write(ws.join("long.txt"), lines).is_ok());
     let read =
         tool_read(&ws, "long.txt", None, None).map_or_else(|_| String::new(), |o| o.output_text);
     assert!(read.contains(TRUNCATED_READ_FOOTER));
-    assert!(read.contains("start_line=251"));
+    assert!(read.contains("start_line=401"));
     Ok(())
 }
 

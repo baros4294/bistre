@@ -320,9 +320,22 @@ fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
         bistre_protocol::ProviderDialect::Anthropic,
         &mut anth,
         &mut cursor,
+        "top-level cache_control is not supported on Bedrock",
+    );
+    assert_eq!(
+        h2,
+        Some(Http400Heal::DowngradeAnthropicTopLevelCacheToBlock)
+    );
+    assert!(anth.get("cache_control").is_none());
+    assert!(anth["system"][0].get("cache_control").is_some());
+
+    let h3 = apply_next_heal_for_dialect(
+        bistre_protocol::ProviderDialect::Anthropic,
+        &mut anth,
+        &mut cursor,
         "cache_control is not supported by this proxy",
     );
-    assert_eq!(h2, Some(Http400Heal::StripPromptCacheControl));
+    assert_eq!(h3, Some(Http400Heal::StripPromptCacheControl));
     assert!(anth.get("cache_control").is_none());
     assert!(anth["system"][0].get("cache_control").is_none());
 }

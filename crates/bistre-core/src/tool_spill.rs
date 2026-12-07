@@ -1,20 +1,45 @@
-//! Tool outputs larger than `TOOL_OUTPUT_SPILL_BYTES` (`64 KiB`) spill to
+//! Tool outputs larger than `TOOL_OUTPUT_SPILL_BYTES` (`32 KiB`) spill to
 //! `<data_dir>/tool_blobs/` (atomic write, off the async workers) and the model gets a
-//! `16 KiB` preview naming the blob (AGENTS section 7).
+//! metadata-first 50/50 head + tail preview (`8 KiB` + `8 KiB`) plus a thread-scoped
+//! `blob:<filename>` handle readable via `read`.
 
 use std::path::Path;
 
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
+use cap_std::ambient_authority;
+use cap_std::fs::Dir;
 use uuid::Uuid;
 
 use crate::agent_tools::TOOL_OUTPUT_SPILL_BYTES;
+use crate::tools::ToolExecutionOutput;
+
+const SPILL_HALF_PREVIEW_BYTES: usize = 8 * 1024;
+const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
+
+/// Deterministic 8-hex-char thread prefix so each thread can read only its own spilled blobs.
+fn thread_blob_prefix(thread_id: &str) -> String {
+    let hex = blake3::hash(thread_id.as_bytes()).to_hex();
+    format!("t{}-", &hex.as_str()[..8])
+}
 
 /// [`spill_large_output`] on the blocking pool. Small outputs return inline at once.
-pub(crate) async fn spill_off_worker(data_dir: &Path, call_id: &str, text: &str) -> String {
+pub(crate) async fn spill_off_worker(
+    data_dir: &Path,
+    thread_id: &str,
+    call_id: &str,
+    text: &str,
+) -> String {
     if text.len() <= TOOL_OUTPUT_SPILL_BYTES {
         return text.to_owned();
     }
-    let (dir, id, body) = (data_dir.to_path_buf(), call_id.to_owned(), text.to_owned());
-    match crate::off_worker::blocking(move || Ok(spill_large_output(&dir, &id, &body))).await {
+    let (dir, tid, id, body) = (
+        data_dir.to_path_buf(),
+        thread_id.to_owned(),
+        call_id.to_owned(),
+        text.to_owned(),
+    );
+    match crate::off_worker::blocking(move || Ok(spill_large_output(&dir, &tid, &id, &body))).await
+    {
         Ok(spilled) => spilled,
         Err(err) => {
             tracing::warn!(key = err.key.as_key(), "tool output spill task failed");
@@ -47,9 +72,9 @@ pub(crate) fn write_blob_atomically(
     finished
 }
 
-/// Spills outputs larger than `TOOL_OUTPUT_SPILL_BYTES` (`64 KiB`) to `<data_dir>/tool_blobs/`
-/// and returns a compact inline preview referencing the full blob path.
-fn spill_large_output(data_dir: &Path, call_id: &str, text: &str) -> String {
+/// Spills outputs larger than `TOOL_OUTPUT_SPILL_BYTES` (`32 KiB`) to `<data_dir>/tool_blobs/`
+/// and returns a metadata-first head + tail preview referencing `blob:<filename>`.
+fn spill_large_output(data_dir: &Path, thread_id: &str, call_id: &str, text: &str) -> String {
     if text.len() <= TOOL_OUTPUT_SPILL_BYTES {
         return text.to_owned();
     }
@@ -57,9 +82,10 @@ fn spill_large_output(data_dir: &Path, call_id: &str, text: &str) -> String {
     let safe_id: String = call_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .take(40)
+        .take(32)
         .collect();
-    let filename = format!("{safe_id}-{}.txt", Uuid::now_v7().simple());
+    let prefix = thread_blob_prefix(thread_id);
+    let filename = format!("{prefix}{safe_id}-{}.txt", Uuid::now_v7().simple());
     let wrote = match write_blob_atomically(&dir, &filename, text.as_bytes()) {
         Ok(()) => true,
         Err(err) => {
@@ -70,19 +96,101 @@ fn spill_large_output(data_dir: &Path, call_id: &str, text: &str) -> String {
     spill_preview(text, wrote.then_some(filename.as_str()))
 }
 
-/// The first `16 KiB` of `text` plus a footer naming the saved blob, or saying it was cut.
+/// Metadata-first 50/50 head + tail preview (`8 KiB` head + `8 KiB` tail) so exit diagnostics and
+/// errors at the end of long build/test logs are preserved.
 fn spill_preview(text: &str, saved_as: Option<&str>) -> String {
-    let cut = text.floor_char_boundary(16 * 1024);
-    let preview = &text[..cut];
-    match saved_as {
+    let head_cut = text.floor_char_boundary(SPILL_HALF_PREVIEW_BYTES);
+    let tail_start = text.ceil_char_boundary(text.len().saturating_sub(SPILL_HALF_PREVIEW_BYTES));
+    let head = &text[..head_cut];
+    let tail = if tail_start > head_cut {
+        &text[tail_start..]
+    } else {
+        ""
+    };
+    let omitted = text
+        .len()
+        .saturating_sub(head.len().saturating_add(tail.len()));
+    let header = match saved_as {
         Some(filename) => format!(
-            "{preview}\n\n[tool output spilled: {} bytes saved to tool_blobs/{filename}]",
+            "[tool output spilled: {} bytes saved; open pages with read(path=\"blob:{filename}\")]",
             text.len()
         ),
         None => format!(
-            "{preview}\n\n[tool output truncated at {} of {} bytes]",
-            cut,
+            "[tool output truncated: {} bytes total, {omitted} bytes omitted]",
             text.len()
         ),
+    };
+    if tail.is_empty() {
+        format!("{header}\n{head}")
+    } else {
+        format!("{header}\n{head}\n\n[... {omitted} bytes omitted ...]\n\n{tail}")
     }
+}
+
+/// Reads a line-ranged page from a spilled tool blob belonging strictly to `thread_id`.
+pub(crate) fn read_thread_blob(
+    data_dir: &Path,
+    thread_id: &str,
+    blob_name: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+) -> BistreResult<ToolExecutionOutput> {
+    let name = blob_name.trim();
+    let expected_prefix = thread_blob_prefix(thread_id);
+    let valid_name = !name.is_empty()
+        && name.len() <= 128
+        && name.starts_with(&expected_prefix)
+        && Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !valid_name {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "blob_access_denied",
+        ));
+    }
+    let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+    let bytes = dir
+        .read(name)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text.lines().collect();
+    let total = lines.len();
+    let from = start_line.unwrap_or(1).max(1);
+    let to = end_line
+        .unwrap_or(total.min(from.saturating_add(399)))
+        .min(total);
+    let mut out = format!("# blob:{name} (lines {from}..={to} of {total})\n");
+    if from <= to && !lines.is_empty() {
+        for (offset, line) in lines[(from - 1)..to].iter().enumerate() {
+            let line_no = from + offset;
+            out.push_str(&line_no.to_string());
+            out.push_str(": ");
+            out.push_str(line);
+            out.push('\n');
+            if out.len() >= MAX_BLOB_READ_BYTES {
+                out.push_str("[stopped at line ");
+                out.push_str(&line_no.to_string());
+                out.push_str(" of ");
+                out.push_str(&total.to_string());
+                out.push_str("]\n");
+                break;
+            }
+        }
+    }
+    Ok(ToolExecutionOutput {
+        tool_name: "read".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("read blob:{name} L{from}-{to}"),
+        output_text: out,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }

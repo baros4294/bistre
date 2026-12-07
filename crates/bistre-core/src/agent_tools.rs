@@ -21,23 +21,19 @@ pub use crate::agent_approvals::{
 pub(crate) use crate::agent_approvals::{
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
-use crate::approval::ToolApprovalBroker;
 use crate::engine_runs::{StreamServices, utc_now_unix_ms};
 use crate::events::emit_logged;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 use crate::replay_policy::{StoredToolCall, StoredToolResult};
 pub use crate::tool_batch::ToolBatchOutcome;
 pub(crate) use crate::tool_batch::execute_tool_batch;
-use crate::tools::{
-    ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch,
-    tool_web_search_with_endpoint,
-};
+use crate::tools::{ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch};
 
-/// Spill threshold for persisted tool outputs (`64 KiB`, AGENTS.md §7).
-pub const TOOL_OUTPUT_SPILL_BYTES: usize = 64 * 1024;
+/// Spill threshold for persisted tool outputs (`32 KiB`).
+pub const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
 
 /// Maximum direct MCP tool schemas exposed before deferring the rest behind `mcp_schema`.
-pub const MAX_DIRECT_MCP_TOOLS: usize = 6;
+pub const MAX_DIRECT_MCP_TOOLS: usize = 2;
 /// Consecutive tool failures that trip the loop safety breaker.
 pub const MAX_CONSECUTIVE_TOOL_FAILURES: u32 = 4;
 
@@ -168,7 +164,7 @@ impl ActiveToolCatalog {
 pub(crate) fn permission_key(tool_name: &str) -> &str {
     match tool_name {
         "fs_list" => "glob",
-        "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => "edit",
+        "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => "edit",
         other => other,
     }
 }
@@ -303,6 +299,49 @@ pub(crate) fn offer_turn_tools(
 ) {
     crate::history_recall::offer(catalog, history);
     crate::goal::offer(catalog, storage, thread_id, mode);
+}
+
+/// Conditionally offers `task_control` (only once the chat has a background task) and
+/// `context_prune` (only once context reaches 30% of the model window), freezing each tool
+/// monotonically within the run epoch so prompt caches stay intact.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit conditional turn-tool inputs with monotonic epoch freeze flags."
+)]
+pub(crate) fn offer_dynamic_turn_tools(
+    catalog: &mut ActiveToolCatalog,
+    bg_tasks: &crate::bg_tasks::BackgroundTaskManager,
+    thread_id: &str,
+    mode: ThreadMode,
+    estimated_tokens: u64,
+    ctx_window: Option<u64>,
+    task_control_offered: &mut bool,
+    prune_offered: &mut bool,
+) {
+    if catalog.trust_preset == TrustPreset::Off {
+        return;
+    }
+    if (*task_control_offered || bg_tasks.has_any_tasks(thread_id))
+        && !catalog.read_only
+        && catalog.permissions.get("task_control") != Some(&ToolPermission::Off)
+    {
+        if !catalog
+            .canonical_schemas
+            .iter()
+            .any(|s| s.get("name").and_then(Value::as_str) == Some("task_control"))
+        {
+            let at = catalog
+                .canonical_schemas
+                .partition_point(|s| s.get("name").and_then(Value::as_str) < Some("task_control"));
+            catalog
+                .canonical_schemas
+                .insert(at, crate::tools::task_control_schema());
+        }
+        *task_control_offered = true;
+    }
+    if crate::context_prune::offer(catalog, mode, estimated_tokens, ctx_window, *prune_offered) {
+        *prune_offered = true;
+    }
 }
 
 fn apply_assistant_overrides(
@@ -594,6 +633,22 @@ pub(crate) async fn dispatch_with_progress(
     out
 }
 
+/// Dispatches a pre-approved read-only tool call concurrently from `tool_batch::prefetch_parallel_reads`.
+pub(crate) async fn dispatch_read_only_prefetch(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    thread_id: &str,
+    run_id: &str,
+    tool_name: &str,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    dispatch_single_tool(
+        storage, services, catalog, thread_id, run_id, tool_name, args, None,
+    )
+    .await
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "Single flat tool-name router dispatching mcp_schema, MCP tools, web tools, and workspace tools."
@@ -689,11 +744,19 @@ async fn dispatch_single_tool(
                 .get("max_results")
                 .and_then(Value::as_u64)
                 .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(6);
+                .unwrap_or(5);
+            let topic = args.get("topic").and_then(Value::as_str);
             let endpoint = catalog.web_search_endpoint.clone().ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "web_search_off")
             })?;
-            tool_web_search_with_endpoint(&services.web, query, max_results, &endpoint).await
+            crate::web_tools::tool_web_search_with_topic(
+                &services.web,
+                query,
+                max_results,
+                &endpoint,
+                topic,
+            )
+            .await
         }
         "skill_load" => {
             let roots =
@@ -731,12 +794,41 @@ async fn dispatch_single_tool(
         "history_search" | "history_open" => {
             crate::history_recall::dispatch(storage, thread_id, tool_name, args)
         }
+        crate::context_prune::CONTEXT_PRUNE => {
+            crate::context_prune::dispatch(storage, thread_id, args)
+        }
         crate::goal::GOAL_COMPLETE => crate::goal::dispatch(storage, thread_id, args),
         "task_control" => {
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
-        "read" | "edit" | "grep" | "glob" | "shell" | "fs_list" | "fs_write" | "fs_multi_edit"
-        | "fs_move" | "fs_delete" => {
+        "read"
+            if args
+                .get("path")
+                .and_then(Value::as_str)
+                .is_some_and(|p| p.trim().starts_with("blob:")) =>
+        {
+            let raw = args
+                .get("path")
+                .and_then(Value::as_str)
+                .map_or("", str::trim);
+            let blob_name = raw.strip_prefix("blob:").unwrap_or("").to_owned();
+            let start = args
+                .get("start_line")
+                .and_then(Value::as_u64)
+                .and_then(|v| usize::try_from(v).ok());
+            let end = args
+                .get("end_line")
+                .and_then(Value::as_u64)
+                .and_then(|v| usize::try_from(v).ok());
+            let data_dir = services.data_dir.clone();
+            let tid = thread_id.to_owned();
+            crate::off_worker::blocking(move || {
+                crate::tool_spill::read_thread_blob(&data_dir, &tid, &blob_name, start, end)
+            })
+            .await
+        }
+        "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
+        | "fs_multi_edit" | "fs_move" | "fs_delete" => {
             let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
             })?;
@@ -885,20 +977,7 @@ pub(crate) fn commit_tool_result_node(
     }
 }
 
-/// Ensures `broker` is invalidated whenever workspace or tool permissions change.
-pub fn invalidate_broker_on_policy_change(broker: &ToolApprovalBroker, key: &str) {
-    if matches!(
-        key,
-        "agent.workspace_root"
-            | "agent.workspace_folders"
-            | "agent.web_search"
-            | "agent.tool_permissions"
-            | "agent.mcp_servers"
-            | "settings.ui_prefs"
-    ) {
-        broker.invalidate();
-    }
-}
+pub use crate::agent_approvals::invalidate_broker_on_policy_change;
 
 #[cfg(test)]
 #[path = "agent_tools_tests.rs"]

@@ -2,8 +2,8 @@
 
 use super::{
     AgentRunUpdate, Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing,
-    MoneyMicros, NodeRole, Ordering, ProviderProfile, RunStepKind, StorageHandle, ThreadMode,
-    ToolRiskTier, Uuid, agent, broadcast, compaction, providers, registry, story,
+    MoneyMicros, Ordering, ProviderProfile, RunStepKind, StorageHandle, ThreadMode, ToolRiskTier,
+    Uuid, agent, broadcast, compaction, providers, registry,
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::turn_context::{
@@ -42,6 +42,14 @@ pub(crate) async fn execute_durable_stream_loop(
     let mut step_index: u32 = 0;
     let mut run_step_seq: u32 = 0;
     let mut total_cost = MoneyMicros::ZERO;
+    let run_started = std::time::Instant::now();
+    let mut cum_in_tokens: u64 = 0;
+    let mut cum_cached_tokens: u64 = 0;
+    let mut cum_out_tokens: u64 = 0;
+    let mut last_ctx_tokens: u64 = 0;
+    let mut any_cost_known = false;
+    let mut task_control_offered = false;
+    let mut prune_offered = false;
     let mut cancelled = false;
     let mut failed_key: Option<String> = None;
     let mut retry_attempt: u32 = 0;
@@ -159,6 +167,22 @@ pub(crate) async fn execute_durable_stream_loop(
             thread_id,
             thread_mode,
             &history,
+        );
+        let pre_est_tokens = compaction::estimate_branch_tokens_for_model(
+            &effective_system_prompt,
+            &history,
+            Some(model),
+        )
+        .saturating_add(tool_catalog.schema_tokens(Some(model)));
+        crate::agent_tools::offer_dynamic_turn_tools(
+            &mut tool_catalog,
+            &services.bg_tasks,
+            thread_id,
+            thread_mode,
+            pre_est_tokens,
+            ctx_window,
+            &mut task_control_offered,
+            &mut prune_offered,
         );
         let tools_wire = tool_catalog.wire_tools_for_dialect(provider.dialect);
         let tools_canonical = tool_catalog.canonical_json();
@@ -367,6 +391,8 @@ pub(crate) async fn execute_durable_stream_loop(
             model_supports_reasoning: model_rates.and_then(|r| r.reasoning),
             cached_caps,
             disable_continuation: false,
+            disable_prompt_cache: false,
+            flatten_tool_history: tools_wire.is_empty() && chain.is_none(),
         };
         let flush_frame = || {
             let text = core::mem::take(&mut *bistre_protocol::lock_or_recover(
@@ -506,6 +532,24 @@ pub(crate) async fn execute_durable_stream_loop(
                 }
                 cancelled = res.cancelled;
                 total_cost = total_cost.saturating_add(res.usage.estimated_cost_micros);
+                any_cost_known |= cost.is_some();
+                let ctx_this_turn = if res.usage.initial_input_tokens > 0 {
+                    res.usage
+                        .initial_input_tokens
+                        .saturating_add(res.usage.output_tokens)
+                        .saturating_add(res.usage.reasoning_tokens)
+                } else {
+                    res.usage
+                        .input_tokens
+                        .saturating_add(res.usage.cached_input_tokens)
+                        .saturating_add(res.usage.cache_creation_input_tokens)
+                };
+                if ctx_this_turn > 0 {
+                    last_ctx_tokens = ctx_this_turn;
+                }
+                cum_in_tokens = cum_in_tokens.saturating_add(res.usage.input_tokens);
+                cum_cached_tokens = cum_cached_tokens.saturating_add(res.usage.cached_input_tokens);
+                cum_out_tokens = cum_out_tokens.saturating_add(res.usage.output_tokens);
                 if let Some(ref st) = step_rec {
                     note_write(
                         "run_step_complete",
@@ -547,166 +591,41 @@ pub(crate) async fn execute_durable_stream_loop(
                         system_hash: replay_ctx.system_hash.clone(),
                         tools_hash: replay_ctx.tools_hash.clone(),
                     };
-                    let server_state = res.provider_response_id.as_ref().map(|rid| {
-                        crate::replay_policy::ServerStateMeta {
-                            response_id: (provider.dialect
-                                != bistre_protocol::ProviderDialect::GoogleGemini)
-                                .then(|| rid.clone()),
-                            interaction_id: (provider.dialect
-                                == bistre_protocol::ProviderDialect::GoogleGemini)
-                                .then(|| rid.clone()),
+                    committed_assistant_id = crate::run_commit::commit_assistant_reply(
+                        &crate::run_commit::AssistantCommitArgs {
+                            storage,
+                            services,
+                            events_tx,
+                            thread_id,
+                            run_id,
+                            parent_id: &current_parent_id,
+                            provider,
+                            model,
+                            request_id: &request_id,
+                            origin,
                             store_enabled,
-                        }
-                    });
-                    let mut meta_obj = serde_json::json!({
-                        "provider_id": provider.id,
-                        "provider_name": provider.name,
-                        "icon_slug": provider.icon_slug,
-                        "model_id": model,
-                        "request_id": request_id,
-                        "cancelled": res.cancelled,
-                        "interrupted": res.interrupted,
-                        "run_id": run_id,
-                        "origin": origin,
-                    });
-                    if let Some(map) = meta_obj.as_object_mut() {
-                        providers::insert_stream_usage_meta(
-                            map,
-                            provider.dialect,
-                            &res,
                             elapsed_ms,
-                            cost.is_some(),
-                        );
-                        if let Some(ss) = server_state
-                            && let Ok(v) = serde_json::to_value(ss)
-                        {
-                            map.insert("server_state".to_owned(), v);
-                        }
-                        if !res.reasoning_blocks.is_empty()
-                            && let Ok(v) = serde_json::to_value(&res.reasoning_blocks)
-                        {
-                            map.insert("reasoning_blocks".to_owned(), v);
-                        }
-                        if !res.tool_calls.is_empty()
-                            && let Ok(v) = serde_json::to_value(&res.tool_calls)
-                        {
-                            map.insert("tool_calls".to_owned(), v);
-                        }
-                        // Images and audio the reply carried become its attachments.
-                        let media = core::mem::take(&mut res.media);
-                        if !media.is_empty() {
-                            match crate::media_gen::store_generated(&services.data_dir, media) {
-                                Ok(atts) => {
-                                    map.insert("attachments".to_owned(), serde_json::json!(atts));
-                                }
-                                Err(err) => emit(
-                                    events_tx,
-                                    EngineEvent::DiagnosticRaised {
-                                        key: err.key,
-                                        detail_code: err.detail_code,
-                                    },
-                                ),
-                            }
-                        }
-                        // Web sources stay with the reply (UI only, never replayed).
-                        if !res.grounding.is_empty() {
-                            map.insert(
-                                "grounding".to_owned(),
-                                crate::grounding::grounding_meta(&res.grounding),
-                            );
-                        }
-                        if !res.thinking_text.trim().is_empty() {
-                            map.insert(
-                                "thinking_text".to_owned(),
-                                serde_json::Value::String(res.thinking_text),
-                            );
-                            map.insert(
-                                "thinking_duration_ms".to_owned(),
-                                serde_json::Value::from(res.thinking_duration_ms),
-                            );
-                        }
-                    }
-                    let meta = meta_obj.to_string();
-                    let final_text = if is_write_mode {
-                        let rules = match storage.list_regex_rules() {
-                            Ok(rules) => rules,
-                            Err(err) => {
-                                // Commit the unfiltered reply rather than lose it; say so.
-                                emit(
-                                    events_tx,
-                                    EngineEvent::DiagnosticRaised {
-                                        key: err.key,
-                                        detail_code: Some("regex_rules_unavailable".to_owned()),
-                                    },
-                                );
-                                Vec::new()
-                            }
-                        };
-                        story::regex_pipeline::apply_regex_pipeline(
-                            &res.full_text,
-                            &rules,
-                            "incoming_commit",
-                        )
-                    } else {
-                        res.full_text
-                    };
-                    match storage.append_node(
-                        thread_id.to_owned(),
-                        Some(current_parent_id.clone()),
-                        NodeRole::Assistant,
-                        final_text,
-                        Some(meta),
-                    ) {
-                        Err(err) => {
-                            // The reply could not be persisted: fail the run visibly.
-                            failed_key = Some(err.key.as_key().to_owned());
-                            emit(
-                                events_tx,
-                                EngineEvent::DiagnosticRaised {
-                                    key: err.key,
-                                    detail_code: err.detail_code,
-                                },
-                            );
-                        }
-                        Ok(committed) => {
-                            committed_assistant_id = Some(committed.id.clone());
-                            let ev = EngineEvent::NodeCommitted { node: committed };
-                            emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-                        }
-                    }
+                            cost_known: cost.is_some(),
+                            is_write_mode,
+                        },
+                        &mut res,
+                        &mut failed_key,
+                    );
                 }
                 // Always settle Wallet Shield whenever the provider processed tokens (even on
                 // cancel, empty-text response, or local node-write failure).
                 if has_billed_usage || committed_assistant_id.is_some() {
-                    let recorded = match reservation.take() {
-                        Some(r) => r.settle_for_request(
-                            Some(request_id),
-                            res.usage.estimated_cost_micros,
-                            res.usage.input_tokens,
-                            res.usage.output_tokens,
-                            settle_status,
-                        ),
-                        None => storage.record_wallet_entry_with_usage(
-                            Some(thread_id.to_owned()),
-                            provider.id.clone(),
-                            model.to_owned(),
-                            res.usage.estimated_cost_micros,
-                            res.usage.input_tokens,
-                            res.usage.output_tokens,
-                            settle_status,
-                            bistre_protocol::SpendPurpose::Chat,
-                        ),
-                    };
-                    if let Err(err) = recorded {
-                        tracing::error!(key = err.key.as_key(), "wallet spend record failed");
-                        emit(
-                            events_tx,
-                            EngineEvent::DiagnosticRaised {
-                                key: err.key,
-                                detail_code: err.detail_code,
-                            },
-                        );
-                    }
+                    crate::run_commit::settle_chat_spend(
+                        storage,
+                        events_tx,
+                        reservation.take(),
+                        thread_id,
+                        &provider.id,
+                        model,
+                        &request_id,
+                        &res.usage,
+                        &settle_status,
+                    );
                 }
             }
             Err(err)
@@ -727,8 +646,28 @@ pub(crate) async fn execute_durable_stream_loop(
                         ),
                     );
                 }
-                let branch = match storage.list_branch(thread_id, &current_parent_id) {
-                    Ok(nodes) => nodes,
+                let recovered = compaction::recover_overflow_compaction(
+                    storage,
+                    events_tx,
+                    thread_id,
+                    &current_parent_id,
+                );
+                match recovered {
+                    Ok(Some(summary_id)) => {
+                        current_parent_id = summary_id;
+                        continue;
+                    }
+                    Ok(None) => {
+                        failed_key = Some(err.key.as_key().to_owned());
+                        emit(
+                            events_tx,
+                            EngineEvent::DiagnosticRaised {
+                                key: err.key,
+                                detail_code: err.detail_code,
+                            },
+                        );
+                        break;
+                    }
                     Err(read_err) => {
                         failed_key = Some(read_err.key.as_key().to_owned());
                         emit(
@@ -740,24 +679,7 @@ pub(crate) async fn execute_durable_stream_loop(
                         );
                         break;
                     }
-                };
-                if let Ok(summary) =
-                    compaction::create_reversible_compaction(storage, thread_id, &branch, 4, None)
-                {
-                    current_parent_id.clone_from(&summary.id);
-                    let ev = EngineEvent::NodeCommitted { node: summary };
-                    emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-                    continue;
                 }
-                failed_key = Some(err.key.as_key().to_owned());
-                emit(
-                    events_tx,
-                    EngineEvent::DiagnosticRaised {
-                        key: err.key,
-                        detail_code: err.detail_code,
-                    },
-                );
-                break;
             }
             Err(err) if is_auto_retryable(&err) && !cancel_flag.load(Ordering::SeqCst) => {
                 // Never hold Wallet Shield budget locked across a multi-minute backoff sleep.
@@ -851,6 +773,17 @@ pub(crate) async fn execute_durable_stream_loop(
         if !pending_tool_calls.is_empty()
             && let Some(asst_id) = committed_assistant_id.as_deref()
         {
+            let meter = crate::tool_batch::format_turn_meter(
+                step_index.saturating_add(1),
+                last_ctx_tokens.max(estimated_input_tokens),
+                ctx_window,
+                cum_in_tokens,
+                cum_cached_tokens,
+                cum_out_tokens,
+                total_cost,
+                !is_local && any_cost_known,
+                run_started.elapsed().as_secs(),
+            );
             let batch = crate::agent_tools::execute_tool_batch(
                 storage,
                 services,
@@ -869,6 +802,7 @@ pub(crate) async fn execute_durable_stream_loop(
                     cancel_flag,
                 },
                 &run_policy,
+                Some(&meter),
             )
             .await;
             current_parent_id = batch.last_node_id;

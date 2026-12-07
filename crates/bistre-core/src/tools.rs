@@ -22,15 +22,14 @@ use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDi
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::process_util::{decode_clixml, preferred_shell, shell_command};
 pub use crate::tool_call_ids::{
     MAX_TOOL_CALL_ID_LEN, heal_and_dedup_tool_calls, sanitize_tool_call_id,
 };
-use crate::web_tools::truncate_utf8_in_place;
 pub use crate::web_tools::{tool_web_fetch, tool_web_search_with_endpoint};
 
 pub(crate) const MAX_READ_FILE_BYTES: u64 = 2 * 1024 * 1024;
-pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 32 * 1024;
+const MAX_GREP_LINE_CHARS: usize = 240;
 const MAX_GREP_MATCHES: usize = 100;
 const MAX_GLOB_RESULTS: usize = 250;
 /// Maximum wall-clock duration and directory entries visited per `grep`/`glob` walk.
@@ -183,7 +182,7 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
     match tool_name {
         "read" | "grep" | "glob" | "fs_list" | "diff" | "web_fetch" | "web_search"
         | "skill_load" | "agent_delegate" | "ask_user" | "history_search" | "history_open"
-        | "goal_complete" | "todo_write" => ToolRiskTier::Tier0ReadOnly,
+        | "goal_complete" | "todo_write" | "context_prune" => ToolRiskTier::Tier0ReadOnly,
         "task_control" => match args.get("action").and_then(Value::as_str) {
             Some("list" | "status") | None => ToolRiskTier::Tier0ReadOnly,
             _ => ToolRiskTier::Tier1ReversibleEdit,
@@ -195,7 +194,7 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
                 ToolRiskTier::Tier1ReversibleEdit
             }
         }
-        "edit" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => {
+        "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => {
             ToolRiskTier::Tier1ReversibleEdit
         }
         "shell" => {
@@ -220,7 +219,7 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
 pub fn works_in_workspace(tool_name: &str) -> bool {
     matches!(
         tool_name,
-        "edit" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" | "shell"
+        "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" | "shell"
     )
 }
 
@@ -274,20 +273,8 @@ pub fn bytes_blake3(bytes: &[u8]) -> String {
 pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
     let mut tools = vec![
         json!({
-            "name": "diff",
-            "description": "Compute a unified diff between two text snippets.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "before": { "type": "string" },
-                    "after": { "type": "string" }
-                },
-                "required": ["before", "after"]
-            }
-        }),
-        json!({
             "name": "glob",
-            "description": "Find workspace files matching a glob pattern respecting .gitignore.",
+            "description": "Find workspace files matching a glob pattern.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -298,7 +285,7 @@ pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
         }),
         json!({
             "name": "grep",
-            "description": "Search workspace text files using ripgrep regex engine respecting .gitignore.",
+            "description": "Search workspace text files with regex.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -310,7 +297,7 @@ pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
         }),
         json!({
             "name": "read",
-            "description": "Read a workspace UTF-8 file with line numbers and blake3 line-hash anchors.",
+            "description": "Read a workspace file (numbered lines), list a folder, or open a thread spill `blob:<name>`.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -323,7 +310,7 @@ pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
         }),
         json!({
             "name": "web_fetch",
-            "description": "Fetch a public HTTP/HTTPS URL and extract clean readable text.",
+            "description": "Fetch a public HTTP/HTTPS URL as clean Markdown or text.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -334,12 +321,13 @@ pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
         }),
         json!({
             "name": "web_search",
-            "description": "Search the public web for up-to-date information and return ranked results with titles, URLs, and snippets.",
+            "description": "Search the public web and return ranked results.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": { "type": "string" },
-                    "max_results": { "type": "integer" }
+                    "max_results": { "type": "integer" },
+                    "topic": { "type": "string", "enum": ["general", "code", "papers"] }
                 },
                 "required": ["query"]
             }
@@ -363,48 +351,61 @@ fn write_tool_schemas() -> Vec<Value> {
     vec![
         json!({
             "name": "edit",
-            "description": "Capability-scoped workspace file edit verified by blake3 anchor hash with automatic rewind checkpoint.",
+            "description": "Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": { "type": "string" },
                     "target": { "type": "string" },
                     "replacement": { "type": "string" },
-                    "expected_hash": { "type": "string" }
+                    "replace_all": { "type": "boolean" },
+                    "edits": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "target": { "type": "string" },
+                                "replacement": { "type": "string" }
+                            },
+                            "required": ["target", "replacement"]
+                        }
+                    }
                 },
-                "required": ["path", "target", "replacement"]
+                "required": ["path"]
             }
         }),
         json!({
             "name": "shell",
-            "description": "Run a bounded shell command inside the bound workspace directory. Long commands exceeding wait_ms (or with background=true) run asynchronously and wake you automatically on completion; end your turn instead of polling.",
+            "description": "Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "command": { "type": "string" },
-                    "timeout_secs": { "type": "integer", "description": "Optional synchronous timeout in seconds (1-300)." },
-                    "wait_ms": { "type": "integer", "description": "Milliseconds to wait before promoting to a background task (1000-60000, default 15000)." },
-                    "background": { "type": "boolean", "description": "Start immediately in background and return a task handle." },
-                    "is_daemon": { "type": "boolean", "description": "Long-running server/watcher that stays alive without waking the agent." },
-                    "label": { "type": "string", "description": "Short 2-5 word label shown in Studio Background Tasks." }
+                    "timeout_secs": { "type": "integer" },
+                    "background": { "type": "boolean" },
+                    "is_daemon": { "type": "boolean" }
                 },
                 "required": ["command"]
             }
         }),
-        json!({
-            "name": "task_control",
-            "description": "List, inspect output, send stdin, or terminate background shell tasks in this chat.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["list", "status", "send_input", "kill"] },
-                    "task_id": { "type": "string" },
-                    "input": { "type": "string" }
-                },
-                "required": ["action"]
-            }
-        }),
     ]
+}
+
+/// Conditional `task_control` schema offered only when the chat has background tasks.
+pub(crate) fn task_control_schema() -> Value {
+    json!({
+        "name": "task_control",
+        "description": "List, inspect, send stdin to, or kill background shell tasks in this chat.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": { "type": "string", "enum": ["list", "status", "send_input", "kill"] },
+                "task_id": { "type": "string" },
+                "input": { "type": "string" }
+            },
+            "required": ["action"]
+        }
+    })
 }
 
 /// Appends one formatted line; formatting into a `String` cannot fail.
@@ -413,7 +414,7 @@ fn push_line(out: &mut String, line: std::fmt::Arguments<'_>) {
     out.push('\n');
 }
 
-/// Capability-scoped line-ranged UTF-8 reader returning `LINE#HASH: content` anchors.
+/// Capability-scoped line-ranged UTF-8 reader (`LINE: content`) and directory lister.
 pub fn tool_read(
     workspace_root: &Path,
     rel_path: &str,
@@ -421,7 +422,11 @@ pub fn tool_read(
     end_line: Option<usize>,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
-    if is_forbidden_secret_path(rel_path) {
+    let trimmed = rel_path.trim();
+    if trimmed.is_empty() || trimmed == "." {
+        return crate::fs_tools::list_dir_at(workspace_root, "");
+    }
+    if is_forbidden_secret_path(trimmed) {
         return Err(BistreError::with_detail(
             DiagnosticKey::ToolTierBlocked,
             "tier3_secret_path_blocked",
@@ -431,8 +436,11 @@ pub fn tool_read(
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
     let meta = dir
-        .metadata(rel_path)
+        .metadata(trimmed)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_not_found"))?;
+    if meta.is_dir() {
+        return crate::fs_tools::list_dir_at(workspace_root, trimmed);
+    }
     if meta.len() > MAX_READ_FILE_BYTES {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -441,7 +449,7 @@ pub fn tool_read(
     }
 
     let raw = dir
-        .read(rel_path)
+        .read(trimmed)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_io"))?;
     if raw.contains(&0) {
         return Err(BistreError::with_detail(
@@ -455,26 +463,19 @@ pub fn tool_read(
     let total = lines.len();
     let from = start_line.unwrap_or(1).max(1);
     let to = end_line
-        .unwrap_or(total.min(from.saturating_add(249)))
+        .unwrap_or(total.min(from.saturating_add(399)))
         .min(total);
 
     let mut out = String::new();
-    let slice_text = if from <= to && !lines.is_empty() {
-        lines[(from - 1)..to].join("\n")
-    } else {
-        String::new()
-    };
-    let range_hash = line_range_blake3(&slice_text);
     push_line(
         &mut out,
-        format_args!("# {rel_path} (lines {from}..={to} of {total}, range_hash={range_hash})"),
+        format_args!("# {trimmed} (lines {from}..={to} of {total})"),
     );
 
     if from <= to && !lines.is_empty() {
         for (offset, line) in lines[(from - 1)..to].iter().enumerate() {
             let line_no = from + offset;
-            let h = line_range_blake3(line);
-            push_line(&mut out, format_args!("{line_no}#{h}: {line}"));
+            push_line(&mut out, format_args!("{line_no}: {line}"));
             if out.len() >= MAX_TOOL_OUTPUT_BYTES {
                 push_line(
                     &mut out,
@@ -499,7 +500,7 @@ pub fn tool_read(
         tool_name: "read".to_owned(),
         risk_tier: ToolRiskTier::Tier0ReadOnly,
         ok: true,
-        summary: format!("read {rel_path} L{from}-{to} ({total} lines)"),
+        summary: format!("read {trimmed} L{from}-{to} ({total} lines)"),
         output_text: out,
         diff_text: None,
         checkpoint_id: None,
@@ -522,6 +523,35 @@ pub fn tool_edit(
     target_text: &str,
     replacement_text: &str,
     expected_hash: Option<&str>,
+) -> BistreResult<ToolExecutionOutput> {
+    tool_edit_with_mode(
+        storage,
+        workspace_root,
+        thread_id,
+        run_id,
+        rel_path,
+        target_text,
+        replacement_text,
+        expected_hash,
+        false,
+    )
+}
+
+/// [`tool_edit`] with optional `replace_all` flag.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable parameters for capability-scoped edit, hash check, and replace mode."
+)]
+pub(crate) fn tool_edit_with_mode(
+    storage: &StorageHandle,
+    workspace_root: &Path,
+    thread_id: &str,
+    run_id: Option<&str>,
+    rel_path: &str,
+    target_text: &str,
+    replacement_text: &str,
+    expected_hash: Option<&str>,
+    replace_all: bool,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     if is_forbidden_secret_path(rel_path) {
@@ -550,7 +580,8 @@ pub fn tool_edit(
         }
     }
 
-    let after_text = apply_replacement(&before_text, target_text, replacement_text)?;
+    let after_text =
+        apply_replacement_with_mode(&before_text, target_text, replacement_text, replace_all)?;
     let before_digest = bytes_blake3(&pre_bytes);
     let after_digest = bytes_blake3(after_text.as_bytes());
     let unified = compute_unified_diff(&before_text, &after_text);
@@ -581,12 +612,21 @@ pub fn tool_edit(
     })
 }
 
-/// Replaces the first `target_text` in `before_text`, keeping a CRLF file CRLF (models usually
-/// send LF-only targets and replacements). A missing target names the nearest line.
+/// Replaces the first (or all, when `replace_all`) `target_text` in `before_text`, keeping a
+/// CRLF file CRLF. A missing target names the nearest line.
 pub(crate) fn apply_replacement(
     before_text: &str,
     target_text: &str,
     replacement_text: &str,
+) -> BistreResult<String> {
+    apply_replacement_with_mode(before_text, target_text, replacement_text, false)
+}
+
+pub(crate) fn apply_replacement_with_mode(
+    before_text: &str,
+    target_text: &str,
+    replacement_text: &str,
+    replace_all: bool,
 ) -> BistreResult<String> {
     let crlf_file = before_text.contains("\r\n");
     let (target_owned, replacement_owned);
@@ -607,12 +647,15 @@ pub(crate) fn apply_replacement(
             detail,
         ));
     }
-    Ok(before_text.replacen(target_text, replacement_text, 1))
+    if replace_all {
+        Ok(before_text.replace(target_text, replacement_text))
+    } else {
+        Ok(before_text.replacen(target_text, replacement_text, 1))
+    }
 }
 
 /// Restores a workspace file from a saved `workspace_checkpoints` pre-image snapshot (1-click Rewind).
-/// A checkpoint of a file that did not exist before removes the file again, but only while it
-/// still holds what the tool wrote, so a later change is never lost.
+/// Refuses to silently clobber edits made after the tool wrote (`current_digest != cp.after_blake3`).
 pub fn tool_rewind_checkpoint(
     storage: &StorageHandle,
     workspace_root: &Path,
@@ -643,6 +686,16 @@ pub fn tool_rewind_checkpoint(
             BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
         })?;
         return Ok(cp.file_path);
+    }
+    if !cp.after_blake3.is_empty()
+        && cp.after_blake3 != crate::fs_tools::ABSENT_FILE_DIGEST
+        && let Ok(current) = dir.read(&cp.file_path)
+        && bytes_blake3(&current) != cp.after_blake3
+    {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolStaleRead,
+            "file_changed_since_tool",
+        ));
     }
     if let Some(parent) = Path::new(&cp.file_path)
         .parent()
@@ -763,7 +816,14 @@ pub fn tool_grep(
             path,
             UTF8(|line_num, line| {
                 if hits.len() < MAX_GREP_MATCHES && total_bytes < MAX_TOOL_OUTPUT_BYTES {
-                    let formatted = format!("{rel}:{line_num}: {}", line.trim_end());
+                    let trimmed = line.trim_end();
+                    let clipped: String = if trimmed.chars().count() > MAX_GREP_LINE_CHARS {
+                        let head: String = trimmed.chars().take(MAX_GREP_LINE_CHARS).collect();
+                        format!("{head} [clipped]")
+                    } else {
+                        trimmed.to_owned()
+                    };
+                    let formatted = format!("{rel}:{line_num}: {clipped}");
                     total_bytes = total_bytes.saturating_add(formatted.len());
                     hits.push(formatted);
                 }
@@ -869,89 +929,7 @@ pub fn compute_unified_diff(before: &str, after: &str) -> String {
         .to_string()
 }
 
-/// Runs a bounded workspace shell command (no console window, whole-tree kill on timeout),
-/// sending output pieces to `progress` while the command runs.
-pub async fn tool_shell_with_progress(
-    workspace_root: &Path,
-    command_str: &str,
-    timeout_secs: u64,
-    progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
-) -> BistreResult<ToolExecutionOutput> {
-    let started = Instant::now();
-    if classify_tool_risk("shell", &json!({ "command": command_str })) == ToolRiskTier::Tier3Blocked
-    {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_shell_blocked",
-        ));
-    }
-
-    let clamped_timeout = Duration::from_secs(timeout_secs.clamp(1, 300));
-    let shell = preferred_shell();
-    let output = crate::process_util::run_bounded_with_progress(
-        shell_command(shell, command_str, workspace_root),
-        clamped_timeout,
-        progress,
-    )
-    .await
-    .map_err(|err| {
-        if err.detail_code.as_deref() == Some("process_timeout") {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "shell_timeout")
-        } else {
-            BistreError::with_detail(DiagnosticKey::InternalError, "shell_spawn")
-        }
-    })?;
-
-    let mut combined = String::new();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let raw_stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = if shell.is_powershell() {
-        decode_clixml(&raw_stderr)
-    } else {
-        raw_stderr.into_owned()
-    };
-    if !stdout.is_empty() {
-        combined.push_str(&stdout);
-    }
-    if !stderr.is_empty() {
-        if !combined.is_empty() {
-            combined.push('\n');
-        }
-        combined.push_str("[stderr]\n");
-        combined.push_str(&stderr);
-    }
-    if combined.len() > MAX_TOOL_OUTPUT_BYTES {
-        truncate_utf8_in_place(&mut combined, MAX_TOOL_OUTPUT_BYTES);
-        combined.push_str("\n...[truncated]");
-    }
-
-    let ok = output.status.success();
-    let code = output.status.code().unwrap_or(-1);
-    Ok(ToolExecutionOutput {
-        tool_name: "shell".to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-        ok,
-        summary: format!(
-            "shell (exit {code}) {}",
-            first_line_preview(command_str, 120)
-        ),
-        output_text: combined,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    })
-}
-
-fn first_line_preview(raw: &str, max_chars: usize) -> String {
-    let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= max_chars {
-        return flat;
-    }
-    let keep = max_chars.saturating_sub(3);
-    let cut: String = flat.chars().take(keep).collect();
-    format!("{cut}...")
-}
+pub use crate::shell_progress::tool_shell_with_progress;
 
 #[cfg(test)]
 #[expect(

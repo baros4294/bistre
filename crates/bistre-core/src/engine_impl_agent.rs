@@ -437,7 +437,12 @@ impl InProcessEngine {
                 self.close_dropped_http_sessions(&value);
                 self.forget_dropped_tokens(&value);
             }
-            self.storage.set_kv_meta(key, value)
+            let affects_tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels");
+            self.storage.set_kv_meta(key, value)?;
+            if affects_tray {
+                self.tray_config_changed.notify_waiters();
+            }
+            Ok(())
         })
     }
 

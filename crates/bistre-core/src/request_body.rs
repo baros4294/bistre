@@ -18,21 +18,43 @@ pub(crate) fn milli_to_json_number(milli: u32) -> Value {
 
 pub(crate) fn stream_headers(
     dialect: ProviderDialect,
+    url: &str,
     options: &StreamRequestOptions<'_>,
 ) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
     if dialect == ProviderDialect::Anthropic {
-        headers.insert(
-            "anthropic-version",
-            HeaderValue::from_static(bistre_protocol::dialect::ANTHROPIC_API_VERSION),
-        );
+        let use_legacy = options
+            .cached_caps
+            .contains(&crate::capability_cache::CachedCapability::NoAnthropicApiVersion2026);
+        let ver = if use_legacy {
+            bistre_protocol::dialect::ANTHROPIC_API_VERSION_LEGACY
+        } else {
+            bistre_protocol::dialect::ANTHROPIC_API_VERSION
+        };
+        headers.insert("anthropic-version", HeaderValue::from_static(ver));
         if !options.anthropic_beta_headers.is_empty()
             && let Ok(val) = HeaderValue::from_str(&options.anthropic_beta_headers.join(","))
         {
             headers.insert("anthropic-beta", val);
         }
+    } else if dialect == ProviderDialect::GoogleGemini
+        && url.contains("/interactions")
+        && !options
+            .cached_caps
+            .contains(&crate::capability_cache::CachedCapability::NoGeminiApiRevision)
+    {
+        headers.insert(
+            "Api-Revision",
+            HeaderValue::from_static(bistre_protocol::dialect::GEMINI_API_REVISION),
+        );
+    } else if dialect == ProviderDialect::CustomOpenAi
+        && bistre_protocol::dialect::is_openrouter_base(url)
+        && let Some(ctx) = options.replay_ctx
+        && let Ok(val) = HeaderValue::from_str(&ctx.openai_prompt_cache_key())
+    {
+        headers.insert("x-session-id", val);
     }
     // Already validated at the boundary (`custom_headers::parse_custom_headers`): never a
     // reserved, credential, or malformed header.
@@ -62,11 +84,12 @@ pub(crate) fn wire(
         let _applied =
             crate::capability_cache::apply_cached_capabilities(&options.cached_caps, &mut body);
     }
+    let headers = stream_headers(dialect, &url, options);
     WireRequest {
         dialect,
         method: reqwest::Method::POST,
         url,
-        headers: stream_headers(dialect, options),
+        headers,
         body: Some(body),
         auth: options.auth_mode,
         fallback,
@@ -261,12 +284,18 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     remote_refs: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
 ) -> Value {
-    let mut input = crate::wire_history::build_openai_responses_input_with_refs(
+    let base_tools = options.tools_wire.unwrap_or(&[]);
+    let has_tools = !base_tools.is_empty() || options.paid_tools.any();
+    let keep_wire_tools =
+        !options.flatten_tool_history || has_tools || options.previous_server_id.is_some();
+    let mut input = crate::wire_history::build_openai_responses_input_with_opts(
         history,
         data_dir,
         remote_refs,
         options.replay_ctx,
         chain_skip(store, options),
+        options.reads,
+        keep_wire_tools,
     );
     crate::wire_history::append_transient_images(
         ProviderDialect::OpenAi,
@@ -286,8 +315,7 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     }
     let mut obj = serde_json::Map::new();
     // Serialize `tools` FIRST for prompt-cache prefix stability (Spec 02).
-    let base_tools = options.tools_wire.unwrap_or(&[]);
-    if !base_tools.is_empty() || options.paid_tools.any() {
+    if has_tools {
         let tools = crate::paid_tools::with_paid_tools(
             ProviderDialect::OpenAi,
             options.paid_tools,
@@ -307,7 +335,13 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
             Value::String(prev_id.to_owned()),
         );
     }
-    if let Some(ctx) = options.replay_ctx {
+    if options.disable_prompt_cache {
+        // Explicit mode with no breakpoints disables automatic cache writes on one-off utility calls.
+        obj.insert(
+            "prompt_cache_options".to_owned(),
+            json!({ "mode": "explicit" }),
+        );
+    } else if let Some(ctx) = options.replay_ctx {
         obj.insert(
             "prompt_cache_key".to_owned(),
             Value::String(ctx.openai_prompt_cache_key()),
@@ -408,12 +442,18 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     gemini_uris: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
 ) -> Value {
-    let mut turns = crate::wire_history::build_gemini_interactions_input_with_ctx(
+    let base_tools = options.tools_wire.unwrap_or(&[]);
+    let has_tools = !base_tools.is_empty() || options.provider_tools || options.paid_tools.any();
+    let keep_wire_tools =
+        !options.flatten_tool_history || has_tools || options.previous_server_id.is_some();
+    let mut turns = crate::wire_history_gemini::build_gemini_interactions_input_with_opts(
         history,
         data_dir,
         gemini_uris,
         options.replay_ctx,
         chain_skip(store, options),
+        options.reads,
+        keep_wire_tools,
     );
     crate::wire_history::append_transient_images(
         ProviderDialect::GoogleGemini,
@@ -421,8 +461,7 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
         options.transient_images_b64,
     );
     let mut obj = serde_json::Map::new();
-    let base_tools = options.tools_wire.unwrap_or(&[]);
-    if !base_tools.is_empty() || options.provider_tools || options.paid_tools.any() {
+    if has_tools {
         let mut all = crate::paid_tools::with_paid_tools(
             ProviderDialect::GoogleGemini,
             options.paid_tools,
@@ -512,52 +551,28 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
     gemini_uris: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
 ) -> Value {
-    let mut contents = crate::wire_history::build_gemini_generate_contents_with_ctx(
+    let base_tools = options.tools_wire.unwrap_or(&[]);
+    let has_tools = !base_tools.is_empty() || options.provider_tools || options.paid_tools.any();
+    let keep_wire_tools = !options.flatten_tool_history || has_tools;
+    let mut contents = crate::wire_history_gemini::build_gemini_generate_contents_with_opts(
         history,
         data_dir,
         gemini_uris,
         options.replay_ctx,
+        options.reads,
+        keep_wire_tools,
     );
     crate::wire_history::append_transient_images_gemini_gc(
         &mut contents,
         options.transient_images_b64,
     );
     let mut obj = serde_json::Map::new();
-    let base_tools = options.tools_wire.unwrap_or(&[]);
-    if !base_tools.is_empty() || options.provider_tools || options.paid_tools.any() {
-        let mut gc_tools: Vec<Value> = Vec::new();
-        if options.paid_tools.search {
-            gc_tools.push(json!({ "google_search": {} }));
-        }
-        if options.provider_tools {
-            gc_tools.push(json!({ "url_context": {} }));
-            gc_tools.push(json!({ "code_execution": {} }));
-        }
-        let decls: Vec<Value> = base_tools
-            .iter()
-            .filter_map(|t| {
-                let name = t.get("name")?.as_str()?;
-                if options.paid_tools.search && name == "web_search" {
-                    return None;
-                }
-                let description = t
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let parameters = t
-                    .get("parameters")
-                    .cloned()
-                    .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-                Some(json!({
-                    "name": name,
-                    "description": description,
-                    "parameters": parameters,
-                }))
-            })
-            .collect();
-        if !decls.is_empty() {
-            gc_tools.push(json!({ "functionDeclarations": decls }));
-        }
+    if has_tools {
+        let gc_tools = crate::wire_history_gemini::gemini_generate_content_tools(
+            base_tools,
+            options.paid_tools.search,
+            options.provider_tools,
+        );
         if !gc_tools.is_empty() {
             obj.insert("tools".to_owned(), Value::Array(gc_tools));
         }
@@ -609,17 +624,15 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
             );
         }
     }
-    match options.service_tier {
-        bistre_protocol::ServiceTier::Auto => {}
-        bistre_protocol::ServiceTier::Standard => {
-            obj.insert("service_tier".to_owned(), json!("standard"));
-        }
-        bistre_protocol::ServiceTier::Flex => {
-            obj.insert("service_tier".to_owned(), json!("flex"));
-        }
+    if let Some(tier_str) = match options.service_tier {
+        bistre_protocol::ServiceTier::Auto => None,
+        bistre_protocol::ServiceTier::Standard => Some("standard"),
+        bistre_protocol::ServiceTier::Flex => Some("flex"),
         bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
-            obj.insert("service_tier".to_owned(), json!("priority"));
+            Some("priority")
         }
+    } {
+        obj.insert("serviceTier".to_owned(), json!(tier_str));
     }
     if !gen_cfg.is_empty() {
         obj.insert("generationConfig".to_owned(), Value::Object(gen_cfg));
@@ -684,19 +697,25 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     remote_refs: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
 ) -> Value {
-    let mut messages = crate::wire_history::build_anthropic_messages_with_refs(
+    let has_tools = !options.tools_wire.unwrap_or(&[]).is_empty()
+        || options.provider_tools
+        || options.paid_tools.any();
+    let keep_wire_tools = !options.flatten_tool_history || has_tools;
+    let mut messages = crate::wire_history::build_anthropic_messages_with_opts(
         history,
         data_dir,
         remote_refs,
         options.replay_ctx,
+        options.reads,
+        keep_wire_tools,
     );
     crate::wire_history::append_transient_images(
         ProviderDialect::Anthropic,
         &mut messages,
         options.transient_images_b64,
     );
-    if let Some(prefill) = options.reply_prefill.as_deref().map(str::trim)
-        && !prefill.is_empty()
+    if let Some(prefill) = options.reply_prefill.as_deref().map(str::trim_end)
+        && !prefill.trim().is_empty()
     {
         messages.push(json!({ "role": "assistant", "content": prefill }));
     }
@@ -735,7 +754,9 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
                 .collect(),
         ));
         if !t_arr.is_empty() {
-            if let Some(last) = t_arr.last_mut().and_then(Value::as_object_mut) {
+            if !options.disable_prompt_cache
+                && let Some(last) = t_arr.last_mut().and_then(Value::as_object_mut)
+            {
                 last.insert("cache_control".to_owned(), cc.clone());
             }
             obj.insert("tools".to_owned(), Value::Array(t_arr));
@@ -743,18 +764,18 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     }
     obj.insert("model".to_owned(), Value::String(model.to_owned()));
     obj.insert("max_tokens".to_owned(), Value::from(max_tokens));
-    // Default 5-minute ephemeral prompt caching (1.25x write / 0.1x read); automatically
-    // stripped by `Http400Heal::StripPromptCacheControl` if a proxy rejects `cache_control`.
-    obj.insert("cache_control".to_owned(), cc.clone());
+    // Default 5-minute ephemeral prompt caching (1.25x write / 0.1x read); omitted on one-off
+    // utility calls and automatically downgraded/stripped if a proxy rejects top-level `cache_control`.
+    if !options.disable_prompt_cache {
+        obj.insert("cache_control".to_owned(), cc.clone());
+    }
     if !system_prompt.trim().is_empty() {
-        obj.insert(
-            "system".to_owned(),
-            json!([{
-                "type": "text",
-                "text": system_prompt,
-                "cache_control": cc,
-            }]),
-        );
+        let sys_block = if options.disable_prompt_cache {
+            json!([{ "type": "text", "text": system_prompt }])
+        } else {
+            json!([{ "type": "text", "text": system_prompt, "cache_control": cc }])
+        };
+        obj.insert("system".to_owned(), sys_block);
     }
     obj.insert("messages".to_owned(), Value::Array(messages));
     obj.insert("stream".to_owned(), Value::Bool(true));
@@ -787,9 +808,12 @@ fn apply_anthropic_thinking_and_tier(
         ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
         _ => true,
     };
-    // Newer Anthropic models reject `temperature` / `top_p` whenever thinking is active;
-    // omit them proactively to avoid a wasted HTTP 400 round-trip on every turn.
-    if !emit_thinking {
+    // Anthropic API 2026-10-21 removes `temperature` and `top_p` on all models (400 error even
+    // at defaults); emit them only when running on legacy `2023-06-01` with thinking off.
+    let legacy_api = options
+        .cached_caps
+        .contains(&crate::capability_cache::CachedCapability::NoAnthropicApiVersion2026);
+    if legacy_api && !emit_thinking {
         if let Some(t) = gen_params.temperature_milli {
             obj.insert("temperature".to_owned(), milli_to_json_number(t));
         }
@@ -860,24 +884,27 @@ pub(crate) fn openai_compat_chat_body(
     options: &StreamRequestOptions<'_>,
     openrouter: bool,
 ) -> Value {
+    let has_tools = options.tools_wire.is_some_and(|t| !t.is_empty());
+    let keep_wire_tools = !options.flatten_tool_history || has_tools;
     let mut messages = Vec::new();
     if !system_prompt.trim().is_empty() {
         messages.push(json!({ "role": "system", "content": system_prompt }));
     }
-    messages.extend(crate::wire_history::build_openai_compat_messages_with_ctx(
+    messages.extend(crate::wire_history::build_openai_compat_messages_with_opts(
         history,
         data_dir,
         options.replay_ctx,
         openrouter,
         options.reads,
+        keep_wire_tools,
     ));
     crate::wire_history::append_transient_images(
         ProviderDialect::CustomOpenAi,
         &mut messages,
         options.transient_images_b64,
     );
-    if let Some(prefill) = options.reply_prefill.as_deref().map(str::trim)
-        && !prefill.is_empty()
+    if let Some(prefill) = options.reply_prefill.as_deref().map(str::trim_end)
+        && !prefill.trim().is_empty()
     {
         messages.push(json!({ "role": "assistant", "content": prefill }));
     }
@@ -899,6 +926,15 @@ pub(crate) fn openai_compat_chat_body(
             "provider".to_owned(),
             openrouter_privacy_preference(options.store),
         );
+        if !options.disable_prompt_cache {
+            obj.insert("cache_control".to_owned(), json!({ "type": "ephemeral" }));
+            if let Some(ctx) = options.replay_ctx {
+                obj.insert(
+                    "session_id".to_owned(),
+                    Value::String(ctx.openai_prompt_cache_key()),
+                );
+            }
+        }
     }
     for (key, value) in
         crate::media_wire::chat_output_fields(options.media_out, true, options.voice)

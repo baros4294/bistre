@@ -53,6 +53,15 @@ pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
             .is_ok_and(|s| s.termux_bridge_enabled);
     let include_write_tools =
         (has_workspace || termux_shell_on) && thread_mode != ThreadMode::Plan && !policy_unreadable;
+    let profile = crate::harness_prompt::HarnessProfile::load(storage);
+    let minimal_shell = !cfg!(target_os = "android")
+        && profile == crate::harness_prompt::HarnessProfile::MinimalShell
+        && include_write_tools
+        && permissions.get("shell") != Some(&ToolPermission::Off);
+    let web_fetch_explicit = matches!(
+        permissions.get("web_fetch"),
+        Some(ToolPermission::Allow | ToolPermission::Ask)
+    );
     for tool in crate::tools::builtin_tool_schemas(include_write_tools) {
         let Some(name) = tool.get("name").and_then(Value::as_str) else {
             continue;
@@ -60,9 +69,12 @@ pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         if permissions.get(crate::agent_tools::permission_key(name)) == Some(&ToolPermission::Off) {
             continue;
         }
+        if minimal_shell && name != "shell" {
+            continue;
+        }
         let allow = match name {
             "web_search" => web_search_on,
-            "web_fetch" => has_workspace || web_search_on,
+            "web_fetch" => web_search_on || web_fetch_explicit,
             "shell" if cfg!(target_os = "android") => termux_shell_on,
             _ => has_workspace,
         };
@@ -70,15 +82,35 @@ pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
             schemas.push(tool);
         }
     }
-    if (has_workspace || crate::skill_install::has_app_skills(storage))
-        && permissions.get("skill_load") != Some(&ToolPermission::Off)
-    {
+    // On platforms without shell (or when explicitly enabled), offer `fs_move` / `fs_delete`.
+    let shell_unavailable = cfg!(target_os = "android") && !termux_shell_on;
+    if include_write_tools && has_workspace && !minimal_shell {
+        for tool in crate::fs_tools::extra_manage_schemas() {
+            let Some(name) = tool.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let explicit = matches!(
+                permissions.get(name),
+                Some(ToolPermission::Allow | ToolPermission::Ask)
+            );
+            if (shell_unavailable || explicit)
+                && permissions.get(crate::agent_tools::permission_key(name))
+                    != Some(&ToolPermission::Off)
+            {
+                schemas.push(tool);
+            }
+        }
+    }
+    let has_skills = crate::skill_install::has_app_skills(storage)
+        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage));
+    if !minimal_shell && has_skills && permissions.get("skill_load") != Some(&ToolPermission::Off) {
         schemas.push(crate::agent_context::skill_load_schema());
     }
     if has_workspace && permissions.get("ask_user") != Some(&ToolPermission::Off) {
         schemas.push(ask_user_schema());
     }
     if has_workspace
+        && !minimal_shell
         && matches!(
             permissions.get("agent_delegate"),
             Some(ToolPermission::Allow | ToolPermission::Ask)
@@ -86,20 +118,22 @@ pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     {
         schemas.push(crate::delegate::schema());
     }
-    let memory_active = has_workspace
-        || permissions
-            .get("agent_memory")
-            .is_some_and(|p| *p != ToolPermission::Off)
-        || storage
-            .list_memory_entries(None)
-            .is_ok_and(|entries| !entries.is_empty());
+    let memory_active = matches!(
+        permissions.get("agent_memory"),
+        Some(ToolPermission::Allow | ToolPermission::Ask)
+    ) || storage
+        .list_memory_entries(None)
+        .is_ok_and(|entries| !entries.is_empty());
     if thread_mode != ThreadMode::Write
+        && !minimal_shell
         && memory_active
         && permissions.get("agent_memory") != Some(&ToolPermission::Off)
     {
         schemas.push(crate::agent_context::agent_memory_schema());
     }
-    schemas.extend(enabled_schemas(thread_mode, has_workspace, permissions));
+    if !minimal_shell {
+        schemas.extend(enabled_schemas(thread_mode, has_workspace, permissions));
+    }
     if thread_mode != ThreadMode::Plan
         && thread_mode != ThreadMode::Write
         && !policy_unreadable
@@ -116,31 +150,29 @@ pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
 fn ask_user_schema() -> Value {
     json!({
         "name": "ask_user",
-        "description": format!("Ask the user one question and stop until they answer. Use it only when you cannot go on without their choice. Offer up to {MAX_ASK_OPTIONS} short options when the answer is one of a few."),
+        "description": format!("Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply."),
         "parameters": {
             "type": "object",
             "properties": {
-                "question": { "type": "string", "description": "The question, in the user's language." },
-                "options": { "type": "array", "items": { "type": "string" }, "description": "Optional short answers to pick from." }
+                "question": { "type": "string" },
+                "options": { "type": "array", "items": { "type": "string" } }
             },
             "required": ["question"]
         }
     })
 }
 
-/// Returns whether `todo_write` should be offered to the model for this chat.
+/// Returns whether `todo_write` should be offered to the model for this chat (opt-in only).
 pub(crate) fn is_todo_write_enabled<S: std::hash::BuildHasher>(
     thread_mode: ThreadMode,
-    has_workspace: bool,
+    _has_workspace: bool,
     permissions: &HashMap<String, ToolPermission, S>,
 ) -> bool {
     thread_mode != ThreadMode::Write
-        && permissions.get("todo_write") != Some(&ToolPermission::Off)
-        && (has_workspace
-            || matches!(
-                permissions.get("todo_write"),
-                Some(ToolPermission::Allow | ToolPermission::Ask)
-            ))
+        && matches!(
+            permissions.get("todo_write"),
+            Some(ToolPermission::Allow | ToolPermission::Ask)
+        )
 }
 
 /// Returns tool schemas for enabled utility tools.
@@ -779,12 +811,16 @@ mod tests {
     }
 
     #[test]
-    fn todo_write_is_enabled_by_default_with_workspace_and_respects_off_override() {
+    fn todo_write_is_opt_in_by_default_and_respects_allow_and_off_overrides() {
         let empty: HashMap<String, ToolPermission> = HashMap::new();
-        assert!(is_todo_write_enabled(ThreadMode::Code, true, &empty));
-        assert!(is_todo_write_enabled(ThreadMode::Chat, true, &empty));
+        assert!(!is_todo_write_enabled(ThreadMode::Code, true, &empty));
+        assert!(!is_todo_write_enabled(ThreadMode::Chat, true, &empty));
         assert!(!is_todo_write_enabled(ThreadMode::Write, true, &empty));
         assert!(!is_todo_write_enabled(ThreadMode::Code, false, &empty));
+        assert_eq!(
+            enabled_schemas(ThreadMode::Code, true, &empty),
+            [] as [Value; 0]
+        );
 
         let mut off = HashMap::new();
         off.insert("todo_write".to_owned(), ToolPermission::Off);
@@ -793,7 +829,7 @@ mod tests {
         let mut allow = HashMap::new();
         allow.insert("todo_write".to_owned(), ToolPermission::Allow);
         assert!(is_todo_write_enabled(ThreadMode::Code, false, &allow));
-        let schemas = enabled_schemas(ThreadMode::Code, true, &empty);
+        let schemas = enabled_schemas(ThreadMode::Code, true, &allow);
         assert!(schemas.iter().any(|s| s["name"] == "todo_write"));
     }
 }

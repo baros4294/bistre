@@ -409,6 +409,7 @@ impl InProcessEngine {
             model_supports_reasoning: rates.and_then(|r| r.reasoning),
             cached_caps,
             disable_continuation: slot == UtilitySlot::Title,
+            disable_prompt_cache: true,
             ..providers::StreamRequestOptions::default()
         };
         let cancel = AtomicBool::new(false);

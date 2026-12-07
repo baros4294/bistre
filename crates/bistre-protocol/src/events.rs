@@ -182,6 +182,11 @@ pub enum EngineEvent {
         check_count: u32,
         max_checks: u32,
     },
+    /// Desktop daemon tray action (`focus` or `quit`) forwarded to attached UI windows.
+    WindowActionRequested {
+        action: String,
+        activation_token: Option<String>,
+    },
 }
 
 impl EngineEvent {
@@ -236,6 +241,11 @@ impl EngineEvent {
                 objective.clear();
                 summary.clear();
                 verification.clear();
+            }
+            Self::WindowActionRequested {
+                activation_token, ..
+            } => {
+                *activation_token = None;
             }
             Self::RunStarted { .. }
             | Self::RunFinished { .. }
