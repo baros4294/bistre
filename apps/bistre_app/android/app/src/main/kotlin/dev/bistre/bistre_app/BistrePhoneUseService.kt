@@ -2,10 +2,14 @@ package dev.bistre.bistre_app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -247,8 +251,48 @@ class BistrePhoneUseService : AccessibilityService() {
 
     companion object {
         private const val MAX_SCREENSHOT_EDGE = 1280
+        private const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
+        private const val EXTRA_SHOW_FRAGMENT_ARGS = ":settings:show_fragment_args"
 
         @Volatile
         var instance: BistrePhoneUseService? = null
+
+        fun isEnabledInSettings(context: Context): Boolean {
+            if (instance != null) return true
+            val enabled = runCatching {
+                Settings.Secure.getString(
+                    context.contentResolver,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                )
+            }.getOrNull().orEmpty()
+            if (enabled.isEmpty()) return false
+            val component = ComponentName(context, BistrePhoneUseService::class.java)
+            val full = component.flattenToString()
+            val short = component.flattenToShortString()
+            return enabled.split(':').any { it.equals(full, ignoreCase = true) || it.equals(short, ignoreCase = true) }
+        }
+
+        /**
+         * Opens Android Accessibility Settings with standard AOSP highlight extras pointing
+         * directly at Bistre's service, falling back to the top-level Accessibility screen.
+         */
+        fun openAccessibilitySettings(context: Context): Boolean {
+            val component = ComponentName(context, BistrePhoneUseService::class.java).flattenToString()
+            val args = Bundle().apply {
+                putString(EXTRA_FRAGMENT_ARG_KEY, component)
+            }
+            val targeted = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(EXTRA_FRAGMENT_ARG_KEY, component)
+                putExtra(EXTRA_SHOW_FRAGMENT_ARGS, args)
+            }
+            if (runCatching { context.startActivity(targeted); true }.getOrDefault(false)) {
+                return true
+            }
+            val fallback = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return runCatching { context.startActivity(fallback); true }.getOrDefault(false)
+        }
     }
 }

@@ -25,7 +25,7 @@ object TermuxBridge {
     private const val TERMUX_PKG = "com.termux"
     private const val TERMUX_SERVICE = "com.termux.app.RunCommandService"
     private const val TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
-    private const val PERMISSION = "com.termux.permission.RUN_COMMAND"
+    const val PERMISSION = "com.termux.permission.RUN_COMMAND"
     private const val ACTION_RUN_COMMAND = "com.termux.RUN_COMMAND"
     private const val EXTRA_PENDING_INTENT = "com.termux.RUN_COMMAND_PENDING_INTENT"
     private const val MAX_OUTPUT_CHARS = 256 * 1024
@@ -37,15 +37,30 @@ object TermuxBridge {
             context.packageManager.getPackageInfo(TERMUX_PKG, 0)
             true
         }.getOrDefault(false)
+        // Verifies Termux is an F-Droid / GitHub build that actually declares RUN_COMMAND.
+        val permissionDeclared = installed && runCatching {
+            context.packageManager.getPermissionInfo(PERMISSION, 0)
+            true
+        }.getOrDefault(false)
         val granted = ContextCompat.checkSelfPermission(
             context,
             PERMISSION,
         ) == PackageManager.PERMISSION_GRANTED
         return mapOf(
             "installed" to installed,
+            "permissionDeclared" to permissionDeclared,
             "permissionGranted" to granted,
-            "setupCommand" to "mkdir -p ~/.termux && echo \"allow-external-apps = true\" >> ~/.termux/termux.properties",
+            "setupCommand" to "mkdir -p ~/.termux && echo \"allow-external-apps = true\" >> ~/.termux/termux.properties && termux-reload-settings",
         )
+    }
+
+    fun openTermuxApp(context: Context): Boolean {
+        val launch = context.packageManager.getLaunchIntentForPackage(TERMUX_PKG) ?: return false
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(launch)
+            true
+        }.getOrDefault(false)
     }
 
     fun runBackgroundCommand(

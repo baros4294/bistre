@@ -62,10 +62,12 @@ class BistreAgentService : Service() {
 
         val activeCount = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 1) ?: 1
         val holdLocks = intent?.getBooleanExtra(EXTRA_HOLD_LOCKS, true) ?: true
+        val keepReady = intent?.getBooleanExtra(EXTRA_KEEP_READY, false) ?: false
         lastActiveCount = activeCount
-        val summary = intent?.getStringExtra(EXTRA_SUMMARY) ?: "AI agent running in background"
+        val summary = intent?.getStringExtra(EXTRA_SUMMARY)
+            ?: if (activeCount <= 0 && keepReady) "Ready in background" else "AI agent running in background"
         ensureNotificationChannel()
-        val notification = buildNotification(activeCount, summary)
+        val notification = buildNotification(activeCount, summary, keepReady)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -78,8 +80,8 @@ class BistreAgentService : Service() {
         }
 
         isRunning = true
-        // P15: no wake lock while every run waits for the user.
-        if (holdLocks) acquireLocks() else releaseLocks()
+        // Never hold wake/Wi-Fi locks when idle keep-ready or waiting for user approval.
+        if (holdLocks && activeCount > 0) acquireLocks() else releaseLocks()
         registerNetworkWatcher()
         // P14: never restarted by the system after the process is killed (a phantom service
         // with no run behind it); the app restarts it when a run starts.
@@ -197,7 +199,7 @@ class BistreAgentService : Service() {
         }
     }
 
-    private fun buildNotification(activeCount: Int, summary: String): Notification {
+    private fun buildNotification(activeCount: Int, summary: String, keepReady: Boolean): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -207,10 +209,10 @@ class BistreAgentService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val title = if (activeCount <= 1) {
-            "Bistre · Agent active"
-        } else {
-            "Bistre · $activeCount agents active"
+        val title = when {
+            activeCount <= 0 && keepReady -> "Bistre · Ready in background"
+            activeCount <= 1 -> "Bistre · Agent active"
+            else -> "Bistre · $activeCount agents active"
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
@@ -230,6 +232,7 @@ class BistreAgentService : Service() {
         const val EXTRA_ACTIVE_COUNT = "active_count"
         const val EXTRA_SUMMARY = "summary"
         const val EXTRA_HOLD_LOCKS = "hold_locks"
+        const val EXTRA_KEEP_READY = "keep_ready"
         private const val WAKE_LOCK_LEASE_MS = 30L * 60L * 1000L
         private const val WAKE_LOCK_RENEW_MS = 25L * 60L * 1000L
 
@@ -237,18 +240,28 @@ class BistreAgentService : Service() {
         var isRunning: Boolean = false
             private set
 
-        fun start(context: Context, activeCount: Int, summary: String, holdLocks: Boolean = true) {
+        fun start(
+            context: Context,
+            activeCount: Int,
+            summary: String,
+            holdLocks: Boolean = true,
+            keepReady: Boolean = false,
+        ): Boolean {
             val intent = Intent(context, BistreAgentService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_ACTIVE_COUNT, activeCount)
                 putExtra(EXTRA_SUMMARY, summary)
                 putExtra(EXTRA_HOLD_LOCKS, holdLocks)
+                putExtra(EXTRA_KEEP_READY, keepReady)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context) {

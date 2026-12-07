@@ -1,23 +1,30 @@
 package dev.bistre.bistre_app
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
 import android.view.DragEvent
-import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import java.io.File
 import java.util.Locale
@@ -36,7 +43,11 @@ class MainActivity : FlutterActivity() {
     private var pendingSaveFileResult: MethodChannel.Result? = null
     private var pendingSaveDefaultName: String = "bistre-export.bin"
     private val pendingExportUris = ConcurrentHashMap<String, Uri>()
-    private var pendingVoiceResult: MethodChannel.Result? = null
+    private var speechDictation: AndroidSpeechDictation? = null
+    private var pendingTermuxPermResult: MethodChannel.Result? = null
+    private var termuxPermRequestedAtMs: Long = 0L
+    private var pendingNotifPermResult: MethodChannel.Result? = null
+    private var notifPermRequestedAtMs: Long = 0L
     private var pendingTtsResult: MethodChannel.Result? = null
     private var activeUtteranceId: String? = null
     private var pendingInitText: String? = null
@@ -70,19 +81,6 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == REQ_PLAY_VIDEO) {
             if (resultCode != Activity.RESULT_OK) mediaPlaybackFailed()
-            return
-        }
-        if (requestCode == REQ_VOICE_INPUT) {
-            val cb = pendingVoiceResult
-            pendingVoiceResult = null
-            if (cb != null) {
-                val spoken = if (resultCode == Activity.RESULT_OK) {
-                    data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-                } else {
-                    null
-                }
-                cb.success(spoken)
-            }
             return
         }
         if (requestCode == REQ_PICK_FOLDER) {
@@ -159,6 +157,68 @@ class MainActivity : FlutterActivity() {
         }.getOrNull()
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        when (requestCode) {
+            REQ_RECORD_AUDIO -> {
+                speechDictation?.onPermissionResult(granted)
+                return
+            }
+            REQ_TERMUX_PERMISSION -> {
+                val cb = pendingTermuxPermResult
+                pendingTermuxPermResult = null
+                val elapsed = SystemClock.elapsedRealtime() - termuxPermRequestedAtMs
+                val rationale = ActivityCompat.shouldShowRequestPermissionRationale(
+                    this,
+                    TermuxBridge.PERMISSION,
+                )
+                val status = when {
+                    granted -> "granted"
+                    elapsed < 250L && !rationale -> "settings_or_reinstall"
+                    else -> "denied"
+                }
+                val map = TermuxBridge.statusMap(this).toMutableMap()
+                map["granted"] = granted
+                map["status"] = status
+                cb?.success(map)
+                return
+            }
+            REQ_POST_NOTIFICATIONS -> {
+                val cb = pendingNotifPermResult
+                pendingNotifPermResult = null
+                val elapsed = SystemClock.elapsedRealtime() - notifPermRequestedAtMs
+                val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ActivityCompat.shouldShowRequestPermissionRationale(
+                        this,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    )
+                if (!granted && elapsed < 250L && !rationale) {
+                    openNotificationSettings()
+                }
+                cb?.success(currentPowerState())
+                return
+            }
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    private fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+        }
+        runCatching { startActivity(intent) }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val powerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, POWER_CHANNEL)
@@ -170,7 +230,8 @@ class MainActivity : FlutterActivity() {
                     val count = call.argument<Int>("activeCount") ?: 1
                     val summary = call.argument<String>("summary") ?: "AI agent active"
                     val holdLocks = call.argument<Boolean>("holdLocks") ?: true
-                    BistreAgentService.start(this, count, summary, holdLocks)
+                    val keepReady = call.argument<Boolean>("keepReady") ?: false
+                    BistreAgentService.start(this, count, summary, holdLocks, keepReady)
                     result.success(currentPowerState())
                 }
                 "stopAgentService" -> {
@@ -179,6 +240,31 @@ class MainActivity : FlutterActivity() {
                 }
                 "getPowerState" -> {
                     result.success(currentPowerState())
+                }
+                "requestNotificationPermission" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            result.success(currentPowerState())
+                        } else {
+                            pendingNotifPermResult?.success(currentPowerState())
+                            pendingNotifPermResult = result
+                            notifPermRequestedAtMs = SystemClock.elapsedRealtime()
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                REQ_POST_NOTIFICATIONS,
+                            )
+                        }
+                    } else {
+                        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+                            openNotificationSettings()
+                        }
+                        result.success(currentPowerState())
+                    }
                 }
                 "getMemoryInfo" -> {
                     val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -248,6 +334,37 @@ class MainActivity : FlutterActivity() {
         termuxChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getStatus" -> result.success(TermuxBridge.statusMap(this))
+                "requestPermission" -> {
+                    val status = TermuxBridge.statusMap(this)
+                    if (status["permissionGranted"] == true) {
+                        val map = status.toMutableMap()
+                        map["granted"] = true
+                        map["status"] = "granted"
+                        result.success(map)
+                        return@setMethodCallHandler
+                    }
+                    if (status["installed"] != true || status["permissionDeclared"] != true) {
+                        val map = status.toMutableMap()
+                        map["granted"] = false
+                        map["status"] = if (status["installed"] != true) "not_installed" else "not_declared"
+                        result.success(map)
+                        return@setMethodCallHandler
+                    }
+                    pendingTermuxPermResult?.success(
+                        status.toMutableMap().apply {
+                            this["granted"] = false
+                            this["status"] = "cancelled"
+                        },
+                    )
+                    pendingTermuxPermResult = result
+                    termuxPermRequestedAtMs = SystemClock.elapsedRealtime()
+                    ActivityCompat.requestPermissions(
+                        this,
+                        arrayOf(TermuxBridge.PERMISSION),
+                        REQ_TERMUX_PERMISSION,
+                    )
+                }
+                "openTermuxApp" -> result.success(TermuxBridge.openTermuxApp(this))
                 "runCommand" -> {
                     val path = call.argument<String>("path")
                         ?: "/data/data/com.termux/files/usr/bin/bash"
@@ -371,20 +488,15 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "dictateVoiceOnce" -> {
-                    pendingVoiceResult?.success(null)
-                    pendingVoiceResult = result
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(
-                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                        )
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                    }
-                    runCatching { startActivityForResult(intent, REQ_VOICE_INPUT) }
-                        .onFailure {
-                            pendingVoiceResult = null
-                            result.success(null)
-                        }
+                    val engine = speechDictation ?: AndroidSpeechDictation(
+                        this,
+                        REQ_RECORD_AUDIO,
+                    ).also { speechDictation = it }
+                    engine.start(result)
+                }
+                "stopVoiceDictation" -> {
+                    speechDictation?.stop()
+                    result.success(true)
                 }
                 "speakTextAloud" -> {
                     val text = call.argument<String>("text")?.trim().orEmpty()
@@ -553,24 +665,39 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_USE_CHANNEL)
             .setMethodCallHandler { call, result ->
-                if (call.method != "phoneUse") {
-                    result.notImplemented()
-                    return@setMethodCallHandler
-                }
-                val service = BistrePhoneUseService.instance
-                if (service == null) {
-                    result.success(
-                        mapOf(
-                            "ok" to false,
-                            "outputText" to "Phone use requires enabling Bistre in Android Accessibility settings.",
-                        ),
-                    )
-                    return@setMethodCallHandler
-                }
-                @Suppress("UNCHECKED_CAST")
-                val args = (call.arguments as? Map<String, Any?>) ?: emptyMap()
-                service.executeAction(args) { response ->
-                    Handler(Looper.getMainLooper()).post { result.success(response) }
+                when (call.method) {
+                    "getAccessibilityStatus" -> {
+                        val connected = BistrePhoneUseService.instance != null
+                        val enabled = connected || BistrePhoneUseService.isEnabledInSettings(this)
+                        result.success(
+                            mapOf(
+                                "enabled" to enabled,
+                                "connected" to connected,
+                                "sdkInt" to Build.VERSION.SDK_INT,
+                            ),
+                        )
+                    }
+                    "openAccessibilitySettings" -> {
+                        result.success(BistrePhoneUseService.openAccessibilitySettings(this))
+                    }
+                    "phoneUse" -> {
+                        val service = BistrePhoneUseService.instance
+                        if (service == null) {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "outputText" to "Phone use requires enabling Bistre in Android Accessibility settings.",
+                                ),
+                            )
+                            return@setMethodCallHandler
+                        }
+                        @Suppress("UNCHECKED_CAST")
+                        val args = (call.arguments as? Map<String, Any?>) ?: emptyMap()
+                        service.executeAction(args) { response ->
+                            Handler(Looper.getMainLooper()).post { result.success(response) }
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }
@@ -578,8 +705,12 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         pendingFolderResult?.success(null)
         pendingFolderResult = null
-        pendingVoiceResult?.success(null)
-        pendingVoiceResult = null
+        speechDictation?.destroy()
+        speechDictation = null
+        pendingTermuxPermResult?.success(null)
+        pendingTermuxPermResult = null
+        pendingNotifPermResult?.success(null)
+        pendingNotifPermResult = null
         completePendingTts(false)
         runCatching { ttsEngine?.shutdown() }
         ttsEngine = null
@@ -705,9 +836,25 @@ class MainActivity : FlutterActivity() {
     private fun currentPowerState(): Map<String, Any> {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignoring = pm?.isIgnoringBatteryOptimizations(packageName) == true
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val backgroundRestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            am?.isBackgroundRestricted == true
+        } else {
+            false
+        }
+        val notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        val standbyBucket = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            runCatching { usm?.appStandbyBucket ?: 0 }.getOrDefault(0)
+        } else {
+            0
+        }
         return mapOf(
             "fgsActive" to BistreAgentService.isRunning,
             "batteryUnrestricted" to ignoring,
+            "backgroundRestricted" to backgroundRestricted,
+            "notificationsEnabled" to notificationsEnabled,
+            "standbyBucket" to standbyBucket,
         )
     }
 
@@ -718,10 +865,12 @@ class MainActivity : FlutterActivity() {
         private const val TERMUX_CHANNEL = "dev.bistre.app/termux"
         private const val VAULT_CHANNEL = "dev.bistre.app/vault_key"
         private const val REQ_PICK_FOLDER = 42941
-        private const val REQ_VOICE_INPUT = 42942
         private const val REQ_PLAY_VIDEO = 42943
         private const val REQ_PICK_FILE = 42944
         private const val REQ_SAVE_FILE = 42945
+        private const val REQ_RECORD_AUDIO = 42946
+        private const val REQ_TERMUX_PERMISSION = 42947
+        private const val REQ_POST_NOTIFICATIONS = 42948
 
         private val IMAGE_ONLY_EXTS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
 
