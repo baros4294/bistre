@@ -2,6 +2,25 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v1.8.0
+
+### Minimal agent harness and 4-tier lossless compaction
+
+- Slimmed the default workspace tool catalog (`tools.rs`, `agent_tools.rs`, `harness_prompt.rs`) to 6 core tools (`read`, `edit`, `write`, `grep`, `glob`, `shell`) with a descriptive <= 140-word runtime prompt and an opt-in desktop `MinimalShell` profile (`agent.harness_profile`). Stripped per-line hash anchors from `read`, folded directory listing and thread-scoped `blob:` spill reading into `read`, consolidated `replace_all` and `edits[]` into `edit` with conflict-safe rewind, windowed `grep` lines to 240 chars, raised shell timeout cap to 3,600 s and default background-promotion wait to 60 s, reduced direct MCP tools to 2 before `mcp_schema` deferral, and made `todo_write`, `agent_memory`, `task_control`, `skill_load`, and `context_prune` strictly conditional.
+- Added concurrent Tier-0 read prefetching (`tool_batch.rs`), 32 KiB 50/50 head+tail spill previews (`tool_spill.rs`), and a 1-line `[meter: ...]` footer appended to tool batch tails so static system prompts stay byte-identical across turns for prompt-cache reuse.
+- Added 4-tier lossless compaction (`compaction.rs`, `context_prune.rs`, `history_recall.rs`): prefix-cache break-even math (`R * c * B > (1 - c) * S`) governing Tier-1 observation dedup and masking, conditional Tier-2 `context_prune` (`mask`/`fold`), token-budgeted hierarchical summary DAG nodes with provenance metadata, and SQLite FTS5 + trigram `history_search` with summary-aware `history_open`.
+
+### Dec 2026 wire protocol compliance, prompt caching, and keyless web tools
+
+- Upgraded all 4 wire dialects (`dialect.rs`, `request_body.rs`, `wire_parse.rs`, `wire_history.rs`, `wire_history_gemini.rs`, `replay_policy.rs`, `error_policy.rs`, `capability_cache.rs`): Anthropic `anthropic-version: 2026-10-21` (omitting `temperature`/`top_p` with cached `2023-06-01` fallback and Bedrock block-cache downgrade), OpenAI `cache_write_tokens`/`ttl_12h_tokens` billing and `prompt_cache_options: {"mode":"explicit"}` on one-off utility calls, Gemini Interactions `Api-Revision: 2026-05-20`, `step.start` initial text/thought capture, and `generateContent` camelCase `serviceTier`, plus OpenRouter sticky `session_id` / `x-session-id` routing and top-level `cache_control`.
+- Hardened mid-chat model switches with `A -> B -> A` foreign-turn signature stripping (`latest_foreign_turn_index`), same-provider Gemini thought replay (`can_replay_gemini_thought`), modality-gated attachment degradation (`filter_attachments_for_reads`), and plain-text tool-history flattening when tools are off.
+- Upgraded keyless `web_search` and Markdown-first `web_fetch` (`web_search_engines.rs`, `web_search.rs`, `web_tools.rs`): hedged 2-instance SearXNG race, Reciprocal Rank Fusion (`k = 60`) with canonical URL dedup, keyless DuckDuckGo IA, Hacker News Algolia, StackExchange, GitHub, arXiv, and OpenAlex backends, a 64-entry 10-minute LRU cache, `Accept: text/markdown`, binary/PDF refusal, pure-Rust HTML-to-Markdown main-content extraction, and a 24 KiB head+tail output cap.
+
+### Linux system tray (`ksni`) and security maintenance
+
+- Added a pure-Rust Linux StatusNotifierItem system tray (`ksni 0.3.8`) inside `bistre-daemon` (`tray_linux.rs`, `tray_config.rs`, `main.rs`) with live `settings.ui_prefs` and localized `settings.tray_labels` sync, an embedded 24x24 ARGB32 fallback icon, Wayland XDG activation token forwarding through `EngineEvent::WindowActionRequested`, GTK `presentWindow` and `quitWindow` handlers (`my_application.cc`, `desktop_host.dart`), sibling `bistre_app` relaunch when closed to tray, and idle-exit preservation while the tray is active.
+- Updated `serde_json` to 1.0.157 in `Cargo.lock` to resolve `RUSTSEC-2026-0649` and `RUSTSEC-2026-0650`.
+
 ## v1.6.2
 
 ### Gemini Interactions native step_list and reliable title generation
