@@ -91,6 +91,13 @@ pub struct StreamRequestOptions<'a> {
     /// Disables multi-hop client-side Gemini continuation loops (used for short utility calls
     /// such as title generation).
     pub disable_continuation: bool,
+    /// One-off utility call (`title`, `translation`, single-shot summary): disables prompt-cache
+    /// writes so providers that charge cache-write fees (`OpenAI` Responses, Anthropic Messages)
+    /// bill plain input instead.
+    pub disable_prompt_cache: bool,
+    /// Converts historical `StoredToolCall` / `NodeRole::Tool` nodes into compact plain text when
+    /// tools are disabled for this run (`TrustPreset::Off` or non-tool model switch mid-chat).
+    pub flatten_tool_history: bool,
 }
 
 pub use crate::tps_metrics::insert_stream_usage_meta;
@@ -163,22 +170,6 @@ pub struct WireRequest {
     pub fallback: Option<Box<WireRequest>>,
 }
 
-fn strip_anthropic_context_management_beta(headers: &mut HeaderMap) {
-    let Some(raw) = headers.get("anthropic-beta").and_then(|v| v.to_str().ok()) else {
-        return;
-    };
-    let kept: Vec<&str> = raw
-        .split(',')
-        .map(str::trim)
-        .filter(|tok| !tok.is_empty() && !tok.starts_with("context-management"))
-        .collect();
-    if kept.is_empty() {
-        headers.remove("anthropic-beta");
-    } else if let Ok(val) = HeaderValue::from_str(&kept.join(",")) {
-        headers.insert("anthropic-beta", val);
-    }
-}
-
 async fn read_error_body(mut resp: reqwest::Response) -> String {
     let mut buf = Vec::new();
     while buf.len() < MAX_ERROR_BODY_SCAN_BYTES {
@@ -248,18 +239,9 @@ pub async fn dispatch(
     .map(|(resp, _)| resp)
 }
 
-fn log_http_status_error(wire: &WireRequest, status: u16, kind: FailureKind, body_text: &str) {
-    let reason_preview: String = body_text.chars().take(280).collect();
-    crate::diag_log::record(
-        "warn",
-        "http",
-        &format!(
-            "status={status} kind={kind:?} dialect={} url={} body={reason_preview}",
-            wire.dialect.as_str(),
-            crate::diag_log::sanitize_url(&wire.url)
-        ),
-    );
-}
+use crate::provider_heal::{
+    log_http_status_error, should_fallback_wire, try_apply_wire_heal, try_heal_header_error,
+};
 
 #[expect(
     clippy::too_many_arguments,
@@ -317,54 +299,31 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
             && matches!(status, 400 | 422)
             && kind == FailureKind::BadRequest
             && heals < MAX_HTTP_400_HEALS
-            && let Some(body) = wire.body.as_mut()
-            && let Some(heal) = crate::error_policy::apply_next_heal_for_dialect(
-                wire.dialect,
-                body,
-                &mut heal_cursor,
-                &body_text,
-            )
+            && try_heal_header_error(&mut wire, &body_text, applied_heals)
         {
-            if heal == crate::error_policy::Http400Heal::FallbackInputFileToExtractedText
-                && !extracted_files.is_empty()
-            {
-                let replaced =
-                    crate::error_policy::fallback_input_files_with_extracted(body, extracted_files);
-                tracing::debug!(replaced, "applied extracted text fallback for input_file");
-            }
-            if heal == crate::error_policy::Http400Heal::StripContextManagement {
-                strip_anthropic_context_management_beta(&mut wire.headers);
-            }
             heals += 1;
-            let code = if heal == crate::error_policy::Http400Heal::DropReasoning
-                && !crate::error_policy::says_reasoning_unsupported(&body_text)
-            {
-                "heal_drop_reasoning_once".to_owned()
-            } else {
-                heal.code().to_owned()
-            };
-            applied_heals.push(code.clone());
-            if heal.is_user_visible() {
-                notices.push((DiagnosticKey::ProviderRequestHealed, code.clone()));
-            }
-            crate::diag_log::record(
-                "info",
-                "heal",
-                &format!("applied={code} dialect={}", wire.dialect.as_str()),
-            );
             continue;
         }
-        let allow_fallback = allow_heal_and_fallback
-            && match wire.dialect {
-                ProviderDialect::GoogleGemini => {
-                    crate::error_policy::should_fallback_gemini_to_generate_content(
-                        status, &body_text,
-                    )
-                }
-                ProviderDialect::OpenAi => matches!(status, 404 | 405 | 501),
-                _ => false,
-            };
-        if allow_fallback && let Some(fallback) = wire.fallback.take() {
+        if allow_heal_and_fallback
+            && matches!(status, 400 | 422)
+            && kind == FailureKind::BadRequest
+            && heals < MAX_HTTP_400_HEALS
+            && try_apply_wire_heal(
+                &mut wire,
+                &mut heal_cursor,
+                &body_text,
+                extracted_files,
+                applied_heals,
+                notices,
+            )
+        {
+            heals += 1;
+            continue;
+        }
+        if allow_heal_and_fallback
+            && should_fallback_wire(wire.dialect, status, &body_text)
+            && let Some(fallback) = wire.fallback.take()
+        {
             if wire.dialect == ProviderDialect::GoogleGemini {
                 applied_heals.push("fallback_gemini_generate_content".to_owned());
             }

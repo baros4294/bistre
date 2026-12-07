@@ -29,6 +29,22 @@ pub struct PendingApproval {
     pub(crate) request: EngineEvent,
 }
 
+/// Ensures `broker` is invalidated whenever workspace or tool permissions change.
+pub fn invalidate_broker_on_policy_change(broker: &crate::approval::ToolApprovalBroker, key: &str) {
+    if matches!(
+        key,
+        "agent.workspace_root"
+            | "agent.workspace_folders"
+            | "agent.web_search"
+            | "agent.tool_permissions"
+            | "agent.mcp_servers"
+            | "agent.harness_profile"
+            | "settings.ui_prefs"
+    ) {
+        broker.invalidate();
+    }
+}
+
 /// The approval requests still waiting for the user, oldest run first.
 pub fn pending_approval_requests(pending: &PendingApprovalMap) -> Vec<EngineEvent> {
     let map = lock_or_recover(pending, "pending_approvals");
@@ -61,10 +77,46 @@ enum ChatGrant {
         tool: String,
         args_digest: String,
     },
+    Scoped {
+        thread_id: String,
+        tool: String,
+        scope: String,
+    },
     AnyArguments {
         thread_id: String,
         tool: String,
     },
+}
+
+/// Extracts a safe thread-grant scope for `web_fetch` (URL origin `scheme://host[:port]`) or
+/// simple single-command `shell` invocations (leading executable + optional subcommand).
+fn grant_scope(tool: &str, args: &Value) -> Option<String> {
+    match tool {
+        "web_fetch" => {
+            let raw = args.get("url").and_then(Value::as_str)?;
+            let parsed = reqwest::Url::parse(raw.trim()).ok()?;
+            let host = parsed.host_str()?.to_ascii_lowercase();
+            let port = parsed.port().map_or_else(String::new, |p| format!(":{p}"));
+            Some(format!("{}://{host}{port}", parsed.scheme()))
+        }
+        "shell" => {
+            let cmd = args.get("command").and_then(Value::as_str)?.trim();
+            if cmd.is_empty()
+                || cmd.contains([';', '|', '&', '`', '>', '<', '\n', '\r'])
+                || cmd.contains("$(")
+            {
+                return None;
+            }
+            let mut parts = cmd.split_whitespace();
+            let exe = parts.next()?;
+            let sub = parts.next().filter(|s| !s.starts_with('-'));
+            Some(match sub {
+                Some(s) => format!("{exe} {s}"),
+                None => exe.to_owned(),
+            })
+        }
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -85,7 +137,13 @@ impl ApprovalMemory {
         if self.is_full() {
             return false;
         }
-        let grant = if risk == ToolRiskTier::Tier0ReadOnly {
+        let grant = if let Some(scope) = grant_scope(tool, args) {
+            ChatGrant::Scoped {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+                scope,
+            }
+        } else if risk == ToolRiskTier::Tier0ReadOnly {
             ChatGrant::AnyArguments {
                 thread_id: thread_id.to_owned(),
                 tool: tool.to_owned(),
@@ -101,16 +159,25 @@ impl ApprovalMemory {
         true
     }
 
-    /// Whether a chat grant covers this exact call.
+    /// Whether a chat grant covers this exact or scoped call.
     pub fn is_granted(&self, thread_id: &str, tool: &str, args: &Value) -> bool {
-        self.grants.contains(&ChatGrant::AnyArguments {
-            thread_id: thread_id.to_owned(),
-            tool: tool.to_owned(),
-        }) || self.grants.contains(&ChatGrant::ExactCall {
-            thread_id: thread_id.to_owned(),
-            tool: tool.to_owned(),
-            args_digest: crate::approval::args_digest(args),
-        })
+        let scoped_hit = grant_scope(tool, args).is_some_and(|scope| {
+            self.grants.contains(&ChatGrant::Scoped {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+                scope,
+            })
+        });
+        scoped_hit
+            || self.grants.contains(&ChatGrant::AnyArguments {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+            })
+            || self.grants.contains(&ChatGrant::ExactCall {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+                args_digest: crate::approval::args_digest(args),
+            })
     }
 
     /// Remembers a denial of this exact call for the rest of `run_id`.
@@ -143,6 +210,7 @@ impl ApprovalMemory {
     pub fn forget_thread(&mut self, thread_id: &str) {
         self.grants.retain(|g| match g {
             ChatGrant::ExactCall { thread_id: t, .. }
+            | ChatGrant::Scoped { thread_id: t, .. }
             | ChatGrant::AnyArguments { thread_id: t, .. } => t != thread_id,
         });
     }

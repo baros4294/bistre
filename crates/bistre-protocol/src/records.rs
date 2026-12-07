@@ -54,6 +54,10 @@ pub struct UsageMetrics {
     /// The part of `output_tokens` that is sound (`audio_tokens`, Gemini `AUDIO`).
     #[serde(default)]
     pub output_audio_tokens: u64,
+    /// First-hop input tokens reported by Gemini Interactions long decode (`initial_input_tokens`),
+    /// distinct from `input_tokens` (`total_input_tokens` summed across continuation hops).
+    #[serde(default)]
+    pub initial_input_tokens: u64,
 }
 
 impl UsageMetrics {

@@ -695,7 +695,7 @@ async fn a_helper_reads_with_read_tools_only_and_reports_back() -> TestResult {
     assert!(tool_names(0)?.contains(&"agent_delegate".to_owned()));
     let mut helper_tools = tool_names(1)?;
     helper_tools.sort();
-    assert_eq!(helper_tools, ["fs_list", "glob", "grep", "read"]);
+    assert_eq!(helper_tools, ["glob", "grep", "read"]);
     let helper_answer = requests
         .get(2)
         .ok_or("missing request")?

@@ -128,6 +128,18 @@ pub(crate) async fn execute_search(
     max_results: usize,
     endpoint: &str,
 ) -> BistreResult<ToolExecutionOutput> {
+    execute_search_with_topic(web, query, max_results, endpoint, None).await
+}
+
+/// Executes a keyless web search with optional topic focus (`general`, `code`, `papers`),
+/// hedged parallel `SearXNG` racing, RRF fusion, and a bounded 10-minute in-memory LRU cache.
+pub(crate) async fn execute_search_with_topic(
+    web: &PublicWebTransport,
+    query: &str,
+    max_results: usize,
+    endpoint: &str,
+    topic: Option<&str>,
+) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let clean_query = query.trim();
     if clean_query.is_empty() {
@@ -139,9 +151,34 @@ pub(crate) async fn execute_search(
     let limit = max_results.clamp(1, 10);
     let encoded = encode_query_component(clean_query);
     let backend = WebSearchBackend::parse(endpoint)?;
+    let parsed_topic = crate::web_search_engines::SearchTopic::parse(topic);
+    let cache_key = format!(
+        "{endpoint}|{}|{limit}|{}",
+        parsed_topic.as_str(),
+        clean_query.to_ascii_lowercase()
+    );
+    if matches!(backend, WebSearchBackend::Auto)
+        && let Some((src, cached_hits)) = crate::web_search_engines::cache_lookup(&cache_key)
+    {
+        return Ok(ToolExecutionOutput {
+            tool_name: "web_search".to_owned(),
+            risk_tier: ToolRiskTier::Tier0ReadOnly,
+            ok: true,
+            summary: format!(
+                "search `{clean_query}` ({} cached results via {src})",
+                cached_hits.len()
+            ),
+            output_text: format_hits(&cached_hits),
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
+            media_attachments: Vec::new(),
+        });
+    }
 
+    let is_auto = matches!(backend, WebSearchBackend::Auto);
     let (source_label, hits, raw_fallback) = match backend {
-        WebSearchBackend::Auto => run_oss_cascade(web, &encoded, limit).await,
+        WebSearchBackend::Auto => run_oss_cascade(web, &encoded, limit, parsed_topic).await,
         WebSearchBackend::Searxng(base) => {
             let url = build_searxng_url(&base, &encoded);
             let fetched = fetch_public_or_loopback(web, &url, &json_headers()).await?;
@@ -178,6 +215,10 @@ pub(crate) async fn execute_search(
         }
     };
 
+    if is_auto && !hits.is_empty() {
+        crate::web_search_engines::cache_store(cache_key, source_label, &hits);
+    }
+
     let count = hits.len();
     let ok = count > 0 || raw_fallback.as_deref().is_some_and(|s| !s.is_empty());
     let output_text = if count > 0 {
@@ -205,15 +246,29 @@ async fn run_oss_cascade(
     web: &PublicWebTransport,
     encoded_query: &str,
     limit: usize,
+    topic: crate::web_search_engines::SearchTopic,
 ) -> (&'static str, Vec<SearchHit>, Option<String>) {
+    if topic != crate::web_search_engines::SearchTopic::General {
+        let topic_hits =
+            crate::web_search_engines::query_structured_keyless(web, encoded_query, limit, topic)
+                .await;
+        if !topic_hits.is_empty() {
+            return (topic.as_str(), topic_hits, None);
+        }
+    }
+
     let searx_hits = query_public_searxng_pool(web, encoded_query, limit).await;
     if !searx_hits.is_empty() {
         return ("searxng", searx_hits, None);
     }
 
-    let oss_hits = query_marginalia_and_wikipedia(web, encoded_query, limit).await;
-    if !oss_hits.is_empty() {
-        return ("oss", oss_hits, None);
+    let (oss_hits, structured_hits) = tokio::join!(
+        query_marginalia_and_wikipedia(web, encoded_query, limit),
+        crate::web_search_engines::query_structured_keyless(web, encoded_query, limit, topic),
+    );
+    let fused = crate::web_search_engines::fuse_rrf(&[oss_hits, structured_hits], limit);
+    if !fused.is_empty() {
+        return ("oss", fused, None);
     }
 
     if let Some(ddg_hits) = query_ddg_paced(web, encoded_query, limit).await
@@ -243,31 +298,59 @@ async fn run_ddg_with_oss_fallback(
     ("oss", oss_hits, None)
 }
 
+async fn probe_one_searx(
+    web: &PublicWebTransport,
+    base: &str,
+    encoded_query: &str,
+    limit: usize,
+) -> Option<Vec<SearchHit>> {
+    let url = build_searxng_url(base, encoded_query);
+    let headers = json_headers();
+    let fetched = tokio::time::timeout(
+        Duration::from_secs(4),
+        web.get_with_headers(&url, &headers, SEARCH_RESPONSE_MAX_BYTES),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)?;
+    if !(200..300).contains(&fetched.status) {
+        mark_searx_failed(base);
+        return None;
+    }
+    let hits = parse_searxng_json(&fetched.body, limit);
+    if hits.is_empty() {
+        mark_searx_failed(base);
+        None
+    } else {
+        Some(hits)
+    }
+}
+
 async fn query_public_searxng_pool(
     web: &PublicWebTransport,
     encoded_query: &str,
     limit: usize,
 ) -> Vec<SearchHit> {
     let candidates = load_searx_candidates(web).await;
-    let headers = json_headers();
-    for base in candidates {
-        let url = build_searxng_url(&base, encoded_query);
-        let Ok(fetched) = web
-            .get_with_headers(&url, &headers, SEARCH_RESPONSE_MAX_BYTES)
-            .await
-        else {
-            mark_searx_failed(&base);
-            continue;
-        };
-        if !(200..300).contains(&fetched.status) {
-            mark_searx_failed(&base);
-            continue;
-        }
-        let hits = parse_searxng_json(&fetched.body, limit);
-        if !hits.is_empty() {
+    if candidates.len() >= 2 {
+        let (a, b) = tokio::join!(
+            probe_one_searx(web, &candidates[0], encoded_query, limit),
+            probe_one_searx(web, &candidates[1], encoded_query, limit),
+        );
+        if let Some(hits) = a.or(b) {
             return hits;
         }
-        mark_searx_failed(&base);
+        if let Some(third) = candidates.get(2)
+            && let Some(hits) = probe_one_searx(web, third, encoded_query, limit).await
+        {
+            return hits;
+        }
+        return Vec::new();
+    }
+    for base in candidates {
+        if let Some(hits) = probe_one_searx(web, &base, encoded_query, limit).await {
+            return hits;
+        }
     }
     Vec::new()
 }
@@ -703,7 +786,7 @@ pub(crate) fn parse_ddg_html(body: &str, limit: usize) -> Vec<SearchHit> {
     hits
 }
 
-fn clip_snippet(raw: &str) -> String {
+pub(crate) fn clip_snippet(raw: &str) -> String {
     let clean = raw.trim();
     if clean.chars().count() <= MAX_SNIPPET_CHARS {
         clean.to_owned()

@@ -198,6 +198,49 @@ pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
     }
 }
 
+/// Index of the most recent assistant turn in `history` that originated from a different
+/// dialect, provider, or model than `target`. Turns at or before this index cannot replay opaque
+/// signatures safely on an `A -> B -> A` mid-chat model switch.
+#[must_use]
+pub fn latest_foreign_turn_index(history: &[NodeRecord], target: &ReplayContext) -> Option<usize> {
+    history.iter().enumerate().rev().find_map(|(idx, node)| {
+        if node.role != NodeRole::Assistant {
+            return None;
+        }
+        let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
+        let orig = meta.origin.as_ref()?;
+        let same_provider_gemini = target.dialect == ProviderDialect::GoogleGemini
+            && orig.dialect == ProviderDialect::GoogleGemini
+            && orig.provider_id == target.provider_id;
+        if same_provider_gemini {
+            return None;
+        }
+        let foreign = orig.dialect != target.dialect
+            || orig.provider_id != target.provider_id
+            || orig.model_id != target.model_id;
+        foreign.then_some(idx)
+    })
+}
+
+/// True when `origin` and `target` are on the same Google Gemini provider, allowing Gemini
+/// Interactions `thought` steps to replay across same-provider model switches per official docs.
+#[must_use]
+pub fn can_replay_gemini_thought(
+    origin: Option<&TurnOriginMeta>,
+    target: &ReplayContext,
+    history_contains_compaction: bool,
+) -> bool {
+    if history_contains_compaction || target.dialect != ProviderDialect::GoogleGemini {
+        return false;
+    }
+    origin.is_some_and(|orig| {
+        orig.dialect == ProviderDialect::GoogleGemini
+            && orig.provider_id == target.provider_id
+            && orig.system_hash == target.system_hash
+            && orig.tools_hash == target.tools_hash
+    })
+}
+
 /// Returns `true` ONLY when stored opaque reasoning blocks/signatures are cryptographically safe
 /// to replay verbatim to `target` without triggering prefix-binding or signature 400 errors.
 #[must_use]

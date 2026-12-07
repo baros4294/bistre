@@ -313,8 +313,24 @@ impl ModelRates {
                 + out_cost
         } else {
             let cached = usage.cached_input_tokens.min(usage.input_tokens);
-            let fresh = usage.input_tokens - cached;
-            u128::from(fresh) * base_in + u128::from(cached) * read_rate + out_cost
+            let remaining = usage.input_tokens - cached;
+            let writes = usage.cache_creation_input_tokens.min(remaining);
+            let long_writes = usage.cache_creation_1h_input_tokens.min(writes);
+            let short_writes = writes - long_writes;
+            let fresh = remaining - writes;
+            // Default cache-write multipliers when the catalog omits explicit write rates:
+            // 1.25x for standard 30m/5m writes and 2.5x for extended 12h writes.
+            let short_write_rate = self
+                .cache_write_per_mtok
+                .map_or_else(|| base_in.saturating_mul(5) / 4, rate);
+            let long_write_rate = self
+                .cache_write_1h_per_mtok
+                .map_or_else(|| base_in.saturating_mul(5) / 2, rate);
+            u128::from(fresh) * base_in
+                + u128::from(cached) * read_rate
+                + u128::from(short_writes) * short_write_rate
+                + u128::from(long_writes) * long_write_rate
+                + out_cost
         };
         // Per-call fees are micro-USD per call; `total` is micro-USD per million tokens.
         let fee = |calls: u64, r: Option<i64>| -> Option<u128> {

@@ -37,15 +37,15 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
     )?;
 
     let catalog = resolve_active_tool_catalog(&storage, None, ThreadMode::Chat)?;
-    assert_eq!(catalog.deferred_mcp_schemas.len(), 3);
+    assert_eq!(catalog.deferred_mcp_schemas.len(), 7);
     assert!(
         catalog
             .canonical_schemas
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_schema"))
     );
-    // 6 direct MCP tools + 1 `mcp_schema` loader = 7 schemas.
-    assert_eq!(catalog.canonical_schemas.len(), 7);
+    // 2 direct MCP tools + 1 `mcp_schema` loader = 3 schemas.
+    assert_eq!(catalog.canonical_schemas.len(), 3);
     Ok(())
 }
 
@@ -234,11 +234,11 @@ async fn a_large_tool_output_is_saved_whole_without_leftover_temp_files()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let text = "x".repeat(TOOL_OUTPUT_SPILL_BYTES + 1);
-    let preview = spill_off_worker(dir.path(), "call_1", &text).await;
+    let preview = spill_off_worker(dir.path(), "t1", "call_1", &text).await;
     assert!(
-        preview.contains("bytes saved to tool_blobs/"),
+        preview.contains("read(path=\"blob:"),
         "{}",
-        &preview[preview.len() - 80..]
+        &preview[..preview.len().min(160)]
     );
     let entries: Vec<_> = std::fs::read_dir(dir.path().join("tool_blobs"))?
         .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
@@ -246,5 +246,12 @@ async fn a_large_tool_output_is_saved_whole_without_leftover_temp_files()
     assert_eq!(entries.len(), 1, "one blob and no temp file: {entries:?}");
     let saved = std::fs::read_to_string(dir.path().join("tool_blobs").join(&entries[0]))?;
     assert_eq!(saved.len(), text.len());
+    // Same thread can read its spilled blob; another thread is refused fail-closed.
+    let read_ok =
+        crate::tool_spill::read_thread_blob(dir.path(), "t1", &entries[0], Some(1), Some(5))?;
+    assert!(read_ok.ok);
+    assert!(
+        crate::tool_spill::read_thread_blob(dir.path(), "t2", &entries[0], None, None).is_err()
+    );
     Ok(())
 }

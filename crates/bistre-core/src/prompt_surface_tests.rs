@@ -147,3 +147,62 @@ fn anthropic_cache_breakpoints_are_placed_on_the_wire_body() {
     );
     assert!(b["system"][0].get("cache_control").is_some(), "{b}");
 }
+
+/// Default workspace harness prefix (runtime prompt + default workspace schemas) stays minimal;
+/// `MinimalShell` desktop profile stays even smaller.
+#[test]
+fn default_and_minimal_shell_static_prefixes_stay_within_token_budgets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let storage = bistre_storage::StorageHandle::open(dir.path().join("budget.sqlite"))?;
+    storage.set_kv_meta(
+        "agent.workspace_root".to_owned(),
+        dir.path().display().to_string(),
+    )?;
+    let std_cat = crate::agent_tools::resolve_active_tool_catalog(
+        &storage,
+        None,
+        bistre_protocol::ThreadMode::Code,
+    )?;
+    let std_prompt = crate::harness_prompt::build_harness_prompt(
+        bistre_protocol::ThreadMode::Code,
+        &std_cat.workspace_roots,
+        crate::process_util::ShellKind::Pwsh,
+        crate::harness_prompt::HarnessProfile::Standard,
+    );
+    let std_tokens = crate::tokenizer::count_tokens(&std_prompt) + std_cat.schema_tokens(None);
+    assert!(
+        std_tokens <= 850,
+        "Standard static prefix exceeded 850 tokens: {std_tokens}"
+    );
+    assert!(
+        !std_cat.canonical_schemas.iter().any(|s| matches!(
+            s.get("name").and_then(Value::as_str),
+            Some("diff" | "fs_list" | "fs_multi_edit" | "todo_write" | "task_control")
+        )),
+        "legacy/conditional tools leaked into default catalog: {:?}",
+        std_cat.canonical_schemas
+    );
+
+    storage.set_kv_meta(
+        crate::harness_prompt::HARNESS_PROFILE_KV_KEY.to_owned(),
+        "minimal_shell".to_owned(),
+    )?;
+    let min_cat = crate::agent_tools::resolve_active_tool_catalog(
+        &storage,
+        None,
+        bistre_protocol::ThreadMode::Code,
+    )?;
+    let min_prompt = crate::harness_prompt::build_harness_prompt(
+        bistre_protocol::ThreadMode::Code,
+        &min_cat.workspace_roots,
+        crate::process_util::ShellKind::Sh,
+        crate::harness_prompt::HarnessProfile::MinimalShell,
+    );
+    let min_tokens = crate::tokenizer::count_tokens(&min_prompt) + min_cat.schema_tokens(None);
+    assert!(
+        min_tokens <= 300,
+        "MinimalShell static prefix exceeded 300 tokens: {min_tokens}"
+    );
+    Ok(())
+}

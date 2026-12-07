@@ -63,10 +63,14 @@ pub(crate) async fn default_models_summary_slot_writes_compaction_summary() -> T
         .engine
         .compact_thread(chat.thread_id.clone(), 2, None, None)
         .await?;
-    assert_eq!(
-        summary_node.content,
-        "Model-written recap of earlier turns."
+    assert!(
+        summary_node
+            .content
+            .starts_with("Model-written recap of earlier turns."),
+        "{}",
+        summary_node.content
     );
+    assert!(summary_node.content.contains("[provenance:"));
     let seen = summary_srv.finish().await;
     assert_eq!(seen.len(), 1);
     assert!(chat_srv.finish().await.is_empty());
@@ -601,7 +605,8 @@ pub(crate) async fn agent_prompt_injects_claude_md_skills_and_memory_in_chat_mod
     Ok(())
 }
 
-/// Active tool catalog exposes `agent_memory` and `skill_load` when applicable.
+/// Active tool catalog keeps `skill_load` and `agent_memory` hidden when unused, and exposes them
+/// once a skill or memory entry exists.
 #[tokio::test]
 pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -609,6 +614,34 @@ pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() ->
     storage.set_kv_meta(
         "agent.workspace_root".to_owned(),
         dir.path().to_string_lossy().into_owned(),
+    )?;
+    let empty_cat =
+        crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Chat)?;
+    let empty_names: Vec<&str> = empty_cat
+        .canonical_schemas
+        .iter()
+        .filter_map(|v| v.get("name").and_then(serde_json::Value::as_str))
+        .collect();
+    assert!(!empty_names.contains(&"agent_memory"), "{empty_names:?}");
+    assert!(!empty_names.contains(&"skill_load"), "{empty_names:?}");
+
+    std::fs::create_dir_all(dir.path().join(".agents").join("skills").join("demo"))?;
+    std::fs::write(
+        dir.path()
+            .join(".agents")
+            .join("skills")
+            .join("demo")
+            .join("SKILL.md"),
+        "---\nname: demo\ndescription: Demo skill\n---\nBody\n",
+    )?;
+    storage.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        "default".to_owned(),
+        "pref".to_owned(),
+        "concise".to_owned(),
+        None,
+        true,
     )?;
     let cat = crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Chat)?;
     let names: Vec<&str> = cat

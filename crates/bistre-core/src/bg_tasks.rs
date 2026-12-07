@@ -36,9 +36,9 @@ const MAX_LOG_FILE_BYTES: usize = 2 * 1024 * 1024;
 /// Minimum interval between progress broadcasts while a background task streams output.
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(500);
 /// Default synchronous wait before auto-backgrounding a shell command (ms).
-pub(crate) const DEFAULT_SHELL_WAIT_MS: u64 = 15_000;
+pub(crate) const DEFAULT_SHELL_WAIT_MS: u64 = 60_000;
 /// Maximum allowed `wait_ms` before auto-backgrounding (ms).
-pub(crate) const MAX_SHELL_WAIT_MS: u64 = 60_000;
+pub(crate) const MAX_SHELL_WAIT_MS: u64 = 120_000;
 /// Maximum reactive auto-wakeups allowed per user prompt before yielding back to the user.
 pub(crate) const MAX_REACTIVE_WAKEUPS: u32 = 16;
 /// Bounded stdin message queue depth per running task.
@@ -160,6 +160,18 @@ impl BackgroundTaskManager {
             .any(|t| t.thread_id == thread_id && !t.is_daemon);
         let sub_active = guard.active_subagents.get(thread_id).copied().unwrap_or(0) > 0;
         shell_active || sub_active
+    }
+
+    /// Whether `thread_id` has any live or persisted background tasks (used to gate `task_control`).
+    pub(crate) fn has_any_tasks(&self, thread_id: &str) -> bool {
+        let live = {
+            let guard = lock_or_recover(&self.state, "bg_tasks_any");
+            guard.tasks.values().any(|t| t.thread_id == thread_id)
+        };
+        live || self
+            .storage
+            .list_background_tasks(Some(thread_id), 1)
+            .is_ok_and(|rows| !rows.is_empty())
     }
 
     /// Drains all completed background wakeups queued for `thread_id`.

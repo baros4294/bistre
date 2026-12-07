@@ -71,6 +71,21 @@ impl StreamState {
         };
         let st = step.get("type").and_then(Value::as_str).unwrap_or("");
         match st {
+            "thought" => {
+                if let Some(summary) = step.get("summary") {
+                    let initial = extract_gemini_thought_summary(summary);
+                    if !initial.is_empty() {
+                        self.gemini_thought_buf.push_str(&initial);
+                    }
+                }
+                if let Some(sig) = step
+                    .get("signature")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    self.gemini_thought_sig = Some(sig.to_owned());
+                }
+            }
             "function_call" => {
                 let key = step
                     .get("id")

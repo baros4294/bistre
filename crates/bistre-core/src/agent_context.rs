@@ -11,9 +11,7 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::skills;
-use crate::tools::{
-    ReadLedger, ToolExecutionOutput, file_digest, tool_edit, tool_glob, tool_grep, tool_read,
-};
+use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep, tool_read};
 
 const MAX_WORKSPACE_INSTRUCTIONS_BYTES: usize = 16 * 1024;
 const MAX_SKILLS_INDEX_BYTES: usize = 4 * 1024;
@@ -155,24 +153,15 @@ fn append_harness_prompt(
     roots: &[PathBuf],
     prompt: &mut String,
 ) {
-    let todo_enabled = match crate::agent_tools::load_tool_permissions(storage) {
-        Ok(perms) => crate::utility_tools::is_todo_write_enabled(mode, !roots.is_empty(), &perms),
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "tool permissions unreadable; omitting todo_write rules"
-            );
-            false
-        }
-    };
-    if roots.is_empty() && !todo_enabled {
+    if roots.is_empty() {
         return;
     }
+    let profile = crate::harness_prompt::HarnessProfile::load(storage);
     let harness = crate::harness_prompt::build_harness_prompt(
         mode,
         roots,
         crate::process_util::preferred_shell(),
-        todo_enabled,
+        profile,
     );
     if !harness.is_empty() {
         if !prompt.trim().is_empty() {
@@ -180,6 +169,13 @@ fn append_harness_prompt(
         }
         prompt.push_str(&harness);
     }
+}
+
+/// Returns `true` when any bound workspace folder contains at least one indexed `SKILL.md`.
+pub(crate) fn workspace_has_any_skills(storage: &StorageHandle) -> bool {
+    load_workspace_roots(storage)
+        .iter()
+        .any(|r| !skills::discover_workspace_skills(r).is_empty())
 }
 
 /// Appends workspace instructions (`AGENTS.md` + `CLAUDE.md`), workspace skills index, and
@@ -507,6 +503,17 @@ pub(crate) fn run_workspace_file_tool(
             Ok(out)
         }
         "edit" => {
+            if args.get("edits").is_some_and(Value::is_array) {
+                return crate::fs_tools::run(
+                    storage,
+                    read_ledger,
+                    roots,
+                    thread_id,
+                    run_id,
+                    "fs_multi_edit",
+                    args,
+                );
+            }
             let raw_rel = args
                 .get("path")
                 .and_then(Value::as_str)
@@ -520,10 +527,14 @@ pub(crate) fn run_workspace_file_tool(
                 .get("replacement")
                 .and_then(Value::as_str)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let replace_all = args
+                .get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let expected_hash = args.get("expected_hash").and_then(Value::as_str);
             let current = file_digest(root, rel)?;
             read_ledger.check_fresh(thread_id, raw_rel, &current)?;
-            let out = tool_edit(
+            let out = crate::tools::tool_edit_with_mode(
                 storage,
                 root,
                 thread_id,
@@ -532,12 +543,22 @@ pub(crate) fn run_workspace_file_tool(
                 target,
                 replacement,
                 expected_hash,
+                replace_all,
             )?;
             if let Ok(digest) = file_digest(root, rel) {
                 read_ledger.record(thread_id, raw_rel, &digest);
             }
             Ok(out)
         }
+        "write" => crate::fs_tools::run(
+            storage,
+            read_ledger,
+            roots,
+            thread_id,
+            run_id,
+            "write",
+            args,
+        ),
         "grep" => {
             let pattern = args
                 .get("pattern")
