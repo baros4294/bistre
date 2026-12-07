@@ -358,11 +358,12 @@ pub(crate) async fn wallet_local_first_routes_background_tasks_to_local_provider
     Ok(())
 }
 
-/// Title generation turns reasoning off, budgets 256 output tokens (for models with a minimal
-/// thinking floor), follows the chat's provider/model override when no global default is set,
-/// and errors visibly when the provider returns empty text instead of silently leaving the old title.
+/// Title generation turns reasoning off, budgets 1,024 output tokens (so always-thinking models
+/// still emit visible title text), follows the chat's provider/model override when no global
+/// default is set, and errors visibly when the provider returns empty text instead of silently
+/// leaving the old title.
 #[tokio::test]
-pub(crate) async fn title_generation_disables_reasoning_uses_256_tokens_and_rejects_empty_reply()
+pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_and_rejects_empty_reply()
 -> TestResult {
     use crate::InProcessEngine;
     use crate::test_support::Scripted;
@@ -441,7 +442,7 @@ pub(crate) async fn title_generation_disables_reasoning_uses_256_tokens_and_reje
     assert_eq!(recorded.len(), 2);
     let body: serde_json::Value = serde_json::from_slice(&recorded[0].body)?;
     assert_eq!(body["model"], "override-m");
-    assert_eq!(body["max_tokens"], 256);
+    assert_eq!(body["max_tokens"], 1_024);
     assert!(body.get("reasoning_effort").is_none());
     Ok(())
 }

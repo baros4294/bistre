@@ -8,7 +8,8 @@
 //! - validates custom headers/body and reserves spend through Wallet Shield (fail closed)
 //!   before sending, settling exact micro-USD usage into `wallet_ledger`.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
@@ -37,6 +38,11 @@ const SUMMARY_SYSTEM_PROMPT: &str = "Summarize the earlier conversation turns co
 
 const MAX_TITLE_SOURCE_CHARS: usize = 1_500;
 const MAX_TITLE_OUTPUT_CHARS: usize = 60;
+/// Output headroom for title generation: short-answer models stop in ~8 tokens, while
+/// always-thinking models have room to think briefly and still emit visible title text.
+const TITLE_MAX_OUTPUT_TOKENS: u32 = 1_024;
+/// Hard bound on one title-generation request so background/manual titles never stall for minutes.
+pub(crate) const TITLE_GENERATION_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_SUMMARY_SOURCE_CHARS: usize = 24_000;
 /// Longest note on what a summary should keep, in characters.
 const MAX_COMPACT_INSTRUCTION_CHARS: usize = 1_000;
@@ -102,6 +108,8 @@ pub(crate) struct UtilityOutcome {
     pub(crate) model_id: String,
     pub(crate) usage: UsageMetrics,
     pub(crate) cost_known: bool,
+    pub(crate) finish_kind: Option<crate::finish::FinishKind>,
+    pub(crate) thinking_len: usize,
 }
 
 pub(crate) fn clip_chars(text: &str, max_chars: usize) -> String {
@@ -384,6 +392,13 @@ impl InProcessEngine {
                 ReasoningEffort::Adaptive
             },
         };
+        let cached_caps = crate::capability_cache::active_capabilities(
+            &self.storage,
+            provider.dialect,
+            &provider.base_url,
+            &model,
+            utc_now_unix_ms(),
+        );
         let opts = providers::StreamRequestOptions {
             store: false,
             endpoint_path: adv.endpoint_path.as_deref(),
@@ -391,10 +406,13 @@ impl InProcessEngine {
             disable_legacy_fallback: !adv.use_legacy_fallback,
             extra_headers: overrides.headers,
             extra_body_fields: overrides.body_fields,
+            model_supports_reasoning: rates.and_then(|r| r.reasoning),
+            cached_caps,
+            disable_continuation: slot == UtilitySlot::Title,
             ..providers::StreamRequestOptions::default()
         };
         let cancel = AtomicBool::new(false);
-        let mut outcome = providers::stream_completion_with_options(
+        let stream_fut = providers::stream_completion_with_options(
             &self.http,
             &provider,
             &keys,
@@ -407,9 +425,22 @@ impl InProcessEngine {
             &cancel,
             |_| {},
             |_| {},
-        )
-        .await?;
-
+        );
+        let mut outcome = if slot == UtilitySlot::Title {
+            tokio::select! {
+                res = stream_fut => res?,
+                () = tokio::time::sleep(TITLE_GENERATION_TIMEOUT) => {
+                    cancel.store(true, Ordering::SeqCst);
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::ProviderStreamInterrupted,
+                        "title_timeout",
+                    ));
+                }
+            }
+        } else {
+            stream_fut.await?
+        };
+        self.record_utility_heals(&provider, &model, &outcome.applied_heals);
         if !is_local {
             let counted_out =
                 compaction::estimate_tokens_for_model(&outcome.full_text, Some(&model));
@@ -418,38 +449,81 @@ impl InProcessEngine {
         }
         let cost = providers::estimate_cost_micros(&provider, rates, &outcome.usage);
         outcome.usage.estimated_cost_micros = cost.unwrap_or(MoneyMicros::ZERO);
+        self.settle_utility_spend(
+            reservation,
+            slot,
+            thread_id,
+            &provider.id,
+            &model,
+            &outcome.usage,
+        );
 
-        let request_id = format!("utility:{}:{}", slot.as_str(), Uuid::now_v7());
-        if let Some(res) = reservation {
-            if let Err(err) = res.settle_for_request(
-                Some(request_id),
-                outcome.usage.estimated_cost_micros,
-                outcome.usage.input_tokens,
-                outcome.usage.output_tokens,
-                "settled".to_owned(),
-            ) {
-                tracing::warn!(key = err.key.as_key(), "utility wallet settlement failed");
-            }
-        } else if let Err(err) = self.storage.record_wallet_entry_with_usage(
-            thread_id.map(str::to_owned),
-            provider.id.clone(),
-            model.clone(),
-            outcome.usage.estimated_cost_micros,
-            outcome.usage.input_tokens,
-            outcome.usage.output_tokens,
-            "settled".to_owned(),
-            slot.purpose(),
-        ) {
-            tracing::warn!(key = err.key.as_key(), "utility local ledger record failed");
-        }
-
+        let finish_kind = outcome.finish;
+        let thinking_len = outcome.thinking_text.len();
         Ok(UtilityOutcome {
             text: outcome.full_text.trim().to_owned(),
             provider,
             model_id: model,
             usage: outcome.usage,
             cost_known: cost.is_some(),
+            finish_kind,
+            thinking_len,
         })
+    }
+
+    fn record_utility_heals(
+        &self,
+        provider: &ProviderProfile,
+        model: &str,
+        applied_heals: &[String],
+    ) {
+        let cap_now_ms = utc_now_unix_ms();
+        for code in applied_heals {
+            if let Some(cap) = crate::capability_cache::CachedCapability::from_heal_code(code) {
+                crate::capability_cache::record_capability(
+                    &self.storage,
+                    provider.dialect,
+                    &provider.base_url,
+                    model,
+                    cap,
+                    cap_now_ms,
+                );
+            }
+        }
+    }
+
+    fn settle_utility_spend(
+        &self,
+        reservation: Option<wallet::SpendReservation>,
+        slot: UtilitySlot,
+        thread_id: Option<&str>,
+        provider_id: &str,
+        model: &str,
+        usage: &UsageMetrics,
+    ) {
+        let request_id = format!("utility:{}:{}", slot.as_str(), Uuid::now_v7());
+        if let Some(res) = reservation {
+            if let Err(err) = res.settle_for_request(
+                Some(request_id),
+                usage.estimated_cost_micros,
+                usage.input_tokens,
+                usage.output_tokens,
+                "settled".to_owned(),
+            ) {
+                tracing::warn!(key = err.key.as_key(), "utility wallet settlement failed");
+            }
+        } else if let Err(err) = self.storage.record_wallet_entry_with_usage(
+            thread_id.map(str::to_owned),
+            provider_id.to_owned(),
+            model.to_owned(),
+            usage.estimated_cost_micros,
+            usage.input_tokens,
+            usage.output_tokens,
+            "settled".to_owned(),
+            slot.purpose(),
+        ) {
+            tracing::warn!(key = err.key.as_key(), "utility local ledger record failed");
+        }
     }
 
     /// Generates and persists a short title for `thread_id` using the Default models Title slot.
@@ -491,9 +565,14 @@ impl InProcessEngine {
 
         let defaults = load_default_models(&self.storage);
         let prompt = title_prompt(&defaults.title_prompt_template);
-        // 256 tokens leaves room for models with a mandatory minimal thinking floor.
         let out = match self
-            .run_utility_completion(UtilitySlot::Title, Some(thread_id), prompt, &exchange, 256)
+            .run_utility_completion(
+                UtilitySlot::Title,
+                Some(thread_id),
+                prompt,
+                &exchange,
+                TITLE_MAX_OUTPUT_TOKENS,
+            )
             .await
         {
             Ok(out) => out,
@@ -516,9 +595,12 @@ impl InProcessEngine {
                 "warn",
                 "title",
                 &format!(
-                    "empty title returned by dialect={} model={}",
+                    "empty title returned by dialect={} model={} finish={:?} thinking_len={} output_tokens={}",
                     out.provider.dialect.as_str(),
-                    out.model_id
+                    out.model_id,
+                    out.finish_kind,
+                    out.thinking_len,
+                    out.usage.output_tokens,
                 ),
             );
             return Err(BistreError::with_detail(
@@ -788,47 +870,5 @@ fn title_prompt(setting: &str) -> &str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        DEFAULT_TITLE_PROMPT, STORED_OLD_TITLE_PROMPT, SUMMARY_SYSTEM_PROMPT, TRANSLATE_PROMPT,
-        sanitize_generated_title, title_prompt,
-    };
-    use crate::test_support::prompt_rule_breaks;
-
-    #[test]
-    fn built_in_prompts_follow_the_prompt_rules() {
-        for prompt in [
-            DEFAULT_TITLE_PROMPT,
-            TRANSLATE_PROMPT,
-            SUMMARY_SYSTEM_PROMPT,
-        ] {
-            assert_eq!(prompt_rule_breaks(prompt), Vec::<String>::new(), "{prompt}");
-        }
-    }
-
-    #[test]
-    fn a_stored_copy_of_the_old_title_prompt_sends_the_built_in_one() {
-        assert_eq!(title_prompt(STORED_OLD_TITLE_PROMPT), DEFAULT_TITLE_PROMPT);
-        assert_eq!(title_prompt("  "), DEFAULT_TITLE_PROMPT);
-        assert_eq!(
-            title_prompt(" Name it in two words. "),
-            "Name it in two words."
-        );
-    }
-
-    #[test]
-    fn sanitize_generated_title_strips_quotes_headings_and_trailing_punctuation() {
-        assert_eq!(
-            sanitize_generated_title("## \"Rust async error handling.\"\nExtra line"),
-            "Rust async error handling"
-        );
-        assert_eq!(
-            sanitize_generated_title("  `Fixing SQLite WAL lock!`  "),
-            "Fixing SQLite WAL lock"
-        );
-        assert_eq!(
-            sanitize_generated_title(&"a".repeat(100)).chars().count(),
-            60
-        );
-    }
-}
+#[path = "utility_tests.rs"]
+mod tests;

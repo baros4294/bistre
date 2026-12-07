@@ -641,8 +641,7 @@ class FolioController extends ChangeNotifier {
     try {
       await _gateway.retryRunNow(threadId);
     } catch (e) {
-      _lastDiagnosticKey = extractDiagnosticKey(e);
-      notifyListeners();
+      _fail(e);
     }
   }
 
@@ -662,12 +661,31 @@ class FolioController extends ChangeNotifier {
   }
 
   static final RegExp _diagDetailPattern = RegExp(
-    r'\bdiag\.[a-z0-9_.]+(?::|\s\()([A-Za-z0-9_.:-]+)',
+    r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)',
   );
 
-  /// The detail code after a diagnostic key (`diag.x:detail` or `diag.x (detail)`), if any.
-  static String? extractDiagnosticDetail(Object error) =>
-      _diagDetailPattern.firstMatch(error.toString())?.group(1);
+  static final RegExp _diagReasonPattern = RegExp(r'(?:^|;)reason=([^;]+)');
+
+  /// The detail payload after a diagnostic key (`diag.x:detail` or `diag.x (detail)`),
+  /// preserving `;reason=...` suffixes while stripping outer wrapper parentheses.
+  static String? extractDiagnosticDetail(Object error) {
+    final match = _diagDetailPattern.firstMatch(error.toString());
+    if (match == null) return null;
+    final wrappedInParens =
+        match.group(1) != null || match.group(2)!.endsWith('(');
+    var raw = match.group(3)!.trim();
+    if (wrappedInParens && raw.endsWith(')')) {
+      raw = raw.substring(0, raw.length - 1).trim();
+    }
+    return raw.isEmpty ? null : raw;
+  }
+
+  /// Extracts the provider's own reason from a diagnostic detail payload (`reason=...`).
+  static String? extractDiagnosticReason(String? detail) {
+    if (detail == null || detail.isEmpty) return null;
+    final raw = _diagReasonPattern.firstMatch(detail)?.group(1)?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
 
   /// Formats integer micro-USD (`1 USD = 1_000_000`) deterministically with zero floats.
   static String formatMicrosUsd(int micros, {bool showSubCent = false}) {

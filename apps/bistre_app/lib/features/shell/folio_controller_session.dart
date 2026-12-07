@@ -69,11 +69,13 @@ extension FolioSessionActions on FolioController {
     return m;
   }
 
-  /// A user action failed: [error]'s diagnostic key becomes the notice.
+  /// A user action failed: [error]'s diagnostic key and provider reason become the notice.
   void _fail(Object error) {
     final key = FolioController.extractDiagnosticKey(error);
+    final detail = FolioController.extractDiagnosticDetail(error);
     _lastDiagnosticKey = key;
-    _chatState.lastDiagnosticDetail = null;
+    _chatState.lastDiagnosticDetail = detail;
+    _lastDiagnosticReason = FolioController.extractDiagnosticReason(detail);
     _recordUiLog('error', 'action', '$key ($error)');
     _notify();
   }
@@ -177,9 +179,9 @@ extension FolioSessionActions on FolioController {
         } else {
           _lastDiagnosticKey = event.key;
           _chatState.lastDiagnosticDetail = event.detailCode;
-          _lastDiagnosticReason = RegExp(r'(?:^|;)reason=([^;]+)')
-              .firstMatch(event.detailCode ?? '')
-              ?.group(1);
+          _lastDiagnosticReason = FolioController.extractDiagnosticReason(
+            event.detailCode,
+          );
         }
         _recordUiLog(
           'warn',

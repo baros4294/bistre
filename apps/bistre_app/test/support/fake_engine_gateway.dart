@@ -874,12 +874,17 @@ class FakeEngineGateway
   /// Optional title returned by [generateThreadTitle].
   String? generatedTitleOverride;
 
+  /// Optional error thrown by [generateThreadTitle].
+  Error? generateThreadTitleError;
+
   /// Optional error thrown by [inspectNextRequest] (to test blocked inspection).
   Object? inspectNextRequestError;
 
   @override
   Future<EngineThread> generateThreadTitle(String threadId) async {
     await _record('generateThreadTitle', {'threadId': threadId});
+    final err = generateThreadTitleError;
+    if (err != null) throw err;
     final idx = _threads.indexWhere((t) => t.id == threadId);
     if (idx < 0) throw StateError('diag.storage.not_found');
     final nextTitle = generatedTitleOverride ?? 'Generated title';
