@@ -103,6 +103,7 @@ pub mod utility_tools;
 pub mod vault_key;
 pub mod voice;
 pub mod wallet;
+pub(crate) mod web_search;
 pub mod web_tools;
 pub mod wire_history;
 mod wire_history_gemini;

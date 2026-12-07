@@ -69,12 +69,31 @@ impl PublicWebTransport {
 
     /// `GET` with manual redirect validation and a streamed `max_bytes` body cap.
     pub async fn get(&self, url: &str, max_bytes: usize) -> BistreResult<PublicFetch> {
+        self.get_with_headers(url, &reqwest::header::HeaderMap::new(), max_bytes)
+            .await
+    }
+
+    /// `GET` with explicit request headers, manual redirect validation, and a streamed
+    /// `max_bytes` body cap. Cross-host redirects drop auth headers (`Authorization`,
+    /// `API-Key`, `X-Api-Key`, `X-Subscription-Token`).
+    pub async fn get_with_headers(
+        &self,
+        url: &str,
+        headers: &reqwest::header::HeaderMap,
+        max_bytes: usize,
+    ) -> BistreResult<PublicFetch> {
         let client = self.client()?;
         let mut current = validate_public_url(url)?;
+        let mut active_headers = headers.clone();
         for _ in 0..=MAX_REDIRECT_HOPS {
-            let resp = client.get(current.clone()).send().await.map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_fetch")
-            })?;
+            let resp = client
+                .get(current.clone())
+                .headers(active_headers.clone())
+                .send()
+                .await
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_fetch")
+                })?;
             if resp.status().is_redirection() {
                 let location = resp
                     .headers()
@@ -84,7 +103,14 @@ impl PublicWebTransport {
                 let next = current
                     .join(location)
                     .map_err(|_| blocked("redirect_invalid"))?;
-                current = validate_public_url(next.as_str())?;
+                let validated = validate_public_url(next.as_str())?;
+                if validated.host_str() != current.host_str() {
+                    active_headers.remove(reqwest::header::AUTHORIZATION);
+                    active_headers.remove("api-key");
+                    active_headers.remove("x-api-key");
+                    active_headers.remove("x-subscription-token");
+                }
+                current = validated;
                 continue;
             }
             return read_capped(resp, current.as_str(), max_bytes).await;
