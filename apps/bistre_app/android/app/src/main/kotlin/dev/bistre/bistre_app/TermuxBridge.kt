@@ -1,5 +1,6 @@
 package dev.bistre.bistre_app
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -63,6 +64,35 @@ object TermuxBridge {
         }.getOrDefault(false)
     }
 
+    /**
+     * Starts Termux `RunCommandService` reliably even when Termux is closed.
+     * On Android 8+ (API 26+), `startService` throws `IllegalStateException` if Termux is in
+     * the background; `ContextCompat.startForegroundService` lets Termux promote its service.
+     */
+    private fun startTermuxService(context: Context, intent: Intent): Pair<Boolean, String?> {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(context, intent)
+                true to null
+            } else {
+                val started = context.startService(intent) != null
+                started to if (started) null else "Termux RunCommandService could not be resolved."
+            }
+        } catch (e: IllegalStateException) {
+            // Fallback for OEM background-service policies that prefer startService or deny FGS.
+            try {
+                val started = context.startService(intent) != null
+                started to if (started) null else "Termux RunCommandService did not start (${e.message})."
+            } catch (fallbackErr: Exception) {
+                false to "Could not start Termux in background (${fallbackErr.message ?: e.message})."
+            }
+        } catch (e: SecurityException) {
+            false to "Termux permission denied (${e.message ?: "grant RUN_COMMAND and allow-external-apps = true"})."
+        } catch (e: Exception) {
+            false to "Could not start Termux RunCommandService (${e.message ?: "unknown error"})."
+        }
+    }
+
     fun runBackgroundCommand(
         context: Context,
         executablePath: String,
@@ -82,10 +112,9 @@ object TermuxBridge {
                 putExtra("com.termux.RUN_COMMAND_WORKDIR", workDir)
             }
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
         }
-        return runCatching {
-            context.startService(intent) != null
-        }.getOrDefault(false)
+        return startTermuxService(context.applicationContext, intent).first
     }
 
     /**
@@ -129,9 +158,10 @@ object TermuxBridge {
                     callback(mapOf("ok" to false, "outputText" to "Termux returned no command result."))
                     return
                 }
-                val err = bundle.getInt("err", 0)
+                // Termux's EXTRA_PLUGIN_RESULT_BUNDLE uses Activity.RESULT_OK (-1) to indicate no error.
+                val err = bundle.getInt("err", Activity.RESULT_OK)
                 val errmsg = bundle.getString("errmsg").orEmpty()
-                if (err != 0) {
+                if (err != Activity.RESULT_OK) {
                     callback(
                         mapOf(
                             "ok" to false,
@@ -184,18 +214,19 @@ object TermuxBridge {
                 putExtra("com.termux.RUN_COMMAND_WORKDIR", workDir)
             }
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
             putExtra(EXTRA_PENDING_INTENT, pending)
         }
         val boundedTimeout = timeoutMs.coerceIn(1_000L, 120_000L)
         mainHandler.postDelayed(timeoutRunnable, boundedTimeout)
-        val started = runCatching { appCtx.startService(cmdIntent) != null }.getOrDefault(false)
+        val (started, startErr) = startTermuxService(appCtx, cmdIntent)
         if (!started && finished.compareAndSet(false, true)) {
             mainHandler.removeCallbacks(timeoutRunnable)
             runCatching { appCtx.unregisterReceiver(receiver) }
             callback(
                 mapOf(
                     "ok" to false,
-                    "outputText" to "Could not start Termux RunCommandService (check allow-external-apps = true).",
+                    "outputText" to (startErr ?: "Could not start Termux RunCommandService (check allow-external-apps = true)."),
                 ),
             )
         }
