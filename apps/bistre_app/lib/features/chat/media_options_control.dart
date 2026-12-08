@@ -509,6 +509,10 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
       width: width,
       alignStart: true,
     );
+    final vertical = PopoverPlacement.verticalPlacementFor(
+      this.context,
+      preferredMaxHeight: MediaQuery.sizeOf(context).height * 0.65,
+    );
     final isPhone = MediaQuery.sizeOf(context).width < 720;
     return Stack(
       children: [
@@ -524,17 +528,25 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
         CompositedTransformFollower(
           link: _link,
           showWhenUnlinked: false,
-          targetAnchor: AlignmentDirectional.topStart.resolve(dir),
-          followerAnchor: AlignmentDirectional.bottomStart.resolve(dir),
-          offset: Offset(shift, -8),
+          targetAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.bottomStart
+                      : AlignmentDirectional.topStart)
+                  .resolve(dir),
+          followerAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.topStart
+                      : AlignmentDirectional.bottomStart)
+                  .resolve(dir),
+          offset: Offset(shift, vertical.openBelow ? 8 : -8),
           child: FolioFadeSlide(
-            beginOffset: const Offset(0, 0.06),
+            beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
             reduceMotionOverride: widget.reduceMotionOverride,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 minWidth: width,
                 maxWidth: width,
-                maxHeight: MediaQuery.sizeOf(context).height * 0.65,
+                maxHeight: vertical.maxHeight,
               ),
               child: FolioSurface(
                 tone: FolioTone.elevated,

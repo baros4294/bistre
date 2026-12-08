@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../bridge/bistre_engine.dart' show EngineNodeAttachment;
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
@@ -29,6 +30,7 @@ class ToolActivityEntry {
     this.durationMs = 0,
     this.threadId = '',
     this.runId = '',
+    this.attachments = const <EngineNodeAttachment>[],
   });
 
   final String id;
@@ -48,6 +50,9 @@ class ToolActivityEntry {
   final String threadId;
   final String runId;
 
+  /// Attachments produced by this tool call (e.g. workspace images returned by `read`).
+  final List<EngineNodeAttachment> attachments;
+
   /// This row with its output replaced (the timeline keeps a capped copy).
   ToolActivityEntry copyWithOutput(String output) => ToolActivityEntry(
     id: id,
@@ -62,6 +67,7 @@ class ToolActivityEntry {
     durationMs: durationMs,
     threadId: threadId,
     runId: runId,
+    attachments: attachments,
   );
 
   ToolActivityEntry withStatus(String next) => ToolActivityEntry(
@@ -77,6 +83,7 @@ class ToolActivityEntry {
     durationMs: durationMs,
     threadId: threadId,
     runId: runId,
+    attachments: attachments,
   );
 }
 
@@ -938,7 +945,6 @@ BistreUiIcon toolIconFor(String toolName) {
     'fs_delete' => BistreUiIcon.trash,
     'fs_list' => BistreUiIcon.folder,
     'agent_delegate' => BistreUiIcon.branchTree,
-    'todo_write' => BistreUiIcon.check,
     'grep' ||
     'glob' ||
     'search' ||

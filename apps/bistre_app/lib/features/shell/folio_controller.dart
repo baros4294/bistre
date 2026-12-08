@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show AppExitType;
 
 import 'package:flutter/services.dart';
@@ -46,8 +47,6 @@ enum FolioLayoutMode { bubbles, openFolio }
 
 enum SidebarTab { assistant, chat, pinned }
 
-enum StudioTab { runs, files, story, prompt, sources }
-
 /// Attached file or inline file-range reference held in the composer prior to send.
 class ComposerAttachment {
   const ComposerAttachment({
@@ -71,17 +70,12 @@ class ComposerAttachment {
 
 enum SettingsTab {
   providers,
-  defaultModels,
   assistants,
   projects,
   appearance,
   trust,
   agent,
-  memory,
-  worldBook,
   updates,
-  language,
-  shortcuts,
 }
 
 /// Sibling branch coordinates for a DAG node (e.g. `1 / 2`).
@@ -297,9 +291,6 @@ class FolioController extends ChangeNotifier {
   /// Threads whose send/regenerate RPC is in flight before `RunStarted` arrives over IPC.
   final Set<String> _startingRuns = <String>{};
 
-  /// Structured task items saved for the active chat by `todo_write`.
-  List<EngineThreadTodoItem> _threadTodos = const <EngineThreadTodoItem>[];
-
   /// Monotonic counter so simultaneous dropped/pasted attachments never collide IDs.
   int _attachmentSeq = 0;
 
@@ -359,8 +350,7 @@ class FolioController extends ChangeNotifier {
   String? _pinnedContextNodeId;
   List<EngineCheckpoint> _checkpoints = const <EngineCheckpoint>[];
 
-  // Rich studio tabs, attachments, session tree, and provider overrides.
-  StudioTab _studioTab = StudioTab.runs;
+  // Session tree and multimodal composer attachments.
   bool _sessionTreeOpen = false;
   bool _sessionTreePromptsOnly = false;
   List<ComposerAttachment> _attachments = const <ComposerAttachment>[];
@@ -370,28 +360,12 @@ class FolioController extends ChangeNotifier {
   List<EngineSkillIndex> _discoveredSkills = const <EngineSkillIndex>[];
   List<EngineCronJob> _cronJobs = const <EngineCronJob>[];
 
-  // Writing & Roleplay Studio (CCv3 cards, Personas, Lorebook V3, Manuscript, Prompt Inspector).
-  List<EngineCharacterCard> _characterCards = const <EngineCharacterCard>[];
-  List<EngineUserPersona> _userPersonas = const <EngineUserPersona>[];
-  List<EngineStoryEntry> _storyEntries = const <EngineStoryEntry>[];
-  List<EngineStoryProgression> _storyProgressions =
-      const <EngineStoryProgression>[];
-  List<EngineStoryChapter> _storyChapters = const <EngineStoryChapter>[];
-  final Map<String, List<EngineStoryScene>> _storyScenesByChapter =
-      <String, List<EngineStoryScene>>{};
-  String? _selectedChapterId;
-  String? _selectedSceneId;
-  EngineStoryThreadState _storyState = const EngineStoryThreadState();
-  List<EngineRegexRule> _regexRules = const <EngineRegexRule>[];
-  EnginePromptReport _promptReport = const EnginePromptReport();
   EngineInspectedRequest? _inspectedRequest;
   String? _inspectedRequestError;
   final Set<String> _manuallyRenamedThreads = <String>{};
   final _ChatActionState _chatState = _ChatActionState();
   final _LibraryState _library = _LibraryState();
   int _historyMessageLimit = 0;
-  bool _manuscriptViewActive = false;
-  int _activeGreetingIndex = 0;
 
   // OTA Update state.
   EngineUpdateCheck? _updateCheck;
@@ -412,6 +386,9 @@ class FolioController extends ChangeNotifier {
   /// Which automatic try the current wait follows, from the notice's `attempt=`.
   int? _backoffAttempt;
   List<EngineStorageFileEntry> _storageFiles = const <EngineStorageFileEntry>[];
+
+  /// Leaf notifier for voice/dictation/read-aloud state so live transcripts never rebuild the shell.
+  final ValueNotifier<int> voiceState = ValueNotifier<int>(0);
   String? _speakingNodeId;
   bool _dictatingActive = false;
   bool _liveVoiceConnecting = false;
@@ -560,9 +537,6 @@ class FolioController extends ChangeNotifier {
   /// Count of background chats currently streaming other than the active chat.
   int get backgroundStreamingCount =>
       _liveRuns.keys.where((t) => t != _activeThread?.id).length;
-
-  /// Structured task items saved for the active chat by `todo_write`.
-  List<EngineThreadTodoItem> get threadTodos => _threadTodos;
 
   /// Total recorded cost in micro-USD for the active conversation (`SessionSpend.kt`).
   int get activeThreadSpendMicros =>
@@ -988,6 +962,7 @@ class FolioController extends ChangeNotifier {
     contextBreakdown.dispose();
     draftSavedState.dispose();
     updateDownloadProgress.dispose();
+    voiceState.dispose();
     // The user deleted these chats; closing the app inside the Undo window must not bring
     // them back.
     unawaited(flushPendingDeletes());

@@ -176,13 +176,12 @@ void main() {
         find.textContaining('It says hello.', findRichText: true),
         findsOne,
       );
-      await tester.tap(find.textContaining('steps', findRichText: true));
+      await tester.tap(find.textContaining('Explored', findRichText: true));
       await tester.pumpAndSettle();
-      // Consecutive read+grep fold into a quiet group; expanding reveals both tools.
-      await tester.tap(find.textContaining('2 tool steps'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('read note.txt'), findsOneWidget);
-      expect(find.textContaining('grep hello'), findsOneWidget);
+      expect(find.text('Read'), findsOneWidget);
+      expect(find.textContaining('note.txt'), findsOneWidget);
+      expect(find.text('Grep'), findsOneWidget);
+      expect(find.text('hello'), findsOneWidget);
       await tester.pump(const Duration(seconds: 9));
     });
   }
@@ -218,16 +217,27 @@ void main() {
     ) async {
       await _open(tester, _twoSteps(), layout);
       expect(find.byType(UnifiedThinkingToolDrawer), findsOneWidget);
-      await tester.tap(find.textContaining('steps', findRichText: true));
+      await tester.tap(
+        find.textContaining('Ran grep hello', findRichText: true),
+      );
+      await tester.pumpAndSettle();
+      // Thoughts inside tool turns are collapsible (`Thought 2s`, no `#N` numbering).
+      final thoughts = find.textContaining('Thought');
+      expect(thoughts, findsNWidgets(2));
+      await tester.tap(thoughts.first);
+      await tester.pumpAndSettle();
+      await tester.tap(thoughts.last);
       await tester.pumpAndSettle();
       final ys = <double>[
         for (final text in <String>[
           'Open the note first.',
-          'read note.txt',
+          'note.txt',
           'Now search for hello.',
-          'shell grep hello',
+          'grep hello',
         ])
-          tester.getTopLeft(find.textContaining(text, findRichText: true)).dy,
+          tester
+              .getTopLeft(find.textContaining(text, findRichText: true).last)
+              .dy,
       ];
       expect(ys, List<double>.of(ys)..sort());
       expect(ys.toSet(), hasLength(4));

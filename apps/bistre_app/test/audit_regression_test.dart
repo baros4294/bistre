@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/bistre_controls.dart';
 import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/bistre_theme.dart';
 import 'package:bistre_app/design/math_font_gate.dart';
@@ -183,82 +182,6 @@ void main() {
         expect(ctrl.lastDiagnosticKey, isNull);
       },
     );
-
-    testWidgets(
-      'Worldbook switch preserves Lorebook V3 fields and charx export button is shown',
-      (tester) async {
-        final gateway = FakeEngineGateway(seedConnectedOpenAi: true);
-        await gateway.upsertStoryEntry(
-          const EngineStoryEntry(
-            id: 'e1',
-            name: 'Archive',
-            content: 'Secret lore',
-            keys: <String>['archive'],
-            secondaryKeys: <String>['vault'],
-            selectiveLogic: 'not_any',
-            constant: true,
-            insertionOrder: 42,
-            depth: 3,
-          ),
-        );
-        await gateway.upsertCharacterCard(
-          const EngineCharacterCard(
-            id: 'card-1',
-            name: 'Ada',
-            description: 'Archivist',
-          ),
-        );
-        final shell = await ShellHarness.pump(tester, gateway: gateway);
-        shell.controller.openSettings(SettingsTab.worldBook);
-        await tester.pumpAndSettle();
-
-        final sw = find.byType(BistreSwitch).first;
-        await tester.ensureVisible(sw);
-        await tester.pumpAndSettle();
-        await tester.tap(sw);
-        await tester.pumpAndSettle();
-
-        final entries = await gateway.listStoryEntries();
-        expect(entries.single.enabled, isFalse);
-        expect(entries.single.constant, isTrue);
-        expect(entries.single.selectiveLogic, 'not_any');
-        expect(entries.single.insertionOrder, 42);
-        expect(entries.single.depth, 3);
-        expect(entries.single.secondaryKeys, <String>['vault']);
-
-        final charxBtn = find.byWidgetPredicate(
-          (w) =>
-              w is BistreIconButton &&
-              w.semanticsLabel == shell.t(L10nKey.storyExportCharx),
-        );
-        expect(charxBtn, findsOneWidget);
-        await tester.pump(const Duration(seconds: 4));
-      },
-    );
-
-    testWidgets('RunsDockPanel displays active thread todos', (tester) async {
-      final gateway = FakeEngineGateway(seedConnectedOpenAi: true);
-      final thread = gateway.seedThread(title: 'Build', updatedAtMs: 1000);
-      gateway.threadTodos[thread.id] = const <EngineThreadTodoItem>[
-        EngineThreadTodoItem(
-          id: '1',
-          content: 'Audit storage',
-          status: 'completed',
-        ),
-        EngineThreadTodoItem(
-          id: '2',
-          content: 'Verify gallery',
-          status: 'in_progress',
-        ),
-      ];
-      final shell = await ShellHarness.pump(tester, gateway: gateway);
-      await shell.controller.selectThread(thread.id);
-      shell.controller.setStudioTab(StudioTab.runs);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Audit storage'), findsOneWidget);
-      expect(find.text('Verify gallery'), findsOneWidget);
-    });
 
     testWidgets(
       'ModelPickerField click selects dropdown item without premature blur',

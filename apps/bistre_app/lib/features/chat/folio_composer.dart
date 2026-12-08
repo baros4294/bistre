@@ -307,14 +307,17 @@ class _FolioComposerState extends State<FolioComposer> {
           ),
         );
 
-    Widget liveButton(bool compact) => BistreIconButton(
-      icon: BistreUiIcon.audioLines,
-      size: 15,
-      dimension: 32,
-      active: ctrl.liveVoiceActive,
-      color: ctrl.liveVoiceActive ? theme.accentWax : theme.inkSecondary,
-      semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-      onPressed: () => unawaited(ctrl.toggleLiveVoiceSession()),
+    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+      valueListenable: ctrl.voiceState,
+      builder: (context, _, _) => BistreIconButton(
+        icon: BistreUiIcon.audioLines,
+        size: 15,
+        dimension: 32,
+        active: ctrl.liveVoiceActive,
+        color: ctrl.liveVoiceActive ? theme.accentWax : theme.inkSecondary,
+        semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
+        onPressed: () => unawaited(ctrl.toggleLiveVoiceSession()),
+      ),
     );
 
     final info = ctrl.activeModelInfo;
@@ -338,37 +341,25 @@ class _FolioComposerState extends State<FolioComposer> {
           ComposerToolsControl(controller: ctrl, compact: compact),
           const SizedBox(width: 4),
           ..._modelControls(ctrl, info, compact: shortThinking),
-          // Only this label rebuilds when a draft save lands.
-          ValueListenableBuilder<bool>(
-            valueListenable: ctrl.draftSavedState,
-            builder: (context, saved, _) => saved
-                ? Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      start: BistreSpacing.s8,
-                    ),
-                    child: InkText(
-                      l10n.t(L10nKey.shellComposerDraftSaved),
-                      role: InkTextRole.captionMeta,
-                      color: theme.statusOk,
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
         ];
 
     List<Widget> trailingFor(bool compact) => <Widget>[
-      ComposerDesktopTrailingActions(
-        textController: _textController,
-        hasAttachments: ctrl.attachments.isNotEmpty,
-        streaming: ctrl.isStreaming,
-        dictating: ctrl.dictatingActive,
-        canCaptureMic: BistreDesktopHost.canCaptureMic,
-        liveVoiceActive: ctrl.liveVoiceActive,
-        onSend: () => unawaited(_submit()),
-        onSteerNow: () => unawaited(_steerNow()),
-        onStop: () => unawaited(ctrl.cancelStreaming()),
-        onDictate: () => unawaited(_dictate()),
-        onToggleLive: () => unawaited(ctrl.toggleLiveVoiceSession()),
+      ValueListenableBuilder<int>(
+        valueListenable: ctrl.voiceState,
+        builder: (context, _, _) => ComposerDesktopTrailingActions(
+          textController: _textController,
+          hasAttachments: ctrl.attachments.isNotEmpty,
+          streaming: ctrl.isStreaming,
+          dictating: ctrl.dictatingActive,
+          canDictate: BistreDesktopHost.canDictate,
+          canCaptureMic: BistreDesktopHost.canCaptureMic,
+          liveVoiceActive: ctrl.liveVoiceActive,
+          onSend: () => unawaited(_submit()),
+          onSteerNow: () => unawaited(_steerNow()),
+          onStop: () => unawaited(ctrl.cancelStreaming()),
+          onDictate: () => unawaited(_dictate()),
+          onToggleLive: () => unawaited(ctrl.toggleLiveVoiceSession()),
+        ),
       ),
     ];
 
@@ -820,20 +811,25 @@ class _FolioComposerState extends State<FolioComposer> {
                                   ),
                                 ),
                                 const SizedBox(width: BistreSpacing.s4),
-                                ValueListenableBuilder<TextEditingValue>(
-                                  valueListenable: _textController,
-                                  builder: (context, value, _) =>
-                                      ComposerSendActions(
-                                        streaming: ctrl.isStreaming,
-                                        hasText:
-                                            value.text.trim().isNotEmpty ||
-                                            ctrl.attachments.isNotEmpty,
-                                        dictating: ctrl.dictatingActive,
-                                        onSend: () => unawaited(_submit()),
-                                        onStop: () =>
-                                            unawaited(ctrl.cancelStreaming()),
-                                        onDictate: () => unawaited(_dictate()),
-                                      ),
+                                ListenableBuilder(
+                                  listenable: Listenable.merge(<Listenable>[
+                                    _textController,
+                                    ctrl.voiceState,
+                                  ]),
+                                  builder: (context, _) => ComposerSendActions(
+                                    streaming: ctrl.isStreaming,
+                                    hasText:
+                                        _textController.text
+                                            .trim()
+                                            .isNotEmpty ||
+                                        ctrl.attachments.isNotEmpty,
+                                    dictating: ctrl.dictatingActive,
+                                    canDictate: BistreDesktopHost.canDictate,
+                                    onSend: () => unawaited(_submit()),
+                                    onStop: () =>
+                                        unawaited(ctrl.cancelStreaming()),
+                                    onDictate: () => unawaited(_dictate()),
+                                  ),
                                 ),
                               ],
                             )

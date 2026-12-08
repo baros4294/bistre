@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/bistre_controls.dart';
 import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/bistre_theme.dart';
@@ -138,8 +137,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Back to chat'), findsOneWidget);
       expect(find.text('OpenAI'), findsWidgets);
-      expect(find.text('Google Gemini'), findsOneWidget);
-      expect(find.text('Anthropic'), findsOneWidget);
+      expect(find.text('Google Gemini'), findsWidgets);
+      expect(find.text('Anthropic'), findsWidgets);
 
       // Save API key + load live models + pick gpt-4.1.
       await tester.enterText(
@@ -159,7 +158,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Built-in Anthropic can be freely deleted with 2 clicks!
-      await tester.tap(find.text('Anthropic'));
+      await tester.tap(find.text('Anthropic').first);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Delete provider'));
       await tester.tap(find.text('Delete provider'));
@@ -233,8 +232,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
-      // Switch to Language tab -> VI -> AR (RTL) + hot-load French pack.
-      controller.openSettings(SettingsTab.language);
+      // Switch to Appearance & Language -> VI -> AR (RTL) + hot-load French pack.
+      controller.dismissToast();
+      controller.openSettings(SettingsTab.appearance);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tiếng Việt'));
       await tester.pumpAndSettle();
@@ -517,91 +517,6 @@ flowchart LR
       expect(lastCopied, contains('Layer,Runtime,Footprint'));
       expect(lastCopied, contains('Core,Pure Rust,30 MB'));
       await tester.pump(const Duration(milliseconds: 1500));
-    },
-  );
-
-  testWidgets(
-    'Writing & Roleplay Studio renders Story Bible, Prompt Inspector Cache Boundary, Roleplay Controls, and Manuscript Beats canvas',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(1360, 860);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final l10n = _loadDiskCatalogs();
-      final gateway = FakeEngineGateway();
-      await gateway.upsertCharacterCard(
-        const EngineCharacterCard(
-          name: 'Lyra Vance',
-          description: 'Archivist of the Sunken Library.',
-          firstMessage:
-              '*She sets the brass lantern down.* "You brought the key."',
-          alternateGreetings: <String>[
-            '*Rain taps the stained glass.* "We are out of time."',
-          ],
-        ),
-      );
-      await gateway.upsertStoryEntry(
-        const EngineStoryEntry(
-          name: 'Sunken Library',
-          category: 'location',
-          keys: <String>['library', 'archive'],
-          content: 'Flooded marble vaults beneath the harbor.',
-        ),
-      );
-
-      final controller = FolioController(
-        gateway: gateway,
-        defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
-        onLocaleSynced: l10n.setLocale,
-      );
-      await controller.bootstrap('memory');
-      await controller.setActiveThreadMode('write');
-      await controller.addStoryChapter('Chapter I · The Lantern');
-      final chId = controller.storyChapters.first.id;
-      await controller.addStoryScene(chId, 'Harbor Descent');
-
-      await tester.pumpWidget(
-        BistreApp(l10nController: l10n, folioController: controller),
-      );
-      await tester.pumpAndSettle();
-
-      // Roleplay Controls bar shows View toggle, Continue, Impersonate, and Turn-0 Alt-Greeting 1 / 2.
-      expect(find.text(l10n.t(L10nKey.storyViewManuscript)), findsOneWidget);
-      expect(find.text(l10n.t(L10nKey.storyActionImpersonate)), findsOneWidget);
-      expect(
-        find.text(
-          l10n.t(L10nKey.storyAltGreeting, <String, Object?>{
-            'current': 1,
-            'total': 2,
-          }),
-        ),
-        findsOneWidget,
-      );
-
-      // Open Studio Pane -> Story Bible tab & verify Character + Lorebook entries render.
-      controller.setStudioTab(StudioTab.story);
-      await tester.pumpAndSettle();
-      expect(find.text('Lyra Vance'), findsWidgets);
-      expect(find.text('Sunken Library'), findsOneWidget);
-
-      // Switch to Prompt Inspector tab & verify Cache Boundary + Lorebook Trace render.
-      controller.setStudioTab(StudioTab.prompt);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(l10n.t(L10nKey.storyInspectorCacheBoundary)),
-        findsOneWidget,
-      );
-      expect(find.text('Iron Citadel'), findsOneWidget);
-
-      // Switch to Manuscript view & verify Chapter, Scene, Beats, and Laser Rewrite Tools render.
-      controller.toggleManuscriptView(true);
-      await tester.pumpAndSettle();
-      expect(find.text('Harbor Descent'), findsWidgets);
-      expect(find.text(l10n.t(L10nKey.storyGenerateProse)), findsOneWidget);
-      expect(find.text(l10n.t(L10nKey.storyLaserPolish)), findsOneWidget);
-
-      controller.dispose();
     },
   );
 }

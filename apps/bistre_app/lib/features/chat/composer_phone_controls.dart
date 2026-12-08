@@ -294,6 +294,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     required this.hasAttachments,
     required this.streaming,
     required this.dictating,
+    required this.canDictate,
     required this.canCaptureMic,
     required this.liveVoiceActive,
     required this.onSend,
@@ -307,6 +308,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
   final bool hasAttachments;
   final bool streaming;
   final bool dictating;
+  final bool canDictate;
   final bool canCaptureMic;
   final bool liveVoiceActive;
   final VoidCallback onSend;
@@ -361,17 +363,18 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BistreIconButton(
-              icon: BistreUiIcon.mic,
-              size: 15,
-              dimension: 32,
-              active: dictating,
-              color: dictating ? theme.accentWax : theme.inkSecondary,
-              semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-              onPressed: onDictate,
-            ),
+            if (canDictate)
+              BistreIconButton(
+                icon: BistreUiIcon.mic,
+                size: 15,
+                dimension: 32,
+                active: dictating,
+                color: dictating ? theme.accentWax : theme.inkSecondary,
+                semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
+                onPressed: onDictate,
+              ),
             if (canCaptureMic) ...[
-              const SizedBox(width: 2),
+              if (canDictate) const SizedBox(width: 2),
               BistreIconButton(
                 icon: BistreUiIcon.audioLines,
                 size: 15,
@@ -408,6 +411,7 @@ class ComposerSendActions extends StatelessWidget {
     required this.streaming,
     required this.hasText,
     required this.dictating,
+    this.canDictate = true,
     required this.onSend,
     required this.onStop,
     required this.onDictate,
@@ -416,6 +420,7 @@ class ComposerSendActions extends StatelessWidget {
   final bool streaming;
   final bool hasText;
   final bool dictating;
+  final bool canDictate;
   final VoidCallback onSend;
   final VoidCallback onStop;
   final VoidCallback onDictate;
@@ -429,11 +434,11 @@ class ComposerSendActions extends StatelessWidget {
         streaming ? 'composer_queue_phone' : 'composer_send_phone',
       ),
       icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
-      primary: true,
+      primary: hasText,
       semanticsLabel: l10n.t(
         streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
       ),
-      onPressed: onSend,
+      onPressed: hasText ? onSend : null,
     );
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -449,7 +454,7 @@ class ComposerSendActions extends StatelessWidget {
           ),
           if (hasText) const SizedBox(width: 6),
         ],
-        if (hasText)
+        if (hasText || (!streaming && !canDictate))
           send
         else if (!streaming)
           BistreIconButton(

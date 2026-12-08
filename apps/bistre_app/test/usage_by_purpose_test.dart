@@ -42,8 +42,12 @@ void main() {
         ctrl.settings.copyWith(locale: locale),
         quiet: true,
       );
-      ctrl.openSettings(SettingsTab.defaultModels);
+      ctrl.openSettings();
       await tester.pumpAndSettle();
+      if (layout == ShellLayout.phone) {
+        await tester.tap(find.text(shell.t(L10nKey.settingsTabProviders)));
+        await tester.pumpAndSettle();
+      }
       final section = find.byType(UsageByPurposeSection);
       await tester.ensureVisible(section);
       await tester.pumpAndSettle();
@@ -81,7 +85,7 @@ void main() {
 
   testWidgets('nothing shows before any use', (tester) async {
     final shell = await ShellHarness.pump(tester);
-    shell.controller.openSettings(SettingsTab.defaultModels);
+    shell.controller.openSettings();
     await tester.pumpAndSettle();
     expect(
       find.text(shell.l10n.t(L10nKey.settingsDefaultModelsUsageHeading)),

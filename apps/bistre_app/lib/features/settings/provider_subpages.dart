@@ -334,22 +334,17 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                       : l10n.t(
                           L10nKey.settingsProviderBackgroundLongDecodeHint,
                         ),
-                  trailing: Opacity(
-                    opacity: ctrl.settings.providerStatelessDefault ? 0.45 : 1,
-                    child: IgnorePointer(
-                      ignoring: ctrl.settings.providerStatelessDefault,
-                      child: BistreSwitch(
-                        value:
-                            !ctrl.settings.providerStatelessDefault &&
-                            _cfg.backgroundLongDecode,
-                        semanticsLabel: l10n.t(
-                          L10nKey.settingsProviderBackgroundLongDecode,
-                        ),
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        onChanged: (v) => unawaited(
-                          _persist(_cfg.copyWith(backgroundLongDecode: v)),
-                        ),
-                      ),
+                  trailing: BistreSwitch(
+                    value:
+                        !ctrl.settings.providerStatelessDefault &&
+                        _cfg.backgroundLongDecode,
+                    enabled: !ctrl.settings.providerStatelessDefault,
+                    semanticsLabel: l10n.t(
+                      L10nKey.settingsProviderBackgroundLongDecode,
+                    ),
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onChanged: (v) => unawaited(
+                      _persist(_cfg.copyWith(backgroundLongDecode: v)),
                     ),
                   ),
                 ),

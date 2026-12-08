@@ -13,9 +13,14 @@ import '../shell/folio_controller.dart';
 
 /// Clean vertical Language selector supporting live runtime ICU switching (EN / VI / AR RTL).
 class LanguageSettingsView extends StatelessWidget {
-  const LanguageSettingsView({super.key, required this.controller});
+  const LanguageSettingsView({
+    super.key,
+    required this.controller,
+    this.embedded = false,
+  });
 
   final FolioController controller;
+  final bool embedded;
 
   /// Each language named in itself; the selected one carries a check.
   static const List<(String, String)> _locales = <(String, String)>[
@@ -28,22 +33,23 @@ class LanguageSettingsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final currentLocale = controller.settings.locale;
-
+    final section = BistreSettingsSection(
+      title: l10n.t(L10nKey.settingsLanguageHeading),
+      children: [
+        for (final (code, name) in _locales)
+          _LanguageChoiceRow(
+            name: name,
+            selected: currentLocale == code,
+            onTap: () => controller.syncLocale(code),
+          ),
+      ],
+    );
+    if (embedded) return section;
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
         padding: settingsPagePadding(context, top: 22, bottom: 40),
-        child: BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsLanguageHeading),
-          children: [
-            for (final (code, name) in _locales)
-              _LanguageChoiceRow(
-                name: name,
-                selected: currentLocale == code,
-                onTap: () => controller.syncLocale(code),
-              ),
-          ],
-        ),
+        child: section,
       ),
     );
   }

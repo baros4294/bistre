@@ -26,10 +26,6 @@ import '../commands/command_palette.dart';
 import '../inspector/chat_inspector_drawer.dart';
 import '../settings/settings_workspace.dart';
 import '../sidebar/folio_sidebar.dart';
-import '../story/manuscript_canvas.dart';
-import '../story/prompt_inspector_panel.dart';
-import '../story/roleplay_controls.dart';
-import '../story/story_bible_panel.dart';
 import '../studio/runs_dock_panel.dart';
 import 'chat_tab_strip.dart';
 import 'folio_controller.dart';
@@ -106,7 +102,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       ),
       _OpenShortcutsIntent: CallbackAction<_OpenShortcutsIntent>(
         onInvoke: (_) {
-          widget.controller.openSettings(SettingsTab.shortcuts);
+          widget.controller.openSettings(SettingsTab.appearance);
           return null;
         },
       ),
@@ -372,7 +368,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final isWide = constraints.maxWidth >= 740;
-                    final canDockInspector = constraints.maxWidth >= 1060;
+                    final canDockInspector = constraints.maxWidth >= 960;
                     _isWideViewport = isWide;
 
                     final messageFeed = FolioMessageFeed(
@@ -389,20 +385,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                         unawaited(ctrl.revealNode(hit.threadId, hit.nodeId));
                       },
                     );
-                    final isWriteMode = ctrl.activeThreadMode == 'write';
-                    final workspaceBody = isWriteMode
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              RoleplayControlsBar(controller: ctrl),
-                              Expanded(
-                                child: ctrl.manuscriptViewActive
-                                    ? ManuscriptCanvas(controller: ctrl)
-                                    : messageFeed,
-                              ),
-                            ],
-                          )
-                        : messageFeed;
 
                     final topBanner = _UpdateTopBanner(controller: ctrl);
 
@@ -416,26 +398,27 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       onDismiss: ctrl.dismissCrashReport,
                     );
 
+                    final centerEmpty =
+                        ctrl.visibleBranchNodes.isEmpty &&
+                        !ctrl.isStreaming &&
+                        ctrl.searchQuery.isEmpty &&
+                        constraints.maxHeight >= 520;
                     final workspace = Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(child: workspaceBody),
-                        if (!(isWriteMode && ctrl.manuscriptViewActive))
-                          RepaintBoundary(
-                            child: FolioComposer(
-                              controller: ctrl,
-                              focusNode: _composerFocus,
-                            ),
+                        Expanded(flex: centerEmpty ? 2 : 1, child: messageFeed),
+                        RepaintBoundary(
+                          child: FolioComposer(
+                            controller: ctrl,
+                            focusNode: _composerFocus,
                           ),
+                        ),
+                        if (centerEmpty) const Spacer(flex: 3),
                       ],
                     );
 
-                    Widget buildRunsDock(BuildContext _) => RunsDockPanel(
-                      controller: ctrl,
-                      storyTabBuilder: (_) => StoryBiblePanel(controller: ctrl),
-                      promptTabBuilder: (_) =>
-                          PromptInspectorPanel(controller: ctrl),
-                    );
+                    Widget buildRunsDock(BuildContext _) =>
+                        RunsDockPanel(controller: ctrl);
 
                     // The header spans the chat and its side panes, so opening the inspector or
                     // Studio never moves New chat, Studio and Settings (DESIGN §6).
@@ -798,9 +781,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               ];
               final openTabCount = ctrl.openTabs.length;
               final bgStreaming = ctrl.backgroundStreamingCount;
-              final trailing = <Widget>[
-                // Compact tab badge in the top bar:
-                // shown on narrow screens once >1 tab is open or any background chat is streaming.
+              // Desktop sidebar already houses New chat and Settings when open; keep them in
+              // the header only when the sidebar is collapsed. Phone header stays at 3 items
+              // (Menu, Title/Model, New chat; Studio and Settings live in the drawer).
+              List<Widget> buildTrailing(bool sidebarOpen) => <Widget>[
                 if (!isWide && (openTabCount > 1 || bgStreaming > 0)) ...[
                   _CompactTabBadge(
                     count: openTabCount,
@@ -814,50 +798,59 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   ),
                   const SizedBox(width: 4),
                 ],
-                BistreIconButton(
-                  icon: BistreUiIcon.newChat,
-                  semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
-                  onPressed: () => unawaited(ctrl.createNewFolio()),
-                ),
-                // Studio is always reachable, not only during a run.
-                BistreIconButton(
-                  icon: BistreUiIcon.server,
-                  active: ctrl.studioPaneOpen,
-                  semanticsLabel: l10n.t(L10nKey.studioTitle),
-                  onPressed: ctrl.toggleStudioPane,
-                ),
-                BistreIconButton(
-                  icon: BistreUiIcon.settings,
-                  semanticsLabel: l10n.t(L10nKey.sidebarSettings),
-                  onPressed: ctrl.openSettings,
-                ),
+                if (!isWide || !sidebarOpen)
+                  BistreIconButton(
+                    icon: BistreUiIcon.newChat,
+                    semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
+                    onPressed: () => unawaited(ctrl.createNewFolio()),
+                  ),
+                if (isWide)
+                  BistreIconButton(
+                    icon: BistreUiIcon.server,
+                    active: ctrl.studioPaneOpen,
+                    semanticsLabel: l10n.t(L10nKey.studioTitle),
+                    onPressed: ctrl.toggleStudioPane,
+                  ),
+                if (isWide && !sidebarOpen)
+                  BistreIconButton(
+                    icon: BistreUiIcon.settings,
+                    semanticsLabel: l10n.t(L10nKey.sidebarSettings),
+                    onPressed: ctrl.openSettings,
+                  ),
               ];
-              if (stackActions) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(children: leading),
-                    const SizedBox(height: BistreSpacing.s4),
-                    // Wrap (not Row) so very large text never overflows; flex wrappers only
-                    // matter inside the single-row layout.
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      runSpacing: BistreSpacing.s4,
-                      children: <Widget>[
-                        for (final w in trailing) w is Flexible ? w.child : w,
+              return ValueListenableBuilder<bool>(
+                valueListenable: ctrl.sidebarOpenNotifier,
+                builder: (context, sidebarOpen, _) {
+                  final trailing = buildTrailing(sidebarOpen);
+                  if (stackActions) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(children: leading),
+                        const SizedBox(height: BistreSpacing.s4),
+                        // Wrap (not Row) so very large text never overflows; flex wrappers
+                        // only matter inside the single-row layout.
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          runSpacing: BistreSpacing.s4,
+                          children: <Widget>[
+                            for (final w in trailing)
+                              w is Flexible ? w.child : w,
+                          ],
+                        ),
                       ],
-                    ),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  ...leading,
-                  const SizedBox(width: BistreSpacing.s8),
-                  ...trailing,
-                ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      ...leading,
+                      const SizedBox(width: BistreSpacing.s8),
+                      ...trailing,
+                    ],
+                  );
+                },
               );
             },
           ),

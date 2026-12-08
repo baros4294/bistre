@@ -12,7 +12,6 @@ import 'package:bistre_app/features/settings/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/default_models_settings_view.dart';
 import 'package:bistre_app/features/settings/provider_presets.dart';
 import 'package:bistre_app/features/settings/providers_settings_view.dart';
-import 'package:bistre_app/features/settings/worldbook_cards_settings_view.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/features/shell/live_turn_notifier.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -157,48 +156,32 @@ void main() {
     },
   );
 
-  testWidgets(
-    'DefaultModelsSettingsView and WorldbookCardsSettingsView render cleanly',
-    (tester) async {
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      tester.view.devicePixelRatio = 1.0;
-      tester.view.physicalSize = const Size(1280, 960);
-      final l10n = loadDiskCatalogs();
-      final ctrl = FolioController(
-        gateway: GalleryGateway(connected: true),
-        defaultThreadTitle: 'New chat',
-      );
-      await ctrl.bootstrap('/tmp/bistre_test');
+  testWidgets('DefaultModelsSettingsView renders cleanly', (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1280, 960);
+    final l10n = loadDiskCatalogs();
+    final ctrl = FolioController(
+      gateway: GalleryGateway(connected: true),
+      defaultThreadTitle: 'New chat',
+    );
+    await ctrl.bootstrap('/tmp/bistre_test');
 
-      await tester.pumpWidget(
-        _wrapTest(l10n, DefaultModelsSettingsView(controller: ctrl)),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text(l10n.t(L10nKey.settingsDefaultModelsGlobalHeading)),
-        findsOneWidget,
-      );
-      expect(
-        find.text(l10n.t(L10nKey.settingsDefaultModelsFollowGlobal)),
-        findsNWidgets(3),
-      );
-
-      await tester.pumpWidget(
-        _wrapTest(l10n, WorldbookCardsSettingsView(controller: ctrl)),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text(l10n.t(L10nKey.settingsWorldBookCardsHeading)),
-        findsOneWidget,
-      );
-      expect(
-        find.text(l10n.t(L10nKey.settingsWorldBookLoreHeading)),
-        findsOneWidget,
-      );
-      ctrl.dispose();
-    },
-  );
+    await tester.pumpWidget(
+      _wrapTest(l10n, DefaultModelsSettingsView(controller: ctrl)),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(l10n.t(L10nKey.settingsDefaultModelsGlobalHeading)),
+      findsOneWidget,
+    );
+    expect(
+      find.text(l10n.t(L10nKey.settingsDefaultModelsFollowGlobal)),
+      findsNWidgets(3),
+    );
+    ctrl.dispose();
+  });
 
   testWidgets(
     'FolioTopBanner, centered FolioToastBanner, SidebarDock, and MessageNavRail work',

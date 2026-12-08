@@ -57,7 +57,6 @@ void main() {
   testWidgets('Studio lists the web sources replies used', (tester) async {
     final (shell, _) = await _chatWithSources(tester);
     shell.controller.toggleStudioPane();
-    shell.controller.setStudioTab(StudioTab.sources);
     await tester.pumpAndSettle();
     expect(find.text('Hourly forecast'), findsOneWidget);
     expect(find.text('weather.example'), findsOneWidget);
@@ -80,7 +79,6 @@ void main() {
       final (shell, _) = await _chatWithSources(tester);
       final links = _mockBrowser(tester, opens: true);
       shell.controller.toggleStudioPane();
-      shell.controller.setStudioTab(StudioTab.sources);
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel(shell.t(L10nKey.chatSourceOpen)));
       await tester.pumpAndSettle();

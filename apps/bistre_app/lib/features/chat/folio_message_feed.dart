@@ -370,7 +370,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         _showJumpToLatest &&
         ctrl.searchQuery.isEmpty &&
         visibleNodes.isNotEmpty;
-    final showVoicePill = FloatingVoicePill.shows(ctrl);
     return RepaintBoundary(
       child: ListenableBuilder(
         listenable: ctrl.search,
@@ -455,33 +454,40 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   ),
                 ),
               ),
-            if ((ctrl.searchQuery.isEmpty && visibleNodes.isNotEmpty) ||
-                showVoicePill)
-              Align(
-                alignment: AlignmentDirectional.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
-                    16,
-                    0,
-                    16,
-                    BistreSpacing.s12,
+            ValueListenableBuilder<int>(
+              valueListenable: ctrl.voiceState,
+              builder: (context, _, _) {
+                final voiceActive = FloatingVoicePill.shows(ctrl);
+                final canJump =
+                    ctrl.searchQuery.isEmpty && visibleNodes.isNotEmpty;
+                if (!canJump && !voiceActive) return const SizedBox.shrink();
+                return Align(
+                  alignment: AlignmentDirectional.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      16,
+                      0,
+                      16,
+                      BistreSpacing.s12,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (canJump)
+                          JumpToLatestPill(
+                            visible: showJump,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            onPressed: _jumpToLatest,
+                          ),
+                        if (showJump && voiceActive)
+                          const SizedBox(height: BistreSpacing.s8),
+                        if (voiceActive) FloatingVoicePill(controller: ctrl),
+                      ],
+                    ),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (ctrl.searchQuery.isEmpty && visibleNodes.isNotEmpty)
-                        JumpToLatestPill(
-                          visible: showJump,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          onPressed: _jumpToLatest,
-                        ),
-                      if (showJump && showVoicePill)
-                        const SizedBox(height: BistreSpacing.s8),
-                      if (showVoicePill) FloatingVoicePill(controller: ctrl),
-                    ],
-                  ),
-                ),
-              ),
+                );
+              },
+            ),
           ],
         ),
       ),
@@ -634,6 +640,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     onQuoteThinking: widget.onReplyToPassage,
                     onRewindCheckpoint: (cpId) =>
                         unawaited(ctrl.rewindCheckpoint(cpId)),
+                    onOpenLink: (url) => unawaited(ctrl.openWebLink(url)),
+                    onOpenAttachment: ctrl.openSentAttachment,
+                    attachmentPathResolver: ctrl.sentAttachmentPath,
                   ),
                 ),
               );
@@ -684,9 +693,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       layoutMode: ctrl.layoutMode,
                       showTokenMetrics: ctrl.showTokenMetrics,
                       prefs: ctrl.uiPrefs,
-                      editorialDialogueStyling:
-                          ctrl.activeThreadMode == 'write' &&
-                          ctrl.storyState.dialogueStyling,
                       isPinnedContextStart: isPinnedStart,
                       branchInfo: branchInfo,
                       showBottomDivider: !isLast && node.role == 'assistant',
@@ -785,7 +791,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             );
           },
         ),
-        const SliverToBoxAdapter(child: SizedBox(height: BistreSpacing.s24)),
+        // Cleared bottom slot so JumpToLatestPill / FloatingVoicePill never overlap
+        // expanded activity timeline text or badges (ADR-0022).
+        const SliverToBoxAdapter(child: SizedBox(height: 68)),
       ],
     );
   }
@@ -864,45 +872,53 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     FolioController ctrl,
   ) {
     final isPhone = MediaQuery.sizeOf(context).width < 720;
-    // Quiet empty chat: one rubric-marked line resting near the top of the reading pane.
-    return SingleChildScrollView(
-      controller: _scrollController,
-      padding: EdgeInsetsDirectional.fromSTEB(
-        0,
-        isPhone ? BistreSpacing.s24 : BistreSpacing.s32,
-        0,
-        BistreSpacing.s16,
-      ),
-      child: _ReadingColumn(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DecoratedBox(
-              decoration: rubricMark(theme),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(
-                  BistreSpacing.s12,
-                  BistreSpacing.s4,
-                  BistreSpacing.s8,
-                  BistreSpacing.s4,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    InkText(
-                      l10n.t(L10nKey.chatEmptyIntro),
-                      role: InkTextRole.titleMedium,
+    // Quiet empty chat: one rubric-marked line resting gently above the centered composer.
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        controller: _scrollController,
+        padding: EdgeInsetsDirectional.fromSTEB(
+          0,
+          isPhone ? BistreSpacing.s16 : BistreSpacing.s24,
+          0,
+          BistreSpacing.s16,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: (constraints.maxHeight - BistreSpacing.s32).clamp(
+              0.0,
+              double.infinity,
+            ),
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.bottomCenter,
+            child: _ReadingColumn(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DecoratedBox(
+                    decoration: rubricMark(theme),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        BistreSpacing.s12,
+                        BistreSpacing.s4,
+                        BistreSpacing.s8,
+                        BistreSpacing.s4,
+                      ),
+                      child: InkText(
+                        l10n.t(L10nKey.chatEmptyIntro),
+                        role: InkTextRole.titleMedium,
+                      ),
                     ),
+                  ),
+                  if (!ctrl.hasConfiguredProvider) ...[
+                    const SizedBox(height: BistreSpacing.s16),
+                    _ProviderSetupBanner(onOpenProviders: ctrl.openSettings),
                   ],
-                ),
+                ],
               ),
             ),
-            if (!ctrl.hasConfiguredProvider) ...[
-              const SizedBox(height: BistreSpacing.s24),
-              _ProviderSetupBanner(onOpenProviders: ctrl.openSettings),
-            ],
-          ],
+          ),
         ),
       ),
     );

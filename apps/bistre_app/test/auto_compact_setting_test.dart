@@ -2,6 +2,7 @@ import 'package:bistre_app/design/bistre_controls.dart';
 import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/features/settings/auto_compact_row.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,8 +31,12 @@ void main() {
         ctrl.settings.copyWith(locale: locale),
         quiet: true,
       );
-      ctrl.openSettings(SettingsTab.defaultModels);
+      ctrl.openSettings();
       await tester.pumpAndSettle();
+      if (layout == ShellLayout.phone) {
+        await tester.tap(find.text(shell.t(L10nKey.settingsTabProviders)));
+        await tester.pumpAndSettle();
+      }
       final row = find.byType(AutoCompactRow);
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();

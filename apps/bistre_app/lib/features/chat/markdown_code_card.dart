@@ -208,10 +208,7 @@ class _FencedCodeCardState extends State<_FencedCodeCard> {
     );
     if (_cachedShell == null || _shellKey != shellKey) {
       _shellKey = shellKey;
-      final codeSurface = BistreSyntaxPalette.forId(
-        theme.syntaxThemeId,
-        isDark: theme.isDark,
-      ).background;
+      final codeSurface = theme.codeCardSurface;
       final headerSurface = theme.bgSurface;
       // Chunk rows paint without their newline; copying puts it back.
       const codeText = LineSelection(

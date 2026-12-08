@@ -1,4 +1,3 @@
-import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/bistre_controls.dart';
 import 'package:bistre_app/design/bistre_decorations.dart';
 import 'package:bistre_app/design/bistre_icons.dart';
@@ -11,7 +10,6 @@ import 'package:bistre_app/features/chat/thinking_control.dart';
 import 'package:bistre_app/features/chat/tool_timeline_view.dart';
 import 'package:bistre_app/features/settings/schedule_words.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
-import 'package:bistre_app/features/story/prompt_inspector_panel.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -153,31 +151,6 @@ void main() {
       expect(
         scheduleStatusInWords(l10n, 'diag.provider.auth_failed'),
         l10n.t(L10nKey.automationsLastFailed),
-      );
-    });
-
-    test('lore reasons and prompt parts read as words', () {
-      expect(
-        loreReason(l10n, 'no_keyword_match'),
-        l10n.t(L10nKey.storyLoreReasonNotTriggered),
-      );
-      expect(
-        loreReason(l10n, 'recursive_depth_2'),
-        l10n.t(L10nKey.storyLoreReasonRecursive),
-      );
-      const block = EnginePromptBlock(
-        id: 'char_7',
-        label: 'Character · Lyra',
-        role: 'system',
-        content: '',
-        estimatedTokens: 0,
-        isStaticPrefix: true,
-      );
-      expect(
-        promptBlockTitle(l10n, block),
-        l10n.t(L10nKey.storyBlockCharacter, <String, Object?>{
-          'name': l10n.isolate('Lyra'),
-        }),
       );
     });
   });

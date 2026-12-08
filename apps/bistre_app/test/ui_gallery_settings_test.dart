@@ -28,17 +28,17 @@ void main() {
       await s.tester.pumpAndSettle();
     }
 
-    Future<void> populatedMemory(GalleryScene s) async {
+    Future<void> populatedAgent(GalleryScene s) async {
       await s.ctrl.setWorkspaceRootPath('/workspace/bistre');
       await s.ctrl.refreshMemorySkillsAndCron();
-      await open(s, SettingsTab.memory);
+      await open(s, SettingsTab.agent);
     }
 
     for (final tab in SettingsTab.values) {
       await g.shoot(
         'settings-${_fileName(tab)}',
         prepare: (s) async {
-          if (tab == SettingsTab.memory) return populatedMemory(s);
+          if (tab == SettingsTab.agent) return populatedAgent(s);
           if (tab == SettingsTab.updates) await s.ctrl.checkForUpdates();
           await open(s, tab);
         },
@@ -162,8 +162,8 @@ void main() {
       },
     );
     await g.shoot(
-      'settings-memory-empty',
-      prepare: (s) => open(s, SettingsTab.memory),
+      'settings-agent-empty',
+      prepare: (s) => open(s, SettingsTab.agent),
     );
     await g.shoot(
       'settings-search',
@@ -191,7 +191,7 @@ void main() {
         'settings-phone-${_fileName(tab)}',
         size: GallerySize.phone,
         prepare: (s) async {
-          if (tab == SettingsTab.memory) return populatedMemory(s);
+          if (tab == SettingsTab.agent) return populatedAgent(s);
           await open(s, tab);
           // The default page opens as the phone list; step into it like a user.
           if (tab == SettingsTab.providers) {

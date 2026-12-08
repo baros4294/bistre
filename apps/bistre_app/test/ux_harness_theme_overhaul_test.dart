@@ -9,7 +9,6 @@ import 'package:bistre_app/features/chat/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/turn_timeline.dart';
 import 'package:bistre_app/features/chat/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
-import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -116,6 +115,7 @@ void main() {
             hasAttachments: false,
             streaming: true,
             dictating: false,
+            canDictate: true,
             canCaptureMic: false,
             liveVoiceActive: false,
             onSend: () => queued++,
@@ -453,81 +453,6 @@ void main() {
         await tester.tap(find.text('Anthropic'));
         await tester.pumpAndSettle();
         expect(picked, 'anthropic');
-        expect(tester.takeException(), isNull);
-      }
-    },
-  );
-
-  testWidgets(
-    'Studio task list icon aligns within 1.5 px of line-1 text center at 100% and 200% text scale',
-    (tester) async {
-      for (final scale in const <double>[1.0, 2.0]) {
-        final gw = FakeEngineGateway(seedConnectedOpenAi: true);
-        final h = await ShellHarness.pump(
-          tester,
-          gateway: gw,
-          textScale: scale,
-        );
-        final tid = h.controller.activeThread!.id;
-        gw.threadTodos[tid] = const <EngineThreadTodoItem>[
-          EngineThreadTodoItem(
-            id: 't1',
-            content: 'Verify Studio task icon optical alignment on line one',
-            status: 'in_progress',
-          ),
-        ];
-        gw.emit(
-          ToolExecutionUpdatedEvent(
-            threadId: tid,
-            runId: 'run-todo',
-            callId: 'todo-1',
-            toolName: 'todo_write',
-            riskTier: 'tier0_read_only',
-            status: 'completed',
-            summary: 'todo_write',
-            outputText: 'ok',
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await tester.pumpWidget(
-          wrapHost(
-            h.l10n,
-            SizedBox(
-              width: 328,
-              height: 640,
-              child: RunsDockPanel(controller: h.controller),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        final textFinder = find.text(
-          'Verify Studio task icon optical alignment on line one',
-        );
-        expect(textFinder, findsOneWidget);
-        final rowFinder = find
-            .ancestor(of: textFinder, matching: find.byType(Row))
-            .first;
-        final iconFinder = find
-            .descendant(of: rowFinder, matching: find.byType(BistreIcon))
-            .first;
-
-        final iconCenterY = tester.getCenter(iconFinder).dy;
-        final textTopY = tester.getTopLeft(textFinder).dy;
-        final compactStyle = BistreTypography.bodyCompact(
-          BistreThemeData.warmSepia.inkPrimary,
-        );
-        final line1Height =
-            (compactStyle.fontSize! * scale) * (compactStyle.height ?? 1.44);
-        final line1CenterY = textTopY + line1Height / 2.0;
-
-        expect(
-          (iconCenterY - line1CenterY).abs(),
-          lessThanOrEqualTo(1.5),
-          reason:
-              'scale=$scale iconCenterY=$iconCenterY line1CenterY=$line1CenterY',
-        );
         expect(tester.takeException(), isNull);
       }
     },

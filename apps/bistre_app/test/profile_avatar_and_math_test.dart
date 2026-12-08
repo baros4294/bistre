@@ -43,6 +43,12 @@ void main() {
       expect(ctrl.uiPrefs.showUserTimestamp, isFalse);
       ctrl.openSettings(SettingsTab.appearance);
       await tester.pumpAndSettle();
+      final moreDisplay = find.text(
+        shell.t(L10nKey.settingsAppearanceMoreOptions),
+      );
+      await tester.ensureVisible(moreDisplay);
+      await tester.tap(moreDisplay);
+      await tester.pumpAndSettle();
       final tsSwitch = _switch(shell.t(L10nKey.settingsPrefsShowTimestamps));
       expect(tsSwitch, findsOneWidget);
       await tester.ensureVisible(tsSwitch);

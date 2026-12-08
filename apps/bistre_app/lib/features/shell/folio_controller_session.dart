@@ -130,11 +130,10 @@ extension FolioSessionActions on FolioController {
         );
         if (event.threadId == _activeThread?.id) {
           unawaited(refreshThreadGrounding());
-          // `goal_complete` may have closed the goal; the reply may have made files or todos.
+          // `goal_complete` may have closed the goal; the reply may have created files.
           unawaited(refreshChatActionState());
           unawaited(refreshChatFiles());
           unawaited(refreshCheckpoints());
-          unawaited(refreshThreadTodos());
         }
         unawaited(_syncAndroidService());
         if (!event.cancelled && _uiPrefs.desktopNotifyOnComplete) {
@@ -233,10 +232,6 @@ extension FolioSessionActions on FolioController {
               runId: event.runId,
             ),
           );
-          if (event.toolName == 'todo_write' &&
-              event.threadId == _activeThread?.id) {
-            unawaited(refreshThreadTodos());
-          }
           if (event.threadId == _activeThread?.id &&
               event.checkpointId != null &&
               event.checkpointId!.isNotEmpty) {
@@ -477,13 +472,8 @@ extension FolioSessionActions on FolioController {
     _pendingSteering = steering;
     _pinnedContextNodeId = pin;
     _checkpoints = checkpoints;
-    _threadTodos = const <EngineThreadTodoItem>[];
-    _activeGreetingIndex = 0;
-    if (thread.mode == 'write') {
-      unawaited(refreshStoryStudio());
-    } else {
-      _manuscriptViewActive = false;
-    }
+    _inspectedRequest = null;
+    _inspectedRequestError = null;
     _restoredDraft = draft ?? '';
     _draftEpoch++;
     draftSavedState.value = _restoredDraft.isNotEmpty;
@@ -497,22 +487,7 @@ extension FolioSessionActions on FolioController {
     unawaited(refreshThreadGrounding());
     unawaited(refreshChatActionState());
     unawaited(refreshChatFiles());
-    unawaited(refreshThreadTodos());
     unawaited(refreshBackgroundTasks());
-  }
-
-  /// Reloads the structured task items saved for the active chat by `todo_write`.
-  Future<void> refreshThreadTodos() async {
-    final threadId = _activeThread?.id;
-    if (threadId == null) return;
-    try {
-      final todos = await _gateway.loadThreadTodos(threadId);
-      if (_disposed || _activeThread?.id != threadId) return;
-      _threadTodos = todos;
-      _notify();
-    } catch (e) {
-      _noteNonFatal('thread_todos', e);
-    }
   }
 
   Future<void> selectThread(String threadId) async {

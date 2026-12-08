@@ -34,7 +34,7 @@ void main() {
     final shell = await ShellHarness.pump(tester);
     final ctrl = shell.controller;
     final provider = ctrl.providers.first;
-    ctrl.openSettings(SettingsTab.defaultModels);
+    ctrl.openSettings();
     await tester.pumpAndSettle();
 
     final systemVoice = find.widgetWithText(

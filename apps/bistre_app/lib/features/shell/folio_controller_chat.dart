@@ -22,14 +22,17 @@ class _ChatActionState {
   /// Raw `detail_code` from the last `DiagnosticRaisedEvent` (e.g. `heal_drop_reasoning`).
   String? lastDiagnosticDetail;
 
-  /// Active and recent provider Batch API jobs for the open chat / workspace.
-  List<EngineBatchJob> batchJobs = const <EngineBatchJob>[];
-
   /// Active and recent background shell tasks for the open chat / workspace.
   List<EngineBackgroundTask> backgroundTasks = const <EngineBackgroundTask>[];
 
   /// Whether floating dictation is paused between utterances.
   bool dictationPaused = false;
+
+  /// Monotonic generation token so a late cancelled dictation never clobbers a newer one.
+  int dictationSeq = 0;
+
+  /// Active Windows `waveIn` fallback capture completer (`true` = transcribe, `false` = discard).
+  Completer<bool>? dictationFallbackCompleter;
 
   /// True when Live Voice falls back to hands-free turn loop on non-realtime dialects.
   bool liveVoiceHandsFree = false;
@@ -58,7 +61,6 @@ extension FolioChatActions on FolioController {
   EngineThreadGoal? get threadGoal => _chatState.goal;
 
   String? get lastDiagnosticDetail => _chatState.lastDiagnosticDetail;
-  List<EngineBatchJob> get batchJobs => _chatState.batchJobs;
   List<EngineBackgroundTask> get backgroundTasks => _chatState.backgroundTasks;
   bool get dictationPaused => _chatState.dictationPaused;
   bool get liveVoiceHandsFree => _chatState.liveVoiceHandsFree;
@@ -142,48 +144,6 @@ extension FolioChatActions on FolioController {
     final nextEpoch = (_draftInsert?.epoch ?? 0) + 1;
     _draftInsert = (epoch: nextEpoch, text: clean);
     _notify();
-  }
-
-  Future<void> refreshBatchJobs() async {
-    try {
-      final jobs = await _gateway.listBatchJobs(threadId: _activeThread?.id);
-      if (_disposed) return;
-      _chatState.batchJobs = jobs;
-      _notify();
-    } catch (e) {
-      _noteNonFatal('batch_jobs', e);
-    }
-  }
-
-  Future<bool> submitBatchPrompt(String text) async {
-    final thread = _activeThread;
-    final clean = text.trim();
-    if (thread == null || clean.isEmpty) return false;
-    try {
-      final parentId = visibleBranchNodes.isNotEmpty
-          ? visibleBranchNodes.last.id
-          : null;
-      await _gateway.submitBatchPrompt(
-        threadId: thread.id,
-        parentId: parentId,
-        userContent: clean,
-      );
-      await refreshBatchJobs();
-      showToast(L10nKey.composerBatchSubmitted);
-      return true;
-    } catch (e) {
-      _fail(e);
-      return false;
-    }
-  }
-
-  Future<void> pollBatchJob(String jobId) async {
-    try {
-      await _gateway.pollBatchJob(jobId);
-      await refreshBatchJobs();
-    } catch (e) {
-      _fail(e);
-    }
   }
 
   Future<void> refreshBackgroundTasks() async {

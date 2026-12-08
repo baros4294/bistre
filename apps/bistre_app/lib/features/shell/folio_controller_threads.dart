@@ -596,9 +596,9 @@ extension FolioThreadActions on FolioController {
   String toolPermissionFor(String toolId) =>
       _toolPermissions[toolId] ??
       switch (toolId) {
-        'read_file' || 'grep' || 'glob' || 'todo_write' => 'allow',
-        // These tools stay hidden from the model until the user turns them on.
-        'agent_delegate' || 'calc_eval' || 'dice_roll' => 'off',
+        'read_file' || 'grep' || 'glob' => 'allow',
+        // Subagents stay hidden from the model until the user turns them on.
+        'agent_delegate' => 'off',
         _ => 'ask',
       };
 
@@ -849,11 +849,6 @@ extension FolioThreadActions on FolioController {
       // The mode belongs to the chat it was set on; another chat may be open by now.
       if (_activeThread?.id == updated.id) {
         _activeThread = updated;
-        if (mode == 'write') {
-          await refreshStoryStudio();
-        } else {
-          _manuscriptViewActive = false;
-        }
       }
       _notify();
     } catch (e) {

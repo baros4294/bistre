@@ -139,6 +139,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       alignStart: true,
     );
 
+    final vertical = PopoverPlacement.verticalPlacementFor(
+      this.context,
+      preferredMaxHeight: maxPopoverHeight,
+    );
     return Stack(
       children: [
         Positioned.fill(
@@ -153,18 +157,26 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         CompositedTransformFollower(
           link: _link,
           showWhenUnlinked: false,
-          targetAnchor: AlignmentDirectional.topStart.resolve(dir),
-          followerAnchor: AlignmentDirectional.bottomStart.resolve(dir),
+          targetAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.bottomStart
+                      : AlignmentDirectional.topStart)
+                  .resolve(dir),
+          followerAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.topStart
+                      : AlignmentDirectional.bottomStart)
+                  .resolve(dir),
           // Moved back inside the window on a narrow screen (never off its edge).
-          offset: Offset(shift, -8),
+          offset: Offset(shift, vertical.openBelow ? 8 : -8),
           child: FolioFadeSlide(
-            beginOffset: const Offset(0, 0.06),
+            beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
             reduceMotionOverride: ctrl.reduceMotionOverride,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 minWidth: minPopoverWidth,
                 maxWidth: maxPopoverWidth,
-                maxHeight: maxPopoverHeight,
+                maxHeight: vertical.maxHeight,
               ),
               child: FolioSurface(
                 tone: FolioTone.elevated,
@@ -223,10 +235,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                             BistreSegmentedOption<String>(
                               value: 'code',
                               label: l10n.t(L10nKey.modeCode),
-                            ),
-                            BistreSegmentedOption<String>(
-                              value: 'write',
-                              label: l10n.t(L10nKey.modeWrite),
                             ),
                           ],
                         ),
@@ -334,46 +342,40 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                       ),
                       const SizedBox(height: BistreSpacing.s8),
                       // 4. Web search toggle (keyless OSS default or configured endpoint)
-                      Opacity(
-                        opacity: toolsOff ? 0.65 : 1.0,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: _StatusRow(
-                                icon: BistreUiIcon.globe,
-                                label: l10n.t(L10nKey.chatToolsWebSearch),
-                                detail: toolsOff && webSearch.isNotEmpty
-                                    ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
-                                    : webSearch.isNotEmpty
-                                    ? (webSearch == 'auto' ||
-                                              webSearch == 'duckduckgo'
-                                          ? l10n.t(
-                                              L10nKey.settingsAgentWebFreeOss,
-                                            )
-                                          : webSearch.startsWith('searxng:')
-                                          ? webSearch.substring(
-                                              'searxng:'.length,
-                                            )
-                                          : webSearch)
-                                    : null,
-                                active: !toolsOff && webSearch.isNotEmpty,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _StatusRow(
+                              icon: BistreUiIcon.globe,
+                              label: l10n.t(L10nKey.chatToolsWebSearch),
+                              muted: toolsOff,
+                              detail: toolsOff && webSearch.isNotEmpty
+                                  ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
+                                  : webSearch.isNotEmpty
+                                  ? (webSearch == 'auto' ||
+                                            webSearch == 'duckduckgo'
+                                        ? l10n.t(
+                                            L10nKey.settingsAgentWebFreeOss,
+                                          )
+                                        : webSearch.startsWith('searxng:')
+                                        ? webSearch.substring('searxng:'.length)
+                                        : webSearch)
+                                  : null,
+                              active: !toolsOff && webSearch.isNotEmpty,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          BistreSwitch(
+                            value: webSearch.isNotEmpty,
+                            semanticsLabel: l10n.t(L10nKey.chatToolsWebSearch),
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            onChanged: (on) => unawaited(
+                              ctrl.setEffectiveWebSearchEndpoint(
+                                on ? 'auto' : '',
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            BistreSwitch(
-                              value: webSearch.isNotEmpty,
-                              semanticsLabel: l10n.t(
-                                L10nKey.chatToolsWebSearch,
-                              ),
-                              reduceMotionOverride: ctrl.reduceMotionOverride,
-                              onChanged: (on) => unawaited(
-                                ctrl.setEffectiveWebSearchEndpoint(
-                                  on ? 'auto' : '',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: BistreSpacing.s8),
                       const FolioDivider(),
@@ -396,26 +398,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                         onSubmitted: () {},
                         onChanged: ctrl.setReplyPrefill,
                       ),
-                      if (ctrl.activeThread != null &&
-                          const <String>{
-                            'openai',
-                            'anthropic',
-                            'google_gemini',
-                          }.contains(ctrl.activeProvider?.dialect)) ...[
-                        const SizedBox(height: BistreSpacing.s8),
-                        const FolioDivider(),
-                        const SizedBox(height: BistreSpacing.s8),
-                        EngravedButton(
-                          label: l10n.t(L10nKey.composerQueueBatch),
-                          compact: true,
-                          onPressed: () {
-                            final draft = ctrl.currentDraftText.trim();
-                            if (draft.isEmpty) return;
-                            _popover.hide();
-                            unawaited(ctrl.submitBatchPrompt(draft));
-                          },
-                        ),
-                      ],
                     ],
                   ),
                 ),
@@ -434,12 +416,14 @@ class _StatusRow extends StatelessWidget {
     required this.label,
     required this.detail,
     required this.active,
+    this.muted = false,
   });
 
   final BistreUiIcon icon;
   final String label;
   final String? detail;
   final bool active;
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
@@ -459,7 +443,7 @@ class _StatusRow extends StatelessWidget {
               InkText(
                 label,
                 role: InkTextRole.captionMeta,
-                color: theme.inkPrimary,
+                color: muted ? theme.inkMuted : theme.inkPrimary,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

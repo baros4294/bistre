@@ -49,15 +49,15 @@ void main() {
         greaterThanOrEqualTo(44.0),
         reason: 'Settings header must sit below the top status bar',
       );
-      final shortcutsCard = find.text(l10n.t(L10nKey.settingsTabShortcuts));
+      final updatesCard = find.text(l10n.t(L10nKey.settingsTabUpdates));
       await tester.scrollUntilVisible(
-        shortcutsCard,
+        updatesCard,
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       expect(
-        tester.getBottomLeft(shortcutsCard).dy,
+        tester.getBottomLeft(updatesCard).dy,
         lessThanOrEqualTo(844.0 - 28.0),
         reason: 'Scrolled Settings list must clear the bottom navigation bar',
       );

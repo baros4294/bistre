@@ -7,6 +7,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
 import '../shell/live_turn_notifier.dart';
+import 'activity_timeline_helpers.dart';
 
 /// Leaf-isolated inline live run status mounted beside the assistant title inside
 /// `_StreamingPassageCard`. Shows continuous elapsed time from `runStartedAtMs`, active
@@ -106,7 +107,11 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus>
               dotColor = theme.accentWax;
             } else if (runningTool != null) {
               message = l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
-                'tool': runningTool.toolName,
+                'tool': humanToolName(
+                  runningTool.toolName,
+                  l10n,
+                  args: decodeToolArgsMap(runningTool.argumentsJson),
+                ),
                 'elapsed': elapsedStr,
               });
               dotColor = theme.accentBrass;

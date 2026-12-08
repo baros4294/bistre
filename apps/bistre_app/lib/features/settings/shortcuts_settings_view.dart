@@ -20,9 +20,14 @@ import '../shell/shortcut_combo.dart';
 /// reason, and recording goes on. On Windows a second section holds the quick entry
 /// shortcut, which works from any app and can be turned off.
 class ShortcutsSettingsView extends StatefulWidget {
-  const ShortcutsSettingsView({super.key, required this.controller});
+  const ShortcutsSettingsView({
+    super.key,
+    required this.controller,
+    this.embedded = false,
+  });
 
   final FolioController controller;
+  final bool embedded;
 
   @override
   State<ShortcutsSettingsView> createState() => _ShortcutsSettingsViewState();
@@ -122,78 +127,83 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
 
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BistreSettingsSection(
+          title: l10n.t(L10nKey.settingsTabShortcuts),
+          children: [
+            for (final spec in ShortcutActionSpec.defaults)
+              _ShortcutRow(
+                label: l10n.t(spec.labelKey),
+                combo: ctrl.shortcutFor(spec.id),
+                recording: _recordingActionId == spec.id,
+                recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
+                onTap: () => _startRecording(spec.id),
+              ),
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: BistreSpacing.s16,
+                vertical: 14,
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  // The muted row says why it cannot be recorded.
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkText(
+                        l10n.t(L10nKey.shortcutEscape),
+                        role: InkTextRole.bodyCompact,
+                        color: theme.inkSecondary,
+                      ),
+                      InkText(
+                        l10n.t(L10nKey.shortcutsEscapeFixed),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                    ],
+                  ),
+                  const _KeycapStrip(combo: _kEscCombo),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (Platform.isWindows) ...[
+          const SizedBox(height: BistreSpacing.s16),
+          _buildQuickEntry(theme, l10n, ctrl),
+        ],
+        const SizedBox(height: BistreSpacing.s16),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: EngravedButton(
+            label: l10n.t(L10nKey.shortcutsResetDefaults),
+            onPressed: () {
+              setState(() => _recordingActionId = null);
+              unawaited(ctrl.resetShortcuts());
+            },
+          ),
+        ),
+      ],
+    );
     return Focus(
       focusNode: _captureFocus,
       onKeyEvent: _handleKeyCapture,
-      child: SmoothScrollable(
-        builder: (_, scroll) => SingleChildScrollView(
-          controller: scroll,
-          padding: settingsPagePadding(context, top: 22, bottom: 40),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              BistreSettingsSection(
-                title: l10n.t(L10nKey.settingsTabShortcuts),
-                children: [
-                  for (final spec in ShortcutActionSpec.defaults)
-                    _ShortcutRow(
-                      label: l10n.t(spec.labelKey),
-                      combo: ctrl.shortcutFor(spec.id),
-                      recording: _recordingActionId == spec.id,
-                      recordHint:
-                          _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
-                      onTap: () => _startRecording(spec.id),
-                    ),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: BistreSpacing.s16,
-                      vertical: 14,
-                    ),
-                    child: Row(
-                      children: [
-                        // The muted row says why it cannot be recorded.
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              InkText(
-                                l10n.t(L10nKey.shortcutEscape),
-                                role: InkTextRole.bodyCompact,
-                                color: theme.inkSecondary,
-                              ),
-                              InkText(
-                                l10n.t(L10nKey.shortcutsEscapeFixed),
-                                role: InkTextRole.captionMeta,
-                                color: theme.inkMuted,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const _KeycapStrip(combo: _kEscCombo),
-                      ],
-                    ),
-                  ),
-                ],
+      child: widget.embedded
+          ? body
+          : SmoothScrollable(
+              builder: (_, scroll) => SingleChildScrollView(
+                controller: scroll,
+                padding: settingsPagePadding(context, top: 22, bottom: 40),
+                child: body,
               ),
-              if (Platform.isWindows) ...[
-                const SizedBox(height: BistreSpacing.s16),
-                _buildQuickEntry(theme, l10n, ctrl),
-              ],
-              const SizedBox(height: BistreSpacing.s16),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: EngravedButton(
-                  label: l10n.t(L10nKey.shortcutsResetDefaults),
-                  onPressed: () {
-                    setState(() => _recordingActionId = null);
-                    unawaited(ctrl.resetShortcuts());
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 
@@ -386,11 +396,12 @@ class _KeycapStrip extends StatelessWidget {
     final keys = combo.split('+');
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (var i = 0; i < keys.length; i++) ...[
-            if (i > 0) const SizedBox(width: 4),
+          for (var i = 0; i < keys.length; i++)
             DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.bgSurface,
@@ -411,7 +422,6 @@ class _KeycapStrip extends StatelessWidget {
                 ),
               ),
             ),
-          ],
         ],
       ),
     );

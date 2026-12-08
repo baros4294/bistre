@@ -323,6 +323,11 @@ class _ThinkingControlState extends State<ThinkingControl> {
       alignStart: true,
     );
     final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final vertical = PopoverPlacement.verticalPlacementFor(
+      this.context,
+      preferredMaxHeight: 340,
+      minAboveBeforeFlip: 280,
+    );
     final label = thinkingDisplayLabel(l10n, widget.value);
     return Stack(
       children: [
@@ -338,14 +343,26 @@ class _ThinkingControlState extends State<ThinkingControl> {
         CompositedTransformFollower(
           link: _link,
           showWhenUnlinked: false,
-          targetAnchor: AlignmentDirectional.topStart.resolve(dir),
-          followerAnchor: AlignmentDirectional.bottomStart.resolve(dir),
-          offset: Offset(shift, -8),
+          targetAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.bottomStart
+                      : AlignmentDirectional.topStart)
+                  .resolve(dir),
+          followerAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.topStart
+                      : AlignmentDirectional.bottomStart)
+                  .resolve(dir),
+          offset: Offset(shift, vertical.openBelow ? 8 : -8),
           child: FolioFadeSlide(
-            beginOffset: const Offset(0, 0.06),
+            beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
             reduceMotionOverride: widget.reduceMotionOverride,
             child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: width, maxWidth: width),
+              constraints: BoxConstraints(
+                minWidth: width,
+                maxWidth: width,
+                maxHeight: vertical.maxHeight,
+              ),
               child: FolioSurface(
                 tone: FolioTone.elevated,
                 padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),

@@ -7,11 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('settings search covers every page\'s own labels', () {
     const cases = <(String, SettingsTab)>[
-      ('settings.default_models.global_heading', SettingsTab.defaultModels),
-      ('settings.world_book.add_entry', SettingsTab.worldBook),
-      ('automations.title', SettingsTab.memory),
-      ('skills.title', SettingsTab.memory),
-      ('shortcuts.reset_defaults', SettingsTab.shortcuts),
+      ('settings.default_models.global_heading', SettingsTab.providers),
+      ('automations.title', SettingsTab.agent),
+      ('skills.title', SettingsTab.agent),
+      ('shortcuts.reset_defaults', SettingsTab.appearance),
+      ('settings.language.heading', SettingsTab.appearance),
       ('settings.desktop.system_tray', SettingsTab.appearance),
       ('settings.prefs.show_model_name', SettingsTab.appearance),
       ('settings.provider.advanced_page_title', SettingsTab.providers),

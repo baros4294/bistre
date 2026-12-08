@@ -5,34 +5,35 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/shell_harness.dart';
 
 void main() {
-  for (final layout in ShellLayout.values) {
-    testWidgets('the Studio button is always in the header ($layout)', (
-      tester,
-    ) async {
-      final shell = await ShellHarness.pump(tester, layout: layout);
-      final semantics = tester.ensureSemantics();
-      await tester.pump();
-      final studio = find.bySemanticsLabel(shell.t(L10nKey.studioTitle));
-      expect(studio, findsOneWidget, reason: 'reachable with no run active');
-      expect(
-        find.bySemanticsLabel(RegExp('Chat notes|Ghi chú')),
-        findsNothing,
-        reason: 'Chat notes were removed',
-      );
-      await tester.tap(studio);
-      await tester.pumpAndSettle();
-      expect(shell.controller.studioPaneOpen, isTrue);
-      semantics.dispose();
-    });
-  }
+  testWidgets('the Studio button is always in the desktop header', (
+    tester,
+  ) async {
+    final shell = await ShellHarness.pump(tester);
+    final semantics = tester.ensureSemantics();
+    await tester.pump();
+    final studio = find.bySemanticsLabel(shell.t(L10nKey.studioTitle));
+    expect(studio, findsOneWidget, reason: 'reachable with no run active');
+    expect(
+      find.bySemanticsLabel(RegExp('Chat notes|Ghi chú')),
+      findsNothing,
+      reason: 'Chat notes were removed',
+    );
+    await tester.tap(studio);
+    await tester.pumpAndSettle();
+    expect(shell.controller.studioPaneOpen, isTrue);
+    semantics.dispose();
+  });
 
-  testWidgets('Studio has a Sources tab with an empty state', (tester) async {
+  testWidgets('Studio renders collapsible Sources section with empty state', (
+    tester,
+  ) async {
     final shell = await ShellHarness.pump(tester);
     shell.controller.toggleStudioPane();
-    shell.controller.setStudioTab(StudioTab.sources);
     await tester.pumpAndSettle();
-    // The tab chip and the empty state's heading.
-    expect(find.text(shell.t(L10nKey.studioTabSources)), findsWidgets);
+    final sourcesHeader = find.text(shell.t(L10nKey.studioTabSources));
+    expect(sourcesHeader, findsOneWidget);
+    await tester.tap(sourcesHeader);
+    await tester.pumpAndSettle();
     expect(find.text(shell.t(L10nKey.studioSourcesEmpty)), findsOneWidget);
   });
 }

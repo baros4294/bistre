@@ -29,6 +29,13 @@ class FloatingVoicePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: controller.voiceState,
+      builder: (context, _, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final ctrl = controller;
     if (!shows(ctrl)) return const SizedBox.shrink();
 

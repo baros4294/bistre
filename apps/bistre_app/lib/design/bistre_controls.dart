@@ -360,12 +360,14 @@ class BistreSwitch extends StatefulWidget {
     required this.onChanged,
     required this.semanticsLabel,
     this.reduceMotionOverride = false,
+    this.enabled = true,
   });
 
   final bool value;
   final ValueChanged<bool> onChanged;
   final String semanticsLabel;
   final bool reduceMotionOverride;
+  final bool enabled;
 
   @override
   State<BistreSwitch> createState() => _BistreSwitchState();
@@ -415,11 +417,14 @@ class _BistreSwitchState extends State<BistreSwitch>
     final theme = BistreTheme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
 
+    final enabled = widget.enabled;
     return Semantics(
       toggled: widget.value,
+      enabled: enabled,
       button: true,
       label: widget.semanticsLabel,
       child: FocusableActionDetector(
+        enabled: enabled,
         onShowFocusHighlight: (v) => setState(() => _focused = v),
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -428,22 +433,24 @@ class _BistreSwitchState extends State<BistreSwitch>
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
-              widget.onChanged(!widget.value);
+              if (enabled) widget.onChanged(!widget.value);
               return null;
             },
           ),
         },
         child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => widget.onChanged(!widget.value),
+            onTap: enabled ? () => widget.onChanged(!widget.value) : null,
             child: SizedBox(
               width: 42,
               height: 24,
               child: EaseDecoration(
                 decoration: BoxDecoration(
-                  color: widget.value ? theme.accentWax : theme.bgSurface,
+                  color: !enabled
+                      ? theme.bgSurface.withValues(alpha: 0.5)
+                      : (widget.value ? theme.accentWax : theme.bgSurface),
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(
                     color: _focused

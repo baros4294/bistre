@@ -71,13 +71,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "shell.composer.draft_saved": {
-      "message": "تم حفظ المسودة",
-      "context": "Indicator confirming unsent draft is saved locally",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "shell.role.user": {
       "message": "أنت",
       "context": "Speaker label for user messages",
@@ -336,20 +329,6 @@
     "mode.code": {
       "message": "برمجة",
       "context": "Coding mode",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "mode.write": {
-      "message": "كتابة",
-      "context": "Writing mode",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "mode.translate": {
-      "message": "ترجمة",
-      "context": "Translation mode",
       "tone": "concise_action",
       "max_chars": 20,
       "placeholders": {}
@@ -782,17 +761,10 @@
       "placeholders": {}
     },
     "settings.tab.appearance": {
-      "message": "المظهر",
+      "message": "المظهر واللغة",
       "context": "Settings tab label",
       "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.tab.language": {
-      "message": "اللغة",
-      "context": "Settings tab label",
-      "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 36,
       "placeholders": {}
     },
     "settings.tab.assistants": {
@@ -2021,13 +1993,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "studio.awake_badge": {
-      "message": "نشط",
-      "context": "Compact status pill indicating OS sleep prevention is active",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "studio.power_guard_title": {
       "message": "إبقاء الجهاز مستيقظًا",
       "context": "Card heading in Studio Runs panel",
@@ -2038,13 +2003,6 @@
     "studio.power_active": {
       "message": "يبقى الجهاز مستيقظًا أثناء الرد.",
       "context": "Status line when OS sleep inhibitor is held",
-      "tone": "calm_editorial",
-      "max_chars": 52,
-      "placeholders": {}
-    },
-    "studio.power_idle": {
-      "message": "يمكن لجهازك السكون كالمعتاد.",
-      "context": "Status line when no runs are active",
       "tone": "calm_editorial",
       "max_chars": 52,
       "placeholders": {}
@@ -2215,7 +2173,7 @@
       "placeholders": {}
     },
     "chat.thinking_seconds": {
-      "message": "التفكير · {seconds}ث",
+      "message": "تفكير {seconds}ث",
       "context": "Collapsible reasoning block header with duration",
       "tone": "concise_action",
       "max_chars": 28,
@@ -2373,10 +2331,10 @@
       "placeholders": {}
     },
     "settings.tab.agent": {
-      "message": "الوكيل والأدوات",
+      "message": "الوكيل والأدوات والجدولة",
       "context": "Settings navigation tab for workspace tools, MCP, and search",
       "tone": "concise_action",
-      "max_chars": 24,
+      "max_chars": 40,
       "placeholders": {}
     },
     "settings.agent.workspace_dir": {
@@ -2517,13 +2475,6 @@
       "context": "Studio pane tab for touched files, diffs, and inline comments",
       "tone": "concise_action",
       "max_chars": 18,
-      "placeholders": {}
-    },
-    "studio.tab.story": {
-      "message": "ملف القصة",
-      "context": "Studio pane tab for characters, codex, and lorebook",
-      "tone": "concise_action",
-      "max_chars": 22,
       "placeholders": {}
     },
     "studio.tab.prompt": {
@@ -2692,279 +2643,6 @@
       "context": "Placeholder for scheduled task prompt",
       "tone": "calm_editorial",
       "max_chars": 64,
-      "placeholders": {}
-    },
-    "story.characters_title": {
-      "message": "الشخصيات",
-      "context": "Story Bible section for character cards",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "story.personas_title": {
-      "message": "شخصيتك",
-      "context": "Story Bible section for user persona",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "story.codex_title": {
-      "message": "العالم وموسوعة القصة",
-      "context": "Story Bible section for unified codex and lorebook entries",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "story.import_card": {
-      "message": "استيراد بطاقة",
-      "context": "Imports a CCv3/V2 PNG, JSON, or .charx character card",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.export_card": {
-      "message": "تصدير بطاقة",
-      "context": "Exports character card as JSON or PNG",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.add_character": {
-      "message": "شخصية جديدة",
-      "context": "Creates a new character card",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.add_entry": {
-      "message": "إدخال جديد",
-      "context": "Creates a new Story Bible / Lorebook entry",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.author_note": {
-      "message": "ملاحظات القصة",
-      "context": "Floating guidance note injected at configurable depth",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "story.story_memory": {
-      "message": "ذاكرة القصة",
-      "context": "Pinned static story summary preserved in prompt cache",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "story.progressions_title": {
-      "message": "تطورات زمنية",
-      "context": "Chronological entity updates gated by chapter order",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "story.regex_title": {
-      "message": "قواعد النص (Regex)",
-      "context": "Safe linear-time regex transforms for display or prompts",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "story.time_machine": {
-      "message": "استعادة لقطة",
-      "context": "Time Machine rollback button for Story Bible entities",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "story.view_chat": {
-      "message": "محادثة",
-      "context": "Toggle button for Chat / Roleplay view inside Write mode",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "story.view_manuscript": {
-      "message": "المخطوطة",
-      "context": "Toggle button for Chapters & Scenes Manuscript view inside Write mode",
-      "tone": "concise_action",
-      "max_chars": 22,
-      "placeholders": {}
-    },
-    "story.add_chapter": {
-      "message": "فصل جديد",
-      "context": "Adds a new chapter to the manuscript",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.add_scene": {
-      "message": "مشهد جديد",
-      "context": "Adds a new scene to the active chapter",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.scene_beats": {
-      "message": "نقاط المشهد",
-      "context": "Heading for scene beats input that generates prose",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "story.generate_prose": {
-      "message": "كتابة النص من النقاط",
-      "context": "Generates full prose from the scene outline beats",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "story.laser_rewrite": {
-      "message": "إعادة صياغة",
-      "context": "Inline selection rewrite tool",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "story.laser_expand": {
-      "message": "توسيع",
-      "context": "Inline selection expand tool",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "story.laser_shorten": {
-      "message": "اختصار",
-      "context": "Inline selection shorten tool",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "story.laser_polish": {
-      "message": "تحسين",
-      "context": "Inline selection polish tool",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "story.word_count": {
-      "message": "{count, plural, =0{لا كلمات} one{كلمة واحدة} two{كلمتان} few{{count} كلمات} many{{count} كلمة} other{{count} كلمة}}",
-      "context": "Manuscript: word count of the scene's prose",
-      "tone": "calm_editorial",
-      "max_chars": 143,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "120"
-        }
-      }
-    },
-    "story.plan_scene": {
-      "message": "خطّط للمشهد",
-      "context": "Manuscript: button adding a writing brief for the scene after its beats",
-      "tone": "concise_action",
-      "max_chars": 15,
-      "placeholders": {}
-    },
-    "story.chapter_summary": {
-      "message": "ملخص الفصل",
-      "context": "Manuscript: label and placeholder of the chapter's summary field",
-      "tone": "concise_action",
-      "max_chars": 14,
-      "placeholders": {}
-    },
-    "story.chapter_summary_hint": {
-      "message": "ما يحدث في هذا الفصل. تُراجَع الفصول اللاحقة على أساسه.",
-      "context": "Manuscript: what the chapter summary is for",
-      "tone": "calm_editorial",
-      "max_chars": 68,
-      "placeholders": {}
-    },
-    "story.write_summary": {
-      "message": "اكتب الملخص",
-      "context": "Manuscript: button writing the chapter summary from its saved scenes",
-      "tone": "concise_action",
-      "max_chars": 15,
-      "placeholders": {}
-    },
-    "story.contradictions_title": {
-      "message": "لا يتوافق مع الفصول السابقة:",
-      "context": "Manuscript: heading above what the new chapter summary contradicts in earlier chapters",
-      "tone": "calm_editorial",
-      "max_chars": 35,
-      "placeholders": {}
-    },
-    "story.rewrite_stale": {
-      "message": "تغيّر النص أثناء الكتابة. حاول مرة أخرى.",
-      "context": "Toast: a writing tool finished after the text it worked on was changed, so nothing was replaced",
-      "tone": "calm_editorial",
-      "max_chars": 50,
-      "placeholders": {}
-    },
-    "story.action_continue": {
-      "message": "متابعة",
-      "context": "Continues the last assistant passage from where it stopped",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "story.action_impersonate": {
-      "message": "اقترح ردي",
-      "context": "Drafts a user reply in the active persona voice",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.alt_greeting": {
-      "message": "الافتتاحية {current} / {total}",
-      "context": "Turn-0 alternate greeting switcher",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {
-        "current": {
-          "type": "int",
-          "example": 1
-        },
-        "total": {
-          "type": "int",
-          "example": 3
-        }
-      }
-    },
-    "story.samplers_title": {
-      "message": "معاملات الإبداع وحظر العبارات",
-      "context": "Expandable drawer for min_p, top_k, DRY, XTC, and phrase bans",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "story.dialogue_styling": {
-      "message": "تمييز الحوار والأفعال",
-      "context": "Toggle for editorial pure-TextSpan dialogue and action styling",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "story.inspector_title": {
-      "message": "ما يصل إلى النموذج",
-      "context": "Title of the Prompt & Lorebook Inspector panel",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "story.inspector_cache_boundary": {
-      "message": "المعاد استخدامه أعلاه والجديد أدناه",
-      "context": "Marker separating static cached prefix from dynamic suffix",
-      "tone": "calm_editorial",
-      "max_chars": 43,
-      "placeholders": {}
-    },
-    "story.inspector_lore_trace": {
-      "message": "المعلومات",
-      "context": "Heading showing which lore entries fired or were skipped",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "diag.network.destination_blocked": {
@@ -3320,29 +2998,6 @@
       "context": "Diagram type label: flowchart that runs top to bottom",
       "tone": "diagnostic",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "story.request_prose_from_beats": {
-      "message": "اكتب نثرًا حيًا وواقعيًا للمشهد «{title}» يتبع هذه الأحداث بدقة:\n\n{beats}",
-      "context": "Message sent to the writing model (shown as the user message) asking for prose from scene beats",
-      "tone": "calm_editorial",
-      "max_chars": 400,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Night market"
-        },
-        "beats": {
-          "type": "string",
-          "example": "She finds the letter."
-        }
-      }
-    },
-    "story.request_continue": {
-      "message": "تابع مباشرة من الجملة الأخيرة دون تكرار ما سبق.",
-      "context": "Message sent to the roleplay model asking it to continue the story",
-      "tone": "calm_editorial",
-      "max_chars": 200,
       "placeholders": {}
     },
     "diag.ota.signing_key_missing": {
@@ -3708,7 +3363,7 @@
       "placeholders": {}
     },
     "settings.profile_name_hint": {
-      "message": "يظهر على رسائلك. تراه النماذج في المحادثات التي ليس لها شخصية خاصة بها.",
+      "message": "يظهر على رسائلك ويُشارك مع النموذج.",
       "context": "Help text under the user name field",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -3789,29 +3444,8 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "settings.sub.memory": {
-      "message": "الذكريات والمهارات والمهام المجدولة",
-      "context": "Phone settings: one-line summary under a page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
     "settings.sub.updates": {
       "message": "التخزين والنسخ الاحتياطي وتحديثات التطبيق",
-      "context": "Phone settings: one-line summary under a page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sub.language": {
-      "message": "لغة التطبيق واتجاه القراءة",
-      "context": "Phone settings: one-line summary under a page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sub.shortcuts": {
-      "message": "اختصارات لوحة المفاتيح",
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -4589,13 +4223,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "composer.slash.write_desc": {
-      "message": "التبديل إلى وضع الكتابة والقصص",
-      "context": "Description for /write slash command",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "palette.split_view": {
       "message": "تبديل العرض المنقسم",
       "context": "Command palette action to toggle side-by-side split view",
@@ -5346,32 +4973,11 @@
       "max_chars": 18,
       "placeholders": {}
     },
-    "settings.sub.default_models": {
-      "message": "النماذج الافتراضية للعناوين والملخص والترجمة",
-      "context": "Mobile settings subtitle for Default Models",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sub.world_book": {
-      "message": "بطاقات الشخصيات وإدخالات السجل",
-      "context": "Mobile settings subtitle for World Book & Cards",
-      "tone": "calm_editorial",
-      "max_chars": 56,
-      "placeholders": {}
-    },
     "settings.tab.default_models": {
       "message": "النماذج الافتراضية",
       "context": "Settings tab label for Default Models",
       "tone": "calm_editorial",
       "max_chars": 30,
-      "placeholders": {}
-    },
-    "settings.tab.world_book": {
-      "message": "العالم والبطاقات",
-      "context": "Settings tab label for World Book & Cards",
-      "tone": "calm_editorial",
-      "max_chars": 28,
       "placeholders": {}
     },
     "settings.updates.available": {
@@ -5391,83 +4997,6 @@
       "context": "Primary action button in top update banner",
       "tone": "calm_editorial",
       "max_chars": 17,
-      "placeholders": {}
-    },
-    "settings.world_book.add_entry": {
-      "message": "إضافة إدخال",
-      "context": "Add lorebook entry button",
-      "tone": "calm_editorial",
-      "max_chars": 23,
-      "placeholders": {}
-    },
-    "settings.world_book.cards_empty": {
-      "message": "لم تُستورد بطاقات شخصيات بعد.",
-      "context": "Empty state for character cards",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.world_book.cards_heading": {
-      "message": "بطاقات الشخصيات والسيناريو",
-      "context": "Character cards section heading",
-      "tone": "calm_editorial",
-      "max_chars": 38,
-      "placeholders": {}
-    },
-    "settings.world_book.cards_hint": {
-      "message": "بطاقات شخصيات من ملفات ‎.png أو ‎.json أو ‎.charx",
-      "context": "Character cards hint",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.world_book.entry_body": {
-      "message": "تفاصيل الإدخال",
-      "context": "Lorebook entry content placeholder",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.world_book.entry_keys": {
-      "message": "الكلمات المفتاحية (بفاصلة)",
-      "context": "Lorebook keyword triggers placeholder",
-      "tone": "calm_editorial",
-      "max_chars": 42,
-      "placeholders": {}
-    },
-    "settings.world_book.entry_title": {
-      "message": "العنوان",
-      "context": "Lorebook entry title placeholder",
-      "tone": "calm_editorial",
-      "max_chars": 19,
-      "placeholders": {}
-    },
-    "settings.world_book.import_card": {
-      "message": "استيراد بطاقة",
-      "context": "Import character card button",
-      "tone": "calm_editorial",
-      "max_chars": 25,
-      "placeholders": {}
-    },
-    "settings.world_book.lore_empty": {
-      "message": "لا توجد إدخالات سجل بعد.",
-      "context": "Empty state for lorebook entries",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.world_book.lore_heading": {
-      "message": "إدخالات كتاب العالم",
-      "context": "Lorebook section heading",
-      "tone": "calm_editorial",
-      "max_chars": 31,
-      "placeholders": {}
-    },
-    "settings.world_book.lore_hint": {
-      "message": "تُضاف إلى المحادثة عند ظهور إحدى كلماتها المفتاحية.",
-      "context": "Lorebook description",
-      "tone": "calm_editorial",
-      "max_chars": 88,
       "placeholders": {}
     },
     "toast.provider.connection_failed": {
@@ -5602,27 +5131,6 @@
       "context": "Field label for HTTP MCP server endpoint URL",
       "tone": "calm_editorial",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.agent.skills_empty": {
-      "message": "لم يتم العثور على ملفات SKILL.md بعد. اختر مجلدًا أعلاه ثم افحص.",
-      "context": "Empty state for workspace SKILL.md skills discovery in Agent & Tools settings",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
-    "settings.agent.skills_scan": {
-      "message": "فحص المهارات",
-      "context": "Button scanning workspace folders for SKILL.md files",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.agent.skills_title": {
-      "message": "مهارات مساحة العمل (SKILL.md)",
-      "context": "Section title for workspace SKILL.md skills inside Agent & Tools settings",
-      "tone": "calm_editorial",
-      "max_chars": 40,
       "placeholders": {}
     },
     "settings.agent.web_custom": {
@@ -6416,219 +5924,6 @@
         }
       }
     },
-    "story.block.system": {
-      "message": "التعليمات",
-      "context": "Studio > Prompt: title of one part of what is sent to the model",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.block.character": {
-      "message": "الشخصية: {name}",
-      "context": "Studio > Prompt: title of one part of what is sent to the model",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Lyra"
-        }
-      }
-    },
-    "story.block.persona": {
-      "message": "أنت: {name}",
-      "context": "Studio > Prompt: title of one part of what is sent to the model",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Ana"
-        }
-      }
-    },
-    "story.block.memory": {
-      "message": "ذاكرة القصة",
-      "context": "Studio > Prompt: title of one part of what is sent to the model",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.block.eras": {
-      "message": "القصة حتى الآن",
-      "context": "Studio > Prompt: title of one part of what is sent to the model",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.block.lore": {
-      "message": "معلومة: {name}",
-      "context": "Studio > Prompt: title of one part of what is sent to the model",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Sunken Library"
-        }
-      }
-    },
-    "story.block.author_note": {
-      "message": "ملاحظات القصة",
-      "context": "Studio > Prompt: title of one part of what is sent to the model",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.block.scene_beats": {
-      "message": "خطة المشهد",
-      "context": "Studio > Prompt: title of one part of what is sent to the model",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.lore_reason.constant": {
-      "message": "تُضاف دائمًا",
-      "context": "Studio > Prompt: why a lore entry was added",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.lore_reason.sticky": {
-      "message": "محفوظة من قبل",
-      "context": "Studio > Prompt: why a lore entry was added",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.lore_reason.keyword": {
-      "message": "ظهرت كلمة مفتاحية",
-      "context": "Studio > Prompt: why a lore entry was added",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.lore_reason.recursive": {
-      "message": "ذكرتها معلومة أخرى",
-      "context": "Studio > Prompt: why a lore entry was added",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.lore_reason.budget": {
-      "message": "تجاوزت حد المعلومات",
-      "context": "Studio > Prompt: why a lore entry was left out",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.lore_reason.not_triggered": {
-      "message": "لم تُفعَّل",
-      "context": "Studio > Prompt: why a lore entry was left out",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.inspector.meter": {
-      "message": "{total} رمز، {reused} معاد استخدامها",
-      "context": "Studio > Prompt: size of what is sent and how much is reused from the cache",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {
-        "total": {
-          "type": "int",
-          "example": "880"
-        },
-        "reused": {
-          "type": "int",
-          "example": "690"
-        }
-      }
-    },
-    "story.inspector.lore_budget": {
-      "message": "{used} من {limit} رمز",
-      "context": "Studio > Prompt: lore tokens used against the lore limit",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {
-        "used": {
-          "type": "int",
-          "example": "120"
-        },
-        "limit": {
-          "type": "int",
-          "example": "800"
-        }
-      }
-    },
-    "story.inspector.lore_empty": {
-      "message": "لا توجد معلومات بعد.",
-      "context": "Studio > Prompt: empty lore list",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.sampler.min_p": {
-      "message": "Min P",
-      "context": "Write mode > options: a sampler setting name",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.sampler.top_k": {
-      "message": "Top K",
-      "context": "Write mode > options: a sampler setting name",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.sampler.repetition": {
-      "message": "عقوبة التكرار",
-      "context": "Write mode > options: a sampler setting name",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.sampler.dry": {
-      "message": "DRY",
-      "context": "Write mode > options: a sampler setting name",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.sampler.xtc": {
-      "message": "XTC",
-      "context": "Write mode > options: a sampler setting name",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.sampler.banned": {
-      "message": "عبارات يجب تجنبها، مفصولة بفواصل",
-      "context": "Write mode > options: placeholder of the banned phrases field",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "story.cast_line": {
-      "message": "مع {names}",
-      "context": "Write mode toolbar: the characters in this scene",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {
-        "names": {
-          "type": "string",
-          "example": "Lyra, Kael"
-        }
-      }
-    },
-    "story.cast_separator": {
-      "message": "، ",
-      "context": "Separator between character names in the cast line",
-      "tone": "concise_action",
-      "max_chars": 4,
-      "placeholders": {}
-    },
     "settings.agent.tool.read_file": {
       "message": "قراءة الملفات",
       "context": "Settings > Tools > Permissions: what this tool lets the model do",
@@ -6673,27 +5968,6 @@
     },
     "settings.agent.tool.mcp": {
       "message": "الأدوات المتصلة",
-      "context": "Settings > Tools > Permissions: what this tool lets the model do",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.agent.tool.calc_eval": {
-      "message": "إجراء العمليات الحسابية",
-      "context": "Settings > Tools > Permissions: what this tool lets the model do",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.agent.tool.dice_roll": {
-      "message": "رمي النرد",
-      "context": "Settings > Tools > Permissions: what this tool lets the model do",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.agent.tool.todo_write": {
-      "message": "الاحتفاظ بقائمة مهام",
       "context": "Settings > Tools > Permissions: what this tool lets the model do",
       "tone": "concise_action",
       "max_chars": 40,
@@ -6848,34 +6122,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.world_book.copy_card": {
-      "message": "نسخ بيانات البطاقة",
-      "context": "Settings > World book: copies a character card's data to the clipboard",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "story.laser_scope_selection": {
-      "message": "على النص المحدد:",
-      "context": "Manuscript: the rewrite buttons after this act on the selected text",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "story.laser_scope_scene": {
-      "message": "على المشهد كله:",
-      "context": "Manuscript: the rewrite buttons after this act on the whole scene",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "story.save_unsaved": {
-      "message": "حفظ، توجد تغييرات غير محفوظة",
-      "context": "Manuscript: screen-reader label of Save while the scene has unsaved changes",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "shortcuts.escape_fixed": {
       "message": "دائمًا Esc ولا يمكن تغييره.",
       "context": "Settings > Shortcuts: why the close/back shortcut row cannot be recorded",
@@ -6949,13 +6195,6 @@
       "context": "Explanation under Prefer free local models.",
       "tone": "calm_editorial",
       "max_chars": 110,
-      "placeholders": {}
-    },
-    "story.inspector_real_request": {
-      "message": "الطلب التالي (بلا مفاتيح)",
-      "context": "Heading for the exact credential-free outbound request section in the Prompt inspector.",
-      "tone": "concise_action",
-      "max_chars": 36,
       "placeholders": {}
     },
     "settings.agent.mcp_discover": {
@@ -8032,13 +7271,6 @@
       "max_chars": 90,
       "placeholders": {}
     },
-    "studio.thread_todos": {
-      "message": "قائمة المهام",
-      "context": "Heading for the structured task checklist saved for the open chat by todo_write",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "provider.import_share_code": {
       "message": "استيراد رمز المشاركة",
       "context": "Button in Providers & Keys that opens the share code import card",
@@ -8065,13 +7297,6 @@
       "context": "Placeholder inside the assistant custom emoji field",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "story.export_charx": {
-      "message": "تصدير .charx",
-      "context": "Button that saves a character card as a .charx zip archive",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.ota.downloading_progress": {
@@ -8271,34 +7496,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.peek.worked_for_steps": {
-      "message": "{duration} · {count, plural, one{خطوة واحدة} two{خطوتان} few{{count} خطوات} many{{count} خطوة} other{{count} خطوة}}",
-      "context": "Summary of unified thinking and tool steps",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {
-        "duration": {
-          "type": "string",
-          "example": "6s"
-        },
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "chat.peek.thought_step": {
-      "message": "تفكير #{index}",
-      "context": "Label for an individual thinking step in the unified timeline",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "index": {
-          "type": "int",
-          "example": "1"
-        }
-      }
-    },
     "chat.peek.quiet_read_count": {
       "message": "قراءة {count}",
       "context": "Collapsed quiet tool group for read calls",
@@ -8308,54 +7505,6 @@
         "count": {
           "type": "int",
           "example": "3"
-        }
-      }
-    },
-    "chat.peek.quiet_search_count": {
-      "message": "بحث {count}",
-      "context": "Collapsed quiet tool group for search calls",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "chat.peek.quiet_list_count": {
-      "message": "عرض {count}",
-      "context": "Collapsed quiet tool group for list calls",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "chat.peek.quiet_fetch_count": {
-      "message": "جلب {count}",
-      "context": "Collapsed quiet tool group for web fetch calls",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "chat.peek.quiet_group_count": {
-      "message": "{count} خطوات أداة",
-      "context": "Collapsed quiet tool group for mixed read-only calls",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "4"
         }
       }
     },
@@ -8614,62 +7763,6 @@
       "max_chars": 140,
       "placeholders": {}
     },
-    "composer.queue_batch": {
-      "message": "إضافة إلى دفعة",
-      "context": "Composer action to submit prompt via provider Batch API",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "composer.batch_submitted": {
-      "message": "تم إرسال مهمة الدفعة. افتح الاستوديو للتحقق من الرد واستلامه.",
-      "context": "Confirmation notice after submitting a batch prompt",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
-    "studio.batch.title": {
-      "message": "مهام الدفعات",
-      "context": "Section title in Studio Runs panel for provider batch jobs",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "studio.batch.poll": {
-      "message": "تحقق",
-      "context": "Button to poll a pending provider batch job",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.batch.status_submitted": {
-      "message": "مُرسلة",
-      "context": "Batch job status when submitted",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.batch.status_in_progress": {
-      "message": "قيد المعالجة",
-      "context": "Batch job status while processing",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.batch.status_completed": {
-      "message": "مكتملة",
-      "context": "Batch job status when completed",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.batch.status_failed": {
-      "message": "فشلت",
-      "context": "Batch job status when failed",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "composer.media.fallback_audio": {
       "message": "سيُحوَّل الصوت إلى نص قبل الإرسال",
       "context": "Pre-send note on audio chip when model lacks native audio input",
@@ -8831,69 +7924,6 @@
       "max_chars": 56,
       "placeholders": {}
     },
-    "placeholder.persona_name": {
-      "message": "اسم الشخصية",
-      "context": "Generic placeholder for user persona name textbox",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "placeholder.chapter_title": {
-      "message": "عنوان الفصل",
-      "context": "Generic placeholder for story chapter title textbox",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "placeholder.regex_pattern": {
-      "message": "نمط تعبير منتظم",
-      "context": "Generic placeholder for story regex rule pattern textbox",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "story.category.lore": {
-      "message": "خلفية",
-      "context": "Story bible entry category: lore",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.category.character": {
-      "message": "شخصية",
-      "context": "Story bible entry category: character",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.category.location": {
-      "message": "موقع",
-      "context": "Story bible entry category: location",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "story.scope.display_only": {
-      "message": "للعرض فقط",
-      "context": "Story regex rule scope: display only",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "story.scope.prompt_outgoing": {
-      "message": "الرسالة الصادرة",
-      "context": "Story regex rule scope: outgoing prompt",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "story.scope.incoming_commit": {
-      "message": "الرد الوارد",
-      "context": "Story regex rule scope: incoming reply",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "settings.agent.transport_http": {
       "message": "HTTP متدفق",
       "context": "MCP server transport option: Streamable HTTP",
@@ -8922,25 +7952,11 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "file_filter.images": {
-      "message": "صور",
-      "context": "File dialog filter label for image files",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "file_filter.database": {
       "message": "نسخ قواعد البيانات",
       "context": "File dialog filter label for SQLite database backups",
       "tone": "concise_action",
       "max_chars": 36,
-      "placeholders": {}
-    },
-    "file_filter.character_cards": {
-      "message": "بطاقات الشخصيات",
-      "context": "File dialog filter label for character card files",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "notice.heal.drop_reasoning": {
@@ -9633,7 +8649,9 @@
       "tone": "concise_action",
       "max_chars": 16,
       "placeholders": {
-        "count": { "type": "int" }
+        "count": {
+          "type": "int"
+        }
       }
     },
     "tool.diff_removed": {
@@ -9642,15 +8660,10 @@
       "tone": "concise_action",
       "max_chars": 16,
       "placeholders": {
-        "count": { "type": "int" }
+        "count": {
+          "type": "int"
+        }
       }
-    },
-    "tool.copy_command": {
-      "message": "نسخ الأمر",
-      "context": "Hint on button copying a full shell command in a tool card",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
     },
     "settings.appearance.pick_color": {
       "message": "اختيار لون",
@@ -9812,7 +8825,9 @@
       "tone": "calm_editorial",
       "max_chars": 28,
       "placeholders": {
-        "ratio": { "type": "string" }
+        "ratio": {
+          "type": "string"
+        }
       }
     },
     "settings.providers.search_providers": {
@@ -9843,13 +8858,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "studio.search_tabs": {
-      "message": "البحث في الأقسام",
-      "context": "Placeholder in Studio vertical tab switcher search input",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "models.search_providers": {
       "message": "البحث في المزودين",
       "context": "Placeholder in Model picker provider filter dropdown",
@@ -9870,7 +8878,9 @@
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {
-        "name": { "type": "string" }
+        "name": {
+          "type": "string"
+        }
       }
     },
     "models.filter_family_label": {
@@ -9879,7 +8889,9 @@
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {
-        "name": { "type": "string" }
+        "name": {
+          "type": "string"
+        }
       }
     },
     "common.no_matches": {
@@ -9887,6 +8899,234 @@
       "context": "Empty state shown inside fuzzy search pickers when nothing matches",
       "tone": "calm_editorial",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "tool.name.read": {
+      "message": "قراءة",
+      "context": "Short display label for the file read tool in the activity timeline",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tool.name.glob": {
+      "message": "بحث ملفات",
+      "context": "Short display label for the file pattern search tool",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tool.name.grep": {
+      "message": "بحث نص",
+      "context": "Short display label for the content search tool",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tool.name.list": {
+      "message": "عرض المجلد",
+      "context": "Short display label for the folder listing tool",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tool.name.edit": {
+      "message": "تعديل",
+      "context": "Short display label for the file edit tool",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tool.name.write": {
+      "message": "كتابة",
+      "context": "Short display label for the file write tool",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tool.name.shell": {
+      "message": "أمر طرفية",
+      "context": "Short display label for the shell command tool",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tool.name.web_search": {
+      "message": "بحث الويب",
+      "context": "Short display label for the web search tool",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "tool.name.web_fetch": {
+      "message": "جلب صفحة",
+      "context": "Short display label for the web fetch tool",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "tool.name.loaded_skill": {
+      "message": "تم تحميل مهارة {name}",
+      "context": "Activity timeline row showing a skill that was loaded",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "rust-audit"
+        }
+      }
+    },
+    "tool.name.loaded_skills_count": {
+      "message": "تم تحميل {count} مهارات",
+      "context": "Grouped activity row for consecutive skill loads",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "tool.name.subagent": {
+      "message": "وكيل فرعي",
+      "context": "Short display label for a delegated subagent call",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.activity.edited_file": {
+      "message": "تم تعديل {file}",
+      "context": "Consequence-ranked collapsed header when one file was edited",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "file": {
+          "type": "string",
+          "example": "tools.rs"
+        }
+      }
+    },
+    "chat.activity.edited_files": {
+      "message": "تم تعديل {count} ملفات",
+      "context": "Consequence-ranked collapsed header when multiple files were edited",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "chat.activity.ran_command": {
+      "message": "تم تشغيل {command}",
+      "context": "Consequence-ranked collapsed header when one shell command ran",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {
+        "command": {
+          "type": "string",
+          "example": "cargo test"
+        }
+      }
+    },
+    "chat.activity.ran_commands": {
+      "message": "{count} أوامر",
+      "context": "Compact count of shell commands run in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.activity.reads_count": {
+      "message": "{count} قراءات",
+      "context": "Compact count of file reads in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "5"
+        }
+      }
+    },
+    "chat.activity.searches_count": {
+      "message": "{count} عمليات بحث",
+      "context": "Compact count of search steps in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "chat.activity.explored": {
+      "message": "تم الاستكشاف",
+      "context": "Collapsed header lead for a turn that only explored files or searched",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.activity.matches_count": {
+      "message": "{count} نتائج",
+      "context": "Match count pill on a Grep row",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "14"
+        }
+      }
+    },
+    "chat.activity.files_count": {
+      "message": "{count} ملفات",
+      "context": "File count pill on a Glob or List row",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "8"
+        }
+      }
+    },
+    "chat.activity.results_count": {
+      "message": "{count} نتائج",
+      "context": "Result count pill on a Search web row",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "10"
+        }
+      }
+    },
+    "chat.activity.show_more": {
+      "message": "{count} إضافية",
+      "context": "Expand button for additional web search results beyond the first 10",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "settings.appearance.more_options": {
+      "message": "خيارات عرض إضافية",
+      "context": "Collapsible disclosure label for secondary appearance toggles",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     }
   }

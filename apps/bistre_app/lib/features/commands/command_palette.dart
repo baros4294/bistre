@@ -122,15 +122,7 @@ class _CommandPaletteState extends State<CommandPalette> {
         label: l10n.t(L10nKey.settingsTabDefaultModels),
         shortcut: '',
         isKeyCombo: false,
-        onRun: () => ctrl.openSettings(SettingsTab.defaultModels),
-      ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.document,
-        label: l10n.t(L10nKey.settingsTabWorldBook),
-        shortcut: '',
-        isKeyCombo: false,
-        onRun: () => ctrl.openSettings(SettingsTab.worldBook),
+        onRun: ctrl.openSettings,
       ),
       _PaletteEntry(
         section: actionsSection,
@@ -162,7 +154,7 @@ class _CommandPaletteState extends State<CommandPalette> {
         label: l10n.t(L10nKey.shortcutShortcuts),
         shortcut: ctrl.shortcutFor('shortcuts'),
         isKeyCombo: true,
-        onRun: () => ctrl.openSettings(SettingsTab.shortcuts),
+        onRun: () => ctrl.openSettings(SettingsTab.appearance),
       ),
       for (final thread in ctrl.threads)
         _PaletteEntry(

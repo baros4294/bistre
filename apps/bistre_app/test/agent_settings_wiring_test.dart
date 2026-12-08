@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/settings/android_setup_modals.dart';
+import 'package:bistre_app/features/settings/web_search_settings_card.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -81,11 +82,19 @@ void main() {
       expect(searxBtn, findsOneWidget);
       await tester.tap(searxBtn);
       await tester.pumpAndSettle();
+      final webCard = find.byType(WebSearchSettingsCard);
       await tester.enterText(
-        find.byType(EditableText).last,
+        find.descendant(of: webCard, matching: find.byType(EditableText)).first,
         'http://127.0.0.1:8080',
       );
-      await tester.tap(find.text(shell.t(L10nKey.threadSave)).last);
+      await tester.tap(
+        find
+            .descendant(
+              of: webCard,
+              matching: find.text(shell.t(L10nKey.threadSave)),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       expect(ctrl.webSearchEndpoint, 'searxng:http://127.0.0.1:8080');
 

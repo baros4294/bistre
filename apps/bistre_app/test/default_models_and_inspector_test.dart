@@ -59,15 +59,15 @@ void main() {
       final ctrl = shell.controller;
       final gw = shell.gateway;
 
-      ctrl.setStudioTab(StudioTab.prompt);
+      ctrl.toggleStudioPane();
+      await tester.pumpAndSettle();
+      // Next request is lazy-loaded only when expanded in Studio.
+      expect(ctrl.inspectedRequest, isNull);
+      final promptHeader = find.text(shell.t(L10nKey.studioTabPrompt));
+      await tester.ensureVisible(promptHeader);
+      await tester.tap(promptHeader);
       await tester.pumpAndSettle();
       expect(ctrl.inspectedRequest, isNotNull);
-      expect(
-        find.text(shell.t(L10nKey.storyInspectorRealRequest)),
-        findsOneWidget,
-      );
-      await tester.tap(find.text(shell.t(L10nKey.storyInspectorRealRequest)));
-      await tester.pumpAndSettle();
       expect(
         find.textContaining('https://api.openai.com/v1/responses'),
         findsOneWidget,

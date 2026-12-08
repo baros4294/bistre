@@ -223,59 +223,50 @@ void main() {
       'shell-inspector',
       prepare: (s) async => s.ctrl.toggleInspector(),
     );
-    for (final tab in StudioTab.values) {
-      await g.shoot(
-        'shell-studio-${tab.name}',
-        size: GallerySize.wide,
-        fixtures: tab == StudioTab.runs
-            ? (gw) {
-                gw.seedBackgroundTask(
-                  const EngineBackgroundTask(
-                    id: 'bg-gallery-1',
-                    threadId: 't-1',
-                    label: 'UI gallery, perf budgets, and disk check',
-                    command: 'just check-all',
-                    status: 'running',
-                    outputTail: 'Running 420 tests across workspace...',
-                    startedAtMs: 1700000000000,
-                  ),
-                );
-                gw.seedBackgroundTask(
-                  const EngineBackgroundTask(
-                    id: 'bg-gallery-2',
-                    threadId: 't-1',
-                    label: 'Rust workspace clippy',
-                    command: 'cargo clippy --workspace',
-                    status: 'completed',
-                    exitCode: 0,
-                    startedAtMs: 1699999990000,
-                    finishedAtMs: 1699999998000,
-                  ),
-                );
-                gw.seedAgentRun(
-                  threadId: 't-1',
-                  status: 'running',
-                  parentRunId: 'run-parent-1',
-                  partialThinkingBuffer: 'Audit storage layer concurrency',
-                  partialTextBuffer: 'Verified WAL writer queue bounds.',
-                );
-              }
-            : null,
-        prepare: (s) async {
-          if (tab == StudioTab.runs) {
-            await s.ctrl.setThreadGoal(
-              'Ship reactive background tasks and Studio Overview',
-            );
-            await s.ctrl.refreshBackgroundTasks();
-          } else if (tab == StudioTab.story || tab == StudioTab.prompt) {
-            await s.ctrl.selectThread('t-write');
-            await s.ctrl.refreshStoryStudio();
-          }
-          s.ctrl.setStudioTab(tab);
-          await s.tester.pumpAndSettle();
-        },
-      );
-    }
+    await g.shoot(
+      'shell-studio-workbench',
+      size: GallerySize.wide,
+      fixtures: (gw) {
+        gw.seedBackgroundTask(
+          const EngineBackgroundTask(
+            id: 'bg-gallery-1',
+            threadId: 't-1',
+            label: 'UI gallery, perf budgets, and disk check',
+            command: 'just check-all',
+            status: 'running',
+            outputTail: 'Running 420 tests across workspace...',
+            startedAtMs: 1700000000000,
+          ),
+        );
+        gw.seedBackgroundTask(
+          const EngineBackgroundTask(
+            id: 'bg-gallery-2',
+            threadId: 't-1',
+            label: 'Rust workspace clippy',
+            command: 'cargo clippy --workspace',
+            status: 'completed',
+            exitCode: 0,
+            startedAtMs: 1699999990000,
+            finishedAtMs: 1699999998000,
+          ),
+        );
+        gw.seedAgentRun(
+          threadId: 't-1',
+          status: 'running',
+          parentRunId: 'run-parent-1',
+          partialThinkingBuffer: 'Audit storage layer concurrency',
+          partialTextBuffer: 'Verified WAL writer queue bounds.',
+        );
+      },
+      prepare: (s) async {
+        await s.ctrl.setThreadGoal(
+          'Ship reactive background tasks and Studio Workbench',
+        );
+        await s.ctrl.refreshBackgroundTasks();
+        s.ctrl.toggleStudioPane();
+        await s.tester.pumpAndSettle();
+      },
+    );
     await g.shoot(
       'shell-search-panel',
       prepare: (s) async => s.ctrl.toggleSearchPanel(),
@@ -289,18 +280,6 @@ void main() {
       prepare: (s) async => s.ctrl.openTurnDetails(
         s.ctrl.visibleBranchNodes.firstWhere((n) => n.id == 'n-2b'),
       ),
-    );
-    await g.shoot(
-      'shell-write-mode',
-      prepare: (s) => s.ctrl.selectThread('t-write'),
-    );
-    await g.shoot(
-      'shell-write-manuscript',
-      prepare: (s) async {
-        await s.ctrl.selectThread('t-write');
-        s.ctrl.toggleManuscriptView(true);
-        await s.tester.pumpAndSettle();
-      },
     );
     g.verify();
   });

@@ -748,6 +748,20 @@ class _FolioSidebarState extends State<FolioSidebar> {
               onTap: ctrl.openSettings,
             ),
           ),
+          if (widget.onCloseSidebar != null) ...[
+            const SizedBox(width: 4),
+            BistreIconButton(
+              icon: BistreUiIcon.server,
+              size: 15,
+              dimension: 32,
+              active: ctrl.studioPaneOpen,
+              semanticsLabel: l10n.t(L10nKey.studioTitle),
+              onPressed: () {
+                widget.onCloseSidebar?.call();
+                ctrl.toggleStudioPane();
+              },
+            ),
+          ],
           const SizedBox(width: 4),
           BistreIconButton(
             icon: themeIcon,

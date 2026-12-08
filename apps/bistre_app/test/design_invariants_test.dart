@@ -194,7 +194,7 @@ void main() {
       await app.controller.setThreadGoal('Ship reactive tasks and studio view');
       await app.controller.refreshBackgroundTasks();
       gw.emit(RunStateChangedEvent(threadId: tid, payloadJson: '{}'));
-      app.controller.setStudioTab(StudioTab.runs);
+      app.controller.toggleStudioPane();
       await tester.pumpAndSettle();
 
       expect(find.text(app.t(L10nKey.studioSectionGoals)), findsOneWidget);
