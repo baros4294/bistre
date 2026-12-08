@@ -5,6 +5,7 @@ import 'package:bistre_app/design/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer_phone_controls.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,8 +99,16 @@ void main() {
     // Header pin button is hidden on an empty unpinned thread.
     expect(find.bySemanticsLabel('Pin chat'), findsNothing);
 
-    // On phone, empty field shows Mic; entering text switches to circular primary Send.
-    expect(find.byType(ComposerCircleAction), findsNothing);
+    // On phone, empty field shows Mic where dictation is supported (Windows/Android),
+    // and a disabled circular Send on Linux; entering text activates circular primary Send.
+    if (BistreDesktopHost.canDictate) {
+      expect(find.byType(ComposerCircleAction), findsNothing);
+    } else {
+      final sendEmpty = tester.widget<ComposerCircleAction>(
+        find.byType(ComposerCircleAction),
+      );
+      expect(sendEmpty.onPressed, isNull);
+    }
     await tester.enterText(find.byKey(const Key('composer_input')), 'Hello');
     await tester.pump();
     final sendAfter = tester.widget<ComposerCircleAction>(

@@ -1,7 +1,9 @@
 import 'package:bistre_app/design/bistre_icons.dart';
+import 'package:bistre_app/features/chat/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer_tools_control.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -62,22 +64,24 @@ void main() {
               w.semanticsLabel == shell.t(L10nKey.composerToolsShow),
         ),
       );
-      final voice = tester.getRect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is BistreIconButton &&
-              w.semanticsLabel == shell.t(L10nKey.composerVoiceDictate),
-        ),
+      final trailing = tester.getRect(
+        BistreDesktopHost.canDictate
+            ? find.byWidgetPredicate(
+                (w) =>
+                    w is BistreIconButton &&
+                    w.semanticsLabel == shell.t(L10nKey.composerVoiceDictate),
+              )
+            : find.byType(ComposerCircleAction),
       );
-      // + and the voice action sit on the field's row, at its start and end.
+      // + and the trailing action sit on the field's row, at its start and end.
       expect(plus.bottom, greaterThan(field.top), reason: '+ at ${scale}x');
       expect(
-        voice.bottom,
+        trailing.bottom,
         greaterThan(field.top),
-        reason: 'voice at ${scale}x',
+        reason: 'trailing at ${scale}x',
       );
       expect(plus.right, lessThanOrEqualTo(field.left + 1));
-      expect(voice.left, greaterThanOrEqualTo(field.right - 1));
+      expect(trailing.left, greaterThanOrEqualTo(field.right - 1));
       // The occasional controls wait in the closed tray.
       expect(find.byType(ComposerToolsControl).hitTestable(), findsNothing);
     }
