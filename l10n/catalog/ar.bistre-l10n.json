@@ -844,13 +844,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.appearance.on": {
-      "message": "مفعل",
-      "context": "Toggle enabled option",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
     "settings.appearance.off": {
       "message": "متوقف",
       "context": "Toggle disabled option",
@@ -1423,13 +1416,6 @@
       "context": "Toggle enabling or disabling a provider",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "provider.dialect_label": {
-      "message": "بروتوكول الواجهة",
-      "context": "Label for provider wire dialect selector",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "settings.assistants.default_provider": {
@@ -8811,23 +8797,9 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "settings.providers.search_templates": {
-      "message": "البحث في القوالب",
-      "context": "Placeholder in Add Provider template fuzzy picker",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "settings.providers.search_icons": {
       "message": "البحث في الأيقونات",
       "context": "Placeholder in provider icon fuzzy picker",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.providers.search_protocol": {
-      "message": "البحث في صيغة API",
-      "context": "Placeholder in API format fuzzy picker",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}

@@ -844,13 +844,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.appearance.on": {
-      "message": "Bật",
-      "context": "Toggle enabled option",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
     "settings.appearance.off": {
       "message": "Tắt",
       "context": "Toggle disabled option",
@@ -1423,13 +1416,6 @@
       "context": "Toggle enabling or disabling a provider",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "provider.dialect_label": {
-      "message": "Giao thức API",
-      "context": "Label for provider wire dialect selector",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "settings.assistants.default_provider": {
@@ -8811,23 +8797,9 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "settings.providers.search_templates": {
-      "message": "Tìm mẫu có sẵn",
-      "context": "Placeholder in Add Provider template fuzzy picker",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "settings.providers.search_icons": {
       "message": "Tìm biểu tượng",
       "context": "Placeholder in provider icon fuzzy picker",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.providers.search_protocol": {
-      "message": "Tìm định dạng API",
-      "context": "Placeholder in API format fuzzy picker",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}

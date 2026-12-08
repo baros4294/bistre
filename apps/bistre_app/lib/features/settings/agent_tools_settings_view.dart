@@ -658,23 +658,29 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                   ),
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsSleepUnattendedPolicy),
-                  trailing: BistreSegmentedControl<String>(
+                  trailing: BistreDropdown<String>(
+                    key: const ValueKey<String>(
+                      'agent_unattended_policy_dropdown',
+                    ),
+                    semanticsLabel: l10n.t(
+                      L10nKey.settingsSleepUnattendedPolicy,
+                    ),
                     selected: ctrl.settings.unattendedPolicy,
                     onSelected: (v) => unawaited(
                       ctrl.updateSettings(
                         ctrl.settings.copyWith(unattendedPolicy: v),
                       ),
                     ),
-                    options: <BistreSegmentedOption<String>>[
-                      BistreSegmentedOption<String>(
+                    options: <BistreDropdownOption<String>>[
+                      BistreDropdownOption<String>(
                         value: 'pause_and_notify',
                         label: l10n.t(L10nKey.settingsSleepPolicyPause),
                       ),
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'deny_tier2_and_continue',
                         label: l10n.t(L10nKey.settingsSleepPolicyDeny),
                       ),
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'sandbox_worktree_auto',
                         label: l10n.t(L10nKey.settingsSleepPolicySandbox),
                       ),
@@ -684,6 +690,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 if (!(Platform.isLinux &&
                     (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
                   BistreSettingRow(
+                    key: const ValueKey<String>('agent_phone_use_row'),
                     label: l10n.t(
                       BistrePowerGuardHost.isAndroid
                           ? L10nKey.settingsAgentPhoneUse
@@ -694,42 +701,39 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                           ? L10nKey.settingsAgentPhoneUseHint
                           : L10nKey.settingsAgentComputerUseHint,
                     ),
-                    trailing: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (BistrePowerGuardHost.isAndroid)
-                          ctrl.androidAccessibilityStatus.enabled
-                              ? WaxSealBadge(
-                                  label: l10n.t(
-                                    L10nKey.settingsAgentPhoneUseEnabled,
-                                  ),
-                                )
-                              : EngravedButton(
-                                  label: l10n.t(
-                                    L10nKey.settingsAgentPhoneUseSetup,
-                                  ),
-                                  compact: true,
-                                  onPressed: () => unawaited(
-                                    showAndroidPhoneUseSetupModal(
-                                      context,
-                                      controller: ctrl,
+                    trailing: BistreSwitch(
+                      value: ctrl.uiPrefs.computerUseEnabled,
+                      semanticsLabel: l10n.t(
+                        BistrePowerGuardHost.isAndroid
+                            ? L10nKey.settingsAgentPhoneUse
+                            : L10nKey.settingsAgentComputerUse,
+                      ),
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onChanged: (v) => unawaited(_togglePhoneUse(v)),
+                    ),
+                    bottom: BistrePowerGuardHost.isAndroid
+                        ? Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: ctrl.androidAccessibilityStatus.enabled
+                                ? WaxSealBadge(
+                                    label: l10n.t(
+                                      L10nKey.settingsAgentPhoneUseEnabled,
+                                    ),
+                                  )
+                                : EngravedButton(
+                                    label: l10n.t(
+                                      L10nKey.settingsAgentPhoneUseSetup,
+                                    ),
+                                    compact: true,
+                                    onPressed: () => unawaited(
+                                      showAndroidPhoneUseSetupModal(
+                                        context,
+                                        controller: ctrl,
+                                      ),
                                     ),
                                   ),
-                                ),
-                        BistreSwitch(
-                          value: ctrl.uiPrefs.computerUseEnabled,
-                          semanticsLabel: l10n.t(
-                            BistrePowerGuardHost.isAndroid
-                                ? L10nKey.settingsAgentPhoneUse
-                                : L10nKey.settingsAgentComputerUse,
-                          ),
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          onChanged: (v) => unawaited(_togglePhoneUse(v)),
-                        ),
-                      ],
-                    ),
+                          )
+                        : null,
                   ),
                 if (BistrePowerGuardHost.isAndroid) ...[
                   BistreSettingRow(
@@ -803,29 +807,43 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 6,
+                    Row(
                       children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            BistreIcon(
-                              BistreUiIcon.code,
-                              size: 16,
-                              color: theme.accentBrass,
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: InkText(
-                                l10n.t(L10nKey.settingsAgentTermuxTitle),
-                                role: InkTextRole.titleMedium,
-                              ),
-                            ),
-                          ],
+                        BistreIcon(
+                          BistreUiIcon.code,
+                          size: 16,
+                          color: theme.accentBrass,
                         ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InkText(
+                            l10n.t(L10nKey.settingsAgentTermuxTitle),
+                            role: InkTextRole.titleMedium,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        BistreSwitch(
+                          value: ctrl.settings.termuxBridgeEnabled,
+                          semanticsLabel: l10n.t(
+                            L10nKey.settingsAgentTermuxTitle,
+                          ),
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          onChanged: (v) => unawaited(_toggleTermuxBridge(v)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    InkText(
+                      l10n.t(L10nKey.settingsAgentTermuxDesc),
+                      role: InkTextRole.bodyCompact,
+                      color: theme.inkSecondary,
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
                         WaxSealBadge(
                           label: _formatTermuxBadge(
                             l10n,
@@ -836,32 +854,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                                   ctrl.androidTermuxStatus.permissionGranted
                               ? WaxSealStatus.ok
                               : WaxSealStatus.neutral,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    InkText(
-                      l10n.t(L10nKey.settingsAgentTermuxDesc),
-                      role: InkTextRole.bodyCompact,
-                      color: theme.inkSecondary,
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        InkChip(
-                          label: l10n.t(L10nKey.settingsAppearanceOn),
-                          selected: ctrl.settings.termuxBridgeEnabled,
-                          onSelected: () =>
-                              unawaited(_toggleTermuxBridge(true)),
-                        ),
-                        InkChip(
-                          label: l10n.t(L10nKey.settingsAppearanceOff),
-                          selected: !ctrl.settings.termuxBridgeEnabled,
-                          onSelected: () =>
-                              unawaited(_toggleTermuxBridge(false)),
                         ),
                         if (ctrl.androidTermuxStatus.installed &&
                             ctrl.androidTermuxStatus.permissionDeclared &&

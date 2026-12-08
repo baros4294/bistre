@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
@@ -143,24 +144,28 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             if (isCustom)
               BistreSettingRow(
                 label: l10n.t(L10nKey.settingsProviderApiFormat),
-                bottom: BistreSegmentedControl<String>(
+                trailing: BistreDropdown<String>(
+                  key: const ValueKey<String>(
+                    'provider_custom_format_dropdown',
+                  ),
+                  semanticsLabel: l10n.t(L10nKey.settingsProviderApiFormat),
                   selected: _cfg.customDialect,
                   onSelected: (v) =>
                       unawaited(_persist(_cfg.copyWith(customDialect: v))),
-                  options: <BistreSegmentedOption<String>>[
-                    BistreSegmentedOption<String>(
+                  options: <BistreDropdownOption<String>>[
+                    BistreDropdownOption<String>(
                       value: 'openai_chat',
                       label: l10n.t(L10nKey.settingsProviderFormatChat),
                     ),
-                    BistreSegmentedOption<String>(
+                    BistreDropdownOption<String>(
                       value: 'openai_responses',
                       label: l10n.t(L10nKey.settingsProviderFormatResponses),
                     ),
-                    BistreSegmentedOption<String>(
+                    BistreDropdownOption<String>(
                       value: 'anthropic_messages',
                       label: l10n.t(L10nKey.settingsProviderFormatAnthropic),
                     ),
-                    BistreSegmentedOption<String>(
+                    BistreDropdownOption<String>(
                       value: 'gemini_interactions',
                       label: l10n.t(L10nKey.settingsProviderFormatGemini),
                     ),
@@ -210,20 +215,22 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsProviderAuthMode),
-              trailing: BistreSegmentedControl<String>(
+              trailing: BistreDropdown<String>(
+                key: const ValueKey<String>('provider_auth_mode_dropdown'),
+                semanticsLabel: l10n.t(L10nKey.settingsProviderAuthMode),
                 selected: _cfg.authHeaderMode,
                 onSelected: (v) =>
                     unawaited(_persist(_cfg.copyWith(authHeaderMode: v))),
-                options: <BistreSegmentedOption<String>>[
-                  BistreSegmentedOption<String>(
+                options: <BistreDropdownOption<String>>[
+                  BistreDropdownOption<String>(
                     value: 'native',
                     label: l10n.t(L10nKey.settingsProviderAuthNative),
                   ),
-                  BistreSegmentedOption<String>(
+                  BistreDropdownOption<String>(
                     value: 'bearer_only',
                     label: l10n.t(L10nKey.settingsProviderAuthBearer),
                   ),
-                  BistreSegmentedOption<String>(
+                  BistreDropdownOption<String>(
                     value: 'query_param',
                     label: l10n.t(L10nKey.settingsProviderAuthQuery),
                   ),
@@ -296,30 +303,31 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               BistreSettingRow(
                 label: l10n.t(L10nKey.settingsProviderServiceTier),
                 description: l10n.t(L10nKey.settingsProviderServiceTierHint),
-                bottom: BistreSegmentedControl<String>(
-                  expand: true,
+                trailing: BistreDropdown<String>(
+                  key: const ValueKey<String>('provider_service_tier_dropdown'),
+                  semanticsLabel: l10n.t(L10nKey.settingsProviderServiceTier),
                   selected: _cfg.serviceTier,
                   onSelected: (v) =>
                       unawaited(_persist(_cfg.copyWith(serviceTier: v))),
-                  options: <BistreSegmentedOption<String>>[
-                    BistreSegmentedOption<String>(
+                  options: <BistreDropdownOption<String>>[
+                    BistreDropdownOption<String>(
                       value: 'auto',
                       label: l10n.t(L10nKey.settingsProviderTierAuto),
                     ),
-                    BistreSegmentedOption<String>(
+                    BistreDropdownOption<String>(
                       value: 'standard',
                       label: l10n.t(L10nKey.settingsProviderTierStandard),
                     ),
-                    BistreSegmentedOption<String>(
+                    BistreDropdownOption<String>(
                       value: 'flex',
                       label: l10n.t(L10nKey.settingsProviderTierFlex),
                     ),
-                    BistreSegmentedOption<String>(
+                    BistreDropdownOption<String>(
                       value: 'priority',
                       label: l10n.t(L10nKey.settingsProviderTierPriority),
                     ),
                     if (isAnthropic)
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'fast',
                         label: l10n.t(L10nKey.settingsProviderTierFast),
                       ),
@@ -378,25 +386,25 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             children: [
               // Safety & Budget > Private requests wins over this switch.
               BistreSettingRow(
+                key: const ValueKey<String>('provider_store_server_row'),
                 label: l10n.t(L10nKey.settingsProviderStoreServer),
                 description: ctrl.settings.providerStatelessDefault
                     ? l10n.t(L10nKey.settingsProviderStoreServerPrivate)
                     : l10n.t(L10nKey.settingsProviderStoreServerHint),
-                trailing: ctrl.settings.providerStatelessDefault
-                    ? null
-                    : BistreSwitch(
-                        value: p.useServerStateCache,
-                        semanticsLabel: l10n.t(
-                          L10nKey.settingsProviderStoreServer,
-                        ),
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        onChanged: (v) => unawaited(
-                          ctrl.saveProviderConfig(
-                            providerId: p.id,
-                            useServerStateCache: v,
-                          ),
-                        ),
-                      ),
+                trailing: BistreSwitch(
+                  value:
+                      !ctrl.settings.providerStatelessDefault &&
+                      p.useServerStateCache,
+                  enabled: !ctrl.settings.providerStatelessDefault,
+                  semanticsLabel: l10n.t(L10nKey.settingsProviderStoreServer),
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onChanged: (v) => unawaited(
+                    ctrl.saveProviderConfig(
+                      providerId: p.id,
+                      useServerStateCache: v,
+                    ),
+                  ),
+                ),
               ),
               // Chaining needs the server to keep the earlier replies.
               if (!ctrl.settings.providerStatelessDefault &&
@@ -733,15 +741,16 @@ class _ProviderModelConfigSubpageState
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsModelOutputKind),
-              bottom: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
+              trailing: BistreDropdown<String>(
+                key: const ValueKey<String>('model_output_kind_dropdown'),
+                semanticsLabel: l10n.t(L10nKey.settingsModelOutputKind),
+                selected: _outputKind,
+                onSelected: (v) => setState(() => _outputKind = v),
+                options: <BistreDropdownOption<String>>[
                   for (final k in _outputKinds)
-                    InkChip(
+                    BistreDropdownOption<String>(
+                      value: k.$1,
                       label: l10n.t(k.$2),
-                      selected: _outputKind == k.$1,
-                      onSelected: () => setState(() => _outputKind = k.$1),
                     ),
                 ],
               ),

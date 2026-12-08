@@ -331,7 +331,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
                   color: theme.inkMuted,
                 ),
                 const SizedBox(width: 8),
-                Expanded(
+                Flexible(
                   child: InkText(
                     title,
                     role: InkTextRole.labelStrong,
@@ -340,7 +340,8 @@ class _CollapsibleStudioSection extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (count != null && count! > 0)
+                if (count != null && count! > 0) ...[
+                  const SizedBox(width: 6),
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: theme.bgCanvas,
@@ -358,6 +359,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
           ),

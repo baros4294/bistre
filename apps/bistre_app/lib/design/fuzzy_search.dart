@@ -114,7 +114,8 @@ class VerticalFuzzyPicker<T> extends StatefulWidget {
     required this.searchFieldsOf,
     required this.isSelected,
     required this.onSelected,
-    required this.searchPlaceholder,
+    this.searchPlaceholder = '',
+    this.showSearch = true,
     this.subtitleOf,
     this.leadingOf,
     this.maxHeight = 220,
@@ -130,6 +131,7 @@ class VerticalFuzzyPicker<T> extends StatefulWidget {
   final bool Function(T item) isSelected;
   final ValueChanged<T> onSelected;
   final String searchPlaceholder;
+  final bool showSearch;
   final double maxHeight;
   final Key? searchFieldKey;
   final bool autofocus;
@@ -146,7 +148,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   @override
   void initState() {
     super.initState();
-    if (widget.autofocus) {
+    if (widget.autofocus && widget.showSearch) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _searchFocus.requestFocus();
       });
@@ -205,41 +207,43 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: QuillInput(
-                      key: widget.searchFieldKey,
-                      controller: _searchCtrl,
-                      focusNode: _searchFocus,
-                      placeholder: widget.searchPlaceholder,
-                      maxLines: 1,
-                      compact: true,
-                      submitOnEnter: false,
-                      onChanged: (_) => setState(() => _highlightedIndex = 0),
-                      onSubmitted: () {
-                        if (filtered.isNotEmpty) {
-                          widget.onSelected(filtered[safeIdx]);
-                        }
-                      },
+              if (widget.showSearch) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: QuillInput(
+                        key: widget.searchFieldKey,
+                        controller: _searchCtrl,
+                        focusNode: _searchFocus,
+                        placeholder: widget.searchPlaceholder,
+                        maxLines: 1,
+                        compact: true,
+                        submitOnEnter: false,
+                        onChanged: (_) => setState(() => _highlightedIndex = 0),
+                        onSubmitted: () {
+                          if (filtered.isNotEmpty) {
+                            widget.onSelected(filtered[safeIdx]);
+                          }
+                        },
+                      ),
                     ),
-                  ),
-                  if (_searchCtrl.text.isNotEmpty) ...[
-                    const SizedBox(width: 4),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 12,
-                      dimension: 28,
-                      semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                      onPressed: () => setState(() {
-                        _searchCtrl.clear();
-                        _highlightedIndex = 0;
-                      }),
-                    ),
+                    if (_searchCtrl.text.isNotEmpty) ...[
+                      const SizedBox(width: 4),
+                      BistreIconButton(
+                        icon: BistreUiIcon.close,
+                        size: 12,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                        onPressed: () => setState(() {
+                          _searchCtrl.clear();
+                          _highlightedIndex = 0;
+                        }),
+                      ),
+                    ],
                   ],
-                ],
-              ),
-              const SizedBox(height: 6),
+                ),
+                const SizedBox(height: 6),
+              ],
               if (filtered.isEmpty)
                 Padding(
                   padding: const EdgeInsetsDirectional.symmetric(
