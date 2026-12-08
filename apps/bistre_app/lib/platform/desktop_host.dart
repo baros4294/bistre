@@ -908,6 +908,9 @@ class BistreDesktopHost {
   /// Live Voice needs the host's microphone stream, which only the Windows runner has.
   static bool get canCaptureMic => Platform.isWindows;
 
+  /// Whether the host platform implements OS speech-to-text dictation.
+  static bool get canDictate => Platform.isWindows || Platform.isAndroid;
+
   static Future<bool> startMicCapture() async {
     if (!canCaptureMic) return false;
     try {
@@ -930,9 +933,9 @@ class BistreDesktopHost {
     }
   }
 
-  /// Native OS speech-to-text dictation (Windows SAPI, Android `RecognizerIntent`).
+  /// Native OS speech-to-text dictation (Windows SAPI, Android `SpeechRecognizer`).
   static Future<String?> dictateVoiceOnce() async {
-    if (!(Platform.isAndroid || Platform.isWindows)) return null;
+    if (!canDictate) return null;
     try {
       return await _channel.invokeMethod<String>('dictateVoiceOnce');
     } on PlatformException {
@@ -944,7 +947,7 @@ class BistreDesktopHost {
 
   /// Ends a dictation early so it completes with what was heard so far.
   static Future<void> stopVoiceDictation() async {
-    if (!(Platform.isWindows || Platform.isAndroid)) return;
+    if (!canDictate) return;
     try {
       await _channel.invokeMethod<bool>('stopVoiceDictation');
     } on PlatformException {
