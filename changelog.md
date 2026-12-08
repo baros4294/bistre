@@ -2,6 +2,27 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.0.0
+
+### Focused AI chat and agent harness (ADR-0022)
+
+- Removed the fiction and roleplay subsystem (`ADR-0015`: Story Bible, `World Book & Cards`, CCv3/`.charx`/PNG cards, Lorebook V3, `ManuscriptCanvas`, regex pipeline, and `Write` mode) while keeping Schema v7 tables dormant in `bistre-storage` under Expand-Contract so `N-1` binaries remain compatible with existing databases.
+- Removed low-value built-in tools and half-wired switches (`calc_eval`, `dice_roll`, `todo_write`, `ThreadMode::Translate`, `HarnessProfile::MinimalShell`, single-prompt `BatchJob`, and the unexposed `AppSettings.retry_watchdog_max_wait_secs` FFI field, replaced by core constant `RETRY_WATCHDOG_MAX_WAIT_SECS = 1800` with backward-compatible JSON parsing).
+- Consolidated Settings from 12 tabs into 7 pages: `Providers & Keys` (with `Default Models` integrated), `Assistants`, `Projects`, `Appearance & Language` (folding `Language`, desktop `Shortcuts`, and collapsible `More display options`), `Safety & Budget`, `Agent, Tools & Schedules` (consolidating workspace folders, tool permissions, web search, MCP, memory, skills, sleep survival, and scheduled tasks), and `Updates & Storage`.
+
+### Borderless activity timeline and collapsible Studio workbench
+
+- Redesigned `UnifiedThinkingToolDrawer` (`unified_thinking_tool_drawer.dart`, `activity_timeline_rows.dart`, `activity_timeline_helpers.dart`) into a borderless disclosure trigger with a 1 px start-edge guide rail when expanded, consequence-ranked collapsed headers (`edit > run > tool > explore`), plain localized tool names across timeline rows and live status (`Read`, `Glob`, `Grep`, `List`, `Edit`, `Write`, `Shell`, `Search web`, `Fetch web`, `Loaded <name> skill`, subagent label, MCP server chip), collapsible `Thought Xs` rows without `#N` numbering, match-count pills on `Glob`/`Grep`, clickable `Search web` URL dropdown (10 + `N more`), direct clickable `Fetch web` rows, synthesized unified diffs on pending edit approvals, and 1-click BLAKE3 `Rewind`.
+- Extended `tools::tool_read_with_media` (`tools.rs`) to ingest workspace images (PNG, JPEG, WebP, GIF within attachment caps) into content-addressed attachments and render a clickable `ToolResultImages` thumbnail strip visible whether the activity group is open or closed.
+- Replaced the 5-tab Studio switcher (`_StudioTabSwitcher`, `StudioTab`) with one borderless scrollable workbench (`runs_dock_panel.dart`) of collapsible sections (`Goal`, `Subagents`, `Background tasks`, `Queued`, `Files`, `Sources`, `Runs`, lazy-loaded `Next request`), a conditional 1-line keep-awake footer, and >= 960 dp docking with overlay drawer fallback below 960 dp.
+- Cleared bottom feed padding so `JumpToLatestPill` and `FloatingVoicePill` never overlap expanded timeline text or badges; centered the empty-chat greeting and composer with flip-aware `PopoverPlacement.verticalPlacementFor`; deduplicated `New chat` and `Settings` in the desktop header when the sidebar is open; trimmed the phone header to 3 items; revealed project row actions on desktop hover/focus; silenced `Draft saved`; derived default dark code card surfaces from active theme surfaces (`BistreThemeData.codeCardSurface`); and right-aligned Turn details values.
+
+### Non-blocking desktop dictation, runtime performance, and CI efficiency
+
+- Rewrote Windows SAPI dictation (`host_speech.{h,cpp}`, `flutter_window.{h,cpp}`) to remove UI-thread `dictation_thread_.join()`, use per-invocation cancel handles and generation tokens (`__bistre_status:cancelled`), preserve partial hypotheses on manual stop, and follow PowerToys SAPI lifecycle teardown (`SPRST_INACTIVE_WITH_PURGE`); gated the composer microphone button on `BistreDesktopHost.canDictate` (`Windows || Android`); and added a bounded `waveIn` + Wallet-Shield-gated `transcribe_dictation_audio` fallback (`media_fallback.rs`, `folio_controller_media.dart`) when Windows SAPI is unavailable.
+- Split dictation, read-aloud, and Live Voice state into `FolioController.voiceState` (`ValueNotifier<int>`), eliminated `Opacity` `saveLayer` wrappers on `BistreSwitch` and `ComposerToolsControl`, and memoized `TextPainter` layout widths in `AgentToolsSettingsView`.
+- Optimized GitHub Actions workflows (`.github/workflows/{ci,release}.yml`): disabled `CARGO_INCREMENTAL` on ephemeral runners, reused the debug `bistre-ffi` library built by `rust-fortress` in `flutter-ffi-roundtrip`, and uploaded the full `ui-gallery-linux` bundle only on failure or manual dispatch while keeping `ui-gallery-linux-diff` on every run.
+
 ## v1.8.0
 
 ### Minimal agent harness and 4-tier lossless compaction
