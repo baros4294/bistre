@@ -591,7 +591,7 @@ pub(crate) async fn agent_prompt_injects_claude_md_skills_and_memory_in_chat_mod
         None,
     )?;
     let (_, _, prompt) =
-        crate::engine_runs::load_turn_context(&storage, &thread.id, &u.id, "Base", None)?;
+        crate::engine_runs::load_turn_context(&storage, &thread.id, &u.id, "Base")?;
     assert!(prompt.contains("Always run cargo clippy."), "{prompt}");
     assert!(prompt.contains("review"), "{prompt}");
     assert!(
@@ -680,7 +680,6 @@ pub(crate) async fn computer_use_is_off_by_default_and_never_exposed_in_plan_or_
         !has_cu(ThreadMode::Plan)?,
         "never exposed in read-only Plan mode"
     );
-    assert!(!has_cu(ThreadMode::Write)?, "never exposed in Write mode");
     Ok(())
 }
 

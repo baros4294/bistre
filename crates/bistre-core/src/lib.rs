@@ -14,7 +14,6 @@ pub mod approval;
 pub(crate) mod assistant_tools;
 pub mod attachment_upload;
 pub mod attachments;
-pub mod batch_jobs;
 pub(crate) mod bg_tasks;
 pub(crate) mod capability_cache;
 mod chat_extras;
@@ -93,7 +92,6 @@ pub mod skills;
 pub mod sse;
 pub mod ssrf;
 pub mod storage_files;
-pub mod story;
 pub mod subagents;
 pub mod tokenizer;
 pub mod tool_batch;
@@ -120,14 +118,12 @@ mod wire_stream_gemini;
 mod daemon_ipc_tests;
 #[cfg(test)]
 mod egress_tests;
-mod engine_batch;
 mod engine_client;
 mod engine_extras;
 mod engine_impl;
 mod engine_impl_agent;
 pub mod engine_rpc;
 mod engine_runs;
-mod engine_story;
 #[cfg(test)]
 mod gemini_signature_tests;
 #[cfg(test)]
@@ -158,15 +154,13 @@ use crate::events::{emit, emit_logged};
 use bistre_crypto::{LocalSecretVault, SecretVault, verify_signed_pack};
 use bistre_protocol::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
-    AttachmentInput, BistreError, BistreResult, CharacterCardRecord, CronJobRecord,
-    CursorEventRecord, DiagnosticKey, DraftRecord, EngineEvent, GenerationParams,
-    MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole, PowerGuardStatus,
-    ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile,
-    ReasoningEffort, RegexRuleRecord, RunStatus, RunStepKind, RunStepRecord, SearchHit,
-    SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats, StoryChapterRecord,
-    StoryEntryRecord, StoryProgressionRecord, StorySceneRecord, StorySnapshotRecord,
-    StoryThreadStateRecord, StreamChunk, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
-    ToolRiskTier, UpdateCheckResult, UserPersonaRecord, WorkspaceCheckpointRecord,
+    AttachmentInput, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
+    DraftRecord, EngineEvent, GenerationParams, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
+    NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
+    ProviderPatch, ProviderProfile, ReasoningEffort, RunStatus, RunStepKind, RunStepRecord,
+    SearchHit, SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk,
+    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
+    WorkspaceCheckpointRecord,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;

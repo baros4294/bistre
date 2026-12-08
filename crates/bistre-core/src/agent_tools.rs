@@ -788,9 +788,7 @@ async fn dispatch_single_tool(
                 media_attachments: Vec::new(),
             })
         }
-        "calc_eval" | "dice_roll" | "todo_write" | "ask_user" => {
-            crate::utility_tools::dispatch(storage, thread_id, tool_name, args)
-        }
+        "ask_user" => crate::utility_tools::dispatch(tool_name, args),
         "history_search" | "history_open" => {
             crate::history_recall::dispatch(storage, thread_id, tool_name, args)
         }
@@ -842,6 +840,7 @@ async fn dispatch_single_tool(
                 tool_name,
                 args,
                 progress,
+                Some(&services.data_dir),
             )
             .await
         }
@@ -869,6 +868,7 @@ async fn dispatch_workspace_builtin(
     tool_name: &str,
     args: &Value,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    data_dir: Option<&Path>,
 ) -> BistreResult<ToolExecutionOutput> {
     if tool_name == "shell" {
         let cmd = args
@@ -893,13 +893,17 @@ async fn dispatch_workspace_builtin(
     let run = run_id.map(str::to_owned);
     let name = tool_name.to_owned();
     let args = args.clone();
+    let data_dir = data_dir.map(Path::to_path_buf);
     crate::off_worker::blocking(move || {
         crate::agent_context::run_workspace_file_tool(
-            &storage,
-            &read_ledger,
-            &roots,
-            &thread,
-            run.as_deref(),
+            &crate::agent_context::WorkspaceToolRun {
+                storage: &storage,
+                read_ledger: &read_ledger,
+                roots: &roots,
+                thread_id: &thread,
+                run_id: run.as_deref(),
+                data_dir: data_dir.as_deref(),
+            },
             &name,
             &args,
         )

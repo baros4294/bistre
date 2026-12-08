@@ -23,7 +23,6 @@ pub mod projects;
 pub mod providers;
 pub mod runs;
 pub mod runtime_handler;
-pub mod story;
 
 static ENGINE: LazyLock<RwLock<Option<Arc<dyn EngineClient>>>> =
     LazyLock::new(|| RwLock::new(None));
@@ -161,7 +160,6 @@ pub struct FfiAppSettings {
     pub windows_keep_awake_on_battery: bool,
     pub daemon_keep_alive_when_active: bool,
     pub unattended_policy: String,
-    pub retry_watchdog_max_wait_secs: u32,
     pub reasoning_effort: String,
     pub termux_bridge_enabled: bool,
     pub code_wrap_mode: String,
@@ -857,7 +855,6 @@ pub async fn save_settings(settings: FfiAppSettings) -> Result<FfiAppSettings, S
             windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
             daemon_keep_alive_when_active: settings.daemon_keep_alive_when_active,
             unattended_policy: UnattendedPolicy::parse(&settings.unattended_policy),
-            retry_watchdog_max_wait_secs: settings.retry_watchdog_max_wait_secs,
             reasoning_effort: settings.reasoning_effort,
             termux_bridge_enabled: settings.termux_bridge_enabled,
             code_wrap_mode: settings.code_wrap_mode,

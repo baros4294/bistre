@@ -8,27 +8,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `map_batch_job`, `map_bg_task`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
-
-/// Submits a single-request async Batch API prompt on `thread_id`.
-Future<FfiBatchJobRecord> submitBatchPrompt({
-  required String threadId,
-  String? parentId,
-  required String userContent,
-}) => BistreRustLib.instance.api.crateApiRunsSubmitBatchPrompt(
-  threadId: threadId,
-  parentId: parentId,
-  userContent: userContent,
-);
-
-/// Lists persisted Batch API jobs, optionally filtered to one thread.
-Future<List<FfiBatchJobRecord>> listBatchJobs({String? threadId}) =>
-    BistreRustLib.instance.api.crateApiRunsListBatchJobs(threadId: threadId);
-
-/// Polls one Batch API job and commits its completed reply to the thread branch.
-Future<FfiBatchJobRecord> pollBatchJob({required String jobId}) =>
-    BistreRustLib.instance.api.crateApiRunsPollBatchJob(jobId: jobId);
+// These functions are ignored because they are not marked as `pub`: `map_bg_task`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lists durable long-horizon agent runs stored in SQLite WAL.
 Future<List<FfiAgentRunRecord>> listAgentRuns({
@@ -196,66 +177,6 @@ class FfiBackgroundTaskRecord {
           outputOverflowPath == other.outputOverflowPath &&
           startedAtMs == other.startedAtMs &&
           finishedAtMs == other.finishedAtMs;
-}
-
-/// Asynchronous provider Batch API job record shown in the Studio runs dock.
-class FfiBatchJobRecord {
-  final String id;
-  final String threadId;
-  final String parentNodeId;
-  final String providerId;
-  final String modelId;
-  final String remoteBatchId;
-  final String status;
-  final PlatformInt64 createdAtMs;
-  final PlatformInt64 updatedAtMs;
-  final String? errorDetail;
-  final String? committedNodeId;
-
-  const FfiBatchJobRecord({
-    required this.id,
-    required this.threadId,
-    required this.parentNodeId,
-    required this.providerId,
-    required this.modelId,
-    required this.remoteBatchId,
-    required this.status,
-    required this.createdAtMs,
-    required this.updatedAtMs,
-    this.errorDetail,
-    this.committedNodeId,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      threadId.hashCode ^
-      parentNodeId.hashCode ^
-      providerId.hashCode ^
-      modelId.hashCode ^
-      remoteBatchId.hashCode ^
-      status.hashCode ^
-      createdAtMs.hashCode ^
-      updatedAtMs.hashCode ^
-      errorDetail.hashCode ^
-      committedNodeId.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is FfiBatchJobRecord &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          threadId == other.threadId &&
-          parentNodeId == other.parentNodeId &&
-          providerId == other.providerId &&
-          modelId == other.modelId &&
-          remoteBatchId == other.remoteBatchId &&
-          status == other.status &&
-          createdAtMs == other.createdAtMs &&
-          updatedAtMs == other.updatedAtMs &&
-          errorDetail == other.errorDetail &&
-          committedNodeId == other.committedNodeId;
 }
 
 /// What fills the next request, by category, with the window and the kept-free reserve.

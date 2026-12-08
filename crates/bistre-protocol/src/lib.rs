@@ -5,8 +5,6 @@
 //! - Zero English UI sentences; all user-facing diagnostics flow as stable `DiagnosticKey` codes.
 //! - Zero floating-point monetary arithmetic; all financial amounts use `MoneyMicros(i64)`.
 
-pub mod story;
-
 use core::fmt;
 use serde::{Deserialize, Serialize};
 
@@ -26,8 +24,6 @@ pub use records::{
 };
 pub use settings::{AppSettings, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendPurpose};
-
-pub use story::*;
 
 /// Exact fixed-point currency amount in micro-USD (`1 USD = 1_000_000` micros).
 ///
@@ -333,8 +329,6 @@ pub enum ThreadMode {
     Chat,
     Plan,
     Code,
-    Write,
-    Translate,
 }
 
 impl ThreadMode {
@@ -343,8 +337,6 @@ impl ThreadMode {
             Self::Chat => "chat",
             Self::Plan => "plan",
             Self::Code => "code",
-            Self::Write => "write",
-            Self::Translate => "translate",
         }
     }
 
@@ -352,8 +344,6 @@ impl ThreadMode {
         match raw {
             "plan" => Self::Plan,
             "code" | "build" => Self::Code,
-            "write" | "roleplay" => Self::Write,
-            "translate" => Self::Translate,
             _ => Self::Chat,
         }
     }

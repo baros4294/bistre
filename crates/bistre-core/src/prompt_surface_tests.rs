@@ -168,7 +168,6 @@ fn default_and_minimal_shell_static_prefixes_stay_within_token_budgets()
         bistre_protocol::ThreadMode::Code,
         &std_cat.workspace_roots,
         crate::process_util::ShellKind::Pwsh,
-        crate::harness_prompt::HarnessProfile::Standard,
     );
     let std_tokens = crate::tokenizer::count_tokens(&std_prompt) + std_cat.schema_tokens(None);
     assert!(
@@ -182,27 +181,6 @@ fn default_and_minimal_shell_static_prefixes_stay_within_token_budgets()
         )),
         "legacy/conditional tools leaked into default catalog: {:?}",
         std_cat.canonical_schemas
-    );
-
-    storage.set_kv_meta(
-        crate::harness_prompt::HARNESS_PROFILE_KV_KEY.to_owned(),
-        "minimal_shell".to_owned(),
-    )?;
-    let min_cat = crate::agent_tools::resolve_active_tool_catalog(
-        &storage,
-        None,
-        bistre_protocol::ThreadMode::Code,
-    )?;
-    let min_prompt = crate::harness_prompt::build_harness_prompt(
-        bistre_protocol::ThreadMode::Code,
-        &min_cat.workspace_roots,
-        crate::process_util::ShellKind::Sh,
-        crate::harness_prompt::HarnessProfile::MinimalShell,
-    );
-    let min_tokens = crate::tokenizer::count_tokens(&min_prompt) + min_cat.schema_tokens(None);
-    assert!(
-        min_tokens <= 300,
-        "MinimalShell static prefix exceeded 300 tokens: {min_tokens}"
     );
     Ok(())
 }

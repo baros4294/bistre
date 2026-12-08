@@ -108,27 +108,12 @@ EngineSettings _mapSettings(frb.FfiAppSettings s) => EngineSettings(
   windowsKeepAwakeOnBattery: s.windowsKeepAwakeOnBattery,
   daemonKeepAliveWhenActive: s.daemonKeepAliveWhenActive,
   unattendedPolicy: s.unattendedPolicy,
-  retryWatchdogMaxWaitSecs: s.retryWatchdogMaxWaitSecs,
   reasoningEffort: s.reasoningEffort,
   termuxBridgeEnabled: s.termuxBridgeEnabled,
   codeWrapMode: s.codeWrapMode,
   pricingAutoRefresh: s.pricingAutoRefresh,
   userDisplayName: s.userDisplayName,
   autoCompactAtPercent: s.autoCompactAtPercent,
-);
-
-EngineBatchJob _mapBatchJob(frb.FfiBatchJobRecord j) => EngineBatchJob(
-  id: j.id,
-  threadId: j.threadId,
-  parentNodeId: j.parentNodeId,
-  providerId: j.providerId,
-  modelId: j.modelId,
-  remoteBatchId: j.remoteBatchId,
-  status: j.status,
-  createdAtMs: j.createdAtMs,
-  updatedAtMs: j.updatedAtMs,
-  errorDetail: j.errorDetail,
-  committedNodeId: j.committedNodeId,
 );
 
 EngineBackgroundTask _mapBackgroundTask(frb.FfiBackgroundTaskRecord t) =>
@@ -516,7 +501,6 @@ frb.FfiAppSettings _toFfiSettings(EngineSettings settings) =>
       windowsKeepAwakeOnBattery: settings.windowsKeepAwakeOnBattery,
       daemonKeepAliveWhenActive: settings.daemonKeepAliveWhenActive,
       unattendedPolicy: settings.unattendedPolicy,
-      retryWatchdogMaxWaitSecs: settings.retryWatchdogMaxWaitSecs,
       reasoningEffort: settings.reasoningEffort,
       termuxBridgeEnabled: settings.termuxBridgeEnabled,
       codeWrapMode: settings.codeWrapMode,

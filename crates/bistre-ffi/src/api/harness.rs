@@ -7,32 +7,6 @@ use super::{current_engine, FfiNodeRecord, FfiThreadSummary};
 use crate::dto_mapping::{map_node, map_thread};
 use bistre_protocol::DiagnosticKey;
 
-/// One structured task item saved for a chat by `todo_write`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiThreadTodoItem {
-    pub id: String,
-    pub content: String,
-    pub status: String,
-}
-
-/// Loads structured checklist items saved for `thread_id`.
-#[frb]
-pub async fn load_thread_todos(thread_id: String) -> Result<Vec<FfiThreadTodoItem>, String> {
-    let items = current_engine()?
-        .load_thread_todos(thread_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(items
-        .into_iter()
-        .map(|item| FfiThreadTodoItem {
-            id: item.id,
-            content: item.content,
-            status: item.status,
-        })
-        .collect())
-}
-
 /// "Allow once": the chat's next run may send requests whose price is unknown while a spending
 /// cap is active (`diag.wallet.price_unknown`).
 #[frb]

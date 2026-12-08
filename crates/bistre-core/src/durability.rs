@@ -11,11 +11,11 @@ use crate::events::emit_logged;
 /// Whether a tool call is safe to re-run automatically if the host crashed mid-call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolReplaySafety {
-    /// Pure or read-only observation (`read`, `grep`, `glob`, `diff`, `skill_load`, `calc_eval`,
-    /// `dice_roll`, `mcp_schema`, `history_search`, `history_open`): safe to replay without duplicating side effects.
+    /// Pure or read-only observation (`read`, `grep`, `glob`, `diff`, `skill_load`,
+    /// `mcp_schema`, `history_search`, `history_open`): safe to replay without duplicating side effects.
     ReplaySafe,
     /// Side-effecting or external (`edit`, `shell`, `web_fetch`, `web_search`, `computer_use`,
-    /// `agent_memory`, `todo_write`, `mcp:*`): never auto-replayed after a crash.
+    /// `agent_memory`, `mcp:*`): never auto-replayed after a crash.
     NonIdempotent,
 }
 
@@ -23,8 +23,8 @@ pub enum ToolReplaySafety {
 #[must_use]
 pub fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
     match tool_name {
-        "read" | "grep" | "glob" | "diff" | "skill_load" | "calc_eval" | "dice_roll"
-        | "mcp_schema" | "history_search" | "history_open" => ToolReplaySafety::ReplaySafe,
+        "read" | "grep" | "glob" | "diff" | "skill_load" | "mcp_schema" | "history_search"
+        | "history_open" => ToolReplaySafety::ReplaySafe,
         _ => ToolReplaySafety::NonIdempotent,
     }
 }
@@ -129,7 +129,7 @@ mod tests {
             ToolReplaySafety::ReplaySafe
         );
         assert_eq!(
-            classify_tool_replay_safety("calc_eval"),
+            classify_tool_replay_safety("glob"),
             ToolReplaySafety::ReplaySafe
         );
         assert_eq!(

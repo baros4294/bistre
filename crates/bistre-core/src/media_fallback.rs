@@ -192,6 +192,47 @@ async fn transcribe_audio_cached(
     Some(trimmed)
 }
 
+/// Transcribes an ephemeral in-memory WAV clip (desktop dictation fallback) through an
+/// audio-capable provider with zero disk persistence.
+pub(crate) async fn transcribe_ephemeral_wav(
+    client: &reqwest::Client,
+    provider: &ProviderProfile,
+    api_key: &str,
+    wav_bytes: &[u8],
+) -> Option<String> {
+    if wav_bytes.is_empty()
+        || u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX) > MAX_ATTACHMENT_BYTES
+    {
+        return None;
+    }
+    if api_key.trim().is_empty() && provider.requires_api_key() {
+        return None;
+    }
+    let att = StoredAttachment {
+        id: String::new(),
+        name: "dictation.wav".to_owned(),
+        mime_type: "audio/wav".to_owned(),
+        blake3_hex: String::new(),
+        blob_rel_path: String::new(),
+        size_bytes: u64::try_from(wav_bytes.len()).unwrap_or(0),
+    };
+    let transcript = match provider.dialect {
+        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
+            transcribe_openai_audio(client, provider, api_key, &att, wav_bytes).await
+        }
+        ProviderDialect::GoogleGemini => {
+            transcribe_gemini_audio(client, provider, api_key, &att, wav_bytes).await
+        }
+        ProviderDialect::Anthropic => None,
+    }?;
+    let trimmed: String = transcript
+        .trim()
+        .chars()
+        .take(MAX_TRANSCRIPT_BYTES)
+        .collect();
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
 async fn transcribe_openai_audio(
     client: &reqwest::Client,
     provider: &ProviderProfile,

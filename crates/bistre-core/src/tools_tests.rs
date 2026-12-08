@@ -198,3 +198,25 @@ fn replayed_tool_call_ids_are_sanitized_bounded_and_unique() {
     assert_eq!(a.len(), MAX_TOOL_CALL_ID_LEN);
     assert!(b.len() <= MAX_TOOL_CALL_ID_LEN && a != b);
 }
+
+#[test]
+fn tool_read_with_media_ingests_workspace_images_into_attachments() -> TestResult {
+    let dir = tempdir()?;
+    let ws = dir.path().join("ws");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&ws)?;
+    std::fs::create_dir_all(&data)?;
+    let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01";
+    std::fs::write(ws.join("shot.png"), png_bytes)?;
+
+    let out = tool_read_with_media(&ws, "shot.png", None, None, Some(&data))?;
+    assert!(out.ok);
+    assert_eq!(out.media_attachments.len(), 1);
+    assert_eq!(out.media_attachments[0].mime_type, "image/png");
+    assert_eq!(out.media_attachments[0].name, "shot.png");
+    assert!(data.join(&out.media_attachments[0].blob_rel_path).exists());
+
+    // Without data_dir, binary images stay rejected as non-UTF-8.
+    assert!(tool_read(&ws, "shot.png", None, None).is_err());
+    Ok(())
+}

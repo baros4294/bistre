@@ -64,8 +64,7 @@ fn an_empty_assistant_turn_is_never_replayed() -> TestResult {
         "two".to_owned(),
         None,
     )?;
-    let (history, _, _) =
-        crate::engine_runs::load_turn_context(&storage, &thread.id, &u2.id, "", None)?;
+    let (history, _, _) = crate::engine_runs::load_turn_context(&storage, &thread.id, &u2.id, "")?;
     assert!(
         history
             .iter()
@@ -168,11 +167,6 @@ fn context_usage_splits_instructions_history_and_draft() -> TestResult {
     let exp_draft = estimate_tokens_for_text(&draft_text);
     assert!(exp_sys > 0);
     assert_eq!(usage.tokens_of(K::SystemPrompt), exp_sys);
-    assert_eq!(
-        usage.tokens_of(K::Story),
-        0,
-        "chat mode adds no story prompt"
-    );
     let messages = usage
         .categories
         .iter()
@@ -225,10 +219,6 @@ fn the_user_name_reaches_chat_prompts_but_not_write_mode() {
     assert_eq!(
         with_user_name(String::new(), "Ana", ThreadMode::Code),
         "The user's name is Ana."
-    );
-    assert_eq!(
-        with_user_name("P".to_owned(), "Ana", ThreadMode::Write),
-        "P"
     );
     assert_eq!(with_user_name("P".to_owned(), "  ", ThreadMode::Chat), "P");
     // Control characters cannot smuggle prompt structure, and long names are capped.

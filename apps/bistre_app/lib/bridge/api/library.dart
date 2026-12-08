@@ -66,24 +66,6 @@ Future<int> exportChatsZip({required String destPath}) => BistreRustLib
 Future<int> importChatsZip({required String srcPath}) =>
     BistreRustLib.instance.api.crateApiLibraryImportChatsZip(srcPath: srcPath);
 
-/// Saves a character card with its lore as a PNG card on its picture.
-Future<void> exportCharacterCardPng({
-  required String cardId,
-  required String destPath,
-}) => BistreRustLib.instance.api.crateApiLibraryExportCharacterCardPng(
-  cardId: cardId,
-  destPath: destPath,
-);
-
-/// Saves a character card with its lorebook and picture as a `.charx` archive.
-Future<void> exportCharacterCardCharx({
-  required String cardId,
-  required String destPath,
-}) => BistreRustLib.instance.api.crateApiLibraryExportCharacterCardCharx(
-  cardId: cardId,
-  destPath: destPath,
-);
-
 /// Saves an MCP server's token in the vault; a blank token removes it.
 Future<void> setMcpToken({required String serverId, required String token}) =>
     BistreRustLib.instance.api.crateApiLibrarySetMcpToken(

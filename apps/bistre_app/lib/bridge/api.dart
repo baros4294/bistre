@@ -410,7 +410,6 @@ class FfiAppSettings {
   final bool windowsKeepAwakeOnBattery;
   final bool daemonKeepAliveWhenActive;
   final String unattendedPolicy;
-  final int retryWatchdogMaxWaitSecs;
   final String reasoningEffort;
   final bool termuxBridgeEnabled;
   final String codeWrapMode;
@@ -450,7 +449,6 @@ class FfiAppSettings {
     required this.windowsKeepAwakeOnBattery,
     required this.daemonKeepAliveWhenActive,
     required this.unattendedPolicy,
-    required this.retryWatchdogMaxWaitSecs,
     required this.reasoningEffort,
     required this.termuxBridgeEnabled,
     required this.codeWrapMode,
@@ -492,7 +490,6 @@ class FfiAppSettings {
       windowsKeepAwakeOnBattery.hashCode ^
       daemonKeepAliveWhenActive.hashCode ^
       unattendedPolicy.hashCode ^
-      retryWatchdogMaxWaitSecs.hashCode ^
       reasoningEffort.hashCode ^
       termuxBridgeEnabled.hashCode ^
       codeWrapMode.hashCode ^
@@ -536,7 +533,6 @@ class FfiAppSettings {
           windowsKeepAwakeOnBattery == other.windowsKeepAwakeOnBattery &&
           daemonKeepAliveWhenActive == other.daemonKeepAliveWhenActive &&
           unattendedPolicy == other.unattendedPolicy &&
-          retryWatchdogMaxWaitSecs == other.retryWatchdogMaxWaitSecs &&
           reasoningEffort == other.reasoningEffort &&
           termuxBridgeEnabled == other.termuxBridgeEnabled &&
           codeWrapMode == other.codeWrapMode &&

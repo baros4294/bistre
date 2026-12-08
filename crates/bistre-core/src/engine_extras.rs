@@ -536,6 +536,52 @@ impl InProcessEngine {
         Ok(self.hydrate_provider(refreshed))
     }
 
+    /// Transcribes a desktop dictation WAV clip through an enabled audio-capable provider
+    /// (`OpenAI` `/audio/transcriptions` or Gemini audio), gated by Wallet Shield, zero disk cache.
+    pub(crate) async fn transcribe_dictation_audio_inner(
+        &self,
+        wav_bytes: Vec<u8>,
+    ) -> BistreResult<String> {
+        if wav_bytes.is_empty() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "dictation_empty",
+            ));
+        }
+        let settings = self.storage.load_settings()?;
+        let profiles: Vec<bistre_protocol::ProviderProfile> = self
+            .storage
+            .list_providers()?
+            .into_iter()
+            .map(|p| self.hydrate_provider(p))
+            .collect();
+        let chosen = profiles
+            .into_iter()
+            .find(|p| {
+                p.is_enabled
+                    && matches!(
+                        p.dialect,
+                        bistre_protocol::ProviderDialect::OpenAi
+                            | bistre_protocol::ProviderDialect::GoogleGemini
+                            | bistre_protocol::ProviderDialect::CustomOpenAi
+                    )
+                    && !p.default_model.trim().is_empty()
+                    && (!p.requires_api_key() || p.has_api_key)
+            })
+            .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
+        self.enforce_wallet_shield(&settings, &chosen)?;
+        let keys = self.load_key_ring(&chosen.id)?;
+        let key = keys.primary().unwrap_or("");
+        crate::media_fallback::transcribe_ephemeral_wav(&self.http, &chosen, key, &wav_bytes)
+            .await
+            .ok_or_else(|| {
+                BistreError::with_detail(
+                    DiagnosticKey::ProviderRequestFailed,
+                    "dictation_stt_failed",
+                )
+            })
+    }
+
     /// A page of `thread_id`'s nodes before `before_node_id`, oldest first (see storage).
     pub(crate) fn list_nodes_window_inner(
         &self,

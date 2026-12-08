@@ -13,27 +13,19 @@ import 'api/media.dart' as frb;
 import 'api/projects.dart' as frb;
 import 'api/providers.dart' as frb;
 import 'api/runs.dart' as frb;
-import 'api/story.dart' as frb;
 import 'engine_models.dart';
-import 'engine_story_models.dart';
 import 'frb_generated.dart';
 
 export 'engine_models.dart';
-export 'engine_story_models.dart';
 
 part 'bistre_engine_chat.dart';
 part 'bistre_engine_gateway.dart';
 part 'bistre_engine_library.dart';
 part 'bistre_engine_mapping.dart';
-part 'bistre_engine_story.dart';
 
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets.
 class FrbBistreEngineGateway
-    with
-        _FrbUtilityAndVoiceMixin,
-        _FrbStoryMixin,
-        _FrbChatActionsMixin,
-        _FrbLibraryMixin
+    with _FrbUtilityAndVoiceMixin, _FrbChatActionsMixin, _FrbLibraryMixin
     implements BistreEngineGateway {
   /// [externalLibrary] overrides the default loader (tests that run outside a
   /// bundled app, where the native library is not on the loader path).
@@ -502,20 +494,6 @@ class FrbBistreEngineGateway
   );
 
   @override
-  Future<List<EngineThreadTodoItem>> loadThreadTodos(String threadId) async {
-    final items = await frb.loadThreadTodos(threadId: threadId);
-    return items
-        .map(
-          (i) => EngineThreadTodoItem(
-            id: i.id,
-            content: i.content,
-            status: i.status,
-          ),
-        )
-        .toList(growable: false);
-  }
-
-  @override
   Future<void> allowUnpricedOnce(String threadId) =>
       frb.allowUnpricedOnce(threadId: threadId);
 
@@ -838,27 +816,8 @@ class FrbBistreEngineGateway
       (await frb.cleanUnusedStorageFiles()).toInt();
 
   @override
-  Future<EngineBatchJob> submitBatchPrompt({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-  }) async => _mapBatchJob(
-    await frb.submitBatchPrompt(
-      threadId: threadId,
-      parentId: parentId,
-      userContent: userContent,
-    ),
-  );
-
-  @override
-  Future<List<EngineBatchJob>> listBatchJobs({String? threadId}) async =>
-      (await frb.listBatchJobs(threadId: threadId))
-          .map(_mapBatchJob)
-          .toList(growable: false);
-
-  @override
-  Future<EngineBatchJob> pollBatchJob(String jobId) async =>
-      _mapBatchJob(await frb.pollBatchJob(jobId: jobId));
+  Future<String> transcribeDictationAudio(List<int> wavBytes) =>
+      frb.transcribeDictationAudio(wavBytes: wavBytes);
 
   @override
   Future<List<EngineBackgroundTask>> listBackgroundTasks({

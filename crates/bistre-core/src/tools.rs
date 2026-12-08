@@ -182,7 +182,7 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
     match tool_name {
         "read" | "grep" | "glob" | "fs_list" | "diff" | "web_fetch" | "web_search"
         | "skill_load" | "agent_delegate" | "ask_user" | "history_search" | "history_open"
-        | "goal_complete" | "todo_write" | "context_prune" => ToolRiskTier::Tier0ReadOnly,
+        | "goal_complete" | "context_prune" => ToolRiskTier::Tier0ReadOnly,
         "task_control" => match args.get("action").and_then(Value::as_str) {
             Some("list" | "status") | None => ToolRiskTier::Tier0ReadOnly,
             _ => ToolRiskTier::Tier1ReversibleEdit,
@@ -414,12 +414,25 @@ fn push_line(out: &mut String, line: std::fmt::Arguments<'_>) {
     out.push('\n');
 }
 
-/// Capability-scoped line-ranged UTF-8 reader (`LINE: content`) and directory lister.
+/// Capability-scoped line-ranged UTF-8 reader (`LINE: content`), directory lister,
+/// and bounded workspace image reader (when `data_dir` is supplied).
 pub fn tool_read(
     workspace_root: &Path,
     rel_path: &str,
     start_line: Option<usize>,
     end_line: Option<usize>,
+) -> BistreResult<ToolExecutionOutput> {
+    tool_read_with_media(workspace_root, rel_path, start_line, end_line, None)
+}
+
+/// Same as [`tool_read`], also ingesting workspace images (PNG, JPEG, WebP, GIF) into
+/// `data_dir/attachments/` as content-addressed [`bistre_protocol::StoredAttachment`]s.
+pub fn tool_read_with_media(
+    workspace_root: &Path,
+    rel_path: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+    data_dir: Option<&Path>,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let trimmed = rel_path.trim();
@@ -442,6 +455,14 @@ pub fn tool_read(
         return crate::fs_tools::list_dir_at(workspace_root, trimmed);
     }
     if meta.len() > MAX_READ_FILE_BYTES {
+        if let Some(store_dir) = data_dir
+            && meta.len() <= crate::attachments::MAX_ATTACHMENT_BYTES
+            && let Ok(raw) = dir.read(trimmed)
+            && let Some(mime) = crate::mime_sniff::sniff(&raw)
+            && mime.starts_with("image/")
+        {
+            return build_image_read_output(store_dir, trimmed, mime, &raw, started);
+        }
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "file_too_large",
@@ -451,6 +472,12 @@ pub fn tool_read(
     let raw = dir
         .read(trimmed)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_io"))?;
+    if let Some(store_dir) = data_dir
+        && let Some(mime) = crate::mime_sniff::sniff(&raw)
+        && mime.starts_with("image/")
+    {
+        return build_image_read_output(store_dir, trimmed, mime, &raw, started);
+    }
     if raw.contains(&0) {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -506,6 +533,35 @@ pub fn tool_read(
         checkpoint_id: None,
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
         media_attachments: Vec::new(),
+    })
+}
+
+fn build_image_read_output(
+    data_dir: &Path,
+    rel_path: &str,
+    mime: &str,
+    raw: &[u8],
+    started: Instant,
+) -> BistreResult<ToolExecutionOutput> {
+    let name = Path::new(rel_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(rel_path)
+        .to_owned();
+    let att = crate::attachments::store_attachment_bytes(data_dir, name, mime.to_owned(), raw)?;
+    Ok(ToolExecutionOutput {
+        tool_name: "read".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("read {rel_path} ({mime}, {} bytes)", raw.len()),
+        output_text: format!(
+            "# {rel_path} ({mime}, {} bytes)\nImage loaded for inspection.",
+            raw.len()
+        ),
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
+        media_attachments: vec![att],
     })
 }
 

@@ -8,13 +8,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
-
-/// Loads structured checklist items saved for `thread_id`.
-Future<List<FfiThreadTodoItem>> loadThreadTodos({required String threadId}) =>
-    BistreRustLib.instance.api.crateApiHarnessLoadThreadTodos(
-      threadId: threadId,
-    );
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// "Allow once": the chat's next run may send requests whose price is unknown while a spending
 /// cap is active (`diag.wallet.price_unknown`).
@@ -522,31 +516,6 @@ class FfiMemoryEntry {
           sourceThreadId == other.sourceThreadId &&
           pinned == other.pinned &&
           updatedAtMs == other.updatedAtMs;
-}
-
-/// One structured task item saved for a chat by `todo_write`.
-class FfiThreadTodoItem {
-  final String id;
-  final String content;
-  final String status;
-
-  const FfiThreadTodoItem({
-    required this.id,
-    required this.content,
-    required this.status,
-  });
-
-  @override
-  int get hashCode => id.hashCode ^ content.hashCode ^ status.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is FfiThreadTodoItem &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          content == other.content &&
-          status == other.status;
 }
 
 /// One hook from `.bistre/hooks.json`, as shown for review.
