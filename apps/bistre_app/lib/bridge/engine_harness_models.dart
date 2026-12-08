@@ -1,21 +1,5 @@
 part of 'engine_models.dart';
 
-/// One structured task item saved for a chat by `todo_write`.
-class EngineThreadTodoItem {
-  const EngineThreadTodoItem({
-    required this.id,
-    required this.content,
-    required this.status,
-  });
-
-  final String id;
-  final String content;
-  final String status;
-
-  bool get isCompleted => status == 'completed';
-  bool get isInProgress => status == 'in_progress';
-}
-
 /// Pre-image workspace file edit checkpoint persisted in SQLite for 1-click Rewind.
 class EngineCheckpoint {
   const EngineCheckpoint({
@@ -605,37 +589,6 @@ class UpdateDownloadProgress {
 final class UpdateDownloadProgressEvent extends BistreEvent {
   const UpdateDownloadProgressEvent(this.progress);
   final UpdateDownloadProgress progress;
-}
-
-/// Asynchronous provider Batch API job record shown in the Studio dock.
-class EngineBatchJob {
-  const EngineBatchJob({
-    required this.id,
-    required this.threadId,
-    required this.parentNodeId,
-    required this.providerId,
-    required this.modelId,
-    required this.remoteBatchId,
-    required this.status,
-    required this.createdAtMs,
-    required this.updatedAtMs,
-    this.errorDetail,
-    this.committedNodeId,
-  });
-
-  final String id;
-  final String threadId;
-  final String parentNodeId;
-  final String providerId;
-  final String modelId;
-  final String remoteBatchId;
-  final String status;
-  final int createdAtMs;
-  final int updatedAtMs;
-  final String? errorDetail;
-  final String? committedNodeId;
-
-  bool get isPending => status == 'submitted' || status == 'in_progress';
 }
 
 /// Persisted background shell or async task shown in Studio Overview.

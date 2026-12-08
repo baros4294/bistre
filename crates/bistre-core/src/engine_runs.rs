@@ -2,8 +2,8 @@
 
 use super::{
     AgentRunUpdate, Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing,
-    MoneyMicros, Ordering, ProviderProfile, RunStepKind, StorageHandle, ThreadMode, ToolRiskTier,
-    Uuid, agent, broadcast, compaction, providers, registry,
+    MoneyMicros, Ordering, ProviderProfile, RunStepKind, StorageHandle, ToolRiskTier, Uuid, agent,
+    broadcast, compaction, providers, registry,
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::turn_context::{
@@ -113,7 +113,6 @@ pub(crate) async fn execute_durable_stream_loop(
             &current_parent_id,
             system_prompt,
             core::mem::take(&mut resume_paused),
-            ctx_window,
         ) {
             Ok(ctx) => ctx,
             Err(err) => {
@@ -138,7 +137,6 @@ pub(crate) async fn execute_durable_stream_loop(
             &mut history,
         )
         .await;
-        let is_write_mode = thread_mode == ThreadMode::Write;
         let mut tool_catalog = match crate::agent_tools::resolve_active_tool_catalog(
             storage,
             Some(thread_id),
@@ -606,7 +604,6 @@ pub(crate) async fn execute_durable_stream_loop(
                             store_enabled,
                             elapsed_ms,
                             cost_known: cost.is_some(),
-                            is_write_mode,
                         },
                         &mut res,
                         &mut failed_key,

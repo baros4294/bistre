@@ -1,14 +1,12 @@
-//! The engine calls for agent runs, tools, MCP, memory, skills, schedules, and Story
-//! Studio (split out of `engine_impl.rs`; `EngineClient` delegates to them).
+//! The engine calls for agent runs, tools, MCP, memory, skills, and schedules
+//! (split out of `engine_impl.rs`; `EngineClient` delegates to them).
 
 use super::{
-    AgentRunRecord, BistreError, BistreResult, BoxFuture, CharacterCardRecord, CronJobRecord,
-    CursorEventRecord, DiagnosticKey, EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord,
-    Path, PowerGuardStatus, ProviderProfile, RegexRuleRecord, RunStepRecord, SteeringMessage,
-    StoryChapterRecord, StoryEntryRecord, StoryProgressionRecord, StorySceneRecord,
-    StorySnapshotRecord, StoryThreadStateRecord, SystemPowerEvent, ThreadSummary,
-    UserPersonaRecord, WorkspaceCheckpointRecord, agent, broadcast, compaction, cron, hooks, mcp,
-    skills, story, tools,
+    AgentRunRecord, BistreError, BistreResult, BoxFuture, CronJobRecord, CursorEventRecord,
+    DiagnosticKey, EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path,
+    PowerGuardStatus, ProviderProfile, RunStepRecord, SteeringMessage, SystemPowerEvent,
+    ThreadSummary, WorkspaceCheckpointRecord, agent, broadcast, compaction, cron, hooks, mcp,
+    skills, tools,
 };
 use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
 use crate::events::{emit, emit_logged};
@@ -197,13 +195,6 @@ impl InProcessEngine {
             self.pricing.force_refresh(&self.web);
             Ok(())
         })
-    }
-
-    pub fn load_thread_todos(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<crate::utility_tools::ThreadTodoItem>>> {
-        Box::pin(async move { crate::utility_tools::load_thread_todos(&self.storage, &thread_id) })
     }
 
     pub fn allow_unpriced_once(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
@@ -629,169 +620,44 @@ impl InProcessEngine {
         Box::pin(async move { self.storage.delete_cron_job(job_id) })
     }
 
-    pub fn list_character_cards(&self) -> BoxFuture<'_, BistreResult<Vec<CharacterCardRecord>>> {
-        Box::pin(async move { self.storage.list_character_cards() })
-    }
-
-    pub fn upsert_character_card(
-        &self,
-        card: CharacterCardRecord,
-    ) -> BoxFuture<'_, BistreResult<CharacterCardRecord>> {
-        Box::pin(async move { self.storage.upsert_character_card(card) })
-    }
-
-    pub fn delete_character_card(&self, card_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.delete_character_card(card_id) })
-    }
-
-    pub fn import_character_card_file(
-        &self,
-        file_path: String,
-    ) -> BoxFuture<'_, BistreResult<CharacterCardRecord>> {
-        Box::pin(async move {
-            in_place(|| self.import_character_card_file_inner(Path::new(&file_path)))
-        })
-    }
-
-    pub fn export_character_card_ccv3(
-        &self,
-        card_id: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let cards = self.storage.list_character_cards()?;
-            let card = cards
-                .into_iter()
-                .find(|c| c.id == card_id)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let entries = self.storage.list_story_entries(None)?;
-            Ok(story::card_io::export_card_ccv3_json(&card, &entries))
-        })
-    }
-
-    pub fn list_user_personas(&self) -> BoxFuture<'_, BistreResult<Vec<UserPersonaRecord>>> {
-        Box::pin(async move { self.storage.list_user_personas() })
-    }
-
-    pub fn upsert_user_persona(
-        &self,
-        persona: UserPersonaRecord,
-    ) -> BoxFuture<'_, BistreResult<UserPersonaRecord>> {
-        Box::pin(async move { self.storage.upsert_user_persona(persona) })
-    }
-
-    pub fn list_story_entries(
-        &self,
-        book_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<StoryEntryRecord>>> {
-        Box::pin(async move { self.storage.list_story_entries(book_id.as_deref()) })
-    }
-
-    pub fn upsert_story_entry(
-        &self,
-        entry: StoryEntryRecord,
-    ) -> BoxFuture<'_, BistreResult<StoryEntryRecord>> {
-        Box::pin(async move { self.storage.upsert_story_entry(entry) })
-    }
-
-    pub fn delete_story_entry(&self, entry_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.delete_story_entry(entry_id) })
-    }
-
-    pub fn list_story_progressions(
-        &self,
-        entry_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<StoryProgressionRecord>>> {
-        Box::pin(async move { self.storage.list_story_progressions(entry_id.as_deref()) })
-    }
-
-    pub fn add_story_progression(
-        &self,
-        prog: StoryProgressionRecord,
-    ) -> BoxFuture<'_, BistreResult<StoryProgressionRecord>> {
-        Box::pin(async move { self.storage.add_story_progression(prog) })
-    }
-
-    pub fn list_story_chapters(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<StoryChapterRecord>>> {
-        Box::pin(async move { self.storage.list_story_chapters(&thread_id) })
-    }
-
-    pub fn upsert_story_chapter(
-        &self,
-        chapter: StoryChapterRecord,
-    ) -> BoxFuture<'_, BistreResult<StoryChapterRecord>> {
-        Box::pin(async move { self.storage.upsert_story_chapter(chapter) })
-    }
-
-    pub fn list_story_scenes(
-        &self,
-        chapter_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<StorySceneRecord>>> {
-        Box::pin(async move { self.storage.list_story_scenes(&chapter_id) })
-    }
-
-    pub fn upsert_story_scene(
-        &self,
-        scene: StorySceneRecord,
-    ) -> BoxFuture<'_, BistreResult<StorySceneRecord>> {
-        Box::pin(async move { self.storage.upsert_story_scene(scene) })
-    }
-
-    pub fn load_story_thread_state(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<StoryThreadStateRecord>> {
-        Box::pin(async move { self.storage.load_story_thread_state(&thread_id) })
-    }
-
-    pub fn save_story_thread_state(
-        &self,
-        state: StoryThreadStateRecord,
-    ) -> BoxFuture<'_, BistreResult<StoryThreadStateRecord>> {
-        Box::pin(async move { self.storage.save_story_thread_state(state) })
-    }
-
-    pub fn list_regex_rules(&self) -> BoxFuture<'_, BistreResult<Vec<RegexRuleRecord>>> {
-        Box::pin(async move { self.storage.list_regex_rules() })
-    }
-
-    pub fn upsert_regex_rule(
-        &self,
-        rule: RegexRuleRecord,
-    ) -> BoxFuture<'_, BistreResult<RegexRuleRecord>> {
-        Box::pin(async move { self.storage.upsert_regex_rule(rule) })
-    }
-
-    pub fn list_story_snapshots(
-        &self,
-        entity_type: String,
-        entity_id: String,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<StorySnapshotRecord>>> {
-        Box::pin(async move {
-            self.storage
-                .list_story_snapshots(&entity_type, &entity_id, limit)
-        })
-    }
-
-    pub fn inspect_story_prompt(
-        &self,
-        thread_id: String,
-        active_scene_beats: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<story::prompt_assembler::CompiledPromptReport>> {
-        Box::pin(async move {
-            self.inspect_story_prompt_inner(&thread_id, active_scene_beats.as_deref())
-        })
-    }
-
     pub fn inspect_next_request(
         &self,
         thread_id: String,
         draft: String,
-    ) -> BoxFuture<'_, BistreResult<crate::engine_story::InspectedRequest>> {
+    ) -> BoxFuture<'_, BistreResult<crate::context_breakdown::InspectedRequest>> {
         Box::pin(async move { self.inspect_next_request_inner(&thread_id, &draft) })
+    }
+
+    pub fn transcribe_dictation_audio(
+        &self,
+        wav_bytes: Vec<u8>,
+    ) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async move { self.transcribe_dictation_audio_inner(wav_bytes).await })
+    }
+
+    /// Lists background shell tasks (newest first), optionally scoped to one thread.
+    pub fn list_background_tasks(
+        &self,
+        thread_id: Option<String>,
+        limit: u32,
+    ) -> BoxFuture<'_, BistreResult<Vec<bistre_protocol::BackgroundTaskRecord>>> {
+        Box::pin(async move {
+            self.bg_tasks
+                .list_tasks(thread_id.as_deref(), usize::try_from(limit).unwrap_or(50))
+        })
+    }
+
+    /// Terminates one running background shell task and its process tree.
+    pub fn kill_background_task(&self, task_id: String) -> BoxFuture<'_, BistreResult<bool>> {
+        Box::pin(async move { Ok(self.bg_tasks.kill_task(&task_id)) })
+    }
+
+    /// Reads one background task's latest metadata and captured output tail/log.
+    pub fn get_background_task_output(
+        &self,
+        task_id: String,
+    ) -> BoxFuture<'_, BistreResult<Option<bistre_protocol::BackgroundTaskRecord>>> {
+        Box::pin(async move { self.bg_tasks.read_task_output(&task_id) })
     }
 
     pub fn generate_thread_title(

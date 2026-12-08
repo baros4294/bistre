@@ -11,7 +11,6 @@ use tokio::sync::broadcast;
 use crate::events::{emit, emit_logged};
 use crate::providers::{self, StreamOutcome};
 use crate::replay_policy::{ServerStateMeta, TurnOriginMeta};
-use crate::story;
 use crate::turn_context::StreamServices;
 use crate::wallet::SpendReservation;
 
@@ -30,32 +29,10 @@ pub(crate) struct AssistantCommitArgs<'a> {
     pub(crate) store_enabled: bool,
     pub(crate) elapsed_ms: i64,
     pub(crate) cost_known: bool,
-    pub(crate) is_write_mode: bool,
-}
-
-fn format_committed_text(args: &AssistantCommitArgs<'_>, full_text: String) -> String {
-    if !args.is_write_mode {
-        return full_text;
-    }
-    let rules = match args.storage.list_regex_rules() {
-        Ok(rules) => rules,
-        Err(err) => {
-            emit(
-                args.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: Some("regex_rules_unavailable".to_owned()),
-                },
-            );
-            Vec::new()
-        }
-    };
-    story::regex_pipeline::apply_regex_pipeline(&full_text, &rules, "incoming_commit")
 }
 
 /// Persists a completed or partial assistant reply (including usage, server state, reasoning
-/// blocks, tool calls, generated media attachments, grounding sources, and regex pipeline
-/// filtering in Write mode) and emits `NodeCommitted`.
+/// blocks, tool calls, generated media attachments, and grounding sources) and emits `NodeCommitted`.
 pub(crate) fn commit_assistant_reply(
     args: &AssistantCommitArgs<'_>,
     res: &mut StreamOutcome,
@@ -139,7 +116,7 @@ pub(crate) fn commit_assistant_reply(
         }
     }
     let meta = meta_obj.to_string();
-    let final_text = format_committed_text(args, core::mem::take(&mut res.full_text));
+    let final_text = core::mem::take(&mut res.full_text);
     match args.storage.append_node(
         args.thread_id.to_owned(),
         Some(args.parent_id.to_owned()),

@@ -108,6 +108,13 @@ Future<Uint8List> synthesizeSpeech({
   voice: voice,
 );
 
+/// Transcribes a desktop dictation WAV clip through an enabled audio-capable provider
+/// (Wallet Shield gated, zero disk persistence).
+Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
+    BistreRustLib.instance.api.crateApiMediaTranscribeDictationAudio(
+      wavBytes: wavBytes,
+    );
+
 /// Starts a real-time bidirectional Live Voice WebSocket session (Gemini Live / OpenAI Realtime).
 Future<String> startLiveVoiceSession({
   required String providerId,

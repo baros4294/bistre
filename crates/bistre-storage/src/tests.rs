@@ -144,13 +144,8 @@ fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestR
     assert!(PathBuf::from(format!("{}.pre-v2.bak", db_path.display())).exists());
     assert_eq!(storage.list_assistants()?.len(), 1);
 
-    let newer = storage.create_thread(
-        None,
-        "Newer Thread",
-        ThreadMode::Write,
-        Some("writing"),
-        None,
-    )?;
+    let newer =
+        storage.create_thread(None, "Newer Thread", ThreadMode::Code, Some("coding"), None)?;
 
     // Pin legacy thread and verify it sorts above newer thread.
     let pinned = Some(storage.update_thread(
@@ -480,67 +475,6 @@ fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
     )?;
     assert!(c2 > c1);
     assert_eq!(storage.read_engine_events_after(c1, 10)?.len(), 1);
-    Ok(())
-}
-
-#[test]
-fn schema_v7_story_bible_progressions_manuscript_and_time_machine() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("v7.sqlite"))?;
-    assert_eq!(storage.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-
-    let thread = storage.create_thread(None, "Novel Draft", ThreadMode::Write, None, None)?;
-
-    let card = storage.upsert_character_card(bistre_protocol::CharacterCardRecord {
-        name: "Lyra".to_owned(),
-        description: "Archivist of the Glass City".to_owned(),
-        alternate_greetings: vec!["Rain taps the skylight.".to_owned()],
-        ..bistre_protocol::CharacterCardRecord::default()
-    })?;
-    assert_eq!(
-        storage
-            .list_story_snapshots("character_card", &card.id, 10)?
-            .len(),
-        1
-    );
-
-    let entry = storage.upsert_story_entry(bistre_protocol::StoryEntryRecord {
-        name: "Glass City".to_owned(),
-        keys: vec!["glass city".to_owned()],
-        content: "A terraced citadel above the salt sea.".to_owned(),
-        ..bistre_protocol::StoryEntryRecord::default()
-    })?;
-
-    assert!(
-        storage
-            .add_story_progression(bistre_protocol::StoryProgressionRecord {
-                entry_id: entry.id.clone(),
-                chapter_order: 3,
-                scene_order: 1,
-                delta_text: "The North Spire cracked after the storm.".to_owned(),
-                ..bistre_protocol::StoryProgressionRecord::default()
-            })
-            .is_ok()
-    );
-    assert_eq!(storage.list_story_progressions(Some(&entry.id))?.len(), 1);
-
-    let ch = storage.upsert_story_chapter(bistre_protocol::StoryChapterRecord {
-        thread_id: thread.id,
-        order_index: 1,
-        title: "Chapter 1: Salt and Ink".to_owned(),
-        ..bistre_protocol::StoryChapterRecord::default()
-    })?;
-    let scene = Some(
-        storage.upsert_story_scene(bistre_protocol::StorySceneRecord {
-            chapter_id: ch.id,
-            order_index: 1,
-            title: "Opening".to_owned(),
-            beats_text: "- Lyra inspects the lantern.".to_owned(),
-            prose_text: "The brass lantern hissed softly.".to_owned(),
-            ..bistre_protocol::StorySceneRecord::default()
-        })?,
-    );
-    assert_eq!(scene.map(|s| s.word_count), Some(5));
     Ok(())
 }
 

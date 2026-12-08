@@ -38,7 +38,6 @@ pub fn invalidate_broker_on_policy_change(broker: &crate::approval::ToolApproval
             | "agent.web_search"
             | "agent.tool_permissions"
             | "agent.mcp_servers"
-            | "agent.harness_profile"
             | "settings.ui_prefs"
     ) {
         broker.invalidate();

@@ -8,9 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use bistre_protocol::{
-    AppSettings, AssistantRecord, BistreError, BistreResult, CharacterCardRecord, CronJobRecord,
-    DiagnosticKey, MemoryEntryRecord, ProjectRecord, RegexRuleRecord, StoryEntryRecord,
-    TrustPreset, UserPersonaRecord,
+    AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
+    MemoryEntryRecord, ProjectRecord, TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
@@ -29,8 +28,6 @@ const MAX_MEMORIES: usize = 1_000;
 const MAX_APP_SKILLS: usize = 200;
 const MAX_SKILL_MD_BYTES: usize = 256 * 1024;
 const MAX_SCHEDULES: usize = 200;
-const MAX_CARDS_OR_RULES: usize = 500;
-const MAX_STORY_ENTRIES: usize = 2_000;
 const MAX_MCP_SERVERS: usize = 100;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -49,7 +46,6 @@ struct SettingsBundleV2 {
     memories: Vec<MemoryEntryRecord>,
     app_skills: Vec<ExportedAppSkill>,
     schedules: Vec<CronJobRecord>,
-    worldbook_and_cards: ExportedWorldbook,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,15 +73,6 @@ struct ExportedAgentSettings {
 struct ExportedAppSkill {
     slug: String,
     skill_md: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct ExportedWorldbook {
-    character_cards: Vec<CharacterCardRecord>,
-    user_personas: Vec<UserPersonaRecord>,
-    story_entries: Vec<StoryEntryRecord>,
-    regex_rules: Vec<RegexRuleRecord>,
 }
 
 fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {
@@ -126,43 +113,6 @@ fn export_assistants(storage: &StorageHandle) -> BistreResult<Vec<ExportedAssist
         });
     }
     Ok(assistants)
-}
-
-fn export_worldbook(storage: &StorageHandle) -> BistreResult<ExportedWorldbook> {
-    let character_cards = storage
-        .list_character_cards()?
-        .into_iter()
-        .take(MAX_CARDS_OR_RULES)
-        .map(|mut c| {
-            c.avatar_path.clear();
-            c
-        })
-        .collect();
-    let user_personas = storage
-        .list_user_personas()?
-        .into_iter()
-        .take(MAX_CARDS_OR_RULES)
-        .map(|mut p| {
-            p.avatar_path.clear();
-            p
-        })
-        .collect();
-    let story_entries = storage
-        .list_story_entries(None)?
-        .into_iter()
-        .take(MAX_STORY_ENTRIES)
-        .collect();
-    let regex_rules = storage
-        .list_regex_rules()?
-        .into_iter()
-        .take(MAX_CARDS_OR_RULES)
-        .collect();
-    Ok(ExportedWorldbook {
-        character_cards,
-        user_personas,
-        story_entries,
-        regex_rules,
-    })
 }
 
 /// Exports every non-provider user setting as a portable v2 JSON bundle (zero secrets or provider rows).
@@ -209,7 +159,6 @@ pub fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
         .into_iter()
         .take(MAX_SCHEDULES)
         .collect();
-    let worldbook_and_cards = export_worldbook(storage)?;
 
     let bundle = SettingsBundleV2 {
         version: BUNDLE_VERSION,
@@ -225,7 +174,6 @@ pub fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
         memories,
         app_skills,
         schedules,
-        worldbook_and_cards,
     };
     serde_json::to_string_pretty(&bundle)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_settings_json"))
@@ -246,11 +194,13 @@ pub fn import_settings_json(
     }
     let invalid =
         || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
-    let value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
-    let Some(obj) = value.as_object() else {
+    let mut value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
+    let Some(obj) = value.as_object_mut() else {
         return Err(invalid());
     };
     if obj.contains_key("version") {
+        // Older v2 bundles may carry removed worldbook/card keys; ignore them cleanly.
+        obj.remove("worldbook_and_cards");
         import_v2_bundle(storage, value, allow_loosening)
     } else {
         import_v1_flat(storage, value, allow_loosening)
@@ -310,10 +260,6 @@ fn import_v2_bundle(
         || bundle.app_skills.len() > MAX_APP_SKILLS
         || bundle.schedules.len() > MAX_SCHEDULES
         || bundle.agent.mcp_servers.len() > MAX_MCP_SERVERS
-        || bundle.worldbook_and_cards.character_cards.len() > MAX_CARDS_OR_RULES
-        || bundle.worldbook_and_cards.user_personas.len() > MAX_CARDS_OR_RULES
-        || bundle.worldbook_and_cards.regex_rules.len() > MAX_CARDS_OR_RULES
-        || bundle.worldbook_and_cards.story_entries.len() > MAX_STORY_ENTRIES
     {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -376,7 +322,6 @@ fn import_v2_bundle(
         bundle.app_skills,
         bundle.schedules,
     )?;
-    import_worldbook_section(storage, bundle.worldbook_and_cards)?;
 
     Ok(saved)
 }
@@ -488,35 +433,6 @@ fn import_workspace_and_library(
     for job in schedules {
         if !job.name.trim().is_empty() {
             let _saved_job = storage.upsert_cron_job(job)?;
-        }
-    }
-    Ok(())
-}
-
-fn import_worldbook_section(
-    storage: &StorageHandle,
-    worldbook: ExportedWorldbook,
-) -> BistreResult<()> {
-    for mut card in worldbook.character_cards {
-        card.avatar_path.clear();
-        if !card.name.trim().is_empty() {
-            let _saved_card = storage.upsert_character_card(card)?;
-        }
-    }
-    for mut persona in worldbook.user_personas {
-        persona.avatar_path.clear();
-        if !persona.name.trim().is_empty() {
-            let _saved_persona = storage.upsert_user_persona(persona)?;
-        }
-    }
-    for entry in worldbook.story_entries {
-        if !entry.name.trim().is_empty() {
-            let _saved_entry = storage.upsert_story_entry(entry)?;
-        }
-    }
-    for rule in worldbook.regex_rules {
-        if !rule.name.trim().is_empty() {
-            let _saved_rule = storage.upsert_regex_rule(rule)?;
         }
     }
     Ok(())

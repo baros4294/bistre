@@ -192,11 +192,8 @@ pub(crate) fn update_live_status(
     }
 }
 
-/// The open goal that runs work toward: set, not complete, outside Write mode.
-fn open_goal(storage: &StorageHandle, thread_id: &str, mode: ThreadMode) -> Option<ThreadGoal> {
-    if mode == ThreadMode::Write {
-        return None;
-    }
+/// The open goal that runs work toward: set and not complete.
+fn open_goal(storage: &StorageHandle, thread_id: &str, _mode: ThreadMode) -> Option<ThreadGoal> {
     match load(storage, thread_id) {
         Ok(goal) => goal.filter(|g| !g.completed),
         Err(err) => {
@@ -420,9 +417,6 @@ mod tests {
         let mut prompt = "Base".to_owned();
         append_prompt(&storage, "t1", ThreadMode::Chat, &mut prompt);
         assert!(prompt.starts_with("Base\n\n[Goal for this chat]\nPort the tests\n"));
-        let mut story = String::new();
-        append_prompt(&storage, "t1", ThreadMode::Write, &mut story);
-        assert_eq!(story, "");
         dispatch(
             &storage,
             "t1",

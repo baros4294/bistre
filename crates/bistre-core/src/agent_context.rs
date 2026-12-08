@@ -11,7 +11,7 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::skills;
-use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep, tool_read};
+use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
 
 const MAX_WORKSPACE_INSTRUCTIONS_BYTES: usize = 16 * 1024;
 const MAX_SKILLS_INDEX_BYTES: usize = 4 * 1024;
@@ -147,21 +147,14 @@ fn effective_trust_preset_for_thread(storage: &StorageHandle, thread_id: &str) -
         .unwrap_or(TrustPreset::Off)
 }
 
-fn append_harness_prompt(
-    storage: &StorageHandle,
-    mode: ThreadMode,
-    roots: &[PathBuf],
-    prompt: &mut String,
-) {
+fn append_harness_prompt(mode: ThreadMode, roots: &[PathBuf], prompt: &mut String) {
     if roots.is_empty() {
         return;
     }
-    let profile = crate::harness_prompt::HarnessProfile::load(storage);
     let harness = crate::harness_prompt::build_harness_prompt(
         mode,
         roots,
         crate::process_util::preferred_shell(),
-        profile,
     );
     if !harness.is_empty() {
         if !prompt.trim().is_empty() {
@@ -179,16 +172,13 @@ pub(crate) fn workspace_has_any_skills(storage: &StorageHandle) -> bool {
 }
 
 /// Appends workspace instructions (`AGENTS.md` + `CLAUDE.md`), workspace skills index, and
-/// saved memory entries to `prompt` for non-Write chats.
+/// saved memory entries to `prompt`.
 pub(crate) fn append_agent_prompt_context(
     storage: &StorageHandle,
     thread_id: &str,
     mode: ThreadMode,
     prompt: &mut String,
 ) {
-    if mode == ThreadMode::Write {
-        return;
-    }
     let tools_on = effective_trust_preset_for_thread(storage, thread_id) != TrustPreset::Off;
 
     if tools_on {
@@ -202,7 +192,7 @@ pub(crate) fn append_agent_prompt_context(
                 Vec::new()
             }
         };
-        append_harness_prompt(storage, mode, &roots, prompt);
+        append_harness_prompt(mode, &roots, prompt);
         let mut instr = String::new();
         for root in &roots {
             for (path, text) in skills::discover_workspace_instructions(root) {
@@ -467,17 +457,29 @@ pub(crate) fn run_agent_memory(
     }
 }
 
+/// Execution context for one workspace file tool invocation.
+pub(crate) struct WorkspaceToolRun<'a> {
+    pub(crate) storage: &'a StorageHandle,
+    pub(crate) read_ledger: &'a ReadLedger,
+    pub(crate) roots: &'a [PathBuf],
+    pub(crate) thread_id: &'a str,
+    pub(crate) run_id: Option<&'a str>,
+    pub(crate) data_dir: Option<&'a Path>,
+}
+
 /// Executes workspace file tools (`read`, `edit`, `grep`, `glob`) across one or more mounted
 /// workspace roots (`agent.workspace_folders`), preserving `cap-std` confinement per root.
 pub(crate) fn run_workspace_file_tool(
-    storage: &StorageHandle,
-    read_ledger: &ReadLedger,
-    roots: &[PathBuf],
-    thread_id: &str,
-    run_id: Option<&str>,
+    ctx: &WorkspaceToolRun<'_>,
     tool_name: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
+    let storage = ctx.storage;
+    let read_ledger = ctx.read_ledger;
+    let roots = ctx.roots;
+    let thread_id = ctx.thread_id;
+    let run_id = ctx.run_id;
+    let data_dir = ctx.data_dir;
     let primary = roots
         .first()
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
@@ -496,8 +498,10 @@ pub(crate) fn run_workspace_file_tool(
                 .get("end_line")
                 .and_then(Value::as_u64)
                 .and_then(|v| usize::try_from(v).ok());
-            let out = tool_read(root, rel, start, end)?;
-            if let Ok(digest) = file_digest(root, rel) {
+            let out = crate::tools::tool_read_with_media(root, rel, start, end, data_dir)?;
+            if out.media_attachments.is_empty()
+                && let Ok(digest) = file_digest(root, rel)
+            {
                 read_ledger.record(thread_id, raw_rel, &digest);
             }
             Ok(out)

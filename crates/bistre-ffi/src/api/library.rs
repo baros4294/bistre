@@ -130,24 +130,6 @@ pub async fn import_chats_zip(src_path: String) -> Result<u32, String> {
         .map_err(ffi_err)
 }
 
-/// Saves a character card with its lore as a PNG card on its picture.
-#[frb]
-pub async fn export_character_card_png(card_id: String, dest_path: String) -> Result<(), String> {
-    current_engine()?
-        .export_character_card_png(card_id, dest_path)
-        .await
-        .map_err(ffi_err)
-}
-
-/// Saves a character card with its lorebook and picture as a `.charx` archive.
-#[frb]
-pub async fn export_character_card_charx(card_id: String, dest_path: String) -> Result<(), String> {
-    current_engine()?
-        .export_character_card_charx(card_id, dest_path)
-        .await
-        .map_err(ffi_err)
-}
-
 /// Saves an MCP server's token in the vault; a blank token removes it.
 #[frb]
 pub async fn set_mcp_token(server_id: String, token: String) -> Result<(), String> {

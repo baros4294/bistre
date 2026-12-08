@@ -14,7 +14,7 @@ pub mod harness;
 mod project_repo;
 mod schema;
 mod search;
-pub mod story;
+mod story;
 #[cfg(test)]
 mod tests;
 mod thread_repo;

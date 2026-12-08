@@ -282,6 +282,16 @@ pub async fn synthesize_speech(
         .map_err(ffi_err)
 }
 
+/// Transcribes a desktop dictation WAV clip through an enabled audio-capable provider
+/// (Wallet Shield gated, zero disk persistence).
+#[frb]
+pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, String> {
+    current_engine()?
+        .transcribe_dictation_audio(wav_bytes)
+        .await
+        .map_err(ffi_err)
+}
+
 /// Starts a real-time bidirectional Live Voice WebSocket session (Gemini Live / OpenAI Realtime).
 #[frb]
 pub async fn start_live_voice_session(

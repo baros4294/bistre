@@ -3,11 +3,9 @@
 //! character card saved as a PNG.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRole, ThreadMode, ThreadSummary,
-};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRole, ThreadSummary};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
@@ -16,7 +14,7 @@ use crate::off_worker::{blocking, off_worker};
 use crate::skills::SkillIndexEntry;
 use crate::utility::{UtilitySlot, clip_chars};
 use crate::utility_chat::latest_transcript;
-use crate::{BoxFuture, InProcessEngine, chat_files, skill_install, story};
+use crate::{BoxFuture, InProcessEngine, chat_files, skill_install};
 
 /// `kv_meta` key prefix of an assistant's opening message (`<prefix><assistant id>`).
 pub(crate) const GREETING_KEY_PREFIX: &str = "assistant_greeting:";
@@ -29,8 +27,6 @@ const MAX_DRAFT_CHARS: usize = 8_000;
 /// Largest chats zip read, and most entries it may hold.
 const MAX_CHATS_ZIP_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_CHATS_ZIP_ENTRIES: usize = 20_000;
-/// Largest character picture read for a PNG card.
-const MAX_CARD_PICTURE_BYTES: u64 = 16 * 1024 * 1024;
 const CHATS_FILE: &str = "chats.json";
 
 const DRAFT_MESSAGE_PROMPT: &str = "Write the user's next message in the conversation below, in the user's voice and language, as the user would send it. When the user left a note, the message does what the note says. Return only the message text.";
@@ -46,13 +42,12 @@ fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     }
 }
 
-/// A new chat with an assistant that has an opening message starts with it as the first
-/// reply (outside Write mode, where the character's greeting is chosen in the toolbar).
+/// A new chat with an assistant that has an opening message starts with it as the first reply.
 pub(crate) fn open_with_greeting(
     storage: &StorageHandle,
     thread: ThreadSummary,
 ) -> BistreResult<ThreadSummary> {
-    if thread.mode == ThreadMode::Write || thread.assistant_id.is_empty() {
+    if thread.assistant_id.is_empty() {
         return Ok(thread);
     }
     let key = format!("{GREETING_KEY_PREFIX}{}", thread.assistant_id);
@@ -321,14 +316,6 @@ impl InProcessEngine {
             if prompt.is_empty() {
                 prompt.push_str("[The conversation has no messages yet]");
             }
-            if let Some(persona) = self.chat_persona(&thread_id)? {
-                prompt.push_str("\n\n[The user's persona]\n");
-                prompt.push_str(persona.name.trim());
-                if !persona.description.trim().is_empty() {
-                    prompt.push_str(": ");
-                    prompt.push_str(persona.description.trim());
-                }
-            }
             if !note.is_empty() {
                 prompt.push_str("\n\n[The user's note for the message]\n");
                 prompt.push_str(note);
@@ -367,78 +354,12 @@ impl InProcessEngine {
             import_chats_zip(s, &dir, Path::new(&src_path))
         }))
     }
-
-    /// Saves a character card with its lore as a PNG card at `dest_path`, on its picture
-    /// (a card without a PNG picture cannot be saved this way).
-    pub fn export_character_card_png(
-        &self,
-        card_id: String,
-        dest_path: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        let dir = self.data_dir.clone();
-        Box::pin(off_worker(&self.storage, move |s| {
-            let card = s
-                .list_character_cards()?
-                .into_iter()
-                .find(|c| c.id == card_id)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            if card.avatar_path.trim().is_empty() {
-                return Err(invalid("card_has_no_picture"));
-            }
-            let picture = PathBuf::from(&card.avatar_path);
-            let picture = if picture.is_absolute() {
-                picture
-            } else {
-                dir.join(picture)
-            };
-            let len = std::fs::metadata(&picture)
-                .map_err(io_err("card_picture"))?
-                .len();
-            if len > MAX_CARD_PICTURE_BYTES {
-                return Err(invalid("card_picture_too_large"));
-            }
-            let base = std::fs::read(&picture).map_err(io_err("card_picture"))?;
-            let entries = s.list_story_entries(None)?;
-            let png = story::card_io::export_card_png(&base, &card, &entries)?;
-            let dest = Path::new(&dest_path);
-            let (Some(dir), Some(name)) =
-                (dest.parent(), dest.file_name().and_then(|n| n.to_str()))
-            else {
-                return Err(invalid("card_destination"));
-            };
-            crate::tool_spill::write_blob_atomically(dir, name, &png).map_err(io_err("card_write"))
-        }))
-    }
-
-    /// Saves a character card with its lore as a `.charx` ZIP archive at `dest_path`.
-    pub fn export_character_card_charx(
-        &self,
-        card_id: String,
-        dest_path: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            let card = s
-                .list_character_cards()?
-                .into_iter()
-                .find(|c| c.id == card_id)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let entries = s.list_story_entries(None)?;
-            let charx = story::card_io::export_card_charx(&card, &entries)?;
-            let dest = Path::new(&dest_path);
-            let (Some(dir), Some(name)) =
-                (dest.parent(), dest.file_name().and_then(|n| n.to_str()))
-            else {
-                return Err(invalid("card_destination"));
-            };
-            crate::tool_spill::write_blob_atomically(dir, name, &charx)
-                .map_err(io_err("card_write"))
-        }))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bistre_protocol::ThreadMode;
     use tempfile::tempdir;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -512,11 +433,6 @@ mod tests {
         assert_eq!(
             opened.active_head_node_id.as_deref(),
             Some(nodes[0].id.as_str())
-        );
-        let story = s.create_thread(None, "w", ThreadMode::Write, None, Some(&assistant.id))?;
-        assert_eq!(
-            s.list_nodes(&open_with_greeting(&s, story)?.id)?,
-            Vec::<bistre_protocol::NodeRecord>::new()
         );
         Ok(())
     }

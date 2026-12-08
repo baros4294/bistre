@@ -11,7 +11,6 @@ import 'api/media.dart';
 import 'api/projects.dart';
 import 'api/providers.dart';
 import 'api/runs.dart';
-import 'api/story.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -109,12 +108,6 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   FfiBackgroundTaskRecord dco_decode_ffi_background_task_record(dynamic raw);
-
-  @protected
-  FfiBatchJobRecord dco_decode_ffi_batch_job_record(dynamic raw);
-
-  @protected
-  FfiChapterSummary dco_decode_ffi_chapter_summary(dynamic raw);
 
   @protected
   FfiChatFile dco_decode_ffi_chat_file(dynamic raw);
@@ -216,9 +209,6 @@ abstract class BistreRustLibApiImplPlatform
   FfiThreadSummary dco_decode_ffi_thread_summary(dynamic raw);
 
   @protected
-  FfiThreadTodoItem dco_decode_ffi_thread_todo_item(dynamic raw);
-
-  @protected
   FfiUpdateCheckResult dco_decode_ffi_update_check_result(dynamic raw);
 
   @protected
@@ -249,9 +239,6 @@ abstract class BistreRustLibApiImplPlatform
   List<FfiBackgroundTaskRecord> dco_decode_list_ffi_background_task_record(
     dynamic raw,
   );
-
-  @protected
-  List<FfiBatchJobRecord> dco_decode_list_ffi_batch_job_record(dynamic raw);
 
   @protected
   List<FfiChatFile> dco_decode_list_ffi_chat_file(dynamic raw);
@@ -319,9 +306,6 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   List<FfiThreadSummary> dco_decode_list_ffi_thread_summary(dynamic raw);
-
-  @protected
-  List<FfiThreadTodoItem> dco_decode_list_ffi_thread_todo_item(dynamic raw);
 
   @protected
   List<FfiWorkspaceHook> dco_decode_list_ffi_workspace_hook(dynamic raw);
@@ -498,16 +482,6 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
-  FfiBatchJobRecord sse_decode_ffi_batch_job_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FfiChapterSummary sse_decode_ffi_chapter_summary(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   FfiChatFile sse_decode_ffi_chat_file(SseDeserializer deserializer);
 
   @protected
@@ -639,11 +613,6 @@ abstract class BistreRustLibApiImplPlatform
   FfiThreadSummary sse_decode_ffi_thread_summary(SseDeserializer deserializer);
 
   @protected
-  FfiThreadTodoItem sse_decode_ffi_thread_todo_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   FfiUpdateCheckResult sse_decode_ffi_update_check_result(
     SseDeserializer deserializer,
   );
@@ -682,11 +651,6 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   List<FfiBackgroundTaskRecord> sse_decode_list_ffi_background_task_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FfiBatchJobRecord> sse_decode_list_ffi_batch_job_record(
     SseDeserializer deserializer,
   );
 
@@ -784,11 +748,6 @@ abstract class BistreRustLibApiImplPlatform
 
   @protected
   List<FfiThreadSummary> sse_decode_list_ffi_thread_summary(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FfiThreadTodoItem> sse_decode_list_ffi_thread_todo_item(
     SseDeserializer deserializer,
   );
 
@@ -1013,18 +972,6 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
-  void sse_encode_ffi_batch_job_record(
-    FfiBatchJobRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_ffi_chapter_summary(
-    FfiChapterSummary self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_ffi_chat_file(FfiChatFile self, SseSerializer serializer);
 
   @protected
@@ -1199,12 +1146,6 @@ abstract class BistreRustLibApiImplPlatform
   );
 
   @protected
-  void sse_encode_ffi_thread_todo_item(
-    FfiThreadTodoItem self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_ffi_update_check_result(
     FfiUpdateCheckResult self,
     SseSerializer serializer,
@@ -1252,12 +1193,6 @@ abstract class BistreRustLibApiImplPlatform
   @protected
   void sse_encode_list_ffi_background_task_record(
     List<FfiBackgroundTaskRecord> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_ffi_batch_job_record(
-    List<FfiBatchJobRecord> self,
     SseSerializer serializer,
   );
 
@@ -1381,12 +1316,6 @@ abstract class BistreRustLibApiImplPlatform
   @protected
   void sse_encode_list_ffi_thread_summary(
     List<FfiThreadSummary> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_ffi_thread_todo_item(
-    List<FfiThreadTodoItem> self,
     SseSerializer serializer,
   );
 

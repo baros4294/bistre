@@ -140,7 +140,6 @@ pub(crate) fn map_settings(s: AppSettings) -> FfiAppSettings {
         windows_keep_awake_on_battery: s.windows_keep_awake_on_battery,
         daemon_keep_alive_when_active: s.daemon_keep_alive_when_active,
         unattended_policy: s.unattended_policy.as_str().to_owned(),
-        retry_watchdog_max_wait_secs: s.retry_watchdog_max_wait_secs,
         reasoning_effort: s.reasoning_effort,
         termux_bridge_enabled: s.termux_bridge_enabled,
         code_wrap_mode: s.code_wrap_mode,

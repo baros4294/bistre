@@ -272,7 +272,6 @@ class EngineSettings {
     this.windowsKeepAwakeOnBattery = false,
     this.daemonKeepAliveWhenActive = true,
     this.unattendedPolicy = 'pause_and_notify',
-    this.retryWatchdogMaxWaitSecs = 1800,
     this.reasoningEffort = 'adaptive',
     this.termuxBridgeEnabled = false,
     this.codeWrapMode = 'auto',
@@ -314,7 +313,6 @@ class EngineSettings {
   final bool windowsKeepAwakeOnBattery;
   final bool daemonKeepAliveWhenActive;
   final String unattendedPolicy;
-  final int retryWatchdogMaxWaitSecs;
   final String reasoningEffort;
   final bool termuxBridgeEnabled;
 
@@ -365,7 +363,6 @@ class EngineSettings {
     bool? windowsKeepAwakeOnBattery,
     bool? daemonKeepAliveWhenActive,
     String? unattendedPolicy,
-    int? retryWatchdogMaxWaitSecs,
     String? reasoningEffort,
     bool? termuxBridgeEnabled,
     String? codeWrapMode,
@@ -411,8 +408,6 @@ class EngineSettings {
       daemonKeepAliveWhenActive:
           daemonKeepAliveWhenActive ?? this.daemonKeepAliveWhenActive,
       unattendedPolicy: unattendedPolicy ?? this.unattendedPolicy,
-      retryWatchdogMaxWaitSecs:
-          retryWatchdogMaxWaitSecs ?? this.retryWatchdogMaxWaitSecs,
       reasoningEffort: reasoningEffort ?? this.reasoningEffort,
       termuxBridgeEnabled: termuxBridgeEnabled ?? this.termuxBridgeEnabled,
       codeWrapMode: codeWrapMode ?? this.codeWrapMode,

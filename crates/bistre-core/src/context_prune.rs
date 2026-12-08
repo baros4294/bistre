@@ -30,13 +30,12 @@ const MAX_FOLD_SUMMARY_CHARS: usize = 16_000;
 /// tool epoch for prompt-cache stability).
 pub(crate) fn offer(
     catalog: &mut ActiveToolCatalog,
-    mode: ThreadMode,
+    _mode: ThreadMode,
     estimated_tokens: u64,
     context_window: Option<u64>,
     already_offered: bool,
 ) -> bool {
     if catalog.trust_preset == TrustPreset::Off
-        || mode == ThreadMode::Write
         || catalog.permissions.get(CONTEXT_PRUNE) == Some(&ToolPermission::Off)
     {
         return false;
@@ -202,19 +201,6 @@ mod tests {
         ));
         assert_eq!(cat.canonical_schemas.len(), 1);
         assert_eq!(cat.canonical_schemas[0]["name"], CONTEXT_PRUNE);
-
-        // Write mode never gets context_prune.
-        let mut write_cat = ActiveToolCatalog {
-            trust_preset: TrustPreset::GuidedCraft,
-            ..ActiveToolCatalog::default()
-        };
-        assert!(!offer(
-            &mut write_cat,
-            ThreadMode::Write,
-            50_000,
-            Some(100_000),
-            false
-        ));
     }
 
     #[test]

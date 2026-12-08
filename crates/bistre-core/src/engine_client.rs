@@ -2,14 +2,12 @@
 
 use super::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
-    AttachmentInput, BistreResult, BoxFuture, CharacterCardRecord, CronJobRecord,
-    CursorEventRecord, DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
-    NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RegexRuleRecord, RunStepRecord, SearchHit, SignedPackManifest,
-    SteeringMessage, StorageFileEntry, StorageStats, StoryChapterRecord, StoryEntryRecord,
-    StoryProgressionRecord, StorySceneRecord, StorySnapshotRecord, StoryThreadStateRecord,
-    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, UpdateCheckResult, UserPersonaRecord,
-    WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills, story,
+    AttachmentInput, BistreResult, BoxFuture, CronJobRecord, CursorEventRecord, DraftRecord,
+    EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
+    PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
+    ProviderProfile, RunStepRecord, SearchHit, SignedPackManifest, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
+    UpdateCheckResult, WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills,
 };
 
 /// Unified engine boundary implemented by:
@@ -246,27 +244,6 @@ pub trait EngineClient: Send + Sync {
         thread_id: String,
         note: String,
     ) -> BoxFuture<'_, BistreResult<String>>;
-    /// The replacement for a manuscript excerpt under a rewrite mode; nothing is saved.
-    fn rewrite_passage(
-        &self,
-        thread_id: String,
-        mode: String,
-        excerpt: String,
-        context: String,
-    ) -> BoxFuture<'_, BistreResult<String>>;
-    /// A writing brief for a scene from its title and beats; nothing is saved.
-    fn plan_scene(
-        &self,
-        thread_id: String,
-        title: String,
-        beats: String,
-    ) -> BoxFuture<'_, BistreResult<String>>;
-    /// An era summary of a chapter and its contradictions with earlier ones; nothing is saved.
-    fn summarize_chapter(
-        &self,
-        thread_id: String,
-        chapter_id: String,
-    ) -> BoxFuture<'_, BistreResult<bistre_protocol::ChapterSummary>>;
     /// Every file of the chat, newest first.
     fn list_chat_files(
         &self,
@@ -293,18 +270,6 @@ pub trait EngineClient: Send + Sync {
     /// Withdraws a pending erase; returns whether one was pending.
     fn cancel_data_wipe(&self) -> BoxFuture<'_, BistreResult<bool>>;
     fn data_wipe_pending(&self) -> BoxFuture<'_, BistreResult<bool>>;
-    /// Saves a character card with its lore as a PNG card on its picture.
-    fn export_character_card_png(
-        &self,
-        card_id: String,
-        dest_path: String,
-    ) -> BoxFuture<'_, BistreResult<()>>;
-    /// Saves a character card with its lore as a `.charx` ZIP archive.
-    fn export_character_card_charx(
-        &self,
-        card_id: String,
-        dest_path: String,
-    ) -> BoxFuture<'_, BistreResult<()>>;
     fn export_thread(
         &self,
         thread_id: String,
@@ -414,11 +379,6 @@ pub trait EngineClient: Send + Sync {
     ) -> BoxFuture<'_, BistreResult<crate::context_breakdown::ContextBreakdown>>;
     /// Starts a public price-list refresh now (the user's "Update prices now").
     fn refresh_prices(&self) -> BoxFuture<'_, BistreResult<()>>;
-    /// Loads the structured checklist saved by `todo_write` for `thread_id`.
-    fn load_thread_todos(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<crate::utility_tools::ThreadTodoItem>>>;
     /// Lets the chat's next run send requests whose price is unknown while a spending cap is
     /// active ("Allow once"); the allowance ends with that run.
     fn allow_unpriced_once(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>>;
@@ -548,85 +508,15 @@ pub trait EngineClient: Send + Sync {
     fn delete_cron_job(&self, job_id: String) -> BoxFuture<'_, BistreResult<()>>;
     /// Starts a due job's run in a new chat under its unattended policy; returns the chat id.
     fn start_scheduled_run(&self, job: CronJobRecord) -> BoxFuture<'_, BistreResult<String>>;
-    fn list_character_cards(&self) -> BoxFuture<'_, BistreResult<Vec<CharacterCardRecord>>>;
-    fn upsert_character_card(
-        &self,
-        card: CharacterCardRecord,
-    ) -> BoxFuture<'_, BistreResult<CharacterCardRecord>>;
-    fn delete_character_card(&self, card_id: String) -> BoxFuture<'_, BistreResult<()>>;
-    fn import_character_card_file(
-        &self,
-        file_path: String,
-    ) -> BoxFuture<'_, BistreResult<CharacterCardRecord>>;
-    fn export_character_card_ccv3(&self, card_id: String) -> BoxFuture<'_, BistreResult<String>>;
-    fn list_user_personas(&self) -> BoxFuture<'_, BistreResult<Vec<UserPersonaRecord>>>;
-    fn upsert_user_persona(
-        &self,
-        persona: UserPersonaRecord,
-    ) -> BoxFuture<'_, BistreResult<UserPersonaRecord>>;
-    fn list_story_entries(
-        &self,
-        book_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<StoryEntryRecord>>>;
-    fn upsert_story_entry(
-        &self,
-        entry: StoryEntryRecord,
-    ) -> BoxFuture<'_, BistreResult<StoryEntryRecord>>;
-    fn delete_story_entry(&self, entry_id: String) -> BoxFuture<'_, BistreResult<()>>;
-    fn list_story_progressions(
-        &self,
-        entry_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<StoryProgressionRecord>>>;
-    fn add_story_progression(
-        &self,
-        prog: StoryProgressionRecord,
-    ) -> BoxFuture<'_, BistreResult<StoryProgressionRecord>>;
-    fn list_story_chapters(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<StoryChapterRecord>>>;
-    fn upsert_story_chapter(
-        &self,
-        chapter: StoryChapterRecord,
-    ) -> BoxFuture<'_, BistreResult<StoryChapterRecord>>;
-    fn list_story_scenes(
-        &self,
-        chapter_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<StorySceneRecord>>>;
-    fn upsert_story_scene(
-        &self,
-        scene: StorySceneRecord,
-    ) -> BoxFuture<'_, BistreResult<StorySceneRecord>>;
-    fn load_story_thread_state(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<StoryThreadStateRecord>>;
-    fn save_story_thread_state(
-        &self,
-        state: StoryThreadStateRecord,
-    ) -> BoxFuture<'_, BistreResult<StoryThreadStateRecord>>;
-    fn list_regex_rules(&self) -> BoxFuture<'_, BistreResult<Vec<RegexRuleRecord>>>;
-    fn upsert_regex_rule(
-        &self,
-        rule: RegexRuleRecord,
-    ) -> BoxFuture<'_, BistreResult<RegexRuleRecord>>;
-    fn list_story_snapshots(
-        &self,
-        entity_type: String,
-        entity_id: String,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<StorySnapshotRecord>>>;
-    fn inspect_story_prompt(
-        &self,
-        thread_id: String,
-        active_scene_beats: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<story::prompt_assembler::CompiledPromptReport>>;
     /// Builds the exact credential-free wire request core would send next for `thread_id`.
     fn inspect_next_request(
         &self,
         thread_id: String,
         draft: String,
-    ) -> BoxFuture<'_, BistreResult<crate::engine_story::InspectedRequest>>;
+    ) -> BoxFuture<'_, BistreResult<crate::context_breakdown::InspectedRequest>>;
+    /// Transcribes a desktop dictation WAV clip through an audio-capable provider (Wallet Shield gated).
+    fn transcribe_dictation_audio(&self, wav_bytes: Vec<u8>)
+    -> BoxFuture<'_, BistreResult<String>>;
     /// Generates and saves a short title for `thread_id` using Settings > Default models > Chat titles.
     fn generate_thread_title(
         &self,
@@ -656,20 +546,6 @@ pub trait EngineClient: Send + Sync {
         limit: usize,
     ) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>>;
     fn thread_history_rev(&self, thread_id: String) -> BoxFuture<'_, BistreResult<i64>>;
-    fn submit_batch_prompt(
-        &self,
-        thread_id: String,
-        parent_id: Option<String>,
-        user_content: String,
-    ) -> BoxFuture<'_, BistreResult<crate::batch_jobs::BatchJobRecord>>;
-    fn list_batch_jobs(
-        &self,
-        thread_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<crate::batch_jobs::BatchJobRecord>>>;
-    fn poll_batch_job(
-        &self,
-        job_id: String,
-    ) -> BoxFuture<'_, BistreResult<crate::batch_jobs::BatchJobRecord>>;
     fn list_background_tasks(
         &self,
         thread_id: Option<String>,

@@ -30,8 +30,11 @@ pub enum RecoveryAction {
     WaitUntil { run_id: String, retry_after_ms: i64 },
 }
 
+/// Maximum total seconds to wait across 429/5xx rate-limit backoffs before stopping a run.
+pub const RETRY_WATCHDOG_MAX_WAIT_SECS: u32 = 1800;
+
 /// Computes jittered exponential backoff (in milliseconds) honoring `Retry-After` within the
-/// user's `retry_watchdog_max_wait_secs` budget. `None` means give up: the budget is spent, or
+/// `RETRY_WATCHDOG_MAX_WAIT_SECS` budget. `None` means give up: the budget is spent, or
 /// the provider asked for longer than what is left (an early retry hits the same limit).
 /// `jitter_seed` differs per run, so runs that failed together do not retry together.
 pub fn compute_backoff_wait_ms(

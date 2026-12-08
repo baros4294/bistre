@@ -5,7 +5,7 @@
 //! schemas are listed but not sent. Core owns every number; the app maps each closed
 //! [`ContextCategoryKind`] to its own words.
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, ThreadMode};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -26,7 +26,6 @@ pub enum ContextCategoryKind {
     /// The chat's project instructions.
     ProjectInstructions,
     WorkspaceInstructions,
-    Story,
     Attachments,
     Draft,
     /// Deferred MCP schemas: loaded on demand, never part of the total.
@@ -42,7 +41,6 @@ impl ContextCategoryKind {
             Self::SystemPrompt => "system_prompt",
             Self::ProjectInstructions => "project_instructions",
             Self::WorkspaceInstructions => "workspace_instructions",
-            Self::Story => "story",
             Self::Attachments => "attachments",
             Self::Draft => "draft",
             Self::DeferredMcpTools => "deferred_mcp_tools",
@@ -165,33 +163,6 @@ fn provider_for(
         })
 }
 
-/// [`provider_for`] and [`model_for`] read from storage (used by the story inspector).
-pub(crate) fn thread_provider_and_model(
-    storage: &StorageHandle,
-    thread: &bistre_protocol::ThreadSummary,
-) -> BistreResult<(Option<String>, Option<String>)> {
-    let settings = storage.load_settings()?;
-    let assistant = storage
-        .list_assistants()?
-        .into_iter()
-        .find(|a| a.id == thread.assistant_id);
-    let defaults = crate::provider_prefs::load_default_models(storage);
-    Ok((
-        provider_for(
-            thread,
-            assistant.as_ref(),
-            &settings,
-            &defaults.global_provider_id,
-        ),
-        model_for(
-            thread,
-            assistant.as_ref(),
-            &settings,
-            &defaults.global_model_id,
-        ),
-    ))
-}
-
 /// Token sum and count for all attachments on `history`.
 fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>) -> (u64, u32) {
     let mut totals = (0_u64, 0_u32);
@@ -267,25 +238,16 @@ pub(crate) fn branch_context_breakdown(
     let base_prompt =
         crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
     // The same builder the run uses: projected history and the effective system prompt.
-    let (history, mode, effective_prompt) = crate::engine_runs::load_turn_context(
-        storage,
-        thread_id,
-        leaf_id,
-        &base_prompt,
-        limit_tokens,
-    )?;
+    let (history, _mode, effective_prompt) =
+        crate::engine_runs::load_turn_context(storage, thread_id, leaf_id, &base_prompt)?;
     let system_tokens = compaction::estimate_tokens_for_model(&base_prompt, model_ref);
     let project_tokens = crate::projects::project_instructions(storage, thread_id)?
         .map_or(0, |block| {
             compaction::estimate_tokens_for_model(&block, model_ref)
         });
-    let extra_prompt = compaction::estimate_tokens_for_model(&effective_prompt, model_ref)
+    let workspace_tokens = compaction::estimate_tokens_for_model(&effective_prompt, model_ref)
         .saturating_sub(system_tokens)
         .saturating_sub(project_tokens);
-    let (story_tokens, workspace_tokens) = match mode {
-        ThreadMode::Write => (extra_prompt, 0),
-        _ => (0, extra_prompt),
-    };
 
     let tools = tool_rows(storage, &thread, &history, model_ref)?;
     let (built_in, mcp_sent, deferred) = (tools.built_in, tools.mcp_sent, tools.deferred);
@@ -322,7 +284,6 @@ pub(crate) fn branch_context_breakdown(
             None,
             true,
         ),
-        (ContextCategoryKind::Story, story_tokens, None, true),
         (
             ContextCategoryKind::Attachments,
             attachments.0,
@@ -441,10 +402,216 @@ fn tool_rows(
     Ok(rows)
 }
 
+/// Credential-free snapshot of the exact wire request core would send next for a chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InspectedRequest {
+    pub method: String,
+    pub url: String,
+    pub dialect: String,
+    pub model: String,
+    pub headers: Vec<(String, String)>,
+    pub body_json: String,
+}
+
+fn prepare_inspected_turn(
+    storage: &StorageHandle,
+    settings: &bistre_protocol::AppSettings,
+    thread: &bistre_protocol::ThreadSummary,
+    assistant: Option<&bistre_protocol::AssistantRecord>,
+    reads: Option<crate::registry::ModalitySet>,
+    draft: &str,
+) -> BistreResult<(
+    Vec<NodeRecord>,
+    String,
+    crate::agent_tools::ActiveToolCatalog,
+)> {
+    let base_prompt = thread
+        .system_prompt_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| assistant.map(|a| a.system_prompt.clone()))
+        .unwrap_or_default();
+    let base_prompt =
+        crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
+    let leaf = thread.active_head_node_id.as_deref().unwrap_or("");
+    let (mut history, thread_mode, effective_system_prompt) =
+        crate::engine_runs::load_turn_context(storage, &thread.id, leaf, &base_prompt)?;
+    crate::media_wire::carry_generated_media(&mut history, reads);
+    if !draft.trim().is_empty() {
+        history.push(NodeRecord {
+            id: "draft-preview".to_owned(),
+            thread_id: thread.id.clone(),
+            parent_id: thread.active_head_node_id.clone(),
+            role: bistre_protocol::NodeRole::User,
+            content: draft.trim().to_owned(),
+            provider_meta_json: None,
+            created_at_ms: crate::engine_runs::utc_now_unix_ms(),
+        });
+    }
+    let mut tool_catalog =
+        crate::agent_tools::resolve_active_tool_catalog(storage, Some(&thread.id), thread_mode)?;
+    crate::agent_tools::offer_turn_tools(
+        &mut tool_catalog,
+        storage,
+        &thread.id,
+        thread_mode,
+        &history,
+    );
+    Ok((history, effective_system_prompt, tool_catalog))
+}
+
+impl crate::InProcessEngine {
+    /// Builds the exact credential-free wire request core would send for `thread_id` (plus
+    /// optional unsent `draft`). Fails closed on invalid custom headers/body or missing provider.
+    pub(crate) fn inspect_next_request_inner(
+        &self,
+        thread_id: &str,
+        draft: &str,
+    ) -> BistreResult<InspectedRequest> {
+        let settings = self.storage.load_settings()?;
+        let thread = self
+            .storage
+            .get_thread(thread_id)?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let assistant = self
+            .storage
+            .list_assistants()?
+            .into_iter()
+            .find(|a| a.id == thread.assistant_id);
+        let (provider, _keys, model, gen_params) =
+            self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
+        let prov_adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider.id);
+        let spoken = prov_adv.speaking(&provider);
+        let prices = self.pricing.snapshot();
+        let rates = prices.lookup(&crate::registry::CatalogScope::of(&spoken), &model);
+        let wired = crate::media_gen::chat_wire_for(spoken, rates.as_ref());
+        let overrides =
+            crate::provider_prefs::load_provider_overrides(&self.storage, &provider.id)?;
+        let reads = rates.and_then(|r| r.input_modalities);
+        let (history, effective_system_prompt, tool_catalog) = prepare_inspected_turn(
+            &self.storage,
+            &settings,
+            &thread,
+            assistant.as_ref(),
+            reads,
+            draft,
+        )?;
+        let tools_wire = tool_catalog.wire_tools_for_dialect(wired.dialect);
+        let tools_canonical = tool_catalog.canonical_json();
+        let replay_ctx = crate::replay_policy::ReplayContext::new(
+            wired.dialect,
+            &wired.id,
+            &model,
+            &effective_system_prompt,
+            &tools_canonical,
+            Some(thread_id),
+        );
+        let store_enabled = crate::provider_prefs::stores_on_server(
+            settings.provider_stateless_default,
+            wired.use_server_state_cache,
+        );
+        let chain = prov_adv
+            .use_stateful_chaining
+            .then(|| crate::replay_policy::chain_plan(&history, &replay_ctx, store_enabled))
+            .flatten();
+        let reply_prefill =
+            crate::provider_prefs::load_thread_reply_prefill(&self.storage, thread_id);
+        let tools_enabled = tool_catalog.trust_preset != bistre_protocol::TrustPreset::Off;
+        let media_pick = crate::media_gen::load_media_pick(&self.storage);
+        let opts = crate::providers::StreamRequestOptions {
+            replay_ctx: Some(&replay_ctx),
+            tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
+            previous_server_id: chain.as_ref().map(|c| c.previous_id.as_str()),
+            chain_first_new_index: chain.as_ref().map_or(0, |c| c.first_new_index),
+            store: store_enabled,
+            anthropic_cache_1h: prov_adv.anthropic_cache_1h,
+            anthropic_server_compaction: prov_adv.enable_server_compaction,
+            endpoint_path: prov_adv.endpoint_path.as_deref(),
+            auth_mode: prov_adv.auth_mode,
+            disable_legacy_fallback: !prov_adv.use_legacy_fallback,
+            reply_prefill,
+            anthropic_beta_headers: Vec::new(),
+            extra_headers: overrides.headers,
+            extra_body_fields: overrides.body_fields,
+            media_out: prov_adv
+                .output_modalities(&model, rates)
+                .unwrap_or_default(),
+            reads,
+            voice: media_pick
+                .audio
+                .voice
+                .as_deref()
+                .or_else(|| prices.voice(&model)),
+            media_pick: media_pick.clone(),
+            provider_tools: crate::turn_context::provider_tools_on(
+                &self.storage,
+                thread_id,
+                &prov_adv,
+                tools_enabled,
+            ),
+            paid_tools: crate::paid_tools::paid_tools(
+                &prov_adv,
+                wired.dialect,
+                rates.as_ref(),
+                tools_enabled,
+                crate::turn_context::spending_capped(&self.storage, thread_id),
+            ),
+            ..crate::providers::StreamRequestOptions::default()
+        };
+        let empty_uploads: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let wire = crate::providers::build_stream_request_full(
+            wired.dialect,
+            wired.base_url.trim_end_matches('/'),
+            &model,
+            &effective_system_prompt,
+            &history,
+            gen_params,
+            store_enabled,
+            Some(&self.data_dir),
+            &empty_uploads,
+            &opts,
+        );
+        let body_json = wire.body.map_or_else(
+            || "{}".to_owned(),
+            |v| serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string()),
+        );
+        Ok(InspectedRequest {
+            method: wire.method.as_str().to_owned(),
+            url: wire.url,
+            dialect: wired.dialect.as_str().to_owned(),
+            model,
+            headers: redacted_headers(&wire.headers),
+            body_json,
+        })
+    }
+}
+
+fn redacted_headers(headers: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .filter(|(name, _)| {
+            !matches!(
+                name.as_str(),
+                "authorization" | "x-api-key" | "x-goog-api-key" | "api-key"
+            )
+        })
+        .filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|v| (name.as_str().to_owned(), v.to_owned()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bistre_protocol::NodeRole;
+    use bistre_protocol::ThreadMode;
 
     /// The tool rows add up to exactly what a run counts for the same catalog.
     #[test]

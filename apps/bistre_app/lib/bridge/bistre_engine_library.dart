@@ -75,16 +75,6 @@ mixin _FrbLibraryMixin {
   Future<int> importChatsZip(String srcPath) =>
       frb.importChatsZip(srcPath: srcPath);
 
-  Future<void> exportCharacterCardPng({
-    required String cardId,
-    required String destPath,
-  }) => frb.exportCharacterCardPng(cardId: cardId, destPath: destPath);
-
-  Future<void> exportCharacterCardCharx({
-    required String cardId,
-    required String destPath,
-  }) => frb.exportCharacterCardCharx(cardId: cardId, destPath: destPath);
-
   Future<void> setMcpToken({required String serverId, required String token}) =>
       frb.setMcpToken(serverId: serverId, token: token);
 

@@ -648,7 +648,16 @@ impl Helper<'_> {
         let name = name.to_owned();
         crate::off_worker::blocking(move || {
             crate::agent_context::run_workspace_file_tool(
-                &storage, &ledger, &roots, &scope, None, &name, &args,
+                &crate::agent_context::WorkspaceToolRun {
+                    storage: &storage,
+                    read_ledger: &ledger,
+                    roots: &roots,
+                    thread_id: &scope,
+                    run_id: None,
+                    data_dir: None,
+                },
+                &name,
+                &args,
             )
         })
         .await

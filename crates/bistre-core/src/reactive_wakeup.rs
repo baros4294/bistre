@@ -303,9 +303,7 @@ pub(crate) async fn wait_retry_backoff(
     retry_attempt: &mut u32,
     retry_started: &mut Option<std::time::Instant>,
 ) -> RetryWaitOutcome {
-    let budget = storage
-        .load_settings()
-        .map_or(300, |s| s.retry_watchdog_max_wait_secs);
+    let budget = crate::agent::RETRY_WATCHDOG_MAX_WAIT_SECS;
     let hint_secs = crate::error_policy::retry_after_from_detail(err.detail_code.as_deref())
         .map(|ms| ms.div_ceil(1000));
     // Wall-clock since the first failure (oh-my-pi): `Retry now` and early wakes

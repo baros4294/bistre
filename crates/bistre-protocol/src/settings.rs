@@ -37,9 +37,6 @@ pub(crate) fn default_ota_feed_url() -> String {
 pub(crate) fn default_reasoning_effort() -> String {
     "adaptive".to_owned()
 }
-pub(crate) const fn default_retry_watchdog_max_wait_secs() -> u32 {
-    1800
-}
 pub(crate) const fn default_unattended_policy() -> UnattendedPolicy {
     UnattendedPolicy::PauseAndNotify
 }
@@ -156,11 +153,8 @@ pub struct AppSettings {
     /// Policy governing Tier-2 actions during unattended/background runs.
     #[serde(default = "default_unattended_policy")]
     pub unattended_policy: UnattendedPolicy,
-    /// Maximum total seconds to wait across 429/529 rate-limit backoffs before pausing a long-horizon run.
-    #[serde(default = "default_retry_watchdog_max_wait_secs")]
-    pub retry_watchdog_max_wait_secs: u32,
-    /// Default reasoning effort (`default` | `off` | `low` | `medium` | `high` | `xhigh` | `max`;
-    /// see [`ReasoningEffort`]). `default` lets the model decide.
+    /// Default reasoning effort (`adaptive` | `off` | `minimal` | `low` | `medium` | `high` | `xhigh` | `max`;
+    /// see [`ReasoningEffort`]). `adaptive` lets the model decide.
     #[serde(default = "default_reasoning_effort")]
     pub reasoning_effort: String,
     /// Optional Android Termux `RUN_COMMAND` shell bridge toggle (off by default).
@@ -229,7 +223,6 @@ impl Default for AppSettings {
             windows_keep_awake_on_battery: false,
             daemon_keep_alive_when_active: true,
             unattended_policy: default_unattended_policy(),
-            retry_watchdog_max_wait_secs: default_retry_watchdog_max_wait_secs(),
             reasoning_effort: default_reasoning_effort(),
             termux_bridge_enabled: false,
             code_wrap_mode: default_code_wrap_mode(),

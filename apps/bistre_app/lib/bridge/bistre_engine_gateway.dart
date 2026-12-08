@@ -265,18 +265,6 @@ abstract interface class BistreEngineGateway {
   /// Imports the chats and files of a chats zip; returns the chats imported.
   Future<int> importChatsZip(String srcPath);
 
-  /// Saves a character card with its lore as a PNG card on its picture.
-  Future<void> exportCharacterCardPng({
-    required String cardId,
-    required String destPath,
-  });
-
-  /// Saves a character card with its lorebook and picture as a `.charx` archive.
-  Future<void> exportCharacterCardCharx({
-    required String cardId,
-    required String destPath,
-  });
-
   /// Saves an MCP server's token in the vault; a blank token removes it.
   Future<void> setMcpToken({required String serverId, required String token});
 
@@ -367,9 +355,6 @@ abstract interface class BistreEngineGateway {
     String leafNodeId, {
     String draft = '',
   });
-
-  /// Loads structured checklist items saved for [threadId] by `todo_write`.
-  Future<List<EngineThreadTodoItem>> loadThreadTodos(String threadId);
 
   /// "Allow once": the chat's next run may send requests whose price is unknown while a
   /// spending cap is active (`diag.wallet.price_unknown`).
@@ -483,61 +468,6 @@ abstract interface class BistreEngineGateway {
   Future<List<EngineCronJob>> listCronJobs();
   Future<EngineCronJob> upsertCronJob(EngineCronJob job);
   Future<void> deleteCronJob(String jobId);
-  Future<List<EngineCharacterCard>> listCharacterCards();
-  Future<EngineCharacterCard> upsertCharacterCard(EngineCharacterCard card);
-  Future<void> deleteCharacterCard(String cardId);
-  Future<EngineCharacterCard> importCharacterCardFile(String filePath);
-  Future<String> exportCharacterCardCcv3(String cardId);
-  Future<List<EngineUserPersona>> listUserPersonas();
-  Future<EngineUserPersona> upsertUserPersona(EngineUserPersona persona);
-  Future<List<EngineStoryEntry>> listStoryEntries({String? bookId});
-  Future<EngineStoryEntry> upsertStoryEntry(EngineStoryEntry entry);
-  Future<void> deleteStoryEntry(String entryId);
-  Future<List<EngineStoryProgression>> listStoryProgressions({String? entryId});
-  Future<EngineStoryProgression> addStoryProgression(
-    EngineStoryProgression progression,
-  );
-  Future<List<EngineStoryChapter>> listStoryChapters(String threadId);
-  Future<EngineStoryChapter> upsertStoryChapter(EngineStoryChapter chapter);
-  Future<List<EngineStoryScene>> listStoryScenes(String chapterId);
-  Future<EngineStoryScene> upsertStoryScene(EngineStoryScene scene);
-  Future<EngineStoryThreadState> loadStoryThreadState(String threadId);
-  Future<EngineStoryThreadState> saveStoryThreadState(
-    EngineStoryThreadState state,
-  );
-  Future<List<EngineRegexRule>> listRegexRules();
-  Future<EngineRegexRule> upsertRegexRule(EngineRegexRule rule);
-  Future<List<EngineStorySnapshot>> listStorySnapshots({
-    required String entityType,
-    required String entityId,
-    int limit = 10,
-  });
-  Future<EnginePromptReport> inspectStoryPrompt({
-    required String threadId,
-    String? activeSceneBeats,
-  });
-
-  /// The replacement for a manuscript [excerpt] under [mode] (`rewrite`, `expand`,
-  /// `shorten`, `polish`), with the scene text [context] around it; nothing is saved.
-  Future<String> rewritePassage({
-    required String threadId,
-    required String mode,
-    required String excerpt,
-    required String context,
-  });
-
-  /// A writing brief for a scene from its title and beats; nothing is saved.
-  Future<String> planScene({
-    required String threadId,
-    required String title,
-    required String beats,
-  });
-
-  /// The chapter's era summary and the earlier facts it contradicts; nothing is saved.
-  Future<EngineChapterSummary> summarizeChapter({
-    required String threadId,
-    required String chapterId,
-  });
   Future<EngineThread> generateThreadTitle(String threadId);
   Future<EngineNode> translateNode({
     required String threadId,
@@ -571,13 +501,10 @@ abstract interface class BistreEngineGateway {
 
   /// A number that grows whenever [threadId]'s history changes.
   Future<int> threadHistoryRev(String threadId);
-  Future<EngineBatchJob> submitBatchPrompt({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-  });
-  Future<List<EngineBatchJob>> listBatchJobs({String? threadId});
-  Future<EngineBatchJob> pollBatchJob(String jobId);
+
+  /// Transcribes a desktop dictation WAV clip via an audio-capable provider.
+  Future<String> transcribeDictationAudio(List<int> wavBytes);
+
   Future<List<EngineBackgroundTask>> listBackgroundTasks({
     String? threadId,
     int limit = 50,

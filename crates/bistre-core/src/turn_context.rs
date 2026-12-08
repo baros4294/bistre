@@ -4,7 +4,7 @@
 use super::{
     AgentRunUpdate, Arc, BistreError, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
     NodeRole, ProviderProfile, RunStatus, RunStepKind, StorageHandle, StreamChunk, SystemTime,
-    ThreadMode, ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers, story,
+    ThreadMode, ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::wallet;
@@ -56,35 +56,6 @@ pub(crate) struct StreamServices {
 
 /// Chat ids allowed one run of unpriced requests (`allow_unpriced_once`); cleared when the run ends.
 pub(crate) type UnpricedAllowances = Arc<std::sync::Mutex<std::collections::HashSet<String>>>;
-
-pub(crate) fn compile_write_mode_system_prompt(
-    storage: &StorageHandle,
-    thread_id: &str,
-    base_system_prompt: &str,
-    history: &[NodeRecord],
-    context_window: Option<u64>,
-) -> BistreResult<String> {
-    let report = crate::engine_story::story_prompt_report(
-        storage,
-        thread_id,
-        base_system_prompt,
-        history,
-        None,
-        context_window,
-    )?;
-    let combined = report
-        .blocks
-        .iter()
-        .map(|b| format!("[{}]\n{}", b.label, b.content))
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let rules = storage.list_regex_rules()?;
-    Ok(if combined.trim().is_empty() {
-        base_system_prompt.to_owned()
-    } else {
-        story::regex_pipeline::apply_regex_pipeline(&combined, &rules, "prompt_outgoing")
-    })
-}
 
 /// Returns the current Unix timestamp in milliseconds.
 pub(crate) fn utc_now_unix_ms() -> i64 {
@@ -143,16 +114,8 @@ pub(crate) fn load_turn_context(
     thread_id: &str,
     parent_id: &str,
     system_prompt: &str,
-    context_window: Option<u64>,
 ) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
-    load_turn_context_with(
-        storage,
-        thread_id,
-        parent_id,
-        system_prompt,
-        false,
-        context_window,
-    )
+    load_turn_context_with(storage, thread_id, parent_id, system_prompt, false)
 }
 
 /// [`load_turn_context`]; `resume_paused` keeps the trailing assistant turn.
@@ -162,23 +125,12 @@ pub(crate) fn load_turn_context_with(
     parent_id: &str,
     system_prompt: &str,
     resume_paused: bool,
-    context_window: Option<u64>,
 ) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
     let history = project_turn_history(storage, thread_id, parent_id, resume_paused)?;
     let mode = storage
         .get_thread(thread_id)?
         .map_or(ThreadMode::Chat, |t| t.mode);
-    let mut prompt = if mode == ThreadMode::Write {
-        compile_write_mode_system_prompt(
-            storage,
-            thread_id,
-            system_prompt,
-            &history,
-            context_window,
-        )?
-    } else {
-        system_prompt.to_owned()
-    };
+    let mut prompt = system_prompt.to_owned();
     crate::projects::append_project_instructions(storage, thread_id, &mut prompt)?;
     // Reads AGENTS.md and walks SKILL.md files: off the worker a reply may stream on.
     crate::off_worker::in_place(|| {
@@ -419,17 +371,16 @@ pub(crate) fn project_turn_history(
 /// Longest user name told to the model, in characters.
 pub(crate) const MAX_USER_NAME_CHARS: usize = 64;
 
-/// Tells the model the user's name (Settings > Profile) in chats without their own persona:
-/// Write mode brings a persona, so it is left alone. Control characters are dropped and the
+/// Tells the model the user's name (Settings > Profile). Control characters are dropped and the
 /// name is capped, so a pasted name cannot inject prompt structure.
-pub(crate) fn with_user_name(system_prompt: String, name: &str, mode: ThreadMode) -> String {
+pub(crate) fn with_user_name(system_prompt: String, name: &str, _mode: ThreadMode) -> String {
     let clean: String = name
         .chars()
         .filter(|c| !c.is_control())
         .take(MAX_USER_NAME_CHARS)
         .collect();
     let clean = clean.trim();
-    if clean.is_empty() || mode == ThreadMode::Write {
+    if clean.is_empty() {
         return system_prompt;
     }
     let line = format!("The user's name is {clean}.");

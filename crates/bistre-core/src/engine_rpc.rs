@@ -19,15 +19,12 @@ use serde::de::DeserializeOwned;
 
 use super::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
-    AttachmentInput, BistreResult, BoxFuture, CharacterCardRecord, CronJobRecord,
-    CursorEventRecord, DraftRecord, EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo,
-    MoneyMicros, NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect,
-    ProviderModelInfo, ProviderPatch, ProviderProfile, RegexRuleRecord, RunStepRecord, SearchHit,
-    SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats, StoryChapterRecord,
-    StoryEntryRecord, StoryProgressionRecord, StorySceneRecord, StorySnapshotRecord,
-    StoryThreadStateRecord, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
-    UpdateCheckResult, UserPersonaRecord, WorkspaceCheckpointRecord, broadcast, hooks, mcp,
-    ota_install, skills, story,
+    AttachmentInput, BistreResult, BoxFuture, CronJobRecord, CursorEventRecord, DraftRecord,
+    EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
+    NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
+    ProviderProfile, RunStepRecord, SearchHit, SignedPackManifest, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
+    UpdateCheckResult, WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills,
 };
 use crate::ipc_client::{
     DaemonStream, IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, open_daemon_stream,
@@ -174,17 +171,6 @@ macro_rules! with_engine_rpc_table {
                 guidance: String,
             ) -> String;
             Work fn draft_next_message(thread_id: String, note: String) -> String;
-            Work fn rewrite_passage(
-                thread_id: String,
-                mode: String,
-                excerpt: String,
-                context: String,
-            ) -> String;
-            Work fn plan_scene(thread_id: String, title: String, beats: String) -> String;
-            Work fn summarize_chapter(
-                thread_id: String,
-                chapter_id: String,
-            ) -> bistre_protocol::ChapterSummary;
             Reply fn list_chat_files(thread_id: String) -> Vec<crate::chat_files::ChatFile>;
             Reply fn list_app_skills() -> Vec<skills::SkillIndexEntry>;
             Work fn install_skill(source: String) -> skills::SkillIndexEntry;
@@ -192,8 +178,6 @@ macro_rules! with_engine_rpc_table {
             Reply fn remove_app_skill(skill_path: String) -> ();
             Work fn export_chats_zip(dest_path: String) -> u32;
             Work fn import_chats_zip(src_path: String) -> u32;
-            Work fn export_character_card_png(card_id: String, dest_path: String) -> ();
-            Work fn export_character_card_charx(card_id: String, dest_path: String) -> ();
             Work fn request_data_wipe() -> ();
             Work fn cancel_data_wipe() -> bool;
             Reply fn data_wipe_pending() -> bool;
@@ -226,15 +210,6 @@ macro_rules! with_engine_rpc_table {
                 only_active: bool,
                 limit: u32,
             ) -> Vec<AgentRunRecord>;
-            Work fn submit_batch_prompt(
-                thread_id: String,
-                parent_id: Option<String>,
-                user_content: String,
-            ) -> crate::batch_jobs::BatchJobRecord;
-            Reply fn list_batch_jobs(
-                thread_id: Option<String>,
-            ) -> Vec<crate::batch_jobs::BatchJobRecord>;
-            Work fn poll_batch_job(job_id: String) -> crate::batch_jobs::BatchJobRecord;
             Reply fn list_background_tasks(
                 thread_id: Option<String>,
                 limit: u32,
@@ -263,7 +238,6 @@ macro_rules! with_engine_rpc_table {
                 draft: String,
             ) -> crate::context_breakdown::ContextBreakdown;
             Work fn refresh_prices() -> ();
-            Reply fn load_thread_todos(thread_id: String) -> Vec<crate::utility_tools::ThreadTodoItem>;
             Reply fn allow_unpriced_once(thread_id: String) -> ();
             Reply fn save_provider_overrides(
                 provider_id: String,
@@ -324,39 +298,11 @@ macro_rules! with_engine_rpc_table {
             Reply fn upsert_cron_job(job: CronJobRecord) -> CronJobRecord;
             Reply fn delete_cron_job(job_id: String) -> ();
             Work fn start_scheduled_run(job: CronJobRecord) -> String;
-            Reply fn list_character_cards() -> Vec<CharacterCardRecord>;
-            Reply fn upsert_character_card(card: CharacterCardRecord) -> CharacterCardRecord;
-            Reply fn delete_character_card(card_id: String) -> ();
-            Work fn import_character_card_file(file_path: String) -> CharacterCardRecord;
-            Reply fn export_character_card_ccv3(card_id: String) -> String;
-            Reply fn list_user_personas() -> Vec<UserPersonaRecord>;
-            Reply fn upsert_user_persona(persona: UserPersonaRecord) -> UserPersonaRecord;
-            Reply fn list_story_entries(book_id: Option<String>) -> Vec<StoryEntryRecord>;
-            Reply fn upsert_story_entry(entry: StoryEntryRecord) -> StoryEntryRecord;
-            Reply fn delete_story_entry(entry_id: String) -> ();
-            Reply fn list_story_progressions(entry_id: Option<String>) -> Vec<StoryProgressionRecord>;
-            Reply fn add_story_progression(prog: StoryProgressionRecord) -> StoryProgressionRecord;
-            Reply fn list_story_chapters(thread_id: String) -> Vec<StoryChapterRecord>;
-            Reply fn upsert_story_chapter(chapter: StoryChapterRecord) -> StoryChapterRecord;
-            Reply fn list_story_scenes(chapter_id: String) -> Vec<StorySceneRecord>;
-            Reply fn upsert_story_scene(scene: StorySceneRecord) -> StorySceneRecord;
-            Reply fn load_story_thread_state(thread_id: String) -> StoryThreadStateRecord;
-            Reply fn save_story_thread_state(state: StoryThreadStateRecord) -> StoryThreadStateRecord;
-            Reply fn list_regex_rules() -> Vec<RegexRuleRecord>;
-            Reply fn upsert_regex_rule(rule: RegexRuleRecord) -> RegexRuleRecord;
-            Reply fn list_story_snapshots(
-                entity_type: String,
-                entity_id: String,
-                limit: u32,
-            ) -> Vec<StorySnapshotRecord>;
-            Work fn inspect_story_prompt(
-                thread_id: String,
-                active_scene_beats: Option<String>,
-            ) -> story::prompt_assembler::CompiledPromptReport;
             Work fn inspect_next_request(
                 thread_id: String,
                 draft: String,
-            ) -> crate::engine_story::InspectedRequest;
+            ) -> crate::context_breakdown::InspectedRequest;
+            Work fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
             Work fn generate_thread_title(thread_id: String) -> ThreadSummary;
             Work fn translate_node(
                 thread_id: String,
