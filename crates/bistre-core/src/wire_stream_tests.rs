@@ -303,3 +303,94 @@ fn tool_only_stream_marks_output_chunks_and_first_token() {
     );
     assert_eq!(st.out.output_chunks, 2);
 }
+
+/// Regression test for Gemini Interactions streaming function calls: `step.start` carries
+/// `step.id`, `step.name`, and placeholder `"arguments": {}`, while `step.delta` (`arguments_delta`)
+/// carries only top-level `index` with no `id`/`step_id`. Both must merge into the same call slot
+/// and preserve the thought signature across `finalize()`.
+#[test]
+fn gemini_interactions_streamed_arguments_merge_by_index_and_keep_thought_signature() {
+    let (st, _) = run(
+        ProviderDialect::GoogleGemini,
+        &[
+            r#"{"event_type":"step.start","index":0,"step":{"type":"thought","signature":"sig_gem_99"}}"#,
+            r#"{"event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"Fetching the repo."}}}"#,
+            r#"{"event_type":"step.stop","index":0}"#,
+            r#"{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"un6k8t18","name":"web_fetch","arguments":{}}}"#,
+            r#"{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"{\"url\":"}}"#,
+            r#"{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"\"https://github.com/baros4294/bistre\"}"}}"#,
+            r#"{"event_type":"step.stop","index":1}"#,
+            r#"{"event_type":"step.start","index":2,"step":{"type":"function_call","id":"call_shell_2","name":"shell","arguments":{}}}"#,
+            r#"{"event_type":"step.delta","index":2,"delta":{"type":"arguments","partial_arguments":"{\"command\":\"git status\"}"}}"#,
+            r#"{"event_type":"step.stop","index":2}"#,
+            r#"{"event_type":"interaction.requires_action","interaction":{"id":"int_1","status":"requires_action"}}"#,
+        ],
+    );
+    assert_eq!(st.out.tool_calls.len(), 2);
+    assert_eq!(st.out.tool_calls[0].call_id, "un6k8t18");
+    assert_eq!(st.out.tool_calls[0].name, "web_fetch");
+    assert_eq!(
+        st.out.tool_calls[0].arguments_json,
+        r#"{"url":"https://github.com/baros4294/bistre"}"#
+    );
+    assert_eq!(
+        st.out.tool_calls[0].thought_signature.as_deref(),
+        Some("sig_gem_99")
+    );
+    assert_eq!(st.out.tool_calls[1].call_id, "call_shell_2");
+    assert_eq!(st.out.tool_calls[1].name, "shell");
+    assert_eq!(
+        st.out.tool_calls[1].arguments_json,
+        r#"{"command":"git status"}"#
+    );
+    assert_eq!(
+        st.out.tool_calls[1].thought_signature.as_deref(),
+        Some("sig_gem_99")
+    );
+    assert_eq!(st.out.finish, Some(crate::finish::FinishKind::ToolUse));
+}
+
+#[test]
+fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_summary_reconcile() {
+    // 1. step.start already carries full arguments object; interaction.completed repeats call with `{}`.
+    let (st1, _) = run(
+        ProviderDialect::GoogleGemini,
+        &[
+            r#"{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"fc_a","name":"web_fetch","arguments":{"url":"https://example.com"}}}"#,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"int_2","steps":[{"type":"function_call","id":"fc_a","name":"web_fetch","arguments":{}}]}}"#,
+        ],
+    );
+    assert_eq!(st1.out.tool_calls.len(), 1);
+    let parsed: Value =
+        serde_json::from_str(&st1.out.tool_calls[0].arguments_json).unwrap_or(Value::Null);
+    assert_eq!(parsed["url"], "https://example.com");
+
+    // 2. Gateway sends arguments as an already-encoded JSON string on content.delta function_call
+    // (must not double-encode into a quoted string).
+    let (st2, _) = run(
+        ProviderDialect::GoogleGemini,
+        &[
+            r#"{"event_type":"content.delta","index":0,"delta":{"type":"function_call","id":"fc_b","name":"shell","arguments":"{\"command\":\"ls\"}"}}"#,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"int_3","status":"requires_action"}}"#,
+        ],
+    );
+    assert_eq!(st2.out.tool_calls.len(), 1);
+    let parsed2: Value =
+        serde_json::from_str(&st2.out.tool_calls[0].arguments_json).unwrap_or(Value::Null);
+    assert_eq!(parsed2["command"], "ls");
+    assert_eq!(st2.out.finish, Some(crate::finish::FinishKind::ToolUse));
+
+    // 3. Gateway sends index on step.start and only step_id (without index) on step.delta.
+    let (st3, _) = run(
+        ProviderDialect::GoogleGemini,
+        &[
+            r#"{"event_type":"step.start","index":3,"step":{"type":"function_call","id":"ktr5aysg","name":"web_fetch","arguments":{}}}"#,
+            r#"{"event_type":"step.delta","step_id":"ktr5aysg","delta":{"type":"arguments_delta","arguments":"{\"url\":\"https://example.org\"}"}}"#,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"int_4","status":"requires_action"}}"#,
+        ],
+    );
+    assert_eq!(st3.out.tool_calls.len(), 1);
+    let parsed3: Value =
+        serde_json::from_str(&st3.out.tool_calls[0].arguments_json).unwrap_or(Value::Null);
+    assert_eq!(parsed3["url"], "https://example.org");
+}

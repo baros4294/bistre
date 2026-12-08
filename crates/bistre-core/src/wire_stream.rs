@@ -92,6 +92,7 @@ pub(crate) struct OpenAiToolAcc {
     pub(crate) call_id: String,
     pub(crate) name: String,
     pub(crate) arguments: String,
+    pub(crate) thought_signature: Option<String>,
 }
 
 /// Mutable accumulator for one streamed reply across all 4 dialects.
@@ -307,6 +308,9 @@ impl StreamState {
         for (_, blk) in pending_anth {
             self.commit_anthropic_block(blk);
         }
+        // Preserve Gemini thought signature before flushing the thought block so streamed
+        // Interactions tool calls still receive it.
+        let gemini_sig_for_calls = self.gemini_thought_sig.clone();
         // Flush accumulated Gemini thought signature block if present.
         if (!self.gemini_thought_buf.is_empty() || self.gemini_thought_sig.is_some())
             && !self
@@ -344,7 +348,9 @@ impl StreamState {
         }
         let gem_items = core::mem::take(&mut self.gemini_calls_by_key);
         for (_, acc) in gem_items {
-            let sig = self.gemini_thought_sig.clone();
+            let sig = acc
+                .thought_signature
+                .or_else(|| gemini_sig_for_calls.clone());
             self.push_tool_call(acc.call_id, acc.name, acc.arguments, sig);
         }
         let media = core::mem::take(&mut self.media);

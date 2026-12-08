@@ -729,17 +729,15 @@ async fn dispatch_single_tool(
 
     match tool_name {
         "web_fetch" => {
-            let url = args
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let url = args.get("url").and_then(Value::as_str).ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_url")
+            })?;
             tool_web_fetch(&services.web, url).await
         }
         "web_search" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let query = args.get("query").and_then(Value::as_str).ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_query")
+            })?;
             let max_results = args
                 .get("max_results")
                 .and_then(Value::as_u64)
@@ -871,10 +869,9 @@ async fn dispatch_workspace_builtin(
     data_dir: Option<&Path>,
 ) -> BistreResult<ToolExecutionOutput> {
     if tool_name == "shell" {
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+        let cmd = args.get("command").and_then(Value::as_str).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_command")
+        })?;
         let timeout_secs = args
             .get("timeout_secs")
             .and_then(Value::as_u64)

@@ -33,14 +33,15 @@ struct RedactionRule {
 }
 
 static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
-    let specs: [(&str, bool); 6] = [
+    let specs: [(&str, bool); 7] = [
         (r"sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{12,}", false),
         (r"AIzaSy[0-9A-Za-z_\-]{20,}", false),
         (r"ghp_[A-Za-z0-9]{20,}", false),
         (r"github_pat_[A-Za-z0-9_]{20,}", false),
         (r"(?i)(bearer\s+)[A-Za-z0-9._\-+/=]{8,}", true),
+        (r#"(?i)([?&]key=)[^\s&;,"'\}]+"#, true),
         (
-            r#"(?i)(["']?(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|secret|password|key)["']?\s*[:=]\s*["']?)[^\s&;,"'\}]+ "#
+            r#"(?i)(["']?\b(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|secret|password)\b["']?\s*[:=]\s*["']?)[^\s&;,"'\}]+ "#
                 .trim_end(),
             true,
         ),
@@ -182,13 +183,22 @@ mod tests {
 
     #[test]
     fn redacts_api_keys_bearer_tokens_and_query_keys() {
-        let sample = "Authorization: Bearer secret_token_12345 sk-test-abcdefghijklmnop AIzaSyABCDEFGHIJKLMNOPQRSTUV api_key=my_secret_99";
+        let sample = "Authorization: Bearer secret_token_12345 sk-test-abcdefghijklmnop AIzaSyABCDEFGHIJKLMNOPQRSTUV api_key=my_secret_99 https://x.test/v1?key=query_secret_7 diag: key=diag.internal.error failed_key=none";
         let scrubbed = redact_secrets(sample);
         assert!(!scrubbed.contains("secret_token_12345"), "{scrubbed}");
         assert!(!scrubbed.contains("sk-test-"), "{scrubbed}");
         assert!(!scrubbed.contains("AIzaSy"), "{scrubbed}");
         assert!(!scrubbed.contains("my_secret_99"), "{scrubbed}");
+        assert!(!scrubbed.contains("query_secret_7"), "{scrubbed}");
         assert!(scrubbed.contains("[REDACTED]"), "{scrubbed}");
+        assert!(
+            scrubbed.contains("key=diag.internal.error"),
+            "diagnostic keys must remain readable: {scrubbed}"
+        );
+        assert!(
+            scrubbed.contains("failed_key=none"),
+            "failed_key must not match key= redaction: {scrubbed}"
+        );
 
         assert_eq!(
             sanitize_url(

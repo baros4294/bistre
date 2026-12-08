@@ -193,8 +193,13 @@ pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKi
                 }
                 match val.get("event_type").and_then(Value::as_str) {
                     Some("interaction.completed" | "interaction.complete") => {
-                        Some(FinishKind::Stop)
+                        match val.pointer("/interaction/status").and_then(Value::as_str) {
+                            Some("requires_action") => Some(FinishKind::ToolUse),
+                            Some("incomplete") => Some(FinishKind::Length),
+                            _ => Some(FinishKind::Stop),
+                        }
                     }
+                    Some("interaction.requires_action") => Some(FinishKind::ToolUse),
                     Some("interaction.incomplete") => Some(FinishKind::Length),
                     Some("interaction.failed") => Some(
                         val.pointer("/interaction/error")
@@ -276,6 +281,20 @@ mod tests {
                 r#"{"candidates":[{"finishReason":"SAFETY"}]}"#
             ),
             Some(FinishKind::Refusal)
+        );
+        assert_eq!(
+            finish(
+                D::GoogleGemini,
+                r#"{"event_type":"interaction.requires_action","interaction":{"id":"i1","status":"requires_action"}}"#
+            ),
+            Some(FinishKind::ToolUse)
+        );
+        assert_eq!(
+            finish(
+                D::GoogleGemini,
+                r#"{"event_type":"interaction.completed","interaction":{"id":"i2","status":"requires_action"}}"#
+            ),
+            Some(FinishKind::ToolUse)
         );
         assert_eq!(
             finish(

@@ -660,6 +660,7 @@ pub fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
                 Some(
                     "interaction.completed"
                         | "interaction.complete"
+                        | "interaction.requires_action"
                         | "interaction.failed"
                         | "interaction.incomplete"
                         | "interaction.requires_continuation"
@@ -702,6 +703,7 @@ pub(crate) fn is_hard_terminal_frame(dialect: ProviderDialect, val: &Value) -> b
                 Some(
                     "interaction.completed"
                         | "interaction.complete"
+                        | "interaction.requires_action"
                         | "interaction.failed"
                         | "interaction.incomplete"
                         | "interaction.requires_continuation"
