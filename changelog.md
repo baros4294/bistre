@@ -2,6 +2,16 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.1.0
+
+### Settings layout polish, compact dropdowns, and custom calm notification chime
+
+- Added reusable compact vertical dropdown control `BistreDropdown` (`bistre_dropdown.dart`) composed from Bistre's Ink Primitives with keyboard navigation, RTL mirroring, viewport clamping, and Reduce-motion support.
+- Replaced stretched horizontal segmented bars and stacked mobile controls across Settings: `HistoryLimitRow` (`auto_compact_row.dart`) now sits beside its label as a compact `BistreDropdown`; `AgentToolsSettingsView` (`agent_tools_settings_view.dart`) and `AssistantToolsSection` (`assistant_tools_section.dart`) keep `Ask | Allow | Off` beside each tool label when it fits and switch the section uniformly to compact inline `BistreDropdown` triggers when narrow widths would otherwise stack controls below labels; `ShortcutsSettingsView` (`shortcuts_settings_view.dart`) aligns all keycaps on one trailing column with zero zig-zag.
+- Removed the redundant hardcoded `App text size` and `Code text size` preset rows (90, 100, 115, 130%) from Appearance (`appearance_settings_view.dart`) along with their unused state and localization keys, keeping the continuous `Font size` control (12 to 28 px) and native OS text scaling.
+- Replaced harsh OS system alert beeps with a custom synthesized calm harmonic chime (`calm_chime.dart`): Windows tray balloons now set `NIIF_NOSOUND` and play the chime through `waveOut` (`flutter_window.cpp`), Linux `notify-send` sets `boolean:suppress-sound:true` and plays the WAV through bounded `desktop_helpers::play_wav_bytes` (`pw-play`, `paplay`, `aplay` with GStreamer fallback), and Android plays the same WAV via `playWavBytes`.
+- Hardened `bistre_guard` version synchronization (`app_version.dart`, `static_gates.dart`): `writeAppVersion` now matches any prior semver tag in `README.md` so drifted download links and badges self-heal on bump, and `checkSingleVersionSource` fails with `[version-sync]` when any `README.md` release URL, artifact name, or version badge disagrees with `Cargo.toml`.
+
 ## v2.0.1
 
 ### Gemini Interactions streaming tool arguments and diagnostic log fixes
