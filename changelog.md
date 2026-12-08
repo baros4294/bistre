@@ -2,6 +2,14 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.1.1
+
+### Compact vertical dropdowns and UI gallery polish
+
+- Converted remaining horizontal segmented bars and wrapping chip selectors across Settings, Studio, and the Composer Tools popover into compact `BistreDropdown` triggers beside their labels: `Code syntax theme`, `Message navigation rail`, `Theme`, `Chat layout`, `Wrap code`, `Motion`, `Web search provider`, `Unattended approval policy`, `Tool access` (Safety & Budget, Assistants, and Composer Tools), `Release channel`, `Default provider` and utility slot providers, custom `API format`, `Auth header mode`, `Service tier`, Model `Output kind`, and Studio `Files` filter, while keeping already-clean horizontal switchers (`Assistant | Chat | Pinned`, `Mode`, and desktop inline `Ask | Allow | Off`).
+- Fixed `Phone use` (`agent_tools_settings_view.dart`) and `Play sound on notification` (`appearance_preferences_extra.dart`) switch alignment so every `BistreSwitch` stays pinned on the trailing edge instead of dropping into the middle next to a badge or button on narrow widths; replaced Android Termux `On` / `Off` chips with a trailing `BistreSwitch`.
+- Fixed four UI gallery defects: rendered a consistent disabled trailing switch on `Allow server-side storage` when `Private requests` is on (`provider_subpages.dart`), removed search boxes over the 4-item `Add an AI provider` template and `API format` lists with `API format` wording (`providers_settings_rows.dart`, `fuzzy_search.dart`), aligned Studio's `Runs` count pill beside its title to match `Goals`, `Subagents`, and `Background Tasks` (`runs_dock_panel.dart`), and switched `FolioTopBanner` to `LabelControlLayout` so update notices stay legible at 200% text on phones (`bistre_motion_widgets.dart`).
+
 ## v2.1.0
 
 ### Settings layout polish, compact dropdowns, and custom calm notification chime
