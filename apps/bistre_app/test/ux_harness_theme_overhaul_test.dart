@@ -275,14 +275,31 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final filesFilter = find.byKey(
+        const ValueKey<String>('studio_files_filter_dropdown'),
+      );
       // Switch to Made by AI: only created checkpoint shows.
-      await tester.tap(find.text(h.t(L10nKey.studioFilesMade)).first);
+      await tester.tap(filesFilter);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          matching: find.text(h.t(L10nKey.studioFilesMade)),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('lib/new_widget.dart'), findsOneWidget);
       expect(find.text('lib/existing.dart'), findsNothing);
 
       // Switch to Edited: only edited checkpoint shows.
-      await tester.tap(find.text(h.t(L10nKey.studioFilesEdited)));
+      await tester.tap(filesFilter);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          matching: find.text(h.t(L10nKey.studioFilesEdited)),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('lib/existing.dart'), findsOneWidget);
       expect(find.text('lib/new_widget.dart'), findsNothing);
@@ -313,7 +330,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text(h.t(L10nKey.studioFilesMade)).first);
+      await tester.tap(filesFilter);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          matching: find.text(h.t(L10nKey.studioFilesMade)),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('lib/live_created.dart'), findsOneWidget);
       expect(tester.takeException(), isNull);

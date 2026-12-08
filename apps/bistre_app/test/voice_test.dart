@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/bistre_icons.dart';
-import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/features/chat/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/shell_harness.dart';
@@ -37,14 +37,19 @@ void main() {
     ctrl.openSettings();
     await tester.pumpAndSettle();
 
-    final systemVoice = find.widgetWithText(
-      InkChip,
-      shell.t(L10nKey.settingsDefaultModelsSystemVoice),
+    final systemVoiceLabel = shell.t(L10nKey.settingsDefaultModelsSystemVoice);
+    final speechDropdown = find.byKey(
+      const ValueKey<String>('default_models_speech_provider_dropdown'),
     );
-    await tester.ensureVisible(systemVoice);
+    await tester.ensureVisible(speechDropdown);
     await tester.pumpAndSettle();
-    final chip = tester.widget<InkChip>(systemVoice);
-    expect(chip.selected, isTrue);
+    expect(
+      find.descendant(
+        of: speechDropdown,
+        matching: find.text(systemVoiceLabel),
+      ),
+      findsOneWidget,
+    );
 
     await ctrl.saveDefaultModels(
       ctrl.defaultModels.copyWith(
@@ -56,7 +61,14 @@ void main() {
     expect(ctrl.readAloudModel?.modelId, 'speech-model');
 
     await tester.pumpAndSettle();
-    await tester.tap(systemVoice);
+    await tester.tap(speechDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+        matching: find.text(systemVoiceLabel),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(ctrl.readAloudModel, isNull);
     expect(ctrl.defaultModels.speechModelId, isEmpty);

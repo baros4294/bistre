@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
@@ -252,7 +253,53 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                               color: theme.inkSecondary,
                             ),
                           ),
-                          if (hasOverride && asst != null)
+                          const SizedBox(width: 8),
+                          BistreDropdown<String>(
+                            key: const ValueKey<String>(
+                              'composer_tool_access_dropdown',
+                            ),
+                            semanticsLabel: l10n.t(
+                              L10nKey.settingsTrustPresetHeading,
+                            ),
+                            selected: effectivePreset,
+                            onSelected: (v) =>
+                                unawaited(ctrl.setEffectiveTrustPreset(v)),
+                            options: <BistreDropdownOption<String>>[
+                              BistreDropdownOption<String>(
+                                value: 'off',
+                                label: l10n.t(L10nKey.settingsTrustOffLabel),
+                              ),
+                              BistreDropdownOption<String>(
+                                value: 'strict',
+                                label: l10n.t(L10nKey.settingsTrustParchment),
+                              ),
+                              BistreDropdownOption<String>(
+                                value: 'guided_craft',
+                                label: l10n.t(L10nKey.settingsTrustGuided),
+                              ),
+                              BistreDropdownOption<String>(
+                                value: 'unchained_sandbox',
+                                label: l10n.t(L10nKey.settingsTrustUnchained),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      if (hasOverride && asst != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: InkText(
+                                l10n.t(
+                                  L10nKey.chatToolsAssistantOverrideBadge,
+                                  <String, Object?>{'assistant': asst.name},
+                                ),
+                                role: InkTextRole.captionMeta,
+                                color: theme.accentBrass,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             EngravedButton(
                               label: l10n.t(L10nKey.chatToolsResetToGlobal),
                               compact: true,
@@ -263,44 +310,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                      if (hasOverride && asst != null) ...[
-                        const SizedBox(height: 2),
-                        InkText(
-                          l10n.t(
-                            L10nKey.chatToolsAssistantOverrideBadge,
-                            <String, Object?>{'assistant': asst.name},
-                          ),
-                          role: InkTextRole.captionMeta,
-                          color: theme.accentBrass,
+                          ],
                         ),
                       ],
-                      const SizedBox(height: 6),
-                      BistreSegmentedControl<String>(
-                        expand: true,
-                        selected: effectivePreset,
-                        onSelected: (v) =>
-                            unawaited(ctrl.setEffectiveTrustPreset(v)),
-                        options: <BistreSegmentedOption<String>>[
-                          BistreSegmentedOption<String>(
-                            value: 'off',
-                            label: l10n.t(L10nKey.settingsTrustOffLabel),
-                          ),
-                          BistreSegmentedOption<String>(
-                            value: 'strict',
-                            label: l10n.t(L10nKey.settingsTrustParchment),
-                          ),
-                          BistreSegmentedOption<String>(
-                            value: 'guided_craft',
-                            label: l10n.t(L10nKey.settingsTrustGuided),
-                          ),
-                          BistreSegmentedOption<String>(
-                            value: 'unchained_sandbox',
-                            label: l10n.t(L10nKey.settingsTrustUnchained),
-                          ),
-                        ],
-                      ),
                       const SizedBox(height: 5),
                       InkText(
                         l10n.t(trustPresetDescriptionKey(effectivePreset)),

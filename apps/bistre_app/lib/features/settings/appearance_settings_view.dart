@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../design/bistre_color_picker.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_decorations.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
@@ -453,15 +454,17 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
               children: [
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsAppearanceTheme),
-                  trailing: BistreSegmentedControl<String>(
+                  trailing: BistreDropdown<String>(
+                    key: const ValueKey<String>('appearance_theme_dropdown'),
+                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceTheme),
                     selected: s.theme == 'system'
                         ? 'system'
                         : (ctrl.isDark ? 'night' : 'day'),
                     onSelected: (v) => unawaited(
                       ctrl.updateSettings(s.copyWith(theme: v), quiet: true),
                     ),
-                    options: <BistreSegmentedOption<String>>[
-                      BistreSegmentedOption<String>(
+                    options: <BistreDropdownOption<String>>[
+                      BistreDropdownOption<String>(
                         value: 'system',
                         label: l10n.t(L10nKey.shellThemeSystem),
                         leading: const BistreIcon(
@@ -469,12 +472,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           size: 13,
                         ),
                       ),
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'day',
                         label: l10n.t(L10nKey.shellThemeDay),
                         leading: const BistreIcon(BistreUiIcon.sun, size: 13),
                       ),
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'night',
                         label: l10n.t(L10nKey.shellThemeNight),
                         leading: const BistreIcon(BistreUiIcon.moon, size: 13),
@@ -623,7 +626,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 AppearanceThemeCustomizer(controller: ctrl),
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsAppearanceLayout),
-                  trailing: BistreSegmentedControl<String>(
+                  trailing: BistreDropdown<String>(
+                    key: const ValueKey<String>('appearance_layout_dropdown'),
+                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceLayout),
                     selected: s.layoutMode,
                     onSelected: (v) => unawaited(
                       ctrl.updateSettings(
@@ -631,8 +636,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                         quiet: true,
                       ),
                     ),
-                    options: <BistreSegmentedOption<String>>[
-                      BistreSegmentedOption<String>(
+                    options: <BistreDropdownOption<String>>[
+                      BistreDropdownOption<String>(
                         value: 'open_folio',
                         label: l10n.t(L10nKey.shellLayoutFolio),
                         leading: const BistreIcon(
@@ -640,7 +645,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           size: 13,
                         ),
                       ),
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'bubbles',
                         label: l10n.t(L10nKey.shellLayoutBubbles),
                         leading: const BistreIcon(
@@ -654,19 +659,23 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsAppearanceCodeWrap),
                   description: l10n.t(L10nKey.settingsAppearanceCodeWrapHint),
-                  trailing: BistreSegmentedControl<String>(
+                  trailing: BistreDropdown<String>(
+                    key: const ValueKey<String>(
+                      'appearance_code_wrap_dropdown',
+                    ),
+                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceCodeWrap),
                     selected: s.codeWrapMode,
                     onSelected: (v) => unawaited(ctrl.setCodeWrapMode(v)),
-                    options: <BistreSegmentedOption<String>>[
-                      BistreSegmentedOption<String>(
+                    options: <BistreDropdownOption<String>>[
+                      BistreDropdownOption<String>(
                         value: 'auto',
                         label: l10n.t(L10nKey.settingsAppearanceCodeWrapAuto),
                       ),
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'on',
                         label: l10n.t(L10nKey.settingsAppearanceCodeWrapOn),
                       ),
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'off',
                         label: l10n.t(L10nKey.settingsAppearanceCodeWrapOff),
                       ),
@@ -691,7 +700,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 ),
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsAppearanceMotion),
-                  trailing: BistreSegmentedControl<bool>(
+                  trailing: BistreDropdown<bool>(
+                    key: const ValueKey<String>('appearance_motion_dropdown'),
+                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceMotion),
                     selected: s.reduceMotionOverride,
                     onSelected: (v) => unawaited(
                       ctrl.updateSettings(
@@ -699,12 +710,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                         quiet: true,
                       ),
                     ),
-                    options: <BistreSegmentedOption<bool>>[
-                      BistreSegmentedOption<bool>(
+                    options: <BistreDropdownOption<bool>>[
+                      BistreDropdownOption<bool>(
                         value: false,
                         label: l10n.t(L10nKey.settingsAppearanceMotionSmooth),
                       ),
-                      BistreSegmentedOption<bool>(
+                      BistreDropdownOption<bool>(
                         value: true,
                         label: l10n.t(L10nKey.settingsAppearanceMotionReduced),
                       ),

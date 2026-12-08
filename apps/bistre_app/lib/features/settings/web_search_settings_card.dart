@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/label_control_layout.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
@@ -117,52 +118,48 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  BistreIcon(
-                    BistreUiIcon.globe,
-                    size: 16,
-                    color: theme.accentBrass,
+          LabelControlLayout(
+            label: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BistreIcon(
+                  BistreUiIcon.globe,
+                  size: 16,
+                  color: theme.accentBrass,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: InkText(
+                    l10n.t(L10nKey.settingsAgentWebSearch),
+                    role: InkTextRole.titleMedium,
                   ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: InkText(
-                      l10n.t(L10nKey.settingsAgentWebSearch),
-                      role: InkTextRole.titleMedium,
-                    ),
-                  ),
-                ],
-              ),
-              BistreSegmentedControl<String>(
-                selected: _selectedMode,
-                onSelected: _onModeSelected,
-                options: <BistreSegmentedOption<String>>[
-                  BistreSegmentedOption<String>(
-                    value: 'off',
-                    label: l10n.t(L10nKey.settingsAppearanceOff),
-                  ),
-                  BistreSegmentedOption<String>(
-                    value: 'auto',
-                    label: l10n.t(L10nKey.settingsAgentWebFreeOss),
-                  ),
-                  BistreSegmentedOption<String>(
-                    value: 'searxng',
-                    label: l10n.t(L10nKey.settingsAgentWebSearxng),
-                  ),
-                  BistreSegmentedOption<String>(
-                    value: 'custom',
-                    label: l10n.t(L10nKey.settingsAgentWebCustom),
-                  ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
+            control: BistreDropdown<String>(
+              key: const ValueKey<String>('web_search_provider_dropdown'),
+              semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
+              selected: _selectedMode,
+              onSelected: _onModeSelected,
+              options: <BistreDropdownOption<String>>[
+                BistreDropdownOption<String>(
+                  value: 'off',
+                  label: l10n.t(L10nKey.settingsAppearanceOff),
+                ),
+                BistreDropdownOption<String>(
+                  value: 'auto',
+                  label: l10n.t(L10nKey.settingsAgentWebFreeOss),
+                ),
+                BistreDropdownOption<String>(
+                  value: 'searxng',
+                  label: l10n.t(L10nKey.settingsAgentWebSearxng),
+                ),
+                BistreDropdownOption<String>(
+                  value: 'custom',
+                  label: l10n.t(L10nKey.settingsAgentWebCustom),
+                ),
+              ],
+            ),
           ),
           if (showUrlInput) ...[
             const SizedBox(height: 10),

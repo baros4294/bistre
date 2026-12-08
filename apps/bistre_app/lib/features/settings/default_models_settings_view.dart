@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
@@ -154,25 +155,31 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           children: [
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-              bottom: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final p in providers)
-                    InkChip(
-                      label: p.name,
-                      selected:
-                          (dm.globalProviderId.isNotEmpty
-                              ? dm.globalProviderId
-                              : ctrl.activeProvider?.id) ==
-                          p.id,
-                      onSelected: () {
-                        unawaited(_warmProviderModels(p.id));
-                        unawaited(_save(dm.copyWith(globalProviderId: p.id)));
+              trailing: providers.isEmpty
+                  ? null
+                  : BistreDropdown<String>(
+                      key: const ValueKey<String>(
+                        'default_models_global_provider_dropdown',
+                      ),
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAssistantsDefaultProvider,
+                      ),
+                      selected: dm.globalProviderId.isNotEmpty
+                          ? dm.globalProviderId
+                          : (ctrl.activeProvider?.id ?? providers.first.id),
+                      onSelected: (id) {
+                        unawaited(_warmProviderModels(id));
+                        unawaited(_save(dm.copyWith(globalProviderId: id)));
                       },
+                      options: <BistreDropdownOption<String>>[
+                        for (final p in providers)
+                          BistreDropdownOption<String>(
+                            value: p.id,
+                            label: p.name,
+                            leading: LabIcon(iconSlug: p.iconSlug, size: 14),
+                          ),
+                      ],
                     ),
-                ],
-              ),
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
@@ -419,6 +426,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
             _ModelSlotRow(
               controller: ctrl,
               providers: providers,
+              dropdownKey: const ValueKey<String>(
+                'default_models_speech_provider_dropdown',
+              ),
               selectedProviderId: dm.speechProviderId,
               modelCtrl: _speechModelCtrl,
               modelFocus: _speechModelFocus,
@@ -460,6 +470,7 @@ class _ModelSlotRow extends StatelessWidget {
     required this.modelFocus,
     required this.onSelectProvider,
     required this.onSaveModel,
+    this.dropdownKey,
     this.noneLabel,
     this.onSelectNone,
   });
@@ -471,6 +482,7 @@ class _ModelSlotRow extends StatelessWidget {
   final FocusNode modelFocus;
   final ValueChanged<String> onSelectProvider;
   final VoidCallback onSaveModel;
+  final Key? dropdownKey;
 
   /// A first chip that clears the slot (Read aloud: the system voice).
   final String? noneLabel;
@@ -479,45 +491,47 @@ class _ModelSlotRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
+    final options = <BistreDropdownOption<String>>[
+      if (noneLabel case final none?)
+        BistreDropdownOption<String>(value: '', label: none),
+      for (final p in providers)
+        BistreDropdownOption<String>(
+          value: p.id,
+          label: p.name,
+          leading: LabIcon(iconSlug: p.iconSlug, size: 14),
+        ),
+    ];
+    final effectiveSelected = options.any((o) => o.value == selectedProviderId)
+        ? selectedProviderId
+        : (options.isNotEmpty ? options.first.value : '');
     return BistreSettingRow(
       label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-      bottom: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              if (noneLabel case final none?)
-                InkChip(
-                  label: none,
-                  selected: selectedProviderId.isEmpty,
-                  onSelected: () => onSelectNone?.call(),
-                ),
-              for (final p in providers)
-                InkChip(
-                  label: p.name,
-                  selected: selectedProviderId == p.id,
-                  onSelected: () {
-                    unawaited(controller.ensureCachedModelsLoaded(p.id));
-                    onSelectProvider(p.id);
-                  },
-                ),
-            ],
-          ),
-          if (noneLabel == null || selectedProviderId.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            ModelPickerField(
+      trailing: options.isEmpty
+          ? null
+          : BistreDropdown<String>(
+              key: dropdownKey,
+              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
+              selected: effectiveSelected,
+              onSelected: (id) {
+                if (id.isEmpty) {
+                  onSelectNone?.call();
+                } else {
+                  unawaited(controller.ensureCachedModelsLoaded(id));
+                  onSelectProvider(id);
+                }
+              },
+              options: options,
+            ),
+      bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
+          ? ModelPickerField(
               controller: controller,
               providerId: selectedProviderId,
               textController: modelCtrl,
               focusNode: modelFocus,
               placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
               onSelectedModel: (_) => onSaveModel(),
-            ),
-          ],
-        ],
-      ),
+            )
+          : null,
     );
   }
 }

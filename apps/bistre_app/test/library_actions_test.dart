@@ -79,12 +79,29 @@ void main() {
     expect(find.text('made.png'), findsOneWidget);
     expect(find.text('sent.png'), findsOneWidget);
 
-    await tester.tap(find.text(shell.t(L10nKey.studioFilesSent)).first);
+    final filesFilter = find.byKey(
+      const ValueKey<String>('studio_files_filter_dropdown'),
+    );
+    await tester.tap(filesFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+        matching: find.text(shell.t(L10nKey.studioFilesSent)),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('sent.png'), findsOneWidget);
     expect(find.text('made.png'), findsNothing);
 
-    await tester.tap(find.text(shell.t(L10nKey.studioFilesEdited)));
+    await tester.tap(filesFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+        matching: find.text(shell.t(L10nKey.studioFilesEdited)),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text(shell.t(L10nKey.studioFilesNoneOfKind)), findsOneWidget);
     await tester.pump(const Duration(seconds: 9));
