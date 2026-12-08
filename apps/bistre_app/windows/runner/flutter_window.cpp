@@ -203,8 +203,7 @@ void FlutterWindow::EnsureTrayIcon(bool enable) {
   }
 }
 
-void FlutterWindow::ShowTrayBalloon(const std::wstring& title, const std::wstring& body,
-                                    bool play_sound) {
+void FlutterWindow::ShowTrayBalloon(const std::wstring& title, const std::wstring& body) {
   HWND hwnd = GetHandle();
   if (hwnd == nullptr) return;
   const bool was_added = tray_icon_added_;
@@ -215,11 +214,11 @@ void FlutterWindow::ShowTrayBalloon(const std::wstring& title, const std::wstrin
   nid.hWnd = hwnd;
   nid.uID = kTrayIconId;
   nid.uFlags = NIF_INFO;
-  nid.dwInfoFlags = play_sound ? NIIF_INFO : (NIIF_INFO | NIIF_NOSOUND);
+  // Always suppress the OS balloon chime; Bistre plays its own calm chime via waveOut.
+  nid.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
   wcsncpy_s(nid.szInfoTitle, title.c_str(), _TRUNCATE);
   wcsncpy_s(nid.szInfo, body.c_str(), _TRUNCATE);
   Shell_NotifyIconW(NIM_MODIFY, &nid);
-  if (play_sound) MessageBeep(MB_OK);
   // With the tray off, the icon stays only while the balloon shows.
   if (!was_added && !tray_enabled_) tray_for_balloon_only_ = true;
 }
@@ -682,8 +681,7 @@ void FlutterWindow::HandleDesktopHostCall(
 
   if (method == "showNotification" && args != nullptr) {
     ShowTrayBalloon(Utf8ToWide(GetStringArg(*args, "title", "Bistre")),
-                    Utf8ToWide(GetStringArg(*args, "body")),
-                    GetBoolArg(*args, "playSound", false));
+                    Utf8ToWide(GetStringArg(*args, "body")));
     result->Success(flutter::EncodableValue(true));
     return;
   }
@@ -702,12 +700,6 @@ void FlutterWindow::HandleDesktopHostCall(
   if (method == "setTrayEnabled" && args != nullptr) {
     tray_enabled_ = GetBoolArg(*args, "enabled", false);
     EnsureTrayIcon(tray_enabled_);
-    result->Success(flutter::EncodableValue(true));
-    return;
-  }
-
-  if (method == "playNotificationSound") {
-    MessageBeep(MB_OK);
     result->Success(flutter::EncodableValue(true));
     return;
   }

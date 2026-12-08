@@ -365,6 +365,15 @@ pub async fn linux_notify(title: String, body: String, play_sound: bool) -> Resu
         .map_err(ffi_err)
 }
 
+/// Plays a short RIFF/WAVE clip on Linux through `pw-play`, `paplay`, or `aplay`, run contained
+/// by core. Returns `false` when no CLI audio player is installed.
+#[frb]
+pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
+    bistre_core::desktop_helpers::play_wav_bytes(&wav_bytes)
+        .await
+        .map_err(ffi_err)
+}
+
 /// Opens an existing local file in its default Linux app (`xdg-open`), run contained by core;
 /// executables, scripts, and network paths are refused.
 #[frb]

@@ -164,6 +164,13 @@ Future<void> linuxNotify({
   playSound: playSound,
 );
 
+/// Plays a short RIFF/WAVE clip on Linux through `pw-play`, `paplay`, or `aplay`, run contained
+/// by core. Returns `false` when no CLI audio player is installed.
+Future<bool> linuxPlayWavBytes({required List<int> wavBytes}) => BistreRustLib
+    .instance
+    .api
+    .crateApiMediaLinuxPlayWavBytes(wavBytes: wavBytes);
+
 /// Opens an existing local file in its default Linux app (`xdg-open`), run contained by core;
 /// executables, scripts, and network paths are refused.
 Future<void> linuxOpenFile({required String path}) =>
