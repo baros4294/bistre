@@ -77,4 +77,32 @@ void main() {
       );
     },
   );
+
+  test('writeAppVersion self-heals drifted README download URLs and badge', () {
+    final root = Directory.systemTemp.createTempSync('bistre-version-readme-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/Cargo.toml')
+        .writeAsStringSync('[workspace.package]\nversion = "2.0.1"\n');
+    Directory('${root.path}/apps/bistre_app').createSync(recursive: true);
+    File('${root.path}/apps/bistre_app/pubspec.yaml')
+        .writeAsStringSync('name: bistre_app\nversion: 2.0.1+22\n');
+    File('${root.path}/README.md').writeAsStringSync(
+      'https://example.invalid/releases/download/v1.7.0/bistre-v1.7.0-windows-x64-setup.exe\n'
+      'https://example.invalid/releases/download/v1.7.0/sha256sums-windows-x64.txt\n'
+      'https://img.shields.io/badge/version-v1.7.0-9C5D18 alt="Version v1.7.0"\n',
+    );
+    writeAppVersion(root, _v('2.1.0', 23));
+    final readme = File('${root.path}/README.md').readAsStringSync();
+    expect(readme, isNot(contains('1.7.0')));
+    expect(
+      readme,
+      contains('/releases/download/v2.1.0/bistre-v2.1.0-windows-x64-setup.exe'),
+    );
+    expect(
+      readme,
+      contains('/releases/download/v2.1.0/sha256sums-windows-x64.txt'),
+    );
+    expect(readme, contains('version-v2.1.0-9C5D18'));
+    expect(readme, contains('alt="Version v2.1.0"'));
+  });
 }
