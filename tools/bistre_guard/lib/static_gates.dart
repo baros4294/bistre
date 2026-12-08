@@ -631,6 +631,27 @@ void checkSingleVersionSource(Directory root, List<String> errors) {
       );
     }
   }
+  final readme = File('${root.path}/README.md');
+  if (readme.existsSync()) {
+    final text = readme.readAsStringSync();
+    final patterns = <(String, RegExp)>[
+      ('release URL', RegExp(r'/releases/download/v(\d+\.\d+\.\d+)/')),
+      ('artifact filename', RegExp(r'bistre-v(\d+\.\d+\.\d+)-')),
+      ('version badge', RegExp(r'version-v(\d+\.\d+\.\d+)-')),
+      ('version badge alt text', RegExp(r'alt="Version v(\d+\.\d+\.\d+)"')),
+    ];
+    final seen = <String>{};
+    for (final (kind, pattern) in patterns) {
+      for (final match in pattern.allMatches(text)) {
+        final found = match.group(1)!;
+        if (found != cargoVersion && seen.add('$kind:$found')) {
+          errors.add(
+            '[version-sync] README.md $kind references v$found != Cargo.toml $cargoVersion.',
+          );
+        }
+      }
+    }
+  }
 }
 
 /// 8d. Dependency-count budget on `Cargo.lock` so transitive crate bloat fails CI early.

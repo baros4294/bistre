@@ -130,22 +130,26 @@ void writeAppVersion(Directory root, AppVersion next) {
     pubspec.replaceFirst(_pubspecVersionLine, 'version: $next'),
   );
 
-  // Keep README direct download URLs and version badge aligned with the bumped release.
+  // Keep README direct download URLs and version badge aligned with the bumped release,
+  // matching any prior X.Y.Z so a drifted README self-heals on the next bump.
   final readme = File('${root.path}/README.md');
   if (readme.existsSync()) {
     final text = readme.readAsStringSync();
     final updated = text
         .replaceAll(
-          '/releases/download/v${current.semver}/bistre-v${current.semver}-',
+          RegExp(r'/releases/download/v\d+\.\d+\.\d+/bistre-v\d+\.\d+\.\d+-'),
           '/releases/download/v${next.semver}/bistre-v${next.semver}-',
         )
         .replaceAll(
-          '/releases/download/v${current.semver}/sha256sums-',
+          RegExp(r'/releases/download/v\d+\.\d+\.\d+/sha256sums-'),
           '/releases/download/v${next.semver}/sha256sums-',
         )
-        .replaceAll('version-v${current.semver}-', 'version-v${next.semver}-')
         .replaceAll(
-          'alt="Version v${current.semver}"',
+          RegExp(r'version-v\d+\.\d+\.\d+-'),
+          'version-v${next.semver}-',
+        )
+        .replaceAll(
+          RegExp(r'alt="Version v\d+\.\d+\.\d+"'),
           'alt="Version v${next.semver}"',
         );
     if (updated != text) {

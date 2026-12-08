@@ -298,6 +298,58 @@ void main() {
     expect(preErrors, isEmpty, reason: preErrors.join('\n'));
   });
 
+  test(
+    'single version source flags drifted README release URLs and badges',
+    () {
+      final drifted = _repo(<String, Object>{
+        'Cargo.toml': '[workspace.package]\nversion = "2.1.0"\n',
+        'apps/bistre_app/pubspec.yaml': 'version: 2.1.0+23\n',
+        'README.md':
+            'https://github.com/baros4294/bistre/releases/download/v1.7.0/bistre-v1.7.0-windows-x64-setup.exe\n'
+            'https://img.shields.io/badge/version-v1.7.0-9C5D18 alt="Version v1.7.0"\n',
+      });
+      final errors = <String>[];
+      checkSingleVersionSource(drifted.$1, errors);
+      final joined = errors.join('\n');
+      expect(
+        joined,
+        contains(
+          '[version-sync] README.md release URL references v1.7.0 != Cargo.toml 2.1.0.',
+        ),
+      );
+      expect(
+        joined,
+        contains(
+          '[version-sync] README.md artifact filename references v1.7.0 != Cargo.toml 2.1.0.',
+        ),
+      );
+      expect(
+        joined,
+        contains(
+          '[version-sync] README.md version badge references v1.7.0 != Cargo.toml 2.1.0.',
+        ),
+      );
+      expect(
+        joined,
+        contains(
+          '[version-sync] README.md version badge alt text references v1.7.0 != Cargo.toml 2.1.0.',
+        ),
+      );
+      expect(errors, hasLength(4), reason: joined);
+
+      final synced = _repo(<String, Object>{
+        'Cargo.toml': '[workspace.package]\nversion = "2.1.0"\n',
+        'apps/bistre_app/pubspec.yaml': 'version: 2.1.0+23\n',
+        'README.md':
+            'https://github.com/baros4294/bistre/releases/download/v2.1.0/bistre-v2.1.0-windows-x64-setup.exe\n'
+            'https://img.shields.io/badge/version-v2.1.0-9C5D18 alt="Version v2.1.0"\n',
+      });
+      final syncedErrors = <String>[];
+      checkSingleVersionSource(synced.$1, syncedErrors);
+      expect(syncedErrors, isEmpty, reason: syncedErrors.join('\n'));
+    },
+  );
+
   test('dependency budget rejects bloated Cargo.lock', () {
     final lock = List<String>.generate(
       maxCargoLockPackages + 1,
