@@ -288,17 +288,4 @@ void main() {
     expect(await gateway.getKvMeta(kHistoryLimitKvKey), '20');
     await tester.pump(const Duration(seconds: 9));
   });
-
-  testWidgets('Code text size scales code blocks apart from the text size', (
-    tester,
-  ) async {
-    final shell = await _open(tester, _chat());
-    await shell.controller.saveUiPrefs(
-      shell.controller.uiPrefs.copyWith(codeTextPercent: 130),
-      quiet: true,
-    );
-    expect(shell.controller.resolvedTypography.codeScale, closeTo(1.3, 1e-9));
-    expect(shell.controller.uiPrefs.textSizePercent, 100);
-    await tester.pump(const Duration(seconds: 9));
-  });
 }

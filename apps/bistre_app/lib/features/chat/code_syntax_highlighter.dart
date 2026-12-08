@@ -41,7 +41,7 @@ TextSpan highlightCodeSpans(
   final palette = BistreSyntaxPalette.forId(syntaxId, isDark: theme.isDark);
   final cacheKey =
       '${palette.id}:${theme.typography.monoFontFamily}:'
-      '${theme.typography.baseFontSizePx}:${theme.typography.codeScale}';
+      '${theme.typography.baseFontSizePx}';
   final styles = _codeStyleCache.putIfAbsent(cacheKey, () {
     if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {
       _codeStyleCache.remove(_codeStyleCache.keys.first);

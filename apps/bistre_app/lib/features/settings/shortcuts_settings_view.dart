@@ -40,6 +40,34 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   String? _refusal;
   final FocusNode _captureFocus = FocusNode();
 
+  /// Cached widest keycap strip width so the shortcuts section decides inline vs stacked once.
+  Object? _keycapMeasureKey;
+  double _cachedWidestKeycap = 0;
+  double _cachedQuickKeycap = 0;
+
+  double _measureKeycapStripWidth(
+    String combo,
+    TextStyle style,
+    TextDirection dir,
+    TextScaler scaler,
+  ) {
+    if (combo.isEmpty) return 0;
+    final keys = combo.split('+');
+    var total = 0.0;
+    for (var i = 0; i < keys.length; i++) {
+      if (i > 0) total += 4;
+      final tp = TextPainter(
+        text: TextSpan(text: keys[i], style: style),
+        maxLines: 1,
+        textDirection: dir,
+        textScaler: scaler,
+      )..layout();
+      // 16 px horizontal padding + 2 px border.
+      total += tp.width + 18;
+    }
+    return total;
+  }
+
   @override
   void dispose() {
     _captureFocus.dispose();
@@ -127,70 +155,146 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
 
-    final body = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsTabShortcuts),
+    final body = LayoutBuilder(
+      builder: (context, constraints) {
+        final textDirection = Directionality.of(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        final textScale = scaler.scale(14) / 14;
+        final combos = <String>[
+          for (final spec in ShortcutActionSpec.defaults)
+            ctrl.shortcutFor(spec.id),
+          _kEscCombo,
+        ];
+        final quickCombo = Platform.isWindows
+            ? ctrl.uiPrefs.quickEntryShortcut
+            : '';
+        final measureKey = Object.hash(
+          textDirection,
+          textScale,
+          theme.typography,
+          quickCombo,
+          Object.hashAll(combos),
+        );
+        if (_keycapMeasureKey != measureKey) {
+          final keyStyle = BistreTypography.codeBlock(
+            theme.inkPrimary,
+            config: theme.typography,
+          ).copyWith(fontSize: 12);
+          var widest = 0.0;
+          for (final combo in combos) {
+            final w = _measureKeycapStripWidth(
+              combo,
+              keyStyle,
+              textDirection,
+              scaler,
+            );
+            if (w > widest) widest = w;
+          }
+          _cachedWidestKeycap = widest;
+          _cachedQuickKeycap = _measureKeycapStripWidth(
+            quickCombo,
+            keyStyle,
+            textDirection,
+            scaler,
+          );
+          _keycapMeasureKey = measureKey;
+        }
+        final rowInnerWidth =
+            constraints.maxWidth - (BistreSpacing.s16 * 2) - 2;
+        final minLabelWidth = 110.0 * textScale;
+        final stackAll =
+            rowInnerWidth - _cachedWidestKeycap - 12 < minLabelWidth;
+        final stackQuickEntry =
+            stackAll ||
+            (rowInnerWidth - _cachedQuickKeycap - 12 < minLabelWidth);
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final spec in ShortcutActionSpec.defaults)
-              _ShortcutRow(
-                label: l10n.t(spec.labelKey),
-                combo: ctrl.shortcutFor(spec.id),
-                recording: _recordingActionId == spec.id,
-                recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
-                onTap: () => _startRecording(spec.id),
-              ),
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: BistreSpacing.s16,
-                vertical: 14,
-              ),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  // The muted row says why it cannot be recorded.
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      InkText(
-                        l10n.t(L10nKey.shortcutEscape),
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkSecondary,
-                      ),
-                      InkText(
-                        l10n.t(L10nKey.shortcutsEscapeFixed),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                    ],
+            BistreSettingsSection(
+              title: l10n.t(L10nKey.settingsTabShortcuts),
+              children: [
+                for (final spec in ShortcutActionSpec.defaults)
+                  _ShortcutRow(
+                    key: ValueKey<String>('shortcut_row_${spec.id}'),
+                    label: l10n.t(spec.labelKey),
+                    combo: ctrl.shortcutFor(spec.id),
+                    recording: _recordingActionId == spec.id,
+                    recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
+                    stacked: stackAll,
+                    onTap: () => _startRecording(spec.id),
                   ),
-                  const _KeycapStrip(combo: _kEscCombo),
-                ],
+                Padding(
+                  key: const ValueKey<String>('shortcut_row_escape'),
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: BistreSpacing.s16,
+                    vertical: 14,
+                  ),
+                  child: stackAll
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            InkText(
+                              l10n.t(L10nKey.shortcutEscape),
+                              role: InkTextRole.bodyCompact,
+                              color: theme.inkSecondary,
+                            ),
+                            InkText(
+                              l10n.t(L10nKey.shortcutsEscapeFixed),
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                            ),
+                            const SizedBox(height: 6),
+                            const _KeycapStrip(combo: _kEscCombo),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            // The muted row says why it cannot be recorded.
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  InkText(
+                                    l10n.t(L10nKey.shortcutEscape),
+                                    role: InkTextRole.bodyCompact,
+                                    color: theme.inkSecondary,
+                                  ),
+                                  InkText(
+                                    l10n.t(L10nKey.shortcutsEscapeFixed),
+                                    role: InkTextRole.captionMeta,
+                                    color: theme.inkMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            const _KeycapStrip(combo: _kEscCombo),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+            if (Platform.isWindows) ...[
+              const SizedBox(height: BistreSpacing.s16),
+              _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
+            ],
+            const SizedBox(height: BistreSpacing.s16),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: EngravedButton(
+                label: l10n.t(L10nKey.shortcutsResetDefaults),
+                onPressed: () {
+                  setState(() => _recordingActionId = null);
+                  unawaited(ctrl.resetShortcuts());
+                },
               ),
             ),
           ],
-        ),
-        if (Platform.isWindows) ...[
-          const SizedBox(height: BistreSpacing.s16),
-          _buildQuickEntry(theme, l10n, ctrl),
-        ],
-        const SizedBox(height: BistreSpacing.s16),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: EngravedButton(
-            label: l10n.t(L10nKey.shortcutsResetDefaults),
-            onPressed: () {
-              setState(() => _recordingActionId = null);
-              unawaited(ctrl.resetShortcuts());
-            },
-          ),
-        ),
-      ],
+        );
+      },
     );
     return Focus(
       focusNode: _captureFocus,
@@ -215,8 +319,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   Widget _buildQuickEntry(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+    FolioController ctrl, {
+    required bool stacked,
+  }) {
     final combo = ctrl.uiPrefs.quickEntryShortcut;
     return BistreSettingsSection(
       title: l10n.t(L10nKey.shortcutsQuickEntryTitle),
@@ -230,6 +335,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               emptyLabel: l10n.t(L10nKey.shortcutsOff),
               recording: _recordingActionId == _kQuickEntryId,
               recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
+              stacked: stacked,
               onTap: () => _startRecording(_kQuickEntryId),
             ),
             Padding(
@@ -284,11 +390,13 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
 
 class _ShortcutRow extends StatefulWidget {
   const _ShortcutRow({
+    super.key,
     required this.label,
     required this.combo,
     required this.recording,
     required this.recordHint,
     required this.onTap,
+    this.stacked = false,
     this.emptyLabel = '',
   });
 
@@ -299,6 +407,7 @@ class _ShortcutRow extends StatefulWidget {
   final String emptyLabel;
   final bool recording;
   final String recordHint;
+  final bool stacked;
   final VoidCallback onTap;
 
   @override
@@ -350,32 +459,59 @@ class _ShortcutRowState extends State<_ShortcutRow> {
                   horizontal: BistreSpacing.s16,
                   vertical: 13,
                 ),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    InkText(
-                      widget.label,
-                      role: InkTextRole.bodyCompact,
-                      color: theme.inkPrimary,
-                    ),
-                    if (widget.recording)
-                      WaxSealBadge(
-                        label: widget.recordHint,
-                        status: WaxSealStatus.warn,
+                child: widget.stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkText(
+                            widget.label,
+                            role: InkTextRole.bodyCompact,
+                            color: theme.inkPrimary,
+                          ),
+                          const SizedBox(height: 6),
+                          if (widget.recording)
+                            WaxSealBadge(
+                              label: widget.recordHint,
+                              status: WaxSealStatus.warn,
+                            )
+                          else if (widget.combo.isEmpty)
+                            InkText(
+                              widget.emptyLabel,
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                            )
+                          else
+                            _KeycapStrip(combo: widget.combo),
+                        ],
                       )
-                    else if (widget.combo.isEmpty)
-                      InkText(
-                        widget.emptyLabel,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      )
-                    else
-                      _KeycapStrip(combo: widget.combo),
-                  ],
-                ),
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: InkText(
+                              widget.label,
+                              role: InkTextRole.bodyCompact,
+                              color: theme.inkPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          if (widget.recording)
+                            Flexible(
+                              child: WaxSealBadge(
+                                label: widget.recordHint,
+                                status: WaxSealStatus.warn,
+                              ),
+                            )
+                          else if (widget.combo.isEmpty)
+                            InkText(
+                              widget.emptyLabel,
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                            )
+                          else
+                            _KeycapStrip(combo: widget.combo),
+                        ],
+                      ),
               ),
             ),
           ),

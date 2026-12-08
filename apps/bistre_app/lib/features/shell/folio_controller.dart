@@ -167,7 +167,6 @@ class FolioController extends ChangeNotifier {
     syntaxThemeId: isDark
         ? _uiPrefs.codeSyntaxThemeDark
         : _uiPrefs.codeSyntaxThemeLight,
-    textSizePercent: _uiPrefs.textSizePercent,
     customTheme: _uiPrefs.customTheme,
   );
 
@@ -480,7 +479,6 @@ class FolioController extends ChangeNotifier {
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     ),
-    codeScale: _uiPrefs.codeTextPercent / 100.0,
   );
 
   List<LocalFontEntry> get systemFonts => _systemFonts;

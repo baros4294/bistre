@@ -9,7 +9,6 @@ class BistreTypographyConfig {
     this.baseFontSizePx = 15.0,
     this.lineHeightFactor = 1.6,
     this.readingWidthPx = BistreSpacing.readingWidthDefault,
-    this.codeScale = 1.0,
   });
 
   final String proseFontFamily;
@@ -17,9 +16,6 @@ class BistreTypographyConfig {
   final double baseFontSizePx;
   final double lineHeightFactor;
   final double readingWidthPx;
-
-  /// Code blocks at this share of the code size that goes with [baseFontSizePx].
-  final double codeScale;
 
   static const BistreTypographyConfig defaults = BistreTypographyConfig();
 
@@ -31,8 +27,7 @@ class BistreTypographyConfig {
           other.monoFontFamily == monoFontFamily &&
           other.baseFontSizePx == baseFontSizePx &&
           other.lineHeightFactor == lineHeightFactor &&
-          other.readingWidthPx == readingWidthPx &&
-          other.codeScale == codeScale);
+          other.readingWidthPx == readingWidthPx);
 
   @override
   int get hashCode => Object.hash(
@@ -41,7 +36,6 @@ class BistreTypographyConfig {
     baseFontSizePx,
     lineHeightFactor,
     readingWidthPx,
-    codeScale,
   );
 }
 
@@ -173,10 +167,7 @@ class BistreTypography {
     Color color, {
     BistreTypographyConfig config = BistreTypographyConfig.defaults,
   }) {
-    final sz = ((config.baseFontSizePx - 1.5) * config.codeScale).clamp(
-      10.0,
-      32.0,
-    );
+    final sz = (config.baseFontSizePx - 1.5).clamp(10.0, 32.0);
     return TextStyle(
       fontFamily: _monoFamily(config),
       fontFamilyFallback: _monoFallback,

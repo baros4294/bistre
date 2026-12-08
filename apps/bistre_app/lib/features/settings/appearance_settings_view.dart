@@ -711,55 +711,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                     ],
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: BistreSpacing.s24),
-            BistreSettingsSection(
-              children: [
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceTextSize),
-                  bottom: BistreSegmentedControl<int>(
-                    selected: ctrl.uiPrefs.textSizePercent,
-                    onSelected: (v) => unawaited(
-                      ctrl.saveUiPrefs(
-                        ctrl.uiPrefs.copyWith(textSizePercent: v),
-                        quiet: true,
-                      ),
-                    ),
-                    options: <BistreSegmentedOption<int>>[
-                      for (final size in UiDisplayPrefs.textSizes)
-                        BistreSegmentedOption<int>(
-                          value: size,
-                          label: l10n.t(
-                            L10nKey.settingsAppearanceTextSizeValue,
-                            <String, Object?>{'percent': size},
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceCodeSize),
-                  bottom: BistreSegmentedControl<int>(
-                    selected: ctrl.uiPrefs.codeTextPercent,
-                    onSelected: (v) => unawaited(
-                      ctrl.saveUiPrefs(
-                        ctrl.uiPrefs.copyWith(codeTextPercent: v),
-                        quiet: true,
-                      ),
-                    ),
-                    options: <BistreSegmentedOption<int>>[
-                      for (final size in UiDisplayPrefs.textSizes)
-                        BistreSegmentedOption<int>(
-                          value: size,
-                          label: l10n.t(
-                            L10nKey.settingsAppearanceTextSizeValue,
-                            <String, Object?>{'percent': size},
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsAppearanceEnterSends),
                   description: s.sendOnEnter
