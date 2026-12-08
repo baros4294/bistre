@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
+  CARGO_INCREMENTAL: "0"
   RUST_VERSION: "1.100.0"
   FLUTTER_VERSION: "3.50.1"
   ANDROID_NDK_VERSION: "30.0.16248370"
@@ -224,6 +225,16 @@ jobs:
             echo "ERROR: Direct SQLite/HTTP/OpenSSL dependency leaked into thin bistre-ffi"
             exit 1
           fi
+      - name: Build debug bistre-ffi cdylib once for flutter-ffi-roundtrip
+        shell: bash
+        run: cargo build --locked -p bistre-ffi
+      - name: Upload debug bistre-ffi cdylib for flutter-ffi-roundtrip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bistre-ffi-debug-${{ matrix.os }}
+          path: ${{ runner.os == 'Windows' && 'target/debug/bistre_ffi.dll' || 'target/debug/libbistre_ffi.so' }}
+          if-no-files-found: error
+          retention-days: 1
 
   flutter-unit-and-widget:
     name: flutter-unit-and-widget (${{ matrix.os }}, shard ${{ matrix.shard }})
@@ -426,8 +437,8 @@ jobs:
           path: apps/bistre_app/build/ui_gallery_diff/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Upload the Linux gallery captures for review
-        if: always()
+      - name: Upload the Linux gallery captures for review (on failure or manual dispatch)
+        if: failure() || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ui-gallery-linux
@@ -437,8 +448,8 @@ jobs:
 
   flutter-ffi-roundtrip:
     name: flutter-ffi-roundtrip (${{ matrix.os }})
-    needs: [plan]
-    if: needs.plan.outputs.flutter == 'true'
+    needs: [plan, rust-fortress]
+    if: ${{ !cancelled() && needs.plan.outputs.flutter == 'true' && (needs.rust-fortress.result == 'success' || needs.rust-fortress.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -451,10 +462,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Install pinned Rust toolchain
+      - name: Download prebuilt debug bistre-ffi cdylib from rust-fortress
+        if: needs.rust-fortress.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bistre-ffi-debug-${{ matrix.os }}
+          path: target/debug
+      - name: Install pinned Rust toolchain (fallback when rust-fortress was skipped)
+        if: needs.rust-fortress.result != 'success'
         shell: bash
         run: bash .github/scripts/install-rust.sh
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - if: needs.rust-fortress.result != 'success'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: flutter-ffi-v2-${{ matrix.os }}
           key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
@@ -462,6 +481,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - name: Restore cached source timestamps so unchanged crates skip recompilation
+        if: needs.rust-fortress.result != 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -478,6 +498,19 @@ jobs:
       - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+      - name: Point Native Assets hook at prebuilt debug bistre-ffi when available
+        if: needs.rust-fortress.result == 'success'
+        working-directory: apps/bistre_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .dart_tool
+          if [ -f "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll" ]; then
+            lib_path="$(cygpath -m "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll")"
+          else
+            lib_path="${GITHUB_WORKSPACE}/target/debug/libbistre_ffi.so"
+          fi
+          printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_path" > .dart_tool/bistre_hook_mode.json
       - name: Live Rust FRB v2 Native Assets round-trip test
         working-directory: apps/bistre_app
         shell: bash
@@ -485,7 +518,10 @@ jobs:
           # Linux runners have no Secret Service; a fixed test-only passphrase gives the FFI
           # round-trip a vault key (Spec 06). Never a real secret.
           BISTRE_VAULT_PASSPHRASE: ci-test-only-vault-passphrase
-        run: flutter test test/ffi_roundtrip_test.dart
+        run: |
+          set -euo pipefail
+          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
+          flutter test test/ffi_roundtrip_test.dart
 
   flutter-desktop:
     name: flutter-desktop (${{ matrix.os }})

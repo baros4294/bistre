@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  CARGO_INCREMENTAL: "0"
   # A run started by hand from a branch (a dry run) names its files `dry-run`: a branch name
   # may hold a slash, which file names cannot.
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dry-run' }}
