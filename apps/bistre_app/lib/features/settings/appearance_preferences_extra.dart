@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -48,7 +49,9 @@ class _AppearancePreferencesExtraState
           children: [
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsPrefsMessageNav),
-              trailing: BistreSegmentedControl<String>(
+              trailing: BistreDropdown<String>(
+                key: const ValueKey<String>('prefs_message_nav_dropdown'),
+                semanticsLabel: l10n.t(L10nKey.settingsPrefsMessageNav),
                 selected: p.messageNavVisibility,
                 onSelected: (v) => unawaited(
                   ctrl.saveUiPrefs(
@@ -56,16 +59,16 @@ class _AppearancePreferencesExtraState
                     quiet: true,
                   ),
                 ),
-                options: <BistreSegmentedOption<String>>[
-                  BistreSegmentedOption<String>(
+                options: <BistreDropdownOption<String>>[
+                  BistreDropdownOption<String>(
                     value: 'always',
                     label: l10n.t(L10nKey.settingsPrefsNavAlways),
                   ),
-                  BistreSegmentedOption<String>(
+                  BistreDropdownOption<String>(
                     value: 'while_scrolling',
                     label: l10n.t(L10nKey.settingsPrefsNavScrolling),
                   ),
-                  BistreSegmentedOption<String>(
+                  BistreDropdownOption<String>(
                     value: 'hidden',
                     label: l10n.t(L10nKey.settingsPrefsNavHidden),
                   ),
@@ -190,70 +193,63 @@ class _AppearancePreferencesExtraState
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
-              bottom: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final id in const <String>[
-                        'sepia_warm',
-                        'github_light',
-                        'espresso_amber',
-                        'slate_dark',
-                      ])
-                        InkChip(
-                          label: id.replaceAll('_', ' '),
-                          selected:
-                              (theme.isDark
-                                  ? p.codeSyntaxThemeDark
-                                  : p.codeSyntaxThemeLight) ==
-                              id,
-                          onSelected: () => unawaited(
-                            ctrl.saveUiPrefs(
-                              theme.isDark
-                                  ? p.copyWith(codeSyntaxThemeDark: id)
-                                  : p.copyWith(codeSyntaxThemeLight: id),
-                              quiet: true,
-                            ),
-                          ),
-                        ),
-                    ],
+              trailing: BistreDropdown<String>(
+                key: const ValueKey<String>('prefs_syntax_theme_dropdown'),
+                semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
+                selected: theme.isDark
+                    ? p.codeSyntaxThemeDark
+                    : p.codeSyntaxThemeLight,
+                onSelected: (id) => unawaited(
+                  ctrl.saveUiPrefs(
+                    theme.isDark
+                        ? p.copyWith(codeSyntaxThemeDark: id)
+                        : p.copyWith(codeSyntaxThemeLight: id),
+                    quiet: true,
                   ),
-                  const SizedBox(height: 8),
-                  Builder(
-                    builder: (context) {
-                      final activeSyntaxId = theme.isDark
-                          ? p.codeSyntaxThemeDark
-                          : p.codeSyntaxThemeLight;
-                      final palette = BistreSyntaxPalette.forId(
-                        activeSyntaxId,
-                        isDark: theme.isDark,
-                      );
-                      return DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: palette.background,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: theme.borderHairline),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.all(10),
-                          child: Directionality(
-                            textDirection: TextDirection.ltr,
-                            child: Text.rich(
-                              highlightCodeSpans(
-                                _kCodeSample,
-                                theme,
-                                syntaxThemeIdOverride: activeSyntaxId,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                ),
+                options: <BistreDropdownOption<String>>[
+                  for (final id in const <String>[
+                    'sepia_warm',
+                    'github_light',
+                    'espresso_amber',
+                    'slate_dark',
+                  ])
+                    BistreDropdownOption<String>(
+                      value: id,
+                      label: id.replaceAll('_', ' '),
+                    ),
                 ],
+              ),
+              bottom: Builder(
+                builder: (context) {
+                  final activeSyntaxId = theme.isDark
+                      ? p.codeSyntaxThemeDark
+                      : p.codeSyntaxThemeLight;
+                  final palette = BistreSyntaxPalette.forId(
+                    activeSyntaxId,
+                    isDark: theme.isDark,
+                  );
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.background,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: theme.borderHairline),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.all(10),
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text.rich(
+                          highlightCodeSpans(
+                            _kCodeSample,
+                            theme,
+                            syntaxThemeIdOverride: activeSyntaxId,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ],
@@ -370,30 +366,25 @@ class _AppearancePreferencesExtraState
               ),
               BistreSettingRow(
                 label: l10n.t(L10nKey.settingsDesktopNotifySound),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
-                      compact: true,
-                      onPressed: () =>
-                          unawaited(BistreDesktopHost.playNotificationSound()),
+                trailing: BistreSwitch(
+                  value: p.desktopNotifySound,
+                  semanticsLabel: l10n.t(L10nKey.settingsDesktopNotifySound),
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onChanged: (v) => unawaited(
+                    ctrl.saveUiPrefs(
+                      p.copyWith(desktopNotifySound: v),
+                      quiet: true,
                     ),
-                    const SizedBox(width: 8),
-                    BistreSwitch(
-                      value: p.desktopNotifySound,
-                      semanticsLabel: l10n.t(
-                        L10nKey.settingsDesktopNotifySound,
-                      ),
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (v) => unawaited(
-                        ctrl.saveUiPrefs(
-                          p.copyWith(desktopNotifySound: v),
-                          quiet: true,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
+                ),
+                bottom: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: EngravedButton(
+                    label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
+                    compact: true,
+                    onPressed: () =>
+                        unawaited(BistreDesktopHost.playNotificationSound()),
+                  ),
                 ),
               ),
               _PrefToggle(

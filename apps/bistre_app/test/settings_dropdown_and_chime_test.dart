@@ -249,4 +249,135 @@ void main() {
       expect(phone.controller.toolPermissions['web_search'], 'off');
     },
   );
+
+  testWidgets(
+    'Phone use switch stays on the trailing edge and Unattended policy uses compact dropdown on phone',
+    (tester) async {
+      final shell = await ShellHarness.pump(tester, layout: ShellLayout.phone);
+      shell.controller.openSettings(SettingsTab.agent);
+      await tester.pumpAndSettle();
+
+      final unattended = find.byKey(
+        const ValueKey<String>('agent_unattended_policy_dropdown'),
+      );
+      await tester.ensureVisible(unattended);
+      await tester.pumpAndSettle();
+      expect(unattended, findsOneWidget);
+
+      final phoneUseRow = find.byKey(
+        const ValueKey<String>('agent_phone_use_row'),
+      );
+      await tester.ensureVisible(phoneUseRow);
+      await tester.pumpAndSettle();
+      final rowLayout = tester.renderObject<RenderLabelControlLayout>(
+        find.descendant(
+          of: phoneUseRow,
+          matching: find.byType(LabelControlLayout),
+        ),
+      );
+      expect(
+        rowLayout.isStacked,
+        isFalse,
+        reason: 'Phone/Computer use switch must stay on the trailing edge',
+      );
+      final switchRect = tester.getRect(
+        find.descendant(of: phoneUseRow, matching: find.byType(BistreSwitch)),
+      );
+      final rowRect = tester.getRect(phoneUseRow);
+      expect(switchRect.right, greaterThan(rowRect.left + rowRect.width * 0.7));
+    },
+  );
+
+  testWidgets(
+    'Code syntax theme uses a compact dropdown beside the label above the preview',
+    (tester) async {
+      final shell = await ShellHarness.pump(tester, layout: ShellLayout.phone);
+      shell.controller.openSettings(SettingsTab.appearance);
+      await tester.pumpAndSettle();
+
+      final moreToggle = find.text(
+        shell.t(L10nKey.settingsAppearanceMoreOptions),
+      );
+      await tester.ensureVisible(moreToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(moreToggle);
+      await tester.pumpAndSettle();
+
+      final syntaxDropdown = find.byKey(
+        const ValueKey<String>('prefs_syntax_theme_dropdown'),
+      );
+      await tester.ensureVisible(syntaxDropdown);
+      await tester.pumpAndSettle();
+      expect(syntaxDropdown, findsOneWidget);
+
+      await tester.tap(syntaxDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          matching: find.text('github light'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(shell.controller.uiPrefs.codeSyntaxThemeLight, 'github_light');
+    },
+  );
+
+  testWidgets(
+    'Add provider shows no search boxes over 4-item lists and uses API format dropdown',
+    (tester) async {
+      final shell = await ShellHarness.pump(tester);
+      shell.controller.openSettings();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(shell.t(L10nKey.providerAddButton)).first);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('provider_add_format_dropdown')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(shell.t(L10nKey.settingsProviderApiFormat)),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('provider_template_search')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('provider_protocol_search')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'Composer Tools popover uses compact Tool access dropdown and Escape closes only the dropdown',
+    (tester) async {
+      final shell = await ShellHarness.pump(tester);
+      await tester.tap(find.text(shell.t(L10nKey.chatToolsButton)).first);
+      await tester.pumpAndSettle();
+
+      final toolAccess = find.byKey(
+        const ValueKey<String>('composer_tool_access_dropdown'),
+      );
+      expect(toolAccess, findsOneWidget);
+      await tester.tap(toolAccess);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+        findsOneWidget,
+      );
+
+      // Escape closes the nested dropdown while keeping the Tools popover open.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+        findsNothing,
+      );
+      expect(toolAccess, findsOneWidget);
+    },
+  );
 }

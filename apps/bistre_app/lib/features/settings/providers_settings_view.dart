@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/fuzzy_search.dart';

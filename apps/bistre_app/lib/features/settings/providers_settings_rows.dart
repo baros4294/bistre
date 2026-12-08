@@ -278,10 +278,9 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
         ),
         const SizedBox(height: BistreSpacing.s16),
         VerticalFuzzyPicker<ProviderPreset>(
-          searchFieldKey: const ValueKey<String>('provider_template_search'),
           items: kProviderPresets,
           maxHeight: 180,
-          searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchTemplates),
+          showSearch: false,
           labelOf: (tpl) => tpl.name,
           searchFieldsOf: (tpl) => <String>[
             tpl.name,
@@ -345,25 +344,30 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
               ),
             ),
             BistreSettingRow(
-              label: l10n.t(L10nKey.providerDialectLabel),
-              bottom: VerticalFuzzyPicker<(String, L10nKey)>(
-                searchFieldKey: const ValueKey<String>(
-                  'provider_protocol_search',
-                ),
-                items: const <(String, L10nKey)>[
-                  ('openai', L10nKey.providerDialectOpenai),
-                  ('google_gemini', L10nKey.providerDialectGemini),
-                  ('anthropic', L10nKey.providerDialectAnthropic),
-                  ('custom_openai', L10nKey.providerDialectCustom),
+              label: l10n.t(L10nKey.settingsProviderApiFormat),
+              trailing: BistreDropdown<String>(
+                key: const ValueKey<String>('provider_add_format_dropdown'),
+                semanticsLabel: l10n.t(L10nKey.settingsProviderApiFormat),
+                selected: _newDialect,
+                onSelected: (v) => _rebuild(() => _newDialect = v),
+                options: <BistreDropdownOption<String>>[
+                  BistreDropdownOption<String>(
+                    value: 'openai',
+                    label: l10n.t(L10nKey.providerDialectOpenai),
+                  ),
+                  BistreDropdownOption<String>(
+                    value: 'google_gemini',
+                    label: l10n.t(L10nKey.providerDialectGemini),
+                  ),
+                  BistreDropdownOption<String>(
+                    value: 'anthropic',
+                    label: l10n.t(L10nKey.providerDialectAnthropic),
+                  ),
+                  BistreDropdownOption<String>(
+                    value: 'custom_openai',
+                    label: l10n.t(L10nKey.providerDialectCustom),
+                  ),
                 ],
-                maxHeight: 168,
-                searchPlaceholder: l10n.t(
-                  L10nKey.settingsProvidersSearchProtocol,
-                ),
-                labelOf: (entry) => l10n.t(entry.$2),
-                searchFieldsOf: (entry) => <String>[l10n.t(entry.$2), entry.$1],
-                isSelected: (entry) => _newDialect == entry.$1,
-                onSelected: (entry) => _rebuild(() => _newDialect = entry.$1),
               ),
             ),
             BistreSettingRow(

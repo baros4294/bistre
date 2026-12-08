@@ -8,6 +8,7 @@ import 'bistre_safe_area.dart';
 import 'bistre_theme.dart';
 import 'disclosure_reveal.dart';
 import 'ink_primitives.dart';
+import 'label_control_layout.dart';
 
 /// Smooth GPU-composited entrance animation (transform + opacity only, zero layout passes).
 /// Automatically resolves to instant render when system reduced motion or user override is active.
@@ -689,24 +690,35 @@ class FolioTopBanner extends StatelessWidget {
                     BistreIcon(icon, size: 15, color: accent),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: InkText(
-                        message,
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child:
+                          (actionLabel != null &&
+                              (onAction != null || !actionEnabled))
+                          ? LabelControlLayout(
+                              gap: 10,
+                              stackGap: 6,
+                              minLabelWidth: 140,
+                              label: InkText(
+                                message,
+                                role: InkTextRole.bodyCompact,
+                                color: theme.inkPrimary,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              control: EngravedButton(
+                                label: actionLabel!,
+                                primary: actionPrimary,
+                                compact: true,
+                                onPressed: actionEnabled ? onAction : null,
+                              ),
+                            )
+                          : InkText(
+                              message,
+                              role: InkTextRole.bodyCompact,
+                              color: theme.inkPrimary,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                     ),
-                    if (actionLabel != null &&
-                        (onAction != null || !actionEnabled)) ...[
-                      const SizedBox(width: 10),
-                      EngravedButton(
-                        label: actionLabel!,
-                        primary: actionPrimary,
-                        compact: true,
-                        onPressed: actionEnabled ? onAction : null,
-                      ),
-                    ],
                     if (onDismiss != null) ...[
                       const SizedBox(width: 6),
                       BistreIconButton(

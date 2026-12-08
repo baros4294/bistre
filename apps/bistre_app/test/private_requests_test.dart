@@ -55,13 +55,16 @@ void main() {
         findsOneWidget,
       );
 
-      // Back on: the provider switch is gone and says why.
+      // Back on: the provider switch stays visible as a consistent disabled switch and says why.
       await ctrl.updateSettings(
         ctrl.settings.copyWith(providerStatelessDefault: true),
         quiet: true,
       );
       await tester.pumpAndSettle();
-      expect(storage, findsNothing);
+      expect(storage, findsOneWidget);
+      final lockedSwitch = tester.widget<BistreSwitch>(storage);
+      expect(lockedSwitch.enabled, isFalse);
+      expect(lockedSwitch.value, isFalse);
       expect(
         find.text(shell.t(L10nKey.settingsProviderStoreServerPrivate)),
         findsOneWidget,
