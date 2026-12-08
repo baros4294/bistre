@@ -15,7 +15,6 @@ class AppAppearance {
     required this.reducedEffects,
     this.reduceMotion = false,
     this.syntaxThemeId = '',
-    this.textSizePercent = 100,
     this.customTheme = BistreCustomThemeOverrides.empty,
   });
 
@@ -30,9 +29,6 @@ class AppAppearance {
   /// `MediaQuery.disableAnimations`, so every motion widget honours it.
   final bool reduceMotion;
   final String syntaxThemeId;
-
-  /// Settings > Appearance > App text size, applied on top of the system text size.
-  final int textSizePercent;
   final BistreCustomThemeOverrides customTheme;
 
   @override
@@ -46,7 +42,6 @@ class AppAppearance {
       other.reducedEffects == reducedEffects &&
       other.reduceMotion == reduceMotion &&
       other.syntaxThemeId == syntaxThemeId &&
-      other.textSizePercent == textSizePercent &&
       other.customTheme == customTheme;
 
   @override
@@ -59,7 +54,6 @@ class AppAppearance {
     reducedEffects,
     reduceMotion,
     syntaxThemeId,
-    textSizePercent,
     customTheme,
   );
 }

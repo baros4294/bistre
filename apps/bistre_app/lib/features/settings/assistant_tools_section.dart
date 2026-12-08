@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -142,42 +143,125 @@ class AssistantToolsSection extends StatelessWidget {
               ],
             ),
           ),
-          for (final (toolKey, labelKey) in _kTools)
-            BistreSettingRow(
-              label: l10n.t(labelKey),
-              trailing: BistreSegmentedControl<String>(
-                selected: value.toolPermissions[toolKey] ?? 'global',
-                onSelected: (next) {
-                  final nextMap = Map<String, String>.from(
-                    value.toolPermissions,
-                  );
-                  if (next == 'global') {
-                    nextMap.remove(toolKey);
-                  } else {
-                    nextMap[toolKey] = next;
-                  }
-                  onChanged(value.copyWith(toolPermissions: nextMap));
-                },
-                options: <BistreSegmentedOption<String>>[
-                  BistreSegmentedOption<String>(
-                    value: 'global',
-                    label: l10n.t(L10nKey.settingsAssistantToolsInherit),
-                  ),
-                  BistreSegmentedOption<String>(
-                    value: 'ask',
-                    label: l10n.t(L10nKey.settingsAgentPermAsk),
-                  ),
-                  BistreSegmentedOption<String>(
-                    value: 'allow',
-                    label: l10n.t(L10nKey.settingsAgentPermAllow),
-                  ),
-                  BistreSegmentedOption<String>(
-                    value: 'off',
-                    label: l10n.t(L10nKey.settingsAgentPermOff),
-                  ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final textDirection = Directionality.of(context);
+              final scaler = MediaQuery.textScalerOf(context);
+              final globalLabel = l10n.t(L10nKey.settingsAssistantToolsInherit);
+              final askLabel = l10n.t(L10nKey.settingsAgentPermAsk);
+              final allowLabel = l10n.t(L10nKey.settingsAgentPermAllow);
+              final offLabel = l10n.t(L10nKey.settingsAgentPermOff);
+              double measureText(String text, TextStyle style) {
+                final tp = TextPainter(
+                  text: TextSpan(text: text, style: style),
+                  textDirection: textDirection,
+                  textScaler: scaler,
+                  maxLines: 1,
+                )..layout();
+                return tp.width;
+              }
+
+              final labelStyle = BistreTypography.bodyCompact(
+                theme.inkPrimary,
+                config: theme.typography,
+              );
+              final segStyle = BistreTypography.captionMeta(
+                theme.inkPrimary,
+                config: theme.typography,
+              );
+              // 4 segments (20 px horizontal padding each) + 6 px outer padding + 6 px gaps + 2 px border.
+              final segWidth =
+                  measureText(globalLabel, segStyle) +
+                  measureText(askLabel, segStyle) +
+                  measureText(allowLabel, segStyle) +
+                  measureText(offLabel, segStyle) +
+                  94;
+              var widestLabel = 0.0;
+              for (final (_, labelKey) in _kTools) {
+                final w = measureText(l10n.t(labelKey), labelStyle);
+                if (w > widestLabel) widestLabel = w;
+              }
+              final rowInnerWidth =
+                  constraints.maxWidth - (BistreSpacing.s16 * 2) - 2;
+              final useCompactDropdown =
+                  widestLabel + 16 + segWidth > rowInnerWidth;
+
+              void setToolPerm(String toolKey, String next) {
+                final nextMap = Map<String, String>.from(value.toolPermissions);
+                if (next == 'global') {
+                  nextMap.remove(toolKey);
+                } else {
+                  nextMap[toolKey] = next;
+                }
+                onChanged(value.copyWith(toolPermissions: nextMap));
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < _kTools.length; i++) ...[
+                    if (i > 0) const FolioDivider(),
+                    BistreSettingRow(
+                      label: l10n.t(_kTools[i].$2),
+                      forceStacked: useCompactDropdown ? null : false,
+                      trailing: useCompactDropdown
+                          ? BistreDropdown<String>(
+                              semanticsLabel: l10n.t(_kTools[i].$2),
+                              selected:
+                                  value.toolPermissions[_kTools[i].$1] ??
+                                  'global',
+                              onSelected: (next) =>
+                                  setToolPerm(_kTools[i].$1, next),
+                              options: <BistreDropdownOption<String>>[
+                                BistreDropdownOption<String>(
+                                  value: 'global',
+                                  label: globalLabel,
+                                ),
+                                BistreDropdownOption<String>(
+                                  value: 'ask',
+                                  label: askLabel,
+                                ),
+                                BistreDropdownOption<String>(
+                                  value: 'allow',
+                                  label: allowLabel,
+                                ),
+                                BistreDropdownOption<String>(
+                                  value: 'off',
+                                  label: offLabel,
+                                ),
+                              ],
+                            )
+                          : BistreSegmentedControl<String>(
+                              selected:
+                                  value.toolPermissions[_kTools[i].$1] ??
+                                  'global',
+                              onSelected: (next) =>
+                                  setToolPerm(_kTools[i].$1, next),
+                              options: <BistreSegmentedOption<String>>[
+                                BistreSegmentedOption<String>(
+                                  value: 'global',
+                                  label: globalLabel,
+                                ),
+                                BistreSegmentedOption<String>(
+                                  value: 'ask',
+                                  label: askLabel,
+                                ),
+                                BistreSegmentedOption<String>(
+                                  value: 'allow',
+                                  label: allowLabel,
+                                ),
+                                BistreSegmentedOption<String>(
+                                  value: 'off',
+                                  label: offLabel,
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
                 ],
-              ),
-            ),
+              );
+            },
+          ),
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 12),
             child: InkText(

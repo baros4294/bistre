@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -140,15 +141,18 @@ class HistoryLimitRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
+    final label = l10n.t(L10nKey.settingsHistoryLimit);
     return BistreSettingRow(
-      label: l10n.t(L10nKey.settingsHistoryLimit),
+      label: label,
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
-      bottom: BistreSegmentedControl<int>(
+      trailing: BistreDropdown<int>(
+        key: const ValueKey<String>('history_limit_dropdown'),
+        semanticsLabel: label,
         selected: ctrl.historyMessageLimit,
         onSelected: (v) => unawaited(ctrl.setHistoryMessageLimit(v)),
-        options: <BistreSegmentedOption<int>>[
+        options: <BistreDropdownOption<int>>[
           for (final limit in kHistoryLimits)
-            BistreSegmentedOption<int>(
+            BistreDropdownOption<int>(
               value: limit,
               label: limit == 0
                   ? l10n.t(L10nKey.settingsHistoryLimitAll)

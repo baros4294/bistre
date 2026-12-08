@@ -30,18 +30,12 @@ class UiDisplayPrefs {
     this.systemTrayEnabled = false,
     this.quickEntryShortcut = kDefaultQuickEntryShortcut,
     this.computerUseEnabled = false,
-    this.textSizePercent = 100,
     this.newChatOnLaunch = false,
     this.newChatOnAssistantSwitch = false,
     this.newChatAfterDelete = false,
     this.followWhileStreaming = true,
-    this.codeTextPercent = 100,
     this.customTheme = BistreCustomThemeOverrides.empty,
   });
-
-  /// The text sizes Settings > Appearance offers for the whole app, in percent of the
-  /// system text size.
-  static const List<int> textSizes = <int>[90, 100, 115, 130];
 
   final String messageNavVisibility; // always | while_scrolling | hidden
   final bool showUserAvatar;
@@ -73,9 +67,6 @@ class UiDisplayPrefs {
   final String quickEntryShortcut;
   final bool computerUseEnabled;
 
-  /// Every text in the app at this percent of the system text size.
-  final int textSizePercent;
-
   /// Bistre opens a new chat at launch instead of the last one (an empty last chat is reused).
   final bool newChatOnLaunch;
 
@@ -87,9 +78,6 @@ class UiDisplayPrefs {
 
   /// The chat scrolls with a reply while it is written (scrolling up still stops it).
   final bool followWhileStreaming;
-
-  /// Code blocks at this percent of the code size that goes with the text size ([textSizes]).
-  final int codeTextPercent;
 
   /// Optional per-surface custom theme color overrides.
   final BistreCustomThemeOverrides customTheme;
@@ -121,12 +109,10 @@ class UiDisplayPrefs {
     bool? systemTrayEnabled,
     String? quickEntryShortcut,
     bool? computerUseEnabled,
-    int? textSizePercent,
     bool? newChatOnLaunch,
     bool? newChatOnAssistantSwitch,
     bool? newChatAfterDelete,
     bool? followWhileStreaming,
-    int? codeTextPercent,
     BistreCustomThemeOverrides? customTheme,
   }) => UiDisplayPrefs(
     messageNavVisibility: messageNavVisibility ?? this.messageNavVisibility,
@@ -160,13 +146,11 @@ class UiDisplayPrefs {
     systemTrayEnabled: systemTrayEnabled ?? this.systemTrayEnabled,
     quickEntryShortcut: quickEntryShortcut ?? this.quickEntryShortcut,
     computerUseEnabled: computerUseEnabled ?? this.computerUseEnabled,
-    textSizePercent: textSizePercent ?? this.textSizePercent,
     newChatOnLaunch: newChatOnLaunch ?? this.newChatOnLaunch,
     newChatOnAssistantSwitch:
         newChatOnAssistantSwitch ?? this.newChatOnAssistantSwitch,
     newChatAfterDelete: newChatAfterDelete ?? this.newChatAfterDelete,
     followWhileStreaming: followWhileStreaming ?? this.followWhileStreaming,
-    codeTextPercent: codeTextPercent ?? this.codeTextPercent,
     customTheme: customTheme ?? this.customTheme,
   );
 
@@ -197,12 +181,10 @@ class UiDisplayPrefs {
     'systemTrayEnabled': systemTrayEnabled,
     'quickEntryShortcut': quickEntryShortcut,
     'computerUseEnabled': computerUseEnabled,
-    'textSizePercent': textSizePercent,
     'newChatOnLaunch': newChatOnLaunch,
     'newChatOnAssistantSwitch': newChatOnAssistantSwitch,
     'newChatAfterDelete': newChatAfterDelete,
     'followWhileStreaming': followWhileStreaming,
-    'codeTextPercent': codeTextPercent,
     if (!customTheme.isEmpty || !customTheme.autoContrast)
       'customTheme': customTheme.toJson(),
   };
@@ -237,19 +219,10 @@ class UiDisplayPrefs {
     quickEntryShortcut:
         m['quickEntryShortcut'] as String? ?? kDefaultQuickEntryShortcut,
     computerUseEnabled: m['computerUseEnabled'] as bool? ?? false,
-    // A size no longer offered falls back to the system size.
-    textSizePercent: switch ((m['textSizePercent'] as num?)?.toInt()) {
-      final int v when textSizes.contains(v) => v,
-      _ => 100,
-    },
     newChatOnLaunch: m['newChatOnLaunch'] as bool? ?? false,
     newChatOnAssistantSwitch: m['newChatOnAssistantSwitch'] as bool? ?? false,
     newChatAfterDelete: m['newChatAfterDelete'] as bool? ?? false,
     followWhileStreaming: m['followWhileStreaming'] as bool? ?? true,
-    codeTextPercent: switch ((m['codeTextPercent'] as num?)?.toInt()) {
-      final int v when textSizes.contains(v) => v,
-      _ => 100,
-    },
     customTheme: BistreCustomThemeOverrides.fromJson(m['customTheme']),
   );
 }

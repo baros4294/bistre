@@ -462,23 +462,13 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
                   textDirection: widget.l10nController.textDirection,
                   child: child ?? const SizedBox.shrink(),
                 );
-                // The in-app Reduce motion and text size apply everywhere, like the OS ones.
-                if (!look.reduceMotion && look.textSizePercent == 100) {
+                // The in-app Reduce motion applies everywhere, like the OS setting.
+                if (!look.reduceMotion) {
                   return app;
                 }
                 final media = MediaQuery.of(context);
                 return MediaQuery(
-                  data: media.copyWith(
-                    disableAnimations: look.reduceMotion ? true : null,
-                    textScaler: look.textSizePercent == 100
-                        ? null
-                        : TextScaler.linear(
-                            media.textScaler.scale(100) /
-                                100 *
-                                look.textSizePercent /
-                                100,
-                          ),
-                  ),
+                  data: media.copyWith(disableAnimations: true),
                   child: app,
                 );
               },

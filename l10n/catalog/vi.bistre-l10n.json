@@ -816,25 +816,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.appearance.text_size": {
-      "message": "Cỡ chữ ứng dụng",
-      "context": "Settings > Appearance: row choosing how big all text in the app is, relative to the device's own text size (the reading font size is a separate row)",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.appearance.text_size_value": {
-      "message": "{percent}%",
-      "context": "Settings > Appearance > App text size: one choice, {percent} of the device's text size",
-      "tone": "concise_action",
-      "max_chars": 12,
-      "placeholders": {
-        "percent": {
-          "type": "int",
-          "example": "115"
-        }
-      }
-    },
     "settings.appearance.enter_sends": {
       "message": "Enter để gửi tin nhắn",
       "context": "Settings > Appearance: switch; on, pressing Enter in the message box sends the message",
@@ -6732,13 +6713,6 @@
       "context": "Behavior toggle: Bistre opens a new chat at launch instead of the last one",
       "tone": "concise_action",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.appearance.code_size": {
-      "message": "Cỡ chữ mã",
-      "context": "Appearance row: size of code blocks, apart from the text size",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "settings.history_limit": {

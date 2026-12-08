@@ -1,6 +1,4 @@
-import 'package:bistre_app/design/bistre_controls.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
-import 'package:bistre_app/features/shell/folio_shell_screen.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -8,8 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/shell_harness.dart';
 
-/// Settings > Appearance: Enter-sends and the app text size change what the composer and
-/// every screen do, at once.
+/// Settings > Appearance: Enter-sends works at once, and legacy text-size prefs load cleanly.
 Finder _composer() => find.byType(EditableText).last;
 
 void main() {
@@ -39,44 +36,28 @@ void main() {
   });
 
   testWidgets(
-    'the app text size scales every screen and is set in Appearance',
+    'legacy textSizePercent and codeTextPercent keys are ignored and redundant preset rows are absent',
     (tester) async {
-      final shell = await ShellHarness.pump(tester);
-      final ctrl = shell.controller;
-      double scale() =>
-          MediaQuery.textScalerOf(tester.element(find.byType(FolioShellScreen)))
-              .scale(10);
-      expect(scale(), closeTo(10, 0.01));
+      final parsed = UiDisplayPrefs.fromJson(const <String, Object?>{
+        'textSizePercent': 130,
+        'codeTextPercent': 115,
+        'followWhileStreaming': false,
+      });
+      expect(parsed.followWhileStreaming, isFalse);
 
-      ctrl.openSettings(SettingsTab.appearance);
+      final shell = await ShellHarness.pump(tester);
+      shell.controller.openSettings(SettingsTab.appearance);
       await tester.pumpAndSettle();
-      final option = find.descendant(
-        of: find.byWidgetPredicate(
-          (w) =>
-              w is BistreSettingRow &&
-              w.label == shell.t(L10nKey.settingsAppearanceTextSize),
-        ),
-        matching: find.byType(BistreSegmentedControl<int>),
-      );
-      await tester.ensureVisible(option);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: option,
-          matching: find.text(
-            shell.t(L10nKey.settingsAppearanceTextSizeValue, <String, Object?>{
-              'percent': 130,
-            }),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(ctrl.uiPrefs.textSizePercent, 130);
-      expect(scale(), closeTo(13, 0.01));
+      expect(find.text('90%'), findsNothing);
+      expect(find.text('115%'), findsNothing);
+      expect(find.text('130%'), findsNothing);
       expect(
-        UiDisplayPrefs.fromJson(const {'textSizePercent': 77}).textSizePercent,
-        100,
-        reason: 'a size no longer offered falls back to the system size',
+        find.text(shell.t(L10nKey.settingsAppearanceFontSize)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(shell.t(L10nKey.settingsAppearanceEnterSends)),
+        findsOneWidget,
       );
     },
   );

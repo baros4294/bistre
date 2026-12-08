@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
@@ -287,8 +288,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             ),
             const SizedBox(height: 16),
 
-            // 1b. Per-tool permissions (Ask / Allow / Off). Decide inline vs stacked once
-            // for the whole section from real measured widths so controls never zig-zag.
+            // 1b. Per-tool permissions (Ask / Allow / Off). Keep controls beside the label:
+            // use the 3-way segmented control when it fits beside the widest tool name, else
+            // switch the whole section uniformly to a compact vertical dropdown beside the label.
             LayoutBuilder(
               builder: (context, constraints) {
                 final textDirection = Directionality.of(context);
@@ -321,12 +323,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                     theme.inkPrimary,
                     config: theme.typography,
                   );
-                  // 3 segments (22 px horizontal padding each) + 6 px outer padding + 4 px gaps + 2 px border.
+                  // 3 segments (20 px horizontal padding each) + 6 px outer padding + 4 px gaps + 2 px border.
                   _cachedSegWidth =
                       measureText(askLabel, segStyle) +
                       measureText(allowLabel, segStyle) +
                       measureText(offLabel, segStyle) +
-                      78;
+                      72;
                   var widest = 0.0;
                   for (final (_, name) in _kPermissionTools) {
                     final w = measureText(l10n.t(name), labelStyle);
@@ -339,7 +341,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 final widestLabel = _cachedWidestLabel;
                 final rowInnerWidth =
                     constraints.maxWidth - (BistreSpacing.s16 * 2) - 2;
-                final stackAll = widestLabel + 16 + segWidth > rowInnerWidth;
+                final useCompactDropdown =
+                    widestLabel + 16 + segWidth > rowInnerWidth;
                 return BistreSettingsSection(
                   title: l10n.t(L10nKey.settingsAgentPermissionsTitle),
                   children: [
@@ -347,26 +350,50 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       BistreSettingRow(
                         key: ValueKey<String>('tool_perm_row_$tool'),
                         label: l10n.t(name),
-                        forceStacked: stackAll,
-                        trailing: BistreSegmentedControl<String>(
-                          selected: ctrl.toolPermissionFor(tool),
-                          onSelected: (v) =>
-                              unawaited(ctrl.setToolPermission(tool, v)),
-                          options: <BistreSegmentedOption<String>>[
-                            BistreSegmentedOption<String>(
-                              value: 'ask',
-                              label: askLabel,
-                            ),
-                            BistreSegmentedOption<String>(
-                              value: 'allow',
-                              label: allowLabel,
-                            ),
-                            BistreSegmentedOption<String>(
-                              value: 'off',
-                              label: offLabel,
-                            ),
-                          ],
-                        ),
+                        forceStacked: useCompactDropdown ? null : false,
+                        trailing: useCompactDropdown
+                            ? BistreDropdown<String>(
+                                key: ValueKey<String>(
+                                  'tool_perm_dropdown_$tool',
+                                ),
+                                semanticsLabel: l10n.t(name),
+                                selected: ctrl.toolPermissionFor(tool),
+                                onSelected: (v) =>
+                                    unawaited(ctrl.setToolPermission(tool, v)),
+                                options: <BistreDropdownOption<String>>[
+                                  BistreDropdownOption<String>(
+                                    value: 'ask',
+                                    label: askLabel,
+                                  ),
+                                  BistreDropdownOption<String>(
+                                    value: 'allow',
+                                    label: allowLabel,
+                                  ),
+                                  BistreDropdownOption<String>(
+                                    value: 'off',
+                                    label: offLabel,
+                                  ),
+                                ],
+                              )
+                            : BistreSegmentedControl<String>(
+                                selected: ctrl.toolPermissionFor(tool),
+                                onSelected: (v) =>
+                                    unawaited(ctrl.setToolPermission(tool, v)),
+                                options: <BistreSegmentedOption<String>>[
+                                  BistreSegmentedOption<String>(
+                                    value: 'ask',
+                                    label: askLabel,
+                                  ),
+                                  BistreSegmentedOption<String>(
+                                    value: 'allow',
+                                    label: allowLabel,
+                                  ),
+                                  BistreSegmentedOption<String>(
+                                    value: 'off',
+                                    label: offLabel,
+                                  ),
+                                ],
+                              ),
                       ),
                   ],
                 );
