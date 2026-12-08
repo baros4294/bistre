@@ -70,17 +70,31 @@ void main() {
       expect(ctrl.toolPermissions['web_search'], 'off');
 
       // 4. Keyless Web Search selector switches between Free (OSS) (`auto`) and SearXNG (`searxng:<url>`).
-      final freeOssBtn = find.text(shell.t(L10nKey.settingsAgentWebFreeOss));
-      expect(freeOssBtn, findsOneWidget);
-      await tester.ensureVisible(freeOssBtn);
+      final webSearchDropdown = find.byKey(
+        const ValueKey<String>('web_search_provider_dropdown'),
+      );
+      expect(webSearchDropdown, findsOneWidget);
+      await tester.ensureVisible(webSearchDropdown);
       await tester.pumpAndSettle();
-      await tester.tap(freeOssBtn);
+      await tester.tap(webSearchDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          matching: find.text(shell.t(L10nKey.settingsAgentWebFreeOss)),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(ctrl.webSearchEndpoint, 'auto');
 
-      final searxBtn = find.text(shell.t(L10nKey.settingsAgentWebSearxng));
-      expect(searxBtn, findsOneWidget);
-      await tester.tap(searxBtn);
+      await tester.tap(webSearchDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          matching: find.text(shell.t(L10nKey.settingsAgentWebSearxng)),
+        ),
+      );
       await tester.pumpAndSettle();
       final webCard = find.byType(WebSearchSettingsCard);
       await tester.enterText(

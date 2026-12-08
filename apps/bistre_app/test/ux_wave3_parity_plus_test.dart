@@ -103,15 +103,30 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final strictFinder = find.text(l10n.t(L10nKey.settingsTrustParchment));
-      await tester.ensureVisible(strictFinder);
-      await tester.tap(strictFinder);
+      final toolAccess = find.byKey(
+        const ValueKey<String>('safety_tool_access_dropdown'),
+      );
+      await tester.ensureVisible(toolAccess);
+      await tester.pumpAndSettle();
+      await tester.tap(toolAccess);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          matching: find.text(l10n.t(L10nKey.settingsTrustParchment)),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(ctrl.settings.trustPreset, 'strict');
 
-      final offFinder = find.text(l10n.t(L10nKey.settingsTrustOffLabel));
-      await tester.ensureVisible(offFinder);
-      await tester.tap(offFinder);
+      await tester.tap(toolAccess);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
+          matching: find.text(l10n.t(L10nKey.settingsTrustOffLabel)),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(ctrl.settings.trustPreset, 'off');
 

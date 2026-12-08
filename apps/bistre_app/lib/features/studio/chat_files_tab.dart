@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
@@ -87,28 +87,33 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BistreSegmentedControl<ChatFileFilter>(
-          selected: _filter,
-          expand: true,
-          onSelected: (v) => setState(() => _filter = v),
-          options: <BistreSegmentedOption<ChatFileFilter>>[
-            BistreSegmentedOption(
-              value: ChatFileFilter.all,
-              label: l10n.t(L10nKey.studioFilesAll),
-            ),
-            BistreSegmentedOption(
-              value: ChatFileFilter.sent,
-              label: l10n.t(L10nKey.studioFilesSent),
-            ),
-            BistreSegmentedOption(
-              value: ChatFileFilter.made,
-              label: l10n.t(L10nKey.studioFilesMade),
-            ),
-            BistreSegmentedOption(
-              value: ChatFileFilter.edited,
-              label: l10n.t(L10nKey.studioFilesEdited),
-            ),
-          ],
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: BistreDropdown<ChatFileFilter>(
+            key: const ValueKey<String>('studio_files_filter_dropdown'),
+            alignStart: true,
+            semanticsLabel: l10n.t(L10nKey.studioTabFiles),
+            selected: _filter,
+            onSelected: (v) => setState(() => _filter = v),
+            options: <BistreDropdownOption<ChatFileFilter>>[
+              BistreDropdownOption<ChatFileFilter>(
+                value: ChatFileFilter.all,
+                label: l10n.t(L10nKey.studioFilesAll),
+              ),
+              BistreDropdownOption<ChatFileFilter>(
+                value: ChatFileFilter.sent,
+                label: l10n.t(L10nKey.studioFilesSent),
+              ),
+              BistreDropdownOption<ChatFileFilter>(
+                value: ChatFileFilter.made,
+                label: l10n.t(L10nKey.studioFilesMade),
+              ),
+              BistreDropdownOption<ChatFileFilter>(
+                value: ChatFileFilter.edited,
+                label: l10n.t(L10nKey.studioFilesEdited),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: BistreSpacing.s12),
         if (empty)

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/shell_notifiers.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
+import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
@@ -530,17 +531,19 @@ class _UpdatesStorageSettingsViewState
                 ),
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsOtaChannel),
-                  trailing: BistreSegmentedControl<String>(
+                  trailing: BistreDropdown<String>(
+                    key: const ValueKey<String>('updates_ota_channel_dropdown'),
+                    semanticsLabel: l10n.t(L10nKey.settingsOtaChannel),
                     selected: s.otaChannel,
                     onSelected: (v) => unawaited(
                       ctrl.updateSettings(s.copyWith(otaChannel: v)),
                     ),
-                    options: <BistreSegmentedOption<String>>[
-                      BistreSegmentedOption<String>(
+                    options: <BistreDropdownOption<String>>[
+                      BistreDropdownOption<String>(
                         value: 'stable',
                         label: l10n.t(L10nKey.settingsOtaChannelStable),
                       ),
-                      BistreSegmentedOption<String>(
+                      BistreDropdownOption<String>(
                         value: 'beta',
                         label: l10n.t(L10nKey.settingsOtaChannelBeta),
                       ),
