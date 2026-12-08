@@ -5,7 +5,7 @@ Rules: re-read this file at session start and after every compaction. It holds o
 
 ## Current
 
-Wave: v2.0.0 Zen AI Harness, Activity Timeline, Collapsible Studio, Desktop Dictation, and CI Speed   Next action: finish v2.0.0 execution, run full gates, and release `v2.0.0`.
+Wave: Post-v2.0.1 maintenance   Next action: track open items below.
 
 Scope (owner): the next release completes everything `docs/` describes, not only the items below. That is every Spec 00 section 6 row that is not Implemented (Partial, Built not wired, Planned), every `Open:` and `[UNVERIFIED]` note in `docs/specs/` and `docs/adr/` (for example ADR-0019 Not Built), and the design gaps in `docs/design/design.md`. Each one becomes a test and code, or an owner decision when it cannot be built (a live device, a paid service); the row or note changes in the same commit.
 

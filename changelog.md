@@ -2,6 +2,15 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.0.1
+
+### Gemini Interactions streaming tool arguments and diagnostic log fixes
+
+- Fixed Gemini Interactions (`/v1beta/interactions`) streaming tool-call argument accumulation (`wire_stream_gemini.rs`, `wire_stream.rs`): `step.start` and `step.delta` (`arguments_delta` and `arguments`/`partial_arguments`) now share the same accumulator key by top-level `index` (with `call_id`/`step_id` fallback), preventing tool arguments from being stripped to `{}` and failing with `diag.validation.invalid_input` until `tool_failure_breaker` aborted the run.
+- Prevented double-encoding when a gateway delivers `arguments` as a JSON string, ignored empty `{}` placeholders on `step.start` and final `interaction.steps`/`outputs` summaries when streamed arguments exist, and preserved `thought_signature` on streamed Interactions tool calls across `StreamState::finalize()`.
+- Added `interaction.requires_action` and `interaction.completed` (`interaction.status == "requires_action"`) handling to `wire_parse.rs` and `finish.rs` (`FinishKind::ToolUse`).
+- Scoped diagnostic log secret redaction (`diag_log.rs`) so credential fields (`api_key`, `x-api-key`, `x-goog-api-key`, `authorization`, `token`, `secret`, `password`, and `?key=`/`&key=`) stay scrubbed while `key=diag.*` and `failed_key=` remain readable, and added `missing_url`, `missing_query`, and `missing_command` detail codes on `web_fetch`, `web_search`, and `shell` validation errors (`agent_tools.rs`).
+
 ## v2.0.0
 
 ### Focused AI chat and agent harness (ADR-0022)
