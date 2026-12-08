@@ -1,6 +1,6 @@
 # ADR-0015: Unified Story Bible, CCv3 Lorebook V3, Long-Form Manuscript & Safe Regex Studio
 
-- Status: Accepted
+- Status: Superseded by ADR-0022 (removed in v2.0.0; Schema v7 tables remain dormant on disk for Expand-Contract N-1 compatibility)
 - Deciders: Bistre Principal Architecture
 
 ## Context

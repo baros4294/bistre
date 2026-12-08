@@ -42,10 +42,6 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 |---|---|
 | ![Bistre Pure Black theme](apps/bistre_app/test/goldens/linux/matrix-chat-preset-pure_black.png) | ![Tables, LaTeX math, and Mermaid diagram](apps/bistre_app/test/goldens/linux/shell-chat-rich-table-math-mermaid.png) |
 
-| Story Bible and Write mode | Manuscript canvas |
-|---|---|
-| ![Write mode with Story Bible dock](apps/bistre_app/test/goldens/linux/shell-studio-story.png) | ![Manuscript scene outline and prose editor](apps/bistre_app/test/goldens/linux/shell-write-manuscript.png) |
-
 <p align="center">
   <img src="apps/bistre_app/test/goldens/linux/matrix-chat-day-phone-100-en.png" alt="Mobile chat in Warm Sepia" width="240" />
   <img src="apps/bistre_app/test/goldens/linux/matrix-chat-night-phone-100-en.png" alt="Mobile chat in Warm Dark" width="240" />
@@ -63,12 +59,12 @@ Bistre gives desktop and mobile users one fast, private AI workspace with zero c
 
 ### Providers, agents, and files
 - Multi-provider engine: Connect OpenAI, Google Gemini, Anthropic, OpenRouter, local servers, or any Custom OpenAI-compatible endpoint with automatic multi-key rotation and self-healing retries.
-- Projects and autonomous runs: Group chats into projects with dedicated folders, instructions, and reviewable hooks. Run multiple chats concurrently with per-tool approval rules (`Ask`, `Allow`, `Off`), scheduled background runs, and MCP server tools.
-- Workspace and media tools: Attach, paste, or drop files and pictures, review workspace diffs with 1-tap rewind, generate images and speech, and use opt-in desktop computer use or Android phone use that confirms before every action.
+- Projects and autonomous runs: Group chats into projects with dedicated folders, instructions, and reviewable hooks. Run multiple chats concurrently with per-tool approval rules (`Ask`, `Allow`, `Off`), reactive background tasks, `/goal` verification, scheduled runs, and MCP server tools.
+- Workspace and media tools: Attach, paste, or drop files and pictures, read workspace images in agent turns, review workspace diffs with 1-tap rewind, generate images and speech, dictate via OS speech or audio-provider fallback, and use opt-in desktop computer use or Android phone use that confirms before every action.
 
-### Reading, coding, and long-form writing
+### Reading, coding, and branching
 - Calm pure-Widgets UI: Built on `package:flutter/widgets.dart` with zero Material/Cupertino kits or webviews. Ships with 9 curated light and dark presets, Bubbles and Document layouts, GFM tables, offline LaTeX math, Mermaid diagrams, inline SVG preview, 200% text scaling, and full RTL support (`en`, `vi`, `ar`).
-- Branching and Story Studio: Navigate branching conversation trees, pin replies, inspect exact context breakdown and prompt cache boundaries, manage Story Bible and Lorebook V3 entries, and draft long-form chapters in the Manuscript canvas.
+- Borderless activity timeline and Studio workbench: Inspect agent work through a calm collapsible timeline (grouped reads, diffs, `Search web` URL dropdowns, inline tool images, collapsible thoughts) and a single-column collapsible Studio panel for goals, subagents, background tasks, files, and web sources.
 
 ## Architecture
 
@@ -77,7 +73,7 @@ One pure-Rust core handles protocols, storage, budgeting, tools, and cryptograph
 ```text
 apps/bistre_app        Thin pure-Widgets Flutter UI (zero HTTP, SQL, or domain logic)
 crates/bistre-ffi      flutter_rust_bridge v2 DTO bridge & 16 ms delta coalescing
-crates/bistre-core     Providers, SSE, tokenizer, compaction, tools, MCP, Story Studio, Wallet Shield
+crates/bistre-core     Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
 crates/bistre-storage  Single-writer SQLite WAL actor, Expand-Contract migrations, FTS5 search
 crates/bistre-crypto   Offline Ed25519 signature verification & OS secret vault traits
 crates/bistre-protocol Shared domain types, MoneyMicros, and typed DiagnosticKey codes
