@@ -103,8 +103,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_speech_;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_dictation_;
   uint64_t dictation_generation_ = 0;
-  std::thread dictation_thread_;
-  HANDLE dictation_cancel_ = nullptr;
+  std::shared_ptr<void> dictation_cancel_;
   HWAVEIN wave_in_ = nullptr;
   WAVEHDR wave_hdrs_[2]{};
   std::vector<uint8_t> wave_bufs_[2];

@@ -161,17 +161,6 @@ void FlutterWindow::OnDestroy() {
     voice_ = nullptr;
   }
   StopDictation();
-  if (dictation_thread_.joinable()) {
-    dictation_thread_.join();
-  }
-  if (dictation_cancel_ != nullptr) {
-    CloseHandle(dictation_cancel_);
-    dictation_cancel_ = nullptr;
-  }
-  if (pending_dictation_) {
-    pending_dictation_->Success();
-    pending_dictation_.reset();
-  }
   media_.reset();
   SetQuickEntryHotkey(GetHandle(), "");
   EnsureTrayIcon(false);
@@ -398,39 +387,43 @@ void FlutterWindow::RestoreFromTray() {
 
 void FlutterWindow::StartDictation(
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  // Never join a prior dictation worker on the Win32/Flutter platform thread; cancel it
+  // asynchronously with its own event handle so the UI never freezes.
   StopDictation();
-  if (dictation_thread_.joinable()) {
-    dictation_thread_.join();
-  }
-  if (pending_dictation_) {
-    pending_dictation_->Success();
-    pending_dictation_.reset();
-  }
-  if (dictation_cancel_ == nullptr) {
-    dictation_cancel_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-  }
-  if (dictation_cancel_ == nullptr) {
-    result->Success();
+  HANDLE raw_cancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (raw_cancel == nullptr) {
+    result->Success(flutter::EncodableValue("__bistre_status:mic_unavailable"));
     return;
   }
-  ResetEvent(dictation_cancel_);
+  std::shared_ptr<void> cancel(raw_cancel, [](void* h) {
+    if (h != nullptr) {
+      CloseHandle(static_cast<HANDLE>(h));
+    }
+  });
   const uint64_t gen = ++dictation_generation_;
+  dictation_cancel_ = cancel;
   pending_dictation_ = std::move(result);
   HWND hwnd = GetHandle();
-  HANDLE cancel = dictation_cancel_;
-  dictation_thread_ = std::thread([hwnd, cancel, gen]() {
-    auto* heard = new std::wstring(DictateOnce(cancel));
+  std::thread([hwnd, cancel, gen]() {
+    auto* heard = new std::wstring(DictateOnce(static_cast<HANDLE>(cancel.get())));
     // The window owns the text once posted; a closed window frees it here.
     if (!PostMessageW(hwnd, kDictationDoneMsg, static_cast<WPARAM>(gen),
                       reinterpret_cast<LPARAM>(heard))) {
       delete heard;
     }
-  });
+  }).detach();
 }
 
 void FlutterWindow::StopDictation() {
-  if (dictation_cancel_ != nullptr) {
-    SetEvent(dictation_cancel_);
+  ++dictation_generation_;
+  if (dictation_cancel_) {
+    SetEvent(static_cast<HANDLE>(dictation_cancel_.get()));
+    dictation_cancel_.reset();
+  }
+  if (pending_dictation_) {
+    pending_dictation_->Success(
+        flutter::EncodableValue("__bistre_status:cancelled"));
+    pending_dictation_.reset();
   }
 }
 
@@ -439,10 +432,12 @@ void FlutterWindow::FinishDictation(WPARAM generation, std::wstring* text) {
   if (static_cast<uint64_t>(generation) != dictation_generation_ || !pending_dictation_) {
     return;
   }
+  dictation_cancel_.reset();
   if (heard && !heard->empty()) {
     pending_dictation_->Success(flutter::EncodableValue(WideToUtf8(*heard)));
   } else {
-    pending_dictation_->Success();
+    pending_dictation_->Success(
+        flutter::EncodableValue("__bistre_status:no_speech"));
   }
   pending_dictation_.reset();
 }
