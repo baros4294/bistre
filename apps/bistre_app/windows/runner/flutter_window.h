@@ -37,9 +37,7 @@ class FlutterWindow : public Win32Window {
   void RegisterDesktopHostChannel();
   void EmitWindowBoundsChanged();
   void EnsureTrayIcon(bool enable);
-  void ShowTrayBalloon(const std::wstring& title,
-                       const std::wstring& body,
-                       bool play_sound);
+  void ShowTrayBalloon(const std::wstring& title, const std::wstring& body);
   void HandleDesktopHostCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);

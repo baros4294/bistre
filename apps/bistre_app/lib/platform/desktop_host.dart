@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -7,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api/harness.dart' as harness;
 import '../bridge/api/media.dart' as core;
+import 'calm_chime.dart';
 import 'desktop_window_bounds.dart';
 
 export 'desktop_window_bounds.dart';
@@ -388,6 +390,7 @@ class BistreDesktopHost {
   }
 
   /// Sends a native OS desktop notification (Windows tray balloon / Linux `notify-send`).
+  /// OS notification sounds stay suppressed so Bistre plays its own custom calm chime.
   static Future<void> showNotification({
     required String title,
     required String body,
@@ -398,21 +401,26 @@ class BistreDesktopHost {
         await _channel.invokeMethod<bool>('showNotification', <String, Object?>{
           'title': title,
           'body': body,
-          'playSound': playSound,
         });
       } on PlatformException {
         return;
       } on MissingPluginException {
         return;
       }
+      if (playSound) {
+        unawaited(playNotificationSound());
+      }
       return;
     }
     if (Platform.isLinux) {
-      // Core runs notify-send contained, and the text can never be read as an option.
+      // Core runs notify-send contained with suppress-sound:true; Bistre plays its own calm chime.
       try {
-        await core.linuxNotify(title: title, body: body, playSound: playSound);
+        await core.linuxNotify(title: title, body: body, playSound: false);
       } on Object catch (e) {
         debugPrint('[bistre] non-fatal linux_notify: $e');
+      }
+      if (playSound) {
+        unawaited(playNotificationSound());
       }
     }
   }
@@ -842,19 +850,36 @@ class BistreDesktopHost {
     }
   }
 
-  /// Plays the OS notification chime immediately (Settings → Preview sound).
+  /// Plays Bistre's custom calm notification chime immediately (Settings → Preview sound
+  /// and completion alerts). Never falls back to the harsh OS system alert beep.
   static Future<void> playNotificationSound() async {
-    if (Platform.isWindows) {
+    final wav = CalmChime.wavBytes();
+    if (Platform.isWindows || Platform.isAndroid) {
+      await playWavBytes(wav);
+      return;
+    }
+    if (Platform.isLinux) {
       try {
-        await _channel.invokeMethod<bool>('playNotificationSound');
-        return;
-      } on PlatformException {
-        return;
-      } on MissingPluginException {
-        return;
+        final played = await core.linuxPlayWavBytes(wavBytes: wav);
+        if (played) return;
+      } on Object catch (e) {
+        debugPrint('[bistre] non-fatal linux_play_wav_bytes: $e');
+      }
+      // Fallback to in-process GStreamer playbin if no CLI audio player is installed.
+      try {
+        final file = File('${Directory.systemTemp.path}/bistre_calm_chime.wav');
+        if (!file.existsSync() || file.lengthSync() != wav.length) {
+          await file.writeAsBytes(wav, flush: true);
+        }
+        await _channel.invokeMethod<bool>('playMediaFile', <String, Object?>{
+          'path': file.path,
+          'title': 'Bistre',
+          'video': false,
+        });
+      } on Object catch (e) {
+        debugPrint('[bistre] non-fatal linux_chime_fallback: $e');
       }
     }
-    await SystemSound.play(SystemSoundType.alert);
   }
 
   /// Plays WAV audio bytes natively (Win32 `PlaySoundW` / Android `MediaPlayer`).

@@ -6,6 +6,7 @@
 //! an option.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -46,14 +47,16 @@ pub fn folder_picker_commands(title: &str) -> [(&'static str, Vec<String>); 2] {
 }
 
 /// `notify-send` arguments; `--` ends the options, so a title or body that starts with `-` is
-/// shown as text.
+/// shown as text. When `play_sound` is false, `suppress-sound:true` silences the daemon's
+/// default chime so Bistre's own calm chime plays cleanly without overlap.
 #[must_use]
 pub fn notification_args(title: &str, body: &str, play_sound: bool) -> Vec<String> {
     let mut args = vec!["--app-name=Bistre".to_owned()];
+    args.push("--hint".to_owned());
     if play_sound {
-        // The desktop's own message sound, where the notification daemon plays one.
-        args.push("--hint".to_owned());
         args.push("string:sound-name:message-new-instant".to_owned());
+    } else {
+        args.push("boolean:suppress-sound:true".to_owned());
     }
     args.push("--".to_owned());
     args.push(clip(title));
@@ -380,6 +383,81 @@ pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
     finished
 }
 
+/// Maximum WAV clip size played by the Linux notification sound helper (in bytes).
+pub const MAX_SOUND_CLIP_BYTES: usize = 1024 * 1024;
+/// Hard ceiling on one short WAV notification chime playback.
+pub const SOUND_PLAY_TIMEOUT: Duration = Duration::from_secs(5);
+
+static TEMP_WAV_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Linux short-clip WAV players tried in order (`PipeWire`, `PulseAudio`, ALSA).
+#[must_use]
+pub fn wav_player_commands(path: &Path) -> [(&'static str, Vec<String>); 3] {
+    let p = path.to_string_lossy().into_owned();
+    [
+        ("pw-play", vec![p.clone()]),
+        ("paplay", vec![p.clone()]),
+        ("aplay", vec!["-q".to_owned(), p]),
+    ]
+}
+
+/// Plays a short RIFF/WAVE clip on Linux through the first installed player (`pw-play`, `paplay`,
+/// or `aplay`), cleaning up its temp file afterward. Returns `Ok(false)` when no CLI player is
+/// installed on `PATH`.
+pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
+    if wav.len() < 44
+        || wav.len() > MAX_SOUND_CLIP_BYTES
+        || &wav[..4] != b"RIFF"
+        || &wav[8..12] != b"WAVE"
+    {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_wav_clip",
+        ));
+    }
+    let seq = TEMP_WAV_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path =
+        std::env::temp_dir().join(format!("bistre_chime_{}_{seq}.wav", std::process::id()));
+    let Some((program, args)) = wav_player_commands(&tmp_path)
+        .into_iter()
+        .find(|(prog, _)| find_on_path(prog).is_some())
+    else {
+        tracing::info!("no linux wav player (pw-play, paplay, aplay) on PATH");
+        return Ok(false);
+    };
+    let write_path = tmp_path.clone();
+    let wav_owned = wav.to_vec();
+    tokio::task::spawn_blocking(move || std::fs::write(&write_path, &wav_owned))
+        .await
+        .map_err(|err| {
+            BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                format!("chime_write_join:{err}"),
+            )
+        })?
+        .map_err(|err| {
+            BistreError::with_detail(
+                DiagnosticKey::StorageIoError,
+                format!("chime_write_failed:{err}"),
+            )
+        })?;
+    let mut cmd = no_window_command(program);
+    cmd.args(&args);
+    let run_result = run_bounded(cmd, SOUND_PLAY_TIMEOUT).await;
+    let cleanup_path = tmp_path;
+    match tokio::task::spawn_blocking(move || std::fs::remove_file(&cleanup_path)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => {
+            tracing::debug!(error = %err, "failed to remove temporary chime wav");
+        }
+        Err(err) => {
+            tracing::debug!(error = %err, "chime cleanup task join failed");
+        }
+    }
+    let out = run_result?;
+    Ok(out.status.success())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,7 +533,27 @@ file://other-host/etc/passwd
             "control characters dropped"
         );
         assert!(args.contains(&"string:sound-name:message-new-instant".to_owned()));
-        assert!(!notification_args("a", "b", false).contains(&"--hint".to_owned()));
+        let silent = notification_args("a", "b", false);
+        assert!(silent.contains(&"--hint".to_owned()));
+        assert!(silent.contains(&"boolean:suppress-sound:true".to_owned()));
+    }
+
+    #[test]
+    fn wav_player_commands_target_the_exact_path() {
+        let path = Path::new("/tmp/bistre_chime.wav");
+        let cmds = wav_player_commands(path);
+        assert_eq!(cmds[0].0, "pw-play");
+        assert_eq!(cmds[1].0, "paplay");
+        assert_eq!(cmds[2].0, "aplay");
+        assert_eq!(cmds[0].1, vec!["/tmp/bistre_chime.wav"]);
+        assert_eq!(cmds[2].1, vec!["-q", "/tmp/bistre_chime.wav"]);
+    }
+
+    #[tokio::test]
+    async fn play_wav_bytes_rejects_malformed_or_oversized_clips() {
+        assert!(play_wav_bytes(b"not a wav").await.is_err());
+        let huge = vec![0u8; MAX_SOUND_CLIP_BYTES + 1];
+        assert!(play_wav_bytes(&huge).await.is_err());
     }
 
     #[test]
