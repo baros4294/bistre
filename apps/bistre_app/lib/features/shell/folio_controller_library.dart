@@ -216,51 +216,6 @@ extension FolioLibrary on FolioController {
     }
   }
 
-  /// Saves the character card [cardId] as a PNG card at [destPath].
-  Future<bool> exportCharacterCardPng(
-    String cardId,
-    String destPath, {
-    bool notifySuccess = true,
-  }) async {
-    try {
-      await _gateway.exportCharacterCardPng(cardId: cardId, destPath: destPath);
-      if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _fail(e);
-      showToast(
-        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
-      return false;
-    }
-  }
-
-  /// Saves the character card [cardId] as a `.charx` zip archive at [destPath].
-  Future<bool> exportCharacterCardCharx(
-    String cardId,
-    String destPath, {
-    bool notifySuccess = true,
-  }) async {
-    try {
-      await _gateway.exportCharacterCardCharx(
-        cardId: cardId,
-        destPath: destPath,
-      );
-      if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _fail(e);
-      showToast(
-        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
-      return false;
-    }
-  }
-
   /// Marks everything on this device for erasing at the next start.
   Future<void> requestDataWipe() async {
     try {

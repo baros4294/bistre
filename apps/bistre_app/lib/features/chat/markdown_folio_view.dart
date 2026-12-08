@@ -35,7 +35,6 @@ class MarkdownFolioView extends StatelessWidget {
     required this.onCopyCode,
     this.onSaveCode,
     this.onOpenLink,
-    this.editorialDialogueStyling = false,
     this.renderMath = true,
     this.foldCodeBlocks = false,
     this.compact = false,
@@ -49,7 +48,6 @@ class MarkdownFolioView extends StatelessWidget {
 
   /// Optional link opener override (defaults to [BistreDesktopHost.openWebLink]).
   final ValueChanged<String>? onOpenLink;
-  final bool editorialDialogueStyling;
 
   /// Settings > Appearance: off shows `$…$`, `$$…$$`, `\(...\)`, and `\[...\]` as written.
   final bool renderMath;
@@ -215,7 +213,6 @@ class MarkdownFolioView extends StatelessWidget {
         baseStyle: inQuote
             ? proseStyle.copyWith(fontStyle: FontStyle.italic)
             : proseStyle,
-        editorialDialogueStyling: editorialDialogueStyling,
       ),
     };
   }

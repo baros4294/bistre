@@ -19,7 +19,6 @@ class _PassageItem extends StatefulWidget {
     required this.layoutMode,
     required this.showTokenMetrics,
     this.prefs = const UiDisplayPrefs(),
-    this.editorialDialogueStyling = false,
     this.isPinnedContextStart = false,
     required this.branchInfo,
     required this.showBottomDivider,
@@ -71,7 +70,6 @@ class _PassageItem extends StatefulWidget {
 
   /// Settings > Appearance display choices (each one is read here).
   final UiDisplayPrefs prefs;
-  final bool editorialDialogueStyling;
   final bool isPinnedContextStart;
   final bool isPinnedReply;
   final BranchSlotInfo? branchInfo;
@@ -227,6 +225,9 @@ class _PassageItemState extends State<_PassageItem>
                   onCopyCode: widget.onCopyCode,
                   onQuoteThinking: widget.onQuoteThinking,
                   onRewindCheckpoint: widget.onRewindCheckpoint,
+                  onOpenLink: widget.onOpenLink,
+                  onOpenAttachment: widget.onOpenAttachment,
+                  attachmentPathResolver: widget.attachmentPath,
                 ),
               if (!isAssistant && !widget.prefs.renderUserMarkdown)
                 _collapsedIfLong(
@@ -241,7 +242,6 @@ class _PassageItemState extends State<_PassageItem>
                         unawaited(widget.onSaveCode(code, language)),
                     markdown: widget.node.content,
                     onCopyCode: widget.onCopyCode,
-                    editorialDialogueStyling: widget.editorialDialogueStyling,
                     renderMath: widget.prefs.renderMathFormulas,
                     foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
                   ),

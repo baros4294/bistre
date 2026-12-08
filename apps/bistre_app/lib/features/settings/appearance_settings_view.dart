@@ -21,6 +21,8 @@ import '../../platform/font_manager.dart';
 import '../shell/folio_controller.dart';
 import 'appearance_preferences_extra.dart';
 import 'appearance_theme_customizer.dart';
+import 'language_settings_view.dart';
+import 'shortcuts_settings_view.dart';
 
 part 'appearance_settings_rows.dart';
 
@@ -53,6 +55,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   bool _prosePickerOpen = false;
   bool _monoPickerOpen = false;
   bool _accentPickerOpen = false;
+  bool _moreDisplayOpen = false;
   String _proseFilter = '';
   String _monoFilter = '';
 
@@ -227,6 +230,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 ),
               ],
             ),
+            const SizedBox(height: BistreSpacing.s16),
+            LanguageSettingsView(controller: ctrl, embedded: true),
             const SizedBox(height: BistreSpacing.s16),
             // Live Typography & Theme Preview Card
             _buildPreviewCard(theme, l10n),
@@ -776,7 +781,45 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 ),
               ],
             ),
-            AppearancePreferencesExtra(controller: ctrl),
+            const SizedBox(height: BistreSpacing.s16),
+            PressableArea(
+              label: l10n.t(L10nKey.settingsAppearanceMoreOptions),
+              onPressed: () =>
+                  setState(() => _moreDisplayOpen = !_moreDisplayOpen),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 4,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    BistreIcon(
+                      _moreDisplayOpen
+                          ? BistreUiIcon.chevronDown
+                          : (Directionality.of(context) == TextDirection.rtl
+                                ? BistreUiIcon.chevronStart
+                                : BistreUiIcon.chevronEnd),
+                      size: 13,
+                      color: theme.inkMuted,
+                    ),
+                    const SizedBox(width: BistreSpacing.s8),
+                    Expanded(
+                      child: InkText(
+                        l10n.t(L10nKey.settingsAppearanceMoreOptions),
+                        role: InkTextRole.labelStrong,
+                        color: theme.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            DisclosureReveal(
+              open: _moreDisplayOpen,
+              child: AppearancePreferencesExtra(controller: ctrl),
+            ),
+            const SizedBox(height: BistreSpacing.s24),
+            ShortcutsSettingsView(controller: ctrl, embedded: true),
           ],
         ),
       ),

@@ -74,7 +74,7 @@ void main() {
       _file('sent.png', fromUser: true),
     ];
     final shell = await _open(tester, gateway, layout: ShellLayout.desktop);
-    shell.controller.setStudioTab(StudioTab.files);
+    shell.controller.toggleStudioPane();
     await tester.pumpAndSettle();
     expect(find.text('made.png'), findsOneWidget);
     expect(find.text('sent.png'), findsOneWidget);

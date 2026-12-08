@@ -186,21 +186,13 @@ class _GfmTableCardState extends State<_GfmTableCard> {
 }
 
 class _InlineRichText extends StatefulWidget {
-  const _InlineRichText({
-    required this.text,
-    required this.baseStyle,
-    this.editorialDialogueStyling = false,
-  });
+  const _InlineRichText({required this.text, required this.baseStyle});
 
   final String text;
   final TextStyle baseStyle;
-  final bool editorialDialogueStyling;
 
   static final RegExp _tokenPattern = RegExp(
     r'(`[^`]+`|\\\([^\n]+?\\\)|\$[^$\n]+\$|\*\*[^*]+\*\*|~~[^~\n]+~~|\[[^\]\n]+\]\([^\s)\n]+\)|\*[^*]+\*)',
-  );
-  static final RegExp _dialogueTokenPattern = RegExp(
-    r'(`[^`]+`|\\\([^\n]+?\\\)|\$[^$\n]+\$|\*\*[^*]+\*\*|~~[^~\n]+~~|\[[^\]\n]+\]\([^\s)\n]+\)|\*[^*]+\*|"[^"\n]+")',
   );
   static final RegExp _kLeadingCurrency = RegExp(r'^\d[\d.,]*\s');
   static final RegExp _kMathOperator = RegExp(r'[\\^_=+\-*/<>()]');
@@ -262,11 +254,8 @@ class _InlineRichTextState extends State<_InlineRichText> {
     _disposeRecognizers();
     final text = widget.text;
     final baseStyle = widget.baseStyle;
-    final editorialDialogueStyling = widget.editorialDialogueStyling;
     final spans = <InlineSpan>[];
-    final pattern = editorialDialogueStyling
-        ? _InlineRichText._dialogueTokenPattern
-        : _InlineRichText._tokenPattern;
+    final pattern = _InlineRichText._tokenPattern;
     var cursor = 0;
 
     while (cursor < text.length) {
@@ -399,26 +388,7 @@ class _InlineRichTextState extends State<_InlineRichText> {
         spans.add(
           TextSpan(
             text: raw.substring(1, raw.length - 1),
-            style: baseStyle.copyWith(
-              fontStyle: FontStyle.italic,
-              color: editorialDialogueStyling
-                  ? theme.inkSecondary
-                  : baseStyle.color,
-            ),
-          ),
-        );
-        cursor = end;
-      } else if (editorialDialogueStyling &&
-          raw.startsWith('"') &&
-          raw.endsWith('"') &&
-          raw.length >= 2) {
-        spans.add(
-          TextSpan(
-            text: raw,
-            style: baseStyle.copyWith(
-              color: theme.accentBrass,
-              fontWeight: FontWeight.w500,
-            ),
+            style: baseStyle.copyWith(fontStyle: FontStyle.italic),
           ),
         );
         cursor = end;
@@ -439,7 +409,6 @@ class _InlineRichTextState extends State<_InlineRichText> {
     final key = (
       widget.text,
       widget.baseStyle,
-      widget.editorialDialogueStyling,
       rendersMath,
       onOpenLink,
       theme.accentBrass,

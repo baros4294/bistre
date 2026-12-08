@@ -182,6 +182,7 @@ List<ToolActivityEntry> committedToolEntries(
         checkpointId: meta.checkpointId,
         durationMs: meta.durationMs,
         threadId: node.threadId,
+        attachments: node.attachments,
       ),
     );
   }

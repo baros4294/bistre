@@ -242,56 +242,6 @@ void main() {
     expect(stats.schemaVersion, greaterThanOrEqualTo(7));
     expect(stats.dbSizeBytes, greaterThan(0));
 
-    // Live Rust FFI round-trip for Character Cards, Story Bible + Progressions, Chapters/Scenes & Prompt Inspector.
-    final card = await gateway.upsertCharacterCard(
-      const EngineCharacterCard(
-        name: 'Lyra Vance',
-        description: 'Archivist of the Sunken Library.',
-        firstMessage: 'You brought the cipher.',
-      ),
-    );
-    final exportedCcv3 = await gateway.exportCharacterCardCcv3(card.id);
-    expect(exportedCcv3, contains('chara_card_v3'));
-    expect(exportedCcv3, contains('Lyra Vance'));
-
-    final entry = await gateway.upsertStoryEntry(
-      const EngineStoryEntry(
-        name: 'Sunken Library',
-        keys: <String>['library', 'cipher'],
-        content: 'Submerged vaults.',
-        constant: true,
-      ),
-    );
-    await gateway.addStoryProgression(
-      EngineStoryProgression(
-        entryId: entry.id,
-        chapterOrder: 1,
-        deltaText: 'Outer gate opened.',
-      ),
-    );
-    await gateway.addStoryProgression(
-      EngineStoryProgression(
-        entryId: entry.id,
-        chapterOrder: 5,
-        deltaText: 'FUTURE SPOILER',
-      ),
-    );
-    await gateway.saveStoryThreadState(
-      EngineStoryThreadState(
-        threadId: thread.id,
-        activeCharacterIds: <String>[card.id],
-        authorNote: 'Keep pacing sharp.',
-        currentChapterOrder: 2,
-      ),
-    );
-    final promptReport = await gateway.inspectStoryPrompt(threadId: thread.id);
-    expect(promptReport.cacheBoundaryIndex, greaterThan(0));
-    expect(promptReport.blocks.any((b) => !b.isStaticPrefix), isTrue);
-    expect(
-      promptReport.blocks.any((b) => b.content.contains('FUTURE SPOILER')),
-      isFalse,
-    );
-
     // Verify durable agent runs, mid-stream steering queue, and OS power guard over live FFI.
     final runs = await gateway.listAgentRuns(threadId: thread.id);
     expect(runs, isNotEmpty);

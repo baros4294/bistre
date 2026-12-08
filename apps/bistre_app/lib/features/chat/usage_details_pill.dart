@@ -317,12 +317,16 @@ class _DetailRow extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Flexible(
-          child: InkText(
-            value,
-            role: InkTextRole.captionMeta,
-            color: accent ? theme.accentBrass : theme.inkPrimary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: InkText(
+              value,
+              role: InkTextRole.captionMeta,
+              color: accent ? theme.accentBrass : theme.inkPrimary,
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ),
       ],

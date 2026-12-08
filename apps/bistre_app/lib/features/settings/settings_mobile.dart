@@ -65,7 +65,6 @@ mixin _MobileSettings on State<SettingsWorkspace> {
           'count': ctrl.providers.length,
         },
       ),
-      SettingsTab.defaultModels => l10n.t(L10nKey.settingsSubDefaultModels),
       SettingsTab.assistants => l10n.t(
         L10nKey.settingsSubAssistants,
         <String, Object?>{'count': ctrl.assistants.length},
@@ -77,11 +76,7 @@ mixin _MobileSettings on State<SettingsWorkspace> {
       SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
       SettingsTab.trust => l10n.t(L10nKey.settingsSubTrust),
       SettingsTab.agent => l10n.t(L10nKey.settingsSubAgent),
-      SettingsTab.memory => l10n.t(L10nKey.settingsSubMemory),
-      SettingsTab.worldBook => l10n.t(L10nKey.settingsSubWorldBook),
       SettingsTab.updates => l10n.t(L10nKey.settingsSubUpdates),
-      SettingsTab.language => l10n.t(L10nKey.settingsSubLanguage),
-      SettingsTab.shortcuts => l10n.t(L10nKey.settingsSubShortcuts),
     };
   }
 
@@ -110,23 +105,44 @@ mixin _MobileSettings on State<SettingsWorkspace> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (pageEntry != null && stackTitle)
+              if (stackTitle)
                 Wrap(
                   spacing: BistreSpacing.s8,
                   runSpacing: BistreSpacing.s8,
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsTitle),
-                      compact: true,
-                      leading: BistreIcon(
-                        BistreUiIcon.chevronStart,
-                        size: 13,
-                        color: theme.inkSecondary,
+                    if (pageEntry != null)
+                      EngravedButton(
+                        label: l10n.t(L10nKey.settingsTitle),
+                        compact: true,
+                        leading: BistreIcon(
+                          BistreUiIcon.chevronStart,
+                          size: 13,
+                          color: theme.inkSecondary,
+                        ),
+                        onPressed: () => setState(() => _mobilePage = null),
+                      )
+                    else
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          BistreIcon(
+                            BistreUiIcon.settings,
+                            size: 17,
+                            color: theme.accentBrass,
+                          ),
+                          const SizedBox(width: BistreSpacing.s8),
+                          Flexible(
+                            child: InkText(
+                              l10n.t(L10nKey.settingsTitle),
+                              role: InkTextRole.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
-                      onPressed: () => setState(() => _mobilePage = null),
-                    ),
                     EngravedButton(
                       label: l10n.t(L10nKey.settingsChat),
                       compact: true,
@@ -332,17 +348,12 @@ mixin _MobileSettings on State<SettingsWorkspace> {
         controller: ctrl,
         onRegisterBackHandler: _registerSubpageBack,
       ),
-      SettingsTab.defaultModels => DefaultModelsSettingsView(controller: ctrl),
       SettingsTab.assistants => AssistantsSettingsView(controller: ctrl),
       SettingsTab.projects => ProjectsSettingsView(controller: ctrl),
       SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
       SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
       SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),
-      SettingsTab.memory => MemorySkillsSettingsView(controller: ctrl),
-      SettingsTab.worldBook => WorldbookCardsSettingsView(controller: ctrl),
       SettingsTab.updates => UpdatesStorageSettingsView(controller: ctrl),
-      SettingsTab.language => LanguageSettingsView(controller: ctrl),
-      SettingsTab.shortcuts => ShortcutsSettingsView(controller: ctrl),
     };
   }
 }

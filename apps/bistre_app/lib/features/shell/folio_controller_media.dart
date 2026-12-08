@@ -532,6 +532,102 @@ extension FolioControllerMedia on FolioController {
   // --- OS Dictation Mic ---
 
   static const String _kDictateStatusPrefix = '__bistre_status:';
+  static const int _kFallbackPcmMaxBytes = 16000 * 2 * 30;
+  static const int _kFallbackPcmMinBytes = 16000 * 2 ~/ 4;
+
+  void _notifyVoice() {
+    if (!_disposed) voiceState.value++;
+  }
+
+  Future<String?> _captureAndTranscribeFallback(int seq) async {
+    if (!BistreDesktopHost.canCaptureMic) return null;
+    final pcm = BytesBuilder(copy: false);
+    final done = Completer<bool>();
+    _chatState.dictationFallbackCompleter = done;
+    BistreDesktopHost.attachMicPcmListener((pcmBase64) {
+      if (_chatState.dictationSeq != seq || done.isCompleted) return;
+      try {
+        final chunk = base64Decode(pcmBase64);
+        final remaining = _kFallbackPcmMaxBytes - pcm.length;
+        if (remaining > 0) {
+          pcm.add(
+            chunk.length <= remaining ? chunk : chunk.sublist(0, remaining),
+          );
+        }
+        if (pcm.length >= _kFallbackPcmMaxBytes && !done.isCompleted) {
+          done.complete(true);
+        }
+      } on FormatException {
+        // Ignore malformed PCM chunk.
+      }
+    });
+    final started = await BistreDesktopHost.startMicCapture();
+    if (!started) {
+      BistreDesktopHost.detachMicPcmListener();
+      if (_chatState.dictationFallbackCompleter == done) {
+        _chatState.dictationFallbackCompleter = null;
+      }
+      showToast(L10nKey.voiceDictateMicUnavailable, tone: ToastTone.error);
+      return null;
+    }
+    final timeout = Timer(const Duration(seconds: 30), () {
+      if (!done.isCompleted) done.complete(true);
+    });
+    final shouldTranscribe = await done.future;
+    timeout.cancel();
+    BistreDesktopHost.detachMicPcmListener();
+    await BistreDesktopHost.stopMicCapture();
+    if (_chatState.dictationFallbackCompleter == done) {
+      _chatState.dictationFallbackCompleter = null;
+    }
+    if (!shouldTranscribe || _disposed) return null;
+    final rawPcm = pcm.takeBytes();
+    if (rawPcm.length < _kFallbackPcmMinBytes) {
+      showToast(L10nKey.voiceDictateNoSpeech);
+      return null;
+    }
+    final wav = _encodePcm16MonoWav(rawPcm, sampleRateHz: 16000);
+    try {
+      final text = (await _gateway.transcribeDictationAudio(wav)).trim();
+      if (text.isEmpty) {
+        showToast(L10nKey.voiceDictateNoSpeech);
+        return null;
+      }
+      return text;
+    } catch (e) {
+      _noteNonFatal('dictate_audio_fallback', e);
+      final key = FolioController.extractDiagnosticKey(e);
+      showToast(
+        L10nKey.byKey[key] ?? L10nKey.voiceDictateMicUnavailable,
+        tone: ToastTone.error,
+      );
+      return null;
+    }
+  }
+
+  static Uint8List _encodePcm16MonoWav(
+    Uint8List pcm, {
+    required int sampleRateHz,
+  }) {
+    final dataLen = pcm.length;
+    final out = Uint8List(44 + dataLen);
+    final hdr = ByteData.sublistView(out, 0, 44);
+    out.setRange(0, 4, 'RIFF'.codeUnits);
+    hdr.setUint32(4, 36 + dataLen, Endian.little);
+    out.setRange(8, 12, 'WAVE'.codeUnits);
+    out.setRange(12, 16, 'fmt '.codeUnits);
+    hdr.setUint32(16, 16, Endian.little);
+    hdr.setUint16(20, 1, Endian.little); // PCM
+    hdr.setUint16(22, 1, Endian.little); // mono
+    hdr.setUint32(24, sampleRateHz, Endian.little);
+    hdr.setUint32(28, sampleRateHz * 2, Endian.little);
+    hdr.setUint16(32, 2, Endian.little);
+    hdr.setUint16(34, 16, Endian.little);
+    out.setRange(36, 40, 'data'.codeUnits);
+    hdr.setUint32(40, dataLen, Endian.little);
+    out.setRange(44, 44 + dataLen, pcm);
+    return out;
+  }
 
   Future<String?> dictateVoiceOnce() async {
     if (_dictatingActive) {
@@ -541,17 +637,22 @@ extension FolioControllerMedia on FolioController {
     if (liveVoiceActive) {
       await stopLiveVoice();
     }
+    final seq = ++_chatState.dictationSeq;
     _chatState.dictationPaused = false;
     _dictatingActive = true;
     showToast(L10nKey.voicePillListeningToast);
-    _notify();
+    _notifyVoice();
     try {
       final raw = await BistreDesktopHost.dictateVoiceOnce();
+      if (_chatState.dictationSeq != seq) return null;
       final text = (raw ?? '').trim();
       if (text.startsWith(_kDictateStatusPrefix)) {
         final code = text.substring(_kDictateStatusPrefix.length);
         switch (code) {
           case 'mic_unavailable':
+            if (BistreDesktopHost.canCaptureMic) {
+              return await _captureAndTranscribeFallback(seq);
+            }
             showToast(
               L10nKey.voiceDictateMicUnavailable,
               tone: ToastTone.error,
@@ -573,29 +674,45 @@ extension FolioControllerMedia on FolioController {
       }
       return text;
     } finally {
-      _dictatingActive = false;
-      _notify();
+      if (_chatState.dictationSeq == seq) {
+        _dictatingActive = false;
+        _notifyVoice();
+      }
     }
   }
 
   Future<void> pauseDictation() async {
+    _chatState.dictationSeq++;
     _chatState.dictationPaused = true;
-    await BistreDesktopHost.stopVoiceDictation();
     _dictatingActive = false;
-    _notify();
+    final pending = _chatState.dictationFallbackCompleter;
+    _chatState.dictationFallbackCompleter = null;
+    if (pending != null && !pending.isCompleted) pending.complete(false);
+    _notifyVoice();
+    await BistreDesktopHost.stopVoiceDictation();
   }
 
   Future<void> resumeDictation() async {
     _chatState.dictationPaused = false;
-    _notify();
+    _notifyVoice();
     await continueDictationIntoComposer();
   }
 
   Future<void> stopDictation() async {
+    final pending = _chatState.dictationFallbackCompleter;
+    _chatState.dictationFallbackCompleter = null;
+    if (pending != null && !pending.isCompleted) {
+      _chatState.dictationPaused = false;
+      _dictatingActive = false;
+      _notifyVoice();
+      pending.complete(true);
+      return;
+    }
+    _chatState.dictationSeq++;
     _chatState.dictationPaused = false;
-    await BistreDesktopHost.stopVoiceDictation();
     _dictatingActive = false;
-    _notify();
+    _notifyVoice();
+    await BistreDesktopHost.stopVoiceDictation();
   }
 
   Future<void> continueDictationIntoComposer() async {
@@ -621,7 +738,7 @@ extension FolioControllerMedia on FolioController {
     final plain = markdownToPlainText(text).trim();
     if (plain.isEmpty) return;
     _speakingNodeId = nodeId;
-    _notify();
+    _notifyVoice();
     try {
       // Settings > Default models names the speech model; without one the system voice reads.
       final speech = readAloudModel;
@@ -652,7 +769,7 @@ extension FolioControllerMedia on FolioController {
     } finally {
       if (_speakingNodeId == nodeId) {
         _speakingNodeId = null;
-        _notify();
+        _notifyVoice();
       }
     }
   }
@@ -660,7 +777,7 @@ extension FolioControllerMedia on FolioController {
   Future<void> stopSpeaking() async {
     _speakingNodeId = null;
     await BistreDesktopHost.stopAudioPlayback();
-    _notify();
+    _notifyVoice();
   }
 
   Future<void> toggleLiveVoiceSession() async {
@@ -689,7 +806,7 @@ extension FolioControllerMedia on FolioController {
       _liveVoiceError = null;
       _liveVoiceTranscript = '';
       _liveVoiceState = 'listening';
-      _notify();
+      _notifyVoice();
       await runHandsFreeVoiceTurn();
       return;
     }
@@ -698,7 +815,7 @@ extension FolioControllerMedia on FolioController {
     _liveVoiceError = null;
     _liveVoiceTranscript = '';
     _liveVoiceState = 'connecting';
-    _notify();
+    _notifyVoice();
     try {
       final assistant = activeAssistant;
       final sysPrompt =
@@ -731,12 +848,12 @@ extension FolioControllerMedia on FolioController {
         _liveVoiceState = 'error';
         _liveVoiceError = 'diag.voice.mic_unavailable';
       }
-      _notify();
+      _notifyVoice();
     } catch (e) {
       _liveVoiceSessionId = null;
       _liveVoiceState = 'error';
       _liveVoiceError = FolioController.extractDiagnosticKey(e);
-      _notify();
+      _notifyVoice();
     } finally {
       _liveVoiceConnecting = false;
     }
@@ -745,7 +862,7 @@ extension FolioControllerMedia on FolioController {
   Future<void> runHandsFreeVoiceTurn() async {
     if (_liveVoiceSessionId != 'hands_free') return;
     _liveVoiceState = 'listening';
-    _notify();
+    _notifyVoice();
     final raw = await BistreDesktopHost.dictateVoiceOnce();
     final heard = (raw ?? '').trim();
     if (_liveVoiceSessionId != 'hands_free') return;
@@ -759,7 +876,7 @@ extension FolioControllerMedia on FolioController {
     }
     _liveVoiceTranscript = heard;
     _liveVoiceTranscriptIsUser = true;
-    _notify();
+    _notifyVoice();
     await submitPassage(heard);
   }
 
@@ -784,7 +901,7 @@ extension FolioControllerMedia on FolioController {
         _noteNonFatal('stop_live_voice', e);
       }
     }
-    _notify();
+    _notifyVoice();
   }
 
   void _handleLiveVoiceStateEvent(LiveVoiceStateEvent event) {
@@ -806,7 +923,7 @@ extension FolioControllerMedia on FolioController {
       BistreDesktopHost.detachMicPcmListener();
       unawaited(BistreDesktopHost.stopMicCapture());
     }
-    _notify();
+    _notifyVoice();
   }
 
   void _handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event) {
@@ -820,7 +937,7 @@ extension FolioControllerMedia on FolioController {
     } else {
       _liveVoiceTranscript = '$_liveVoiceTranscript${event.text}';
     }
-    _notify();
+    _notifyVoice();
   }
 
   void _handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event) {

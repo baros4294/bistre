@@ -206,15 +206,11 @@ void main() {
       final introRect = tester.getRect(
         find.text(shell.t(L10nKey.chatEmptyIntro)),
       );
-      expect(
-        introRect.top,
-        lessThan(200),
-        reason:
-            'empty chat intro must rest near the top, not vertically centered',
-      );
+      // Empty chat intro sits gently centered above the composer (ADR-0022).
+      expect(introRect.top, greaterThan(120));
 
       // Stream a reply and confirm InlineLiveRunStatus mounts beside the assistant title.
-      shell.controller.openSettings(SettingsTab.defaultModels);
+      shell.controller.openSettings();
       await tester.pumpAndSettle();
       expect(
         find.text(shell.t(L10nKey.settingsDefaultModelsThinkingLevelsHeading)),

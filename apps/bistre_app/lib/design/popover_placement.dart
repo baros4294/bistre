@@ -37,4 +37,33 @@ abstract final class PopoverPlacement {
     final clamped = placed.clamp(margin, maxLeft);
     return clamped - placed;
   }
+
+  /// Vertical placement for a popover anchored to [anchor]: opens above by default, or
+  /// flips below when the trigger sits near the middle/top of the window (e.g. centered
+  /// empty-chat composer) with more room underneath, and caps height to fit on screen.
+  static ({bool openBelow, double maxHeight}) verticalPlacementFor(
+    BuildContext anchor, {
+    double preferredMaxHeight = 460,
+    double minAboveBeforeFlip = 360,
+  }) {
+    final screenH = MediaQuery.sizeOf(anchor).height;
+    final box = anchor.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) {
+      return (
+        openBelow: false,
+        maxHeight: math.min(preferredMaxHeight, screenH * 0.65),
+      );
+    }
+    final topY = box.localToGlobal(Offset.zero).dy;
+    final bottomY = topY + box.size.height;
+    final spaceAbove = math.max(0.0, topY - margin - 8);
+    final spaceBelow = math.max(0.0, screenH - bottomY - margin - 8);
+    final openBelow =
+        spaceAbove < minAboveBeforeFlip && spaceBelow > spaceAbove;
+    final avail = openBelow ? spaceBelow : spaceAbove;
+    return (
+      openBelow: openBelow,
+      maxHeight: math.max(160.0, math.min(preferredMaxHeight, avail)),
+    );
+  }
 }

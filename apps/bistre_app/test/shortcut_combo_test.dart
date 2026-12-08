@@ -48,9 +48,11 @@ void main() {
     tester,
   ) async {
     final shell = await ShellHarness.pump(tester);
-    shell.controller.openSettings(SettingsTab.shortcuts);
+    shell.controller.openSettings(SettingsTab.appearance);
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel(shell.t(L10nKey.shortcutSidebar)));
+    final sidebarRow = find.bySemanticsLabel(shell.t(L10nKey.shortcutSidebar));
+    await tester.ensureVisible(sidebarRow);
+    await tester.tap(sidebarRow);
     await tester.pumpAndSettle();
 
     // Ctrl+K opens the command palette.

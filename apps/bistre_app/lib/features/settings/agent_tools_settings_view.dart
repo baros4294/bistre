@@ -9,7 +9,6 @@ import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
 import '../../design/ink_primitives.dart';
-import '../../design/label_control_layout.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -20,6 +19,7 @@ import '../shell/folio_controller.dart';
 import 'android_setup_modals.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
+import 'memory_skills_settings_view.dart';
 import 'web_search_settings_card.dart';
 import 'workspace_hooks_card.dart';
 
@@ -148,6 +148,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     }
   }
 
+  /// Cached width measurement for the per-tool permission section (`TextPainter` memoization).
+  Object? _permMeasureKey;
+  double _cachedSegWidth = 0;
+  double _cachedWidestLabel = 0;
+
   /// Each tool id core checks, with its name in words.
   static const List<(String, L10nKey)> _kPermissionTools = <(String, L10nKey)>[
     ('read_file', L10nKey.settingsAgentToolReadFile),
@@ -159,9 +164,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     ('web_search', L10nKey.settingsAgentWebSearch),
     ('mcp', L10nKey.settingsAgentToolMcp),
     ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
-    ('todo_write', L10nKey.settingsAgentToolTodoWrite),
-    ('calc_eval', L10nKey.settingsAgentToolCalcEval),
-    ('dice_roll', L10nKey.settingsAgentToolDiceRoll),
   ];
 
   static String _formatTermuxBadge(
@@ -291,38 +293,50 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
               builder: (context, constraints) {
                 final textDirection = Directionality.of(context);
                 final scaler = MediaQuery.textScalerOf(context);
-                double measureText(String text, TextStyle style) {
-                  final tp = TextPainter(
-                    text: TextSpan(text: text, style: style),
-                    textDirection: textDirection,
-                    textScaler: scaler,
-                    maxLines: 1,
-                  )..layout();
-                  return tp.width;
-                }
-
-                final labelStyle = BistreTypography.bodyCompact(
-                  theme.inkPrimary,
-                  config: theme.typography,
-                );
-                final segStyle = BistreTypography.captionMeta(
-                  theme.inkPrimary,
-                  config: theme.typography,
-                );
                 final askLabel = l10n.t(L10nKey.settingsAgentPermAsk);
                 final allowLabel = l10n.t(L10nKey.settingsAgentPermAllow);
                 final offLabel = l10n.t(L10nKey.settingsAgentPermOff);
-                // 3 segments (22 px horizontal padding each) + 6 px outer padding + 4 px gaps + 2 px border.
-                final segWidth =
-                    measureText(askLabel, segStyle) +
-                    measureText(allowLabel, segStyle) +
-                    measureText(offLabel, segStyle) +
-                    78;
-                var widestLabel = 0.0;
-                for (final (_, name) in _kPermissionTools) {
-                  final w = measureText(l10n.t(name), labelStyle);
-                  if (w > widestLabel) widestLabel = w;
+                final measureKey = Object.hash(
+                  ctrl.settings.locale,
+                  textDirection,
+                  scaler.scale(14),
+                  theme.typography,
+                );
+                if (_permMeasureKey != measureKey) {
+                  double measureText(String text, TextStyle style) {
+                    final tp = TextPainter(
+                      text: TextSpan(text: text, style: style),
+                      textDirection: textDirection,
+                      textScaler: scaler,
+                      maxLines: 1,
+                    )..layout();
+                    return tp.width;
+                  }
+
+                  final labelStyle = BistreTypography.bodyCompact(
+                    theme.inkPrimary,
+                    config: theme.typography,
+                  );
+                  final segStyle = BistreTypography.captionMeta(
+                    theme.inkPrimary,
+                    config: theme.typography,
+                  );
+                  // 3 segments (22 px horizontal padding each) + 6 px outer padding + 4 px gaps + 2 px border.
+                  _cachedSegWidth =
+                      measureText(askLabel, segStyle) +
+                      measureText(allowLabel, segStyle) +
+                      measureText(offLabel, segStyle) +
+                      78;
+                  var widest = 0.0;
+                  for (final (_, name) in _kPermissionTools) {
+                    final w = measureText(l10n.t(name), labelStyle);
+                    if (w > widest) widest = w;
+                  }
+                  _cachedWidestLabel = widest;
+                  _permMeasureKey = measureKey;
                 }
+                final segWidth = _cachedSegWidth;
+                final widestLabel = _cachedWidestLabel;
                 final rowInnerWidth =
                     constraints.maxWidth - (BistreSpacing.s16 * 2) - 2;
                 final stackAll = widestLabel + 16 + segWidth > rowInnerWidth;
@@ -552,82 +566,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                           )
                         : const SizedBox.shrink(),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // 2b. Workspace Skills (`SKILL.md` discovery)
-            FolioSurface(
-              tone: FolioTone.elevated,
-              padding: const EdgeInsetsDirectional.all(18),
-              boxShadow: theme.cardShadow,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // The button drops below the title when both do not fit.
-                  LabelControlLayout(
-                    label: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        BistreIcon(
-                          BistreUiIcon.bookOpen,
-                          size: 16,
-                          color: theme.accentBrass,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: InkText(
-                            l10n.t(L10nKey.settingsAgentSkillsTitle),
-                            role: InkTextRole.titleMedium,
-                          ),
-                        ),
-                      ],
-                    ),
-                    control: EngravedButton(
-                      label: l10n.t(L10nKey.settingsAgentSkillsScan),
-                      compact: true,
-                      onPressed: ctrl.appWorkspaceRootPath.isEmpty
-                          ? null
-                          : () => unawaited(ctrl.refreshMemorySkillsAndCron()),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (ctrl.discoveredSkills.isEmpty)
-                    InkText(
-                      l10n.t(L10nKey.settingsAgentSkillsEmpty),
-                      role: InkTextRole.bodyCompact,
-                      color: theme.inkMuted,
-                    )
-                  else
-                    for (final sk in ctrl.discoveredSkills) ...[
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  InkText(
-                                    sk.name,
-                                    role: InkTextRole.labelStrong,
-                                  ),
-                                  if (sk.description.isNotEmpty)
-                                    InkText(
-                                      sk.description,
-                                      role: InkTextRole.captionMeta,
-                                      color: theme.inkMuted,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                 ],
               ),
             ),
@@ -937,6 +875,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 ),
               ),
             ],
+            const SizedBox(height: BistreSpacing.s24),
+            MemorySkillsSettingsView(controller: ctrl, embedded: true),
           ],
         ),
       ),

@@ -284,24 +284,24 @@ void main() {
 
     // Root: one header (Settings + Chat), search, and every page as a vertical card.
     final appearance = find.text(l10n.t(L10nKey.settingsTabAppearance));
-    final shortcuts = find.text(l10n.t(L10nKey.settingsTabShortcuts));
+    final updates = find.text(l10n.t(L10nKey.settingsTabUpdates));
     expect(find.text(l10n.t(L10nKey.settingsChat)), findsOneWidget);
     expect(
       find.text(l10n.t(L10nKey.settingsSearchPlaceholder)),
       findsOneWidget,
     );
-    expect(find.text(l10n.t(L10nKey.settingsSubShortcuts)), findsOneWidget);
+    expect(find.text(l10n.t(L10nKey.settingsSubUpdates)), findsOneWidget);
     await tester.dragUntilVisible(
-      shortcuts,
+      updates,
       find.byType(SingleChildScrollView).last,
       const Offset(0, -200),
     );
     expect(
-      tester.getTopLeft(shortcuts).dy,
+      tester.getTopLeft(updates).dy,
       greaterThan(tester.getTopLeft(appearance).dy),
     );
     expect(
-      tester.getTopLeft(shortcuts).dx,
+      tester.getTopLeft(updates).dx,
       tester.getTopLeft(appearance).dx,
       reason: 'a vertical list, not a sideways strip',
     );
@@ -310,7 +310,7 @@ void main() {
     await tester.tap(appearance);
     await tester.pumpAndSettle();
     expect(find.text(l10n.t(L10nKey.settingsProfileName)), findsWidgets);
-    expect(shortcuts, findsNothing);
+    expect(updates, findsNothing);
 
     // Android back: page -> list -> chat.
     await tester.binding.handlePopRoute();

@@ -7,7 +7,6 @@ mixin _FakeRunsAndPower implements BistreEngineGateway {
   Future<void> _record(String method, Map<String, Object?> args);
 
   final List<EngineAgentRun> _runs = <EngineAgentRun>[];
-  final List<EngineBatchJob> _batchJobs = <EngineBatchJob>[];
   final List<EngineBackgroundTask> _bgTasks = <EngineBackgroundTask>[];
 
   /// Records a background task fixture for tests and galleries.
@@ -53,62 +52,6 @@ mixin _FakeRunsAndPower implements BistreEngineGateway {
   @override
   Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) async =>
       _bgTasks.where((t) => t.id == taskId).firstOrNull;
-
-  @override
-  Future<EngineBatchJob> submitBatchPrompt({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-  }) async {
-    await _record('submitBatchPrompt', {
-      'threadId': threadId,
-      'parentId': parentId,
-      'userContent': userContent,
-    });
-    final job = EngineBatchJob(
-      id: 'batch-${_batchJobs.length + 1}',
-      threadId: threadId,
-      parentNodeId: parentId ?? '',
-      providerId: 'openai',
-      modelId: 'test-model',
-      remoteBatchId: 'remote-batch-${_batchJobs.length + 1}',
-      status: 'submitted',
-      createdAtMs: ++_clock,
-      updatedAtMs: _clock,
-    );
-    _batchJobs.insert(0, job);
-    return job;
-  }
-
-  @override
-  Future<List<EngineBatchJob>> listBatchJobs({String? threadId}) async =>
-      _batchJobs
-          .where((j) => threadId == null || j.threadId == threadId)
-          .toList(growable: false);
-
-  @override
-  Future<EngineBatchJob> pollBatchJob(String jobId) async {
-    await _record('pollBatchJob', {'jobId': jobId});
-    final idx = _batchJobs.indexWhere((j) => j.id == jobId);
-    if (idx < 0) {
-      throw StateError('Unknown batch job $jobId');
-    }
-    final old = _batchJobs[idx];
-    final next = EngineBatchJob(
-      id: old.id,
-      threadId: old.threadId,
-      parentNodeId: old.parentNodeId,
-      providerId: old.providerId,
-      modelId: old.modelId,
-      remoteBatchId: old.remoteBatchId,
-      status: 'completed',
-      createdAtMs: old.createdAtMs,
-      updatedAtMs: ++_clock,
-      committedNodeId: 'batch-node-${old.id}',
-    );
-    _batchJobs[idx] = next;
-    return next;
-  }
 
   /// Records a run in core's run list (as `listAgentRuns` returns it).
   void seedAgentRun({

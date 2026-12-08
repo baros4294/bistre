@@ -143,10 +143,11 @@ void main() {
       );
       expect(find.text('Signed reasoning'), findsOneWidget);
 
-      // Expand drawer and verify Thought #1 + folded quiet Read 2 group.
-      await tester.tap(find.textContaining('steps'));
+      // Expand drawer and verify collapsible Thought row (no `#N`) + grouped Read 2 row.
+      await tester.tap(find.textContaining('Explored'));
       await tester.pumpAndSettle();
-      expect(find.text('Thought #1'), findsOneWidget);
+      expect(find.textContaining('Thought #1'), findsNothing);
+      expect(find.textContaining('Thought'), findsOneWidget);
       expect(find.text('Read 2'), findsOneWidget);
 
       // Approval forces drawer open automatically even when collapsed.

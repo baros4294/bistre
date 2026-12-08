@@ -24,9 +24,14 @@ enum ChatFileFilter { all, sent, made, edited }
 /// A sent or made file opens its preview and can be found in the chat; an edited file
 /// keeps its hashes, Comment in chat, and Rewind. Web pages stay in Sources.
 class ChatFilesTab extends StatefulWidget {
-  const ChatFilesTab({super.key, required this.controller});
+  const ChatFilesTab({
+    super.key,
+    required this.controller,
+    this.embedded = false,
+  });
 
   final FolioController controller;
+  final bool embedded;
 
   @override
   State<ChatFilesTab> createState() => _ChatFilesTabState();
@@ -79,151 +84,149 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       ChatFileFilter.edited => editedCheckpoints,
     };
     final empty = shown.isEmpty && checkpoints.isEmpty;
-
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BistreSegmentedControl<ChatFileFilter>(
+          selected: _filter,
+          expand: true,
+          onSelected: (v) => setState(() => _filter = v),
+          options: <BistreSegmentedOption<ChatFileFilter>>[
+            BistreSegmentedOption(
+              value: ChatFileFilter.all,
+              label: l10n.t(L10nKey.studioFilesAll),
+            ),
+            BistreSegmentedOption(
+              value: ChatFileFilter.sent,
+              label: l10n.t(L10nKey.studioFilesSent),
+            ),
+            BistreSegmentedOption(
+              value: ChatFileFilter.made,
+              label: l10n.t(L10nKey.studioFilesMade),
+            ),
+            BistreSegmentedOption(
+              value: ChatFileFilter.edited,
+              label: l10n.t(L10nKey.studioFilesEdited),
+            ),
+          ],
+        ),
+        const SizedBox(height: BistreSpacing.s12),
+        if (empty)
+          FolioSurface(
+            tone: FolioTone.elevated,
+            padding: const EdgeInsetsDirectional.all(14),
+            child: InkText(
+              l10n.t(
+                _filter == ChatFileFilter.all
+                    ? L10nKey.studioFilesEmpty
+                    : L10nKey.studioFilesNoneOfKind,
+              ),
+              role: InkTextRole.bodyCompact,
+              color: theme.inkSecondary,
+            ),
+          ),
+        for (final f in shown) ...[
+          _ChatFileRow(
+            file: f,
+            onOpen: () => ctrl.openSentAttachment(f.attachment),
+            onShowInChat: () {
+              final threadId = ctrl.activeThread?.id;
+              if (threadId != null) {
+                unawaited(ctrl.revealNode(threadId, f.nodeId));
+              }
+            },
+          ),
+          const SizedBox(height: BistreSpacing.s8),
+        ],
+        for (final cp in checkpoints) ...[
+          FolioSurface(
+            tone: FolioTone.elevated,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    BistreIcon(
+                      cp.preHashBlake3 == kAbsentFileDigest
+                          ? BistreUiIcon.document
+                          : BistreUiIcon.edit,
+                      size: 13,
+                      color: cp.preHashBlake3 == kAbsentFileDigest
+                          ? theme.statusOk
+                          : theme.accentBrass,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: InkText(
+                        cp.filePath,
+                        role: InkTextRole.labelStrong,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (cp.preHashBlake3 == kAbsentFileDigest)
+                  Row(
+                    children: [
+                      InkText(
+                        l10n.t(L10nKey.studioFilesMade),
+                        role: InkTextRole.captionMeta,
+                        color: theme.statusOk,
+                      ),
+                      const SizedBox(width: 8),
+                      InkText(
+                        cp.postHashBlake3.length <= 8
+                            ? cp.postHashBlake3
+                            : cp.postHashBlake3.substring(0, 8),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                    ],
+                  )
+                else
+                  InkText(
+                    _hashPair(cp),
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    EngravedButton(
+                      label: l10n.t(L10nKey.studioCommentAdd),
+                      compact: true,
+                      onPressed: () =>
+                          ctrl.attachInlineFileComment(cp.filePath, 'L1-L20'),
+                    ),
+                    EngravedButton(
+                      label: l10n.t(L10nKey.toolRewind),
+                      compact: true,
+                      leading: BistreIcon(
+                        BistreUiIcon.rewind,
+                        size: 12,
+                        color: theme.inkSecondary,
+                      ),
+                      onPressed: () => unawaited(ctrl.rewindCheckpoint(cp.id)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: BistreSpacing.s8),
+        ],
+      ],
+    );
+    if (widget.embedded) return content;
     return SmoothScrollable(
       builder: (_, scroll) => SingleChildScrollView(
         controller: scroll,
         padding: const EdgeInsetsDirectional.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BistreSegmentedControl<ChatFileFilter>(
-              selected: _filter,
-              expand: true,
-              onSelected: (v) => setState(() => _filter = v),
-              options: <BistreSegmentedOption<ChatFileFilter>>[
-                BistreSegmentedOption(
-                  value: ChatFileFilter.all,
-                  label: l10n.t(L10nKey.studioFilesAll),
-                ),
-                BistreSegmentedOption(
-                  value: ChatFileFilter.sent,
-                  label: l10n.t(L10nKey.studioFilesSent),
-                ),
-                BistreSegmentedOption(
-                  value: ChatFileFilter.made,
-                  label: l10n.t(L10nKey.studioFilesMade),
-                ),
-                BistreSegmentedOption(
-                  value: ChatFileFilter.edited,
-                  label: l10n.t(L10nKey.studioFilesEdited),
-                ),
-              ],
-            ),
-            const SizedBox(height: BistreSpacing.s12),
-            if (empty)
-              FolioSurface(
-                tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.all(14),
-                child: InkText(
-                  l10n.t(
-                    _filter == ChatFileFilter.all
-                        ? L10nKey.studioFilesEmpty
-                        : L10nKey.studioFilesNoneOfKind,
-                  ),
-                  role: InkTextRole.bodyCompact,
-                  color: theme.inkSecondary,
-                ),
-              ),
-            for (final f in shown) ...[
-              _ChatFileRow(
-                file: f,
-                onOpen: () => ctrl.openSentAttachment(f.attachment),
-                onShowInChat: () {
-                  final threadId = ctrl.activeThread?.id;
-                  if (threadId != null) {
-                    unawaited(ctrl.revealNode(threadId, f.nodeId));
-                  }
-                },
-              ),
-              const SizedBox(height: BistreSpacing.s8),
-            ],
-            for (final cp in checkpoints) ...[
-              FolioSurface(
-                tone: FolioTone.elevated,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        BistreIcon(
-                          cp.preHashBlake3 == kAbsentFileDigest
-                              ? BistreUiIcon.document
-                              : BistreUiIcon.edit,
-                          size: 13,
-                          color: cp.preHashBlake3 == kAbsentFileDigest
-                              ? theme.statusOk
-                              : theme.accentBrass,
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: InkText(
-                            cp.filePath,
-                            role: InkTextRole.labelStrong,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    if (cp.preHashBlake3 == kAbsentFileDigest)
-                      Row(
-                        children: [
-                          InkText(
-                            l10n.t(L10nKey.studioFilesMade),
-                            role: InkTextRole.captionMeta,
-                            color: theme.statusOk,
-                          ),
-                          const SizedBox(width: 8),
-                          InkText(
-                            cp.postHashBlake3.length <= 8
-                                ? cp.postHashBlake3
-                                : cp.postHashBlake3.substring(0, 8),
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkMuted,
-                          ),
-                        ],
-                      )
-                    else
-                      InkText(
-                        _hashPair(cp),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        EngravedButton(
-                          label: l10n.t(L10nKey.studioCommentAdd),
-                          compact: true,
-                          onPressed: () => ctrl.attachInlineFileComment(
-                            cp.filePath,
-                            'L1-L20',
-                          ),
-                        ),
-                        EngravedButton(
-                          label: l10n.t(L10nKey.toolRewind),
-                          compact: true,
-                          leading: BistreIcon(
-                            BistreUiIcon.rewind,
-                            size: 12,
-                            color: theme.inkSecondary,
-                          ),
-                          onPressed: () =>
-                              unawaited(ctrl.rewindCheckpoint(cp.id)),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: BistreSpacing.s8),
-            ],
-          ],
-        ),
+        child: content,
       ),
     );
   }

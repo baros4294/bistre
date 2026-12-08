@@ -167,24 +167,6 @@ mixin _FakeLibrary implements BistreEngineGateway {
   }
 
   @override
-  Future<void> exportCharacterCardPng({
-    required String cardId,
-    required String destPath,
-  }) => _record('exportCharacterCardPng', <String, Object?>{
-    'cardId': cardId,
-    'destPath': destPath,
-  });
-
-  @override
-  Future<void> exportCharacterCardCharx({
-    required String cardId,
-    required String destPath,
-  }) => _record('exportCharacterCardCharx', <String, Object?>{
-    'cardId': cardId,
-    'destPath': destPath,
-  });
-
-  @override
   Future<void> requestDataWipe() async {
     await _record('requestDataWipe', const <String, Object?>{});
     _wipePending = true;

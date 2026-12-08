@@ -104,7 +104,7 @@ void main() {
             textDelta: 'Three other chats are replying in the background while',
           ),
         ]);
-        s.ctrl.setStudioTab(StudioTab.runs);
+        s.ctrl.toggleStudioPane();
       },
     );
     for (final (layout, size, scale) in const <(String, Size, double)>[

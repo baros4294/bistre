@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/features/chat/folio_composer.dart';
+import 'package:bistre_app/features/settings/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -30,7 +31,7 @@ List<String> _mockHost(WidgetTester tester, {bool registers = true}) {
 
 Future<ShellHarness> _shortcuts(WidgetTester tester) async {
   final shell = await ShellHarness.pump(tester);
-  shell.controller.openSettings(SettingsTab.shortcuts);
+  shell.controller.openSettings(SettingsTab.appearance);
   await tester.pumpAndSettle();
   return shell;
 }
@@ -136,7 +137,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(shell.controller.uiPrefs.quickEntryShortcut, isEmpty);
     expect(combos.last, isEmpty);
-    expect(find.text(shell.t(L10nKey.shortcutsOff)), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ShortcutsSettingsView),
+        matching: find.text(shell.t(L10nKey.shortcutsOff)),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.text(shell.t(L10nKey.shortcutsQuickEntryRefused)),
       findsNothing,

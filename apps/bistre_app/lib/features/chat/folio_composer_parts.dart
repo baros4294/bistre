@@ -255,8 +255,6 @@ extension _ComposerCommands on _FolioComposerState {
         unawaited(ctrl.setActiveThreadMode('plan'));
       case '/build':
         unawaited(ctrl.setActiveThreadMode('code'));
-      case '/write':
-        unawaited(ctrl.setActiveThreadMode('write'));
       case '/compact':
         unawaited(ctrl.compactActiveThread());
       case '/tree':
@@ -378,12 +376,6 @@ extension _ComposerTriggerItems on _FolioComposerState {
           label: '/build',
           description: l10n.t(L10nKey.composerSlashBuildDesc),
           icon: BistreUiIcon.code,
-        ),
-        ComposerTriggerItem(
-          token: '/write',
-          label: '/write',
-          description: l10n.t(L10nKey.composerSlashWriteDesc),
-          icon: BistreUiIcon.edit,
         ),
         ComposerTriggerItem(
           token: '/compact',

@@ -418,6 +418,7 @@ class _QuietSidebarActionState extends State<_QuietSidebarAction> {
       button: true,
       selected: widget.selected,
       label: widget.label,
+      excludeSemantics: true,
       child: FocusableActionDetector(
         onShowHoverHighlight: (v) => setState(() => _hovered = v),
         onShowFocusHighlight: (v) => setState(() => _focused = v),

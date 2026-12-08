@@ -790,7 +790,6 @@ void main() {
       expect(ctrl.activeChatSpendLimitMicros, 2500000);
       // Opt-in tools show Off until turned on, matching what the engine offers the model.
       expect(ctrl.toolPermissionFor('agent_delegate'), 'off');
-      expect(ctrl.toolPermissionFor('calc_eval'), 'off');
       expect(ctrl.toolPermissionFor('shell'), 'ask');
       await ctrl.setToolPermission('shell', 'off');
       expect(ctrl.toolPermissionFor('shell'), 'off');

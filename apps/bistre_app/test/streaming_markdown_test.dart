@@ -354,10 +354,7 @@ void main() {
       await tester.pumpWidget(
         buildCard(markdown: codeOf(body), theme: BistreThemeData.warmDark),
       );
-      final darkSurface = BistreSyntaxPalette.forId(
-        BistreThemeData.warmDark.syntaxThemeId,
-        isDark: true,
-      ).background;
+      final darkSurface = BistreThemeData.warmDark.codeCardSurface;
       final cardDecorated = tester
           .widgetList<DecoratedBox>(
             find.descendant(

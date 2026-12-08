@@ -631,6 +631,12 @@ class BistreThemeData {
     windowBorder: Color(0xFF3D2F24),
   );
 
+  /// Code card body surface: harmonizes with the active dark theme when no explicit syntax
+  /// palette is selected, and uses the selected palette surface otherwise.
+  Color get codeCardSurface => syntaxThemeId.isEmpty && isDark
+      ? Color.lerp(bgCanvas, bgSurface, 0.55) ?? bgSurface
+      : BistreSyntaxPalette.forId(syntaxThemeId, isDark: isDark).background;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

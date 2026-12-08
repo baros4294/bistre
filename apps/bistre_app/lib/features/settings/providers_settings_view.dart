@@ -15,6 +15,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
 import '../shell/folio_controller.dart';
+import 'default_models_settings_view.dart';
 import 'provider_presets.dart';
 import 'provider_share_import.dart';
 import 'provider_subpages.dart';
@@ -376,6 +377,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
         final listPane = _buildProviderList(theme, l10n, ctrl);
         final detailPane = buildRightPane();
 
+        final showDefaults = !_creating && _subpage == 'main';
         if (!wide) {
           return SmoothScrollable(
             builder: (_, scroll) => SingleChildScrollView(
@@ -389,6 +391,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                   const FolioDivider(),
                   const SizedBox(height: BistreSpacing.s16),
                   detailPane,
+                  if (showDefaults) ...[
+                    const SizedBox(height: BistreSpacing.s24),
+                    const FolioDivider(),
+                    const SizedBox(height: BistreSpacing.s24),
+                    DefaultModelsSettingsView(controller: ctrl, embedded: true),
+                  ],
                 ],
               ),
             ),
@@ -414,7 +422,21 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                 builder: (_, scroll) => SingleChildScrollView(
                   controller: scroll,
                   padding: settingsPagePadding(context, top: 22, bottom: 36),
-                  child: detailPane,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      detailPane,
+                      if (showDefaults) ...[
+                        const SizedBox(height: BistreSpacing.s24),
+                        const FolioDivider(),
+                        const SizedBox(height: BistreSpacing.s24),
+                        DefaultModelsSettingsView(
+                          controller: ctrl,
+                          embedded: true,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -567,62 +589,79 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           6,
                           6,
                         ),
-                        child: Row(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          alignment: WrapAlignment.spaceBetween,
                           children: [
-                            WaxSealBadge(
-                              label: i == 0
-                                  ? l10n.t(L10nKey.providerKeyPrimaryBadge)
-                                  : _keyIndexBadge(i + 1),
-                              status: i == 0
-                                  ? WaxSealStatus.ok
-                                  : WaxSealStatus.neutral,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                WaxSealBadge(
+                                  label: i == 0
+                                      ? l10n.t(L10nKey.providerKeyPrimaryBadge)
+                                      : _keyIndexBadge(i + 1),
+                                  status: i == 0
+                                      ? WaxSealStatus.ok
+                                      : WaxSealStatus.neutral,
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: InkText(
+                                    _revealedKeyIndices.contains(i)
+                                        ? _storedKeys[i]
+                                        : _maskKey(_storedKeys[i]),
+                                    role: InkTextRole.codeBlock,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: InkText(
-                                _revealedKeyIndices.contains(i)
-                                    ? _storedKeys[i]
-                                    : _maskKey(_storedKeys[i]),
-                                role: InkTextRole.codeBlock,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            BistreIconButton(
-                              icon: _revealedKeyIndices.contains(i)
-                                  ? BistreUiIcon.eyeOff
-                                  : BistreUiIcon.eye,
-                              size: 13,
-                              dimension: 28,
-                              semanticsLabel: _revealedKeyIndices.contains(i)
-                                  ? l10n.t(L10nKey.providerActionHideKey)
-                                  : l10n.t(L10nKey.providerActionShowKey),
-                              onPressed: () => setState(() {
-                                if (!_revealedKeyIndices.add(i)) {
-                                  _revealedKeyIndices.remove(i);
-                                }
-                              }),
-                            ),
-                            if (i > 0)
-                              EngravedButton(
-                                label: l10n.t(L10nKey.providerKeyMakePrimary),
-                                compact: true,
-                                onPressed: () async {
-                                  _revealedKeyIndices.clear();
-                                  await ctrl.promoteProviderApiKey(p.id, i);
-                                  await _reloadStoredKeys(p.id);
-                                },
-                              ),
-                            BistreIconButton(
-                              icon: BistreUiIcon.trash,
-                              size: 13,
-                              dimension: 28,
-                              semanticsLabel: l10n.t(L10nKey.threadDelete),
-                              onPressed: () async {
-                                _revealedKeyIndices.clear();
-                                await ctrl.removeProviderApiKeyAt(p.id, i);
-                                await _reloadStoredKeys(p.id);
-                              },
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                BistreIconButton(
+                                  icon: _revealedKeyIndices.contains(i)
+                                      ? BistreUiIcon.eyeOff
+                                      : BistreUiIcon.eye,
+                                  size: 13,
+                                  dimension: 28,
+                                  semanticsLabel:
+                                      _revealedKeyIndices.contains(i)
+                                      ? l10n.t(L10nKey.providerActionHideKey)
+                                      : l10n.t(L10nKey.providerActionShowKey),
+                                  onPressed: () => setState(() {
+                                    if (!_revealedKeyIndices.add(i)) {
+                                      _revealedKeyIndices.remove(i);
+                                    }
+                                  }),
+                                ),
+                                if (i > 0)
+                                  EngravedButton(
+                                    label: l10n.t(
+                                      L10nKey.providerKeyMakePrimary,
+                                    ),
+                                    compact: true,
+                                    onPressed: () async {
+                                      _revealedKeyIndices.clear();
+                                      await ctrl.promoteProviderApiKey(p.id, i);
+                                      await _reloadStoredKeys(p.id);
+                                    },
+                                  ),
+                                BistreIconButton(
+                                  icon: BistreUiIcon.trash,
+                                  size: 13,
+                                  dimension: 28,
+                                  semanticsLabel: l10n.t(L10nKey.threadDelete),
+                                  onPressed: () async {
+                                    _revealedKeyIndices.clear();
+                                    await ctrl.removeProviderApiKeyAt(p.id, i);
+                                    await _reloadStoredKeys(p.id);
+                                  },
+                                ),
+                              ],
                             ),
                           ],
                         ),

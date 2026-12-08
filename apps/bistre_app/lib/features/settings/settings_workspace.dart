@@ -16,41 +16,31 @@ import 'agent_tools_settings_view.dart';
 import 'appearance_settings_view.dart';
 import 'assistants_settings_view.dart';
 import 'budget_safety_settings_view.dart';
-import 'default_models_settings_view.dart';
-import 'language_settings_view.dart';
-import 'memory_skills_settings_view.dart';
 import 'projects_settings_view.dart';
 import 'providers_settings_view.dart';
-import 'shortcuts_settings_view.dart';
 import 'updates_storage_settings_view.dart';
-import 'worldbook_cards_settings_view.dart';
 
 part 'settings_mobile.dart';
 
-/// Settings pages in list order (wide nav and phone list).
-const List<(SettingsTab, L10nKey, BistreUiIcon)>
-_kSettingsTabs = <(SettingsTab, L10nKey, BistreUiIcon)>[
-  (SettingsTab.providers, L10nKey.settingsTabProviders, BistreUiIcon.key),
-  (
-    SettingsTab.defaultModels,
-    L10nKey.settingsTabDefaultModels,
-    BistreUiIcon.think,
-  ),
-  (
-    SettingsTab.assistants,
-    L10nKey.settingsTabAssistants,
-    BistreUiIcon.assistant,
-  ),
-  (SettingsTab.projects, L10nKey.settingsTabProjects, BistreUiIcon.folder),
-  (SettingsTab.appearance, L10nKey.settingsTabAppearance, BistreUiIcon.palette),
-  (SettingsTab.trust, L10nKey.settingsTabTrust, BistreUiIcon.shield),
-  (SettingsTab.agent, L10nKey.settingsTabAgent, BistreUiIcon.code),
-  (SettingsTab.memory, L10nKey.settingsTabMemory, BistreUiIcon.memory),
-  (SettingsTab.worldBook, L10nKey.settingsTabWorldBook, BistreUiIcon.document),
-  (SettingsTab.updates, L10nKey.settingsTabUpdates, BistreUiIcon.download),
-  (SettingsTab.language, L10nKey.settingsTabLanguage, BistreUiIcon.globe),
-  (SettingsTab.shortcuts, L10nKey.settingsTabShortcuts, BistreUiIcon.keyboard),
-];
+/// Settings pages in list order (wide nav and phone list): 7 focused pages (ADR-0022).
+const List<(SettingsTab, L10nKey, BistreUiIcon)> _kSettingsTabs =
+    <(SettingsTab, L10nKey, BistreUiIcon)>[
+      (SettingsTab.providers, L10nKey.settingsTabProviders, BistreUiIcon.key),
+      (
+        SettingsTab.assistants,
+        L10nKey.settingsTabAssistants,
+        BistreUiIcon.assistant,
+      ),
+      (SettingsTab.projects, L10nKey.settingsTabProjects, BistreUiIcon.folder),
+      (
+        SettingsTab.appearance,
+        L10nKey.settingsTabAppearance,
+        BistreUiIcon.palette,
+      ),
+      (SettingsTab.trust, L10nKey.settingsTabTrust, BistreUiIcon.shield),
+      (SettingsTab.agent, L10nKey.settingsTabAgent, BistreUiIcon.code),
+      (SettingsTab.updates, L10nKey.settingsTabUpdates, BistreUiIcon.download),
+    ];
 
 /// Full-window Studio Atelier Settings Workspace replacing the cramped modal popup.
 /// Provides generous breathing room for Providers & Keys, Assistants, Appearance/Fonts,
@@ -146,7 +136,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                     children: [
                       ...[
                         SizedBox(
-                          width: textScaledWidth(context, 232),
+                          width: textScaledWidth(context, 256),
                           child: ColoredBox(
                             color: theme.bgSurface.withValues(
                               alpha: theme.isDark ? 0.55 : 0.65,
@@ -392,15 +382,19 @@ const Map<SettingsTab, List<String>> settingsSearchPrefixes =
         'provider.',
         'settings.provider',
         'settings.model',
+        'settings.default_models',
         'settings.tab.providers',
       ],
-      SettingsTab.defaultModels: <String>['settings.default_models'],
       SettingsTab.assistants: <String>['settings.assistants', 'assistant.'],
+      SettingsTab.projects: <String>['settings.projects'],
       SettingsTab.appearance: <String>[
         'settings.appearance',
         'settings.prefs',
         'settings.desktop',
         'settings.profile',
+        'settings.language',
+        'shortcut.',
+        'shortcuts.',
       ],
       SettingsTab.trust: <String>[
         'settings.trust',
@@ -411,18 +405,11 @@ const Map<SettingsTab, List<String>> settingsSearchPrefixes =
         'settings.agent',
         'settings.sleep',
         'settings.engine',
-      ],
-      SettingsTab.memory: <String>[
         'memory.',
         'automations.',
         'skills.',
-        'settings.tab.memory',
       ],
-      SettingsTab.worldBook: <String>['settings.world_book'],
-      SettingsTab.projects: <String>['settings.projects'],
       SettingsTab.updates: <String>['settings.ota', 'settings.storage'],
-      SettingsTab.language: <String>['settings.language'],
-      SettingsTab.shortcuts: <String>['shortcut.', 'shortcuts.'],
     };
 
 /// Whether [tab] matches the lower-cased query by its name or any label on it.
