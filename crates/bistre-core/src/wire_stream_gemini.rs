@@ -21,7 +21,70 @@ pub(crate) fn extract_gemini_thought_summary(val: &Value) -> String {
     val.as_str().unwrap_or("").to_owned()
 }
 
+/// Converts a tool-call `arguments` JSON field to a JSON string without double-encoding when a
+/// gateway already serialized it as a `Value::String`.
+fn json_arguments_to_string(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
+        Some(v) if !v.is_null() && !v.is_string() => v.to_string(),
+        _ => "{}".to_owned(),
+    }
+}
+
+/// Returns non-empty initial arguments from `step.start`, ignoring empty `{}` placeholders so
+/// subsequent `arguments_delta` chunks never concatenate onto `"{}"`.
+fn non_empty_initial_arguments(val: Option<&Value>) -> Option<String> {
+    match val {
+        Some(Value::Object(map)) if !map.is_empty() => Some(Value::Object(map.clone()).to_string()),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            (!trimmed.is_empty() && trimmed != "{}").then(|| s.clone())
+        }
+        _ => None,
+    }
+}
+
+fn is_empty_args_json(raw: &str) -> bool {
+    let t = raw.trim();
+    t.is_empty() || t == "{}"
+}
+
 impl StreamState {
+    /// Resolves the accumulator key for a streamed Gemini Interactions function call.
+    /// Prefers top-level `index` (present on both `step.start` and `step.delta`), while still
+    /// matching an existing slot by `call_id` / `step_id` if a gateway omits `index` on deltas.
+    fn resolve_gemini_call_key(&self, val: &Value, inner: Option<&Value>) -> String {
+        let idx_key = val
+            .get("index")
+            .and_then(Value::as_u64)
+            .map(|index| format!("step#{index}"));
+        let id = inner
+            .and_then(|obj| obj.get("id"))
+            .or_else(|| val.get("step_id"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        if let Some(ref key) = idx_key
+            && self.gemini_calls_by_key.contains_key(key)
+        {
+            return key.clone();
+        }
+        if let Some(cid) = id {
+            if self.gemini_calls_by_key.contains_key(cid) {
+                return cid.to_owned();
+            }
+            if let Some((existing_key, _)) = self
+                .gemini_calls_by_key
+                .iter()
+                .find(|(_, acc)| acc.call_id == cid)
+            {
+                return existing_key.clone();
+            }
+        }
+        idx_key
+            .or_else(|| id.map(ToOwned::to_owned))
+            .unwrap_or_else(|| "step#0".to_owned())
+    }
+
     pub(crate) fn capture_gemini(&mut self, val: &Value) {
         if let Some(ev_id) = val
             .get("event_id")
@@ -44,7 +107,7 @@ impl StreamState {
         }
         let event_type = val.get("event_type").and_then(Value::as_str).unwrap_or("");
         match event_type {
-            "step.start" => self.capture_gemini_step_start(val),
+            "step.start" | "content.start" => self.capture_gemini_step_start(val),
             "step.stop" | "content.stop" => self.resume_server_tool(),
             "step.delta" | "content.delta" => self.capture_gemini_step_delta(val),
             _ => {}
@@ -66,7 +129,7 @@ impl StreamState {
     }
 
     fn capture_gemini_step_start(&mut self, val: &Value) {
-        let Some(step) = val.get("step") else {
+        let Some(step) = val.get("step").or_else(|| val.get("content")) else {
             return;
         };
         let st = step.get("type").and_then(Value::as_str).unwrap_or("");
@@ -80,6 +143,8 @@ impl StreamState {
                 }
                 if let Some(sig) = step
                     .get("signature")
+                    .or_else(|| step.get("thought_signature"))
+                    .or_else(|| step.get("thoughtSignature"))
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
                 {
@@ -87,25 +152,25 @@ impl StreamState {
                 }
             }
             "function_call" => {
-                let key = step
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map_or_else(
-                        || {
-                            format!(
-                                "step#{}",
-                                val.get("index").and_then(Value::as_u64).unwrap_or(0)
-                            )
-                        },
-                        ToOwned::to_owned,
-                    );
+                let key = self.resolve_gemini_call_key(val, Some(step));
                 let entry = self.gemini_calls_by_key.entry(key).or_default();
                 if let Some(cid) = step.get("id").and_then(Value::as_str) {
                     cid.clone_into(&mut entry.call_id);
                 }
                 if let Some(name) = step.get("name").and_then(Value::as_str) {
                     name.clone_into(&mut entry.name);
+                }
+                if let Some(initial_args) = non_empty_initial_arguments(step.get("arguments")) {
+                    entry.arguments = initial_args;
+                }
+                if let Some(sig) = step
+                    .get("thought_signature")
+                    .or_else(|| step.get("thoughtSignature"))
+                    .or_else(|| step.get("signature"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    entry.thought_signature = Some(sig.to_owned());
                 }
                 self.gemini_streamed_calls = true;
             }
@@ -140,37 +205,31 @@ impl StreamState {
                     self.gemini_thought_buf.push_str(t);
                 }
             }
-            "arguments_delta" => {
-                if let Some(chunk) = delta
+            "arguments_delta" | "arguments" => {
+                let raw_arg = delta
                     .get("arguments")
-                    .or_else(|| delta.get("delta"))
-                    .and_then(Value::as_str)
-                    && !chunk.is_empty()
-                {
-                    self.mark_visible_token(chunk);
-                    let key = delta
-                        .get("id")
-                        .or_else(|| val.get("step_id"))
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map_or_else(
-                            || {
-                                format!(
-                                    "step#{}",
-                                    val.get("index").and_then(Value::as_u64).unwrap_or(0)
-                                )
-                            },
-                            ToOwned::to_owned,
-                        );
-                    let entry = self.gemini_calls_by_key.entry(key).or_default();
-                    entry.arguments.push_str(chunk);
-                    self.gemini_streamed_calls = true;
+                    .or_else(|| delta.get("partial_arguments"))
+                    .or_else(|| delta.get("delta"));
+                let key = self.resolve_gemini_call_key(val, Some(delta));
+                match raw_arg {
+                    Some(Value::String(chunk)) if !chunk.is_empty() => {
+                        self.mark_visible_token(chunk);
+                        let entry = self.gemini_calls_by_key.entry(key).or_default();
+                        entry.arguments.push_str(chunk);
+                        self.gemini_streamed_calls = true;
+                    }
+                    Some(Value::Object(obj)) if !obj.is_empty() => {
+                        let serialized = Value::Object(obj.clone()).to_string();
+                        self.mark_visible_token(&serialized);
+                        let entry = self.gemini_calls_by_key.entry(key).or_default();
+                        entry.arguments = serialized;
+                        self.gemini_streamed_calls = true;
+                    }
+                    _ => {}
                 }
             }
             "function_call" => {
-                let args = delta
-                    .get("arguments")
-                    .map_or_else(|| "{}".to_owned(), Value::to_string);
+                let args = json_arguments_to_string(delta.get("arguments"));
                 self.mark_visible_token(&args);
                 self.gemini_streamed_calls = true;
                 let cid = delta
@@ -189,7 +248,17 @@ impl StreamState {
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned)
                     .or_else(|| self.gemini_thought_sig.clone());
-                self.push_tool_call(cid, name, args, sig);
+                let key = self.resolve_gemini_call_key(val, Some(delta));
+                let prior = self.gemini_calls_by_key.remove(&key);
+                let final_args = if is_empty_args_json(&args)
+                    && let Some(ref acc) = prior
+                    && !is_empty_args_json(&acc.arguments)
+                {
+                    acc.arguments.clone()
+                } else {
+                    args
+                };
+                self.push_tool_call(cid, name, final_args, sig);
             }
             _ => {}
         }
@@ -241,15 +310,30 @@ impl StreamState {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                let args = out_item
-                    .get("arguments")
-                    .map_or_else(|| "{}".to_owned(), Value::to_string);
-                let sig = out_item
+                let mut args = json_arguments_to_string(out_item.get("arguments"));
+                let mut sig = out_item
                     .get("thought_signature")
                     .or_else(|| out_item.get("thoughtSignature"))
                     .and_then(Value::as_str)
-                    .map(ToOwned::to_owned)
-                    .or_else(|| self.gemini_thought_sig.clone());
+                    .map(ToOwned::to_owned);
+                // Reconcile against any streamed slot with the same call_id so an empty `{}` in
+                // the final summary never overwrites real streamed arguments.
+                if !cid.is_empty()
+                    && let Some(matched_key) = self
+                        .gemini_calls_by_key
+                        .iter()
+                        .find(|(_, acc)| acc.call_id == cid)
+                        .map(|(k, _)| k.clone())
+                    && let Some(acc) = self.gemini_calls_by_key.remove(&matched_key)
+                {
+                    if is_empty_args_json(&args) && !is_empty_args_json(&acc.arguments) {
+                        args = acc.arguments;
+                    }
+                    if sig.is_none() {
+                        sig = acc.thought_signature;
+                    }
+                }
+                let sig = sig.or_else(|| self.gemini_thought_sig.clone());
                 self.push_tool_call(cid, name, args, sig);
             }
         }
