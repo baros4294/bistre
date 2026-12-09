@@ -21,9 +21,17 @@ class _GfmTableCard extends StatefulWidget {
 
 class _GfmTableCardState extends State<_GfmTableCard> {
   String _copiedMode = '';
+  Timer? _copiedTimer;
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    super.dispose();
+  }
 
   String _buildCsv() {
-    String escape(String cell) {
+    String escape(String raw) {
+      final cell = markdownToPlainText(raw);
       if (cell.contains(',') || cell.contains('"') || cell.contains('\n')) {
         return '"${cell.replaceAll('"', '""')}"';
       }
@@ -40,7 +48,8 @@ class _GfmTableCardState extends State<_GfmTableCard> {
   void _copy(String mode, String text) {
     widget.onCopy(text);
     setState(() => _copiedMode = mode);
-    Future<void>.delayed(const Duration(milliseconds: 1400), () {
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _copiedMode = '');
     });
   }
@@ -50,12 +59,16 @@ class _GfmTableCardState extends State<_GfmTableCard> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final colCount = widget.headers.length;
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1.0)
+        .clamp(1.0, 2.0);
+    final maxCellWidth = 300.0 * textScale;
 
     // The card is as wide as its table (up to the column), so a narrow table has no
     // empty band beside it; a wide one fills the column and scrolls.
     return Align(
       alignment: AlignmentDirectional.centerStart,
-      child: IntrinsicWidth(child: _card(theme, l10n, colCount)),
+      child: IntrinsicWidth(child: _card(theme, l10n, colCount, maxCellWidth)),
     );
   }
 
@@ -63,7 +76,17 @@ class _GfmTableCardState extends State<_GfmTableCard> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     int colCount,
+    double maxCellWidth,
   ) {
+    final headerStyle = BistreTypography.labelStrong(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    final cellStyle = BistreTypography.bodyCompact(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: DecoratedBox(
@@ -75,43 +98,43 @@ class _GfmTableCardState extends State<_GfmTableCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ColoredBox(
-              color: theme.bgSurface,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
-                child: Row(
-                  children: [
-                    BistreIcon(
-                      BistreUiIcon.tableGrid,
-                      size: 13,
-                      color: theme.accentBrass,
-                    ),
-                    const Spacer(),
-                    // Icon actions like the code card's: the names live in the hover hints
-                    // and screen-reader labels, so the header never overflows (phone, 200%).
-                    BistreIconButton(
-                      icon: _copiedMode == 'csv'
-                          ? BistreUiIcon.check
-                          : BistreUiIcon.exportIcon,
-                      size: 13,
-                      dimension: 28,
-                      semanticsLabel: _copiedMode == 'csv'
-                          ? l10n.t(L10nKey.chatActionCopied)
-                          : l10n.t(L10nKey.chatTableCopyCsv),
-                      onPressed: () => _copy('csv', _buildCsv()),
-                    ),
-                    BistreIconButton(
-                      icon: _copiedMode == 'md'
-                          ? BistreUiIcon.check
-                          : BistreUiIcon.copy,
-                      size: 13,
-                      dimension: 28,
-                      semanticsLabel: _copiedMode == 'md'
-                          ? l10n.t(L10nKey.chatActionCopied)
-                          : l10n.t(L10nKey.chatTableCopyMd),
-                      onPressed: () => _copy('md', widget.rawMarkdown),
-                    ),
-                  ],
+            SelectionContainer.disabled(
+              child: ColoredBox(
+                color: theme.bgSurface,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
+                  child: Row(
+                    children: [
+                      BistreIcon(
+                        BistreUiIcon.tableGrid,
+                        size: 13,
+                        color: theme.accentBrass,
+                      ),
+                      const Spacer(),
+                      BistreIconButton(
+                        icon: _copiedMode == 'csv'
+                            ? BistreUiIcon.check
+                            : BistreUiIcon.exportIcon,
+                        size: 13,
+                        dimension: 28,
+                        semanticsLabel: _copiedMode == 'csv'
+                            ? l10n.t(L10nKey.chatActionCopied)
+                            : l10n.t(L10nKey.chatTableCopyCsv),
+                        onPressed: () => _copy('csv', _buildCsv()),
+                      ),
+                      BistreIconButton(
+                        icon: _copiedMode == 'md'
+                            ? BistreUiIcon.check
+                            : BistreUiIcon.copy,
+                        size: 13,
+                        dimension: 28,
+                        semanticsLabel: _copiedMode == 'md'
+                            ? l10n.t(L10nKey.chatActionCopied)
+                            : l10n.t(L10nKey.chatTableCopyMd),
+                        onPressed: () => _copy('md', widget.rawMarkdown),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -137,13 +160,15 @@ class _GfmTableCardState extends State<_GfmTableCard> {
                             horizontal: 14,
                             vertical: 8,
                           ),
-                          child: InkText(
-                            widget.headers[c],
-                            role: InkTextRole.labelStrong,
-                            color: theme.inkPrimary,
-                            textAlign: c < widget.alignments.length
-                                ? widget.alignments[c]
-                                : TextAlign.start,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: maxCellWidth),
+                            child: _InlineRichText(
+                              text: widget.headers[c],
+                              baseStyle: headerStyle,
+                              textAlign: c < widget.alignments.length
+                                  ? widget.alignments[c]
+                                  : TextAlign.start,
+                            ),
                           ),
                         ),
                     ],
@@ -162,15 +187,19 @@ class _GfmTableCardState extends State<_GfmTableCard> {
                               horizontal: 14,
                               vertical: 8,
                             ),
-                            child: InkText(
-                              c < widget.rows[r].length
-                                  ? widget.rows[r][c]
-                                  : '',
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkPrimary,
-                              textAlign: c < widget.alignments.length
-                                  ? widget.alignments[c]
-                                  : TextAlign.start,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: maxCellWidth,
+                              ),
+                              child: _InlineRichText(
+                                text: c < widget.rows[r].length
+                                    ? widget.rows[r][c]
+                                    : '',
+                                baseStyle: cellStyle,
+                                textAlign: c < widget.alignments.length
+                                    ? widget.alignments[c]
+                                    : TextAlign.start,
+                              ),
                             ),
                           ),
                       ],
@@ -185,44 +214,153 @@ class _GfmTableCardState extends State<_GfmTableCard> {
   }
 }
 
+class _TaskCheckbox extends StatelessWidget {
+  const _TaskCheckbox({required this.checked});
+
+  final bool checked;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final side = (15.0 * iconScaleOf(context)).clamp(15.0, 22.0);
+    return SelectionContainer.disabled(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(top: 3, end: 8),
+        child: SizedBox(
+          width: side,
+          height: side,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: checked ? theme.accentWax : theme.bgCanvas,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: checked ? theme.accentWax : theme.borderHairline,
+                width: 1.2,
+              ),
+            ),
+            child: checked
+                ? Center(
+                    child: BistreIcon(
+                      BistreUiIcon.check,
+                      size: side * 0.72,
+                      color: theme.onAccentWax,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MdDetailsCard extends StatefulWidget {
+  const _MdDetailsCard({required this.summary, required this.child});
+
+  final String summary;
+  final Widget child;
+
+  @override
+  State<_MdDetailsCard> createState() => _MdDetailsCardState();
+}
+
+class _MdDetailsCardState extends State<_MdDetailsCard> {
+  bool _open = false;
+
+  void _toggle() => setState(() => _open = !_open);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final label = widget.summary.isEmpty
+        ? l10n.t(L10nKey.chatDetailsDefaultSummary)
+        : widget.summary;
+
+    return FolioSurface(
+      padding: EdgeInsetsDirectional.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SelectionContainer.disabled(
+            child: Semantics(
+              button: true,
+              expanded: _open,
+              label: label,
+              child: FocusableActionDetector(
+                mouseCursor: SystemMouseCursors.click,
+                shortcuts: const <ShortcutActivator, Intent>{
+                  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+                },
+                actions: <Type, Action<Intent>>{
+                  ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (_) {
+                      _toggle();
+                      return null;
+                    },
+                  ),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _toggle,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+                    child: Row(
+                      children: [
+                        BistreIcon(
+                          _open
+                              ? BistreUiIcon.chevronDown
+                              : BistreUiIcon.chevronEnd,
+                          size: 13,
+                          color: theme.inkSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _InlineRichText(
+                            text: label,
+                            baseStyle: BistreTypography.labelStrong(
+                              theme.inkPrimary,
+                              config: theme.typography,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          DisclosureReveal(
+            open: _open,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const FolioDivider(),
+                Padding(
+                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
+                  child: widget.child,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _InlineRichText extends StatefulWidget {
-  const _InlineRichText({required this.text, required this.baseStyle});
+  const _InlineRichText({
+    required this.text,
+    required this.baseStyle,
+    this.textAlign = TextAlign.start,
+  });
 
   final String text;
   final TextStyle baseStyle;
-
-  static final RegExp _tokenPattern = RegExp(
-    r'(`[^`]+`|\\\([^\n]+?\\\)|\$[^$\n]+\$|\*\*[^*]+\*\*|~~[^~\n]+~~|\[[^\]\n]+\]\([^\s)\n]+\)|\*[^*]+\*)',
-  );
-  static final RegExp _kLeadingCurrency = RegExp(r'^\d[\d.,]*\s');
-  static final RegExp _kMathOperator = RegExp(r'[\\^_=+\-*/<>()]');
-  static final RegExp _kMarkdownLink = RegExp(
-    r'^\[([^\]\n]+)\]\(([^\s)\n]+)\)$',
-  );
-
-  /// Guards inline `$...$` against plain currency prices like `$10 to $20` while keeping
-  /// genuine TeX math (`$x^2 + 1$`, `$\alpha$`, `$2^n$`).
-  static bool _isInlineMathCandidate(String text, Match match, String raw) {
-    if (!raw.startsWith(r'$') || !raw.endsWith(r'$') || raw.length < 3) {
-      return false;
-    }
-    final inner = raw.substring(1, raw.length - 1);
-    if (inner.trim().isEmpty) return false;
-    if (inner.startsWith(' ') ||
-        inner.endsWith(' ') ||
-        inner.startsWith('\t') ||
-        inner.endsWith('\t')) {
-      return false;
-    }
-    if (match.end < text.length) {
-      final next = text.codeUnitAt(match.end);
-      if (next >= 0x30 && next <= 0x39) return false;
-    }
-    if (_kLeadingCurrency.hasMatch(inner) && !_kMathOperator.hasMatch(inner)) {
-      return false;
-    }
-    return true;
-  }
+  final TextAlign textAlign;
 
   @override
   State<_InlineRichText> createState() => _InlineRichTextState();
@@ -230,6 +368,7 @@ class _InlineRichText extends StatefulWidget {
 
 class _InlineRichTextState extends State<_InlineRichText> {
   final List<TapGestureRecognizer> _linkRecognizers = <TapGestureRecognizer>[];
+  String? _cachedPlain;
   TextSpan? _cachedSpan;
   Object? _cachedKey;
 
@@ -246,159 +385,245 @@ class _InlineRichTextState extends State<_InlineRichText> {
     super.dispose();
   }
 
-  TextSpan _buildSpan(
+  void _rebuildSpans(
     BistreThemeData theme,
     bool rendersMath,
     ValueChanged<String>? onOpenLink,
+    Map<String, MdLinkDef> refs,
+    bool isRtl,
   ) {
     _disposeRecognizers();
-    final text = widget.text;
-    final baseStyle = widget.baseStyle;
-    final spans = <InlineSpan>[];
-    final pattern = _InlineRichText._tokenPattern;
-    var cursor = 0;
+    final nodes = parseMarkdownInlines(
+      widget.text,
+      refs: refs,
+      renderMath: rendersMath,
+    );
+    if (nodes.isEmpty) {
+      _cachedPlain = '';
+      _cachedSpan = null;
+      return;
+    }
+    if (nodes.length == 1 && nodes.first is MdText) {
+      _cachedPlain = (nodes.first as MdText).text;
+      _cachedSpan = null;
+      return;
+    }
+    _cachedPlain = null;
+    final children = _renderInlineNodes(
+      nodes,
+      widget.baseStyle,
+      theme,
+      rendersMath,
+      onOpenLink,
+      isRtl,
+      null,
+    );
+    _cachedSpan = TextSpan(style: widget.baseStyle, children: children);
+  }
 
-    while (cursor < text.length) {
-      final match = pattern.allMatches(text, cursor).firstOrNull;
-      if (match == null) {
-        spans.add(TextSpan(text: cursor == 0 ? text : text.substring(cursor)));
-        break;
-      }
-      final start = match.start;
-      final end = match.end;
-      if (start > cursor) {
-        spans.add(TextSpan(text: text.substring(cursor, start)));
-      }
-      final raw = match.group(0)!;
-      if (raw.startsWith('`') && raw.endsWith('`') && raw.length >= 2) {
-        final inlineCodeSize = (theme.typography.baseFontSizePx - 2.0).clamp(
-          11.0,
-          22.0,
-        );
-        spans.add(
-          TextSpan(
-            text: raw.substring(1, raw.length - 1),
-            style:
-                BistreTypography.codeBlock(
-                  theme.accentBrass,
-                  config: theme.typography,
-                ).copyWith(
-                  backgroundColor: theme.bgSurface.withValues(
-                    alpha: theme.isDark ? 0.65 : 0.90,
+  List<InlineSpan> _renderInlineNodes(
+    List<MdInline> nodes,
+    TextStyle currentStyle,
+    BistreThemeData theme,
+    bool rendersMath,
+    ValueChanged<String>? onOpenLink,
+    bool isRtl,
+    TapGestureRecognizer? linkRecognizer,
+  ) {
+    final spans = <InlineSpan>[];
+    for (final node in nodes) {
+      switch (node) {
+        case MdText(:final text):
+          spans.add(
+            TextSpan(
+              text: text,
+              style: currentStyle,
+              recognizer: linkRecognizer,
+              mouseCursor: linkRecognizer != null
+                  ? SystemMouseCursors.click
+                  : null,
+            ),
+          );
+        case MdLineBreak():
+          spans.add(TextSpan(text: '\n', style: currentStyle));
+        case MdCodeSpan(:final code):
+          final inlineCodeSize = (theme.typography.baseFontSizePx - 1.5).clamp(
+            11.0,
+            22.0,
+          );
+          // Wrap inline code in LRI/PDI Unicode isolates inside RTL paragraphs so
+          // punctuation in identifiers or flags never visually reorders.
+          final isolated = isRtl ? '\u2066$code\u2069' : code;
+          spans.add(
+            TextSpan(
+              text: isolated,
+              recognizer: linkRecognizer,
+              mouseCursor: linkRecognizer != null
+                  ? SystemMouseCursors.click
+                  : null,
+              style:
+                  BistreTypography.codeBlock(
+                    theme.accentBrass,
+                    config: theme.typography,
+                  ).copyWith(
+                    backgroundColor: theme.bgSurface.withValues(
+                      alpha: theme.isDark ? 0.65 : 0.90,
+                    ),
+                    fontSize: inlineCodeSize,
+                    fontStyle: FontStyle.normal,
+                    fontWeight: currentStyle.fontWeight,
+                    decoration: currentStyle.decoration,
+                    decorationColor: currentStyle.decorationColor,
                   ),
-                  fontSize: inlineCodeSize,
-                  fontStyle: FontStyle.normal,
+            ),
+          );
+        case MdStrong(:final children):
+          final nextStyle = currentStyle.copyWith(fontWeight: FontWeight.w600);
+          spans.addAll(
+            _renderInlineNodes(
+              children,
+              nextStyle,
+              theme,
+              rendersMath,
+              onOpenLink,
+              isRtl,
+              linkRecognizer,
+            ),
+          );
+        case MdEmphasis(:final children):
+          final nextStyle = currentStyle.copyWith(fontStyle: FontStyle.italic);
+          spans.addAll(
+            _renderInlineNodes(
+              children,
+              nextStyle,
+              theme,
+              rendersMath,
+              onOpenLink,
+              isRtl,
+              linkRecognizer,
+            ),
+          );
+        case MdStrikethrough(:final children):
+          final nextStyle = currentStyle.copyWith(
+            decoration: TextDecoration.lineThrough,
+          );
+          spans.addAll(
+            _renderInlineNodes(
+              children,
+              nextStyle,
+              theme,
+              rendersMath,
+              onOpenLink,
+              isRtl,
+              linkRecognizer,
+            ),
+          );
+        case MdLink(:final children, :final url, :final raw):
+          final safeUrl = BistreDesktopHost.webLink(url);
+          if (safeUrl != null) {
+            final rec = TapGestureRecognizer()
+              ..onTap = () {
+                if (onOpenLink != null) {
+                  onOpenLink(safeUrl);
+                } else {
+                  unawaited(BistreDesktopHost.openWebLink(safeUrl));
+                }
+              };
+            _linkRecognizers.add(rec);
+            final linkStyle = currentStyle.copyWith(
+              color: theme.accentBrass,
+              decoration: TextDecoration.underline,
+              decorationColor: theme.accentBrass,
+            );
+            spans.addAll(
+              _renderInlineNodes(
+                children,
+                linkStyle,
+                theme,
+                rendersMath,
+                onOpenLink,
+                isRtl,
+                rec,
+              ),
+            );
+          } else {
+            spans.add(TextSpan(text: raw, style: currentStyle));
+          }
+        case MdImage(:final alt, :final url):
+          // Never auto-fetch remote images (zero telemetry); render alt text as a safe link.
+          final label = alt.trim().isEmpty ? url : alt.trim();
+          final safeUrl = BistreDesktopHost.webLink(url);
+          if (safeUrl != null) {
+            final rec = TapGestureRecognizer()
+              ..onTap = () {
+                if (onOpenLink != null) {
+                  onOpenLink(safeUrl);
+                } else {
+                  unawaited(BistreDesktopHost.openWebLink(safeUrl));
+                }
+              };
+            _linkRecognizers.add(rec);
+            spans.add(
+              TextSpan(
+                text: label,
+                recognizer: rec,
+                mouseCursor: SystemMouseCursors.click,
+                style: currentStyle.copyWith(
+                  color: theme.accentBrass,
+                  decoration: TextDecoration.underline,
+                  decorationColor: theme.accentBrass,
                 ),
-          ),
-        );
-        cursor = end;
-      } else if (raw.startsWith(r'\(') &&
-          raw.endsWith(r'\)') &&
-          raw.length > 4) {
-        final inner = raw.substring(2, raw.length - 2).trim();
-        if (inner.isNotEmpty && rendersMath) {
+              ),
+            );
+          } else {
+            spans.add(TextSpan(text: label, style: currentStyle));
+          }
+        case MdInlineMath(:final latex, :final raw):
+          if (rendersMath) {
+            final rendered = MathFolioView.renderInlineUnicode(latex);
+            final isolated = isRtl ? '\u2066$rendered\u2069' : rendered;
+            spans.add(
+              TextSpan(
+                text: isolated,
+                recognizer: linkRecognizer,
+                style: currentStyle.copyWith(
+                  fontFamily: MathFontGate.family,
+                  color: linkRecognizer != null
+                      ? theme.accentBrass
+                      : theme.inkPrimary,
+                ),
+              ),
+            );
+          } else {
+            spans.add(TextSpan(text: raw, style: currentStyle));
+          }
+        case MdSubscript(:final text):
+          final baseSz =
+              currentStyle.fontSize ?? theme.typography.baseFontSizePx;
           spans.add(
             TextSpan(
-              text: MathFolioView.renderInlineUnicode(inner),
-              style: baseStyle.copyWith(
-                fontFamily: MathFontGate.family,
-                color: theme.inkPrimary,
+              text: text,
+              recognizer: linkRecognizer,
+              style: currentStyle.copyWith(
+                fontSize: (baseSz * 0.78).clamp(9.0, 18.0),
               ),
             ),
           );
-        } else {
-          spans.add(TextSpan(text: raw));
-        }
-        cursor = end;
-      } else if (raw.startsWith(r'$') && raw.endsWith(r'$')) {
-        if (_InlineRichText._isInlineMathCandidate(text, match, raw) &&
-            rendersMath) {
-          final renderedMath = MathFolioView.renderInlineUnicode(
-            raw.substring(1, raw.length - 1),
-          );
+        case MdSuperscript(:final text):
+          final baseSz =
+              currentStyle.fontSize ?? theme.typography.baseFontSizePx;
           spans.add(
             TextSpan(
-              text: renderedMath,
-              style: baseStyle.copyWith(
-                fontFamily: MathFontGate.family,
-                color: theme.inkPrimary,
+              text: text,
+              recognizer: linkRecognizer,
+              style: currentStyle.copyWith(
+                fontSize: (baseSz * 0.78).clamp(9.0, 18.0),
               ),
             ),
           );
-          cursor = end;
-        } else {
-          // Plain currency or math rendering off: advance past only the opening `$` so a
-          // real `$x^2$` later on the same line still parses.
-          spans.add(TextSpan(text: text.substring(start, start + 1)));
-          cursor = start + 1;
-        }
-      } else if (raw.startsWith('**') &&
-          raw.endsWith('**') &&
-          raw.length >= 4) {
-        spans.add(
-          TextSpan(
-            text: raw.substring(2, raw.length - 2),
-            style: baseStyle.copyWith(fontWeight: FontWeight.w600),
-          ),
-        );
-        cursor = end;
-      } else if (raw.startsWith('~~') &&
-          raw.endsWith('~~') &&
-          raw.length >= 4) {
-        spans.add(
-          TextSpan(
-            text: raw.substring(2, raw.length - 2),
-            style: baseStyle.copyWith(decoration: TextDecoration.lineThrough),
-          ),
-        );
-        cursor = end;
-      } else if (raw.startsWith('[')) {
-        final linkMatch = _InlineRichText._kMarkdownLink.firstMatch(raw);
-        final label = linkMatch?.group(1);
-        final rawUrl = linkMatch?.group(2);
-        final safeUrl = rawUrl != null
-            ? BistreDesktopHost.webLink(rawUrl)
-            : null;
-        if (label != null && safeUrl != null) {
-          final rec = TapGestureRecognizer()
-            ..onTap = () {
-              if (onOpenLink != null) {
-                onOpenLink(safeUrl);
-              } else {
-                unawaited(BistreDesktopHost.openWebLink(safeUrl));
-              }
-            };
-          _linkRecognizers.add(rec);
-          spans.add(
-            TextSpan(
-              text: label,
-              recognizer: rec,
-              style: baseStyle.copyWith(
-                color: theme.accentBrass,
-                decoration: TextDecoration.underline,
-                decorationColor: theme.accentBrass,
-              ),
-            ),
-          );
-        } else {
-          spans.add(TextSpan(text: raw));
-        }
-        cursor = end;
-      } else if (raw.startsWith('*') && raw.endsWith('*') && raw.length >= 2) {
-        spans.add(
-          TextSpan(
-            text: raw.substring(1, raw.length - 1),
-            style: baseStyle.copyWith(fontStyle: FontStyle.italic),
-          ),
-        );
-        cursor = end;
-      } else {
-        spans.add(TextSpan(text: raw));
-        cursor = end;
       }
     }
-
-    return TextSpan(style: baseStyle, children: spans);
+    return spans;
   }
 
   @override
@@ -406,11 +631,15 @@ class _InlineRichTextState extends State<_InlineRichText> {
     final theme = BistreTheme.of(context);
     final rendersMath = _MdDisplay.rendersMath(context);
     final onOpenLink = _MdDisplay.linkOpener(context);
+    final refs = _MdDisplay.refsOf(context);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final key = (
       widget.text,
       widget.baseStyle,
       rendersMath,
       onOpenLink,
+      refs,
+      isRtl,
       theme.accentBrass,
       theme.bgSurface,
       theme.inkPrimary,
@@ -419,11 +648,18 @@ class _InlineRichTextState extends State<_InlineRichText> {
       theme.typography.baseFontSizePx,
       theme.typography.monoFontFamily,
     );
-    if (_cachedSpan == null || _cachedKey != key) {
+    if ((_cachedSpan == null && _cachedPlain == null) || _cachedKey != key) {
       _cachedKey = key;
-      _cachedSpan = _buildSpan(theme, rendersMath, onOpenLink);
+      _rebuildSpans(theme, rendersMath, onOpenLink, refs, isRtl);
     }
-    return Text.rich(_cachedSpan!);
+    if (_cachedPlain != null) {
+      return Text(
+        _cachedPlain!,
+        style: widget.baseStyle,
+        textAlign: widget.textAlign,
+      );
+    }
+    return Text.rich(_cachedSpan!, textAlign: widget.textAlign);
   }
 }
 
@@ -434,11 +670,13 @@ String _typedMath(String latex) => '\$\$$latex\$\$';
 class _MdDisplay extends InheritedWidget {
   const _MdDisplay({
     required this.renderMath,
+    required this.refs,
     this.onOpenLink,
     required super.child,
   });
 
   final bool renderMath;
+  final Map<String, MdLinkDef> refs;
   final ValueChanged<String>? onOpenLink;
 
   static bool rendersMath(BuildContext context) =>
@@ -448,7 +686,13 @@ class _MdDisplay extends InheritedWidget {
   static ValueChanged<String>? linkOpener(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_MdDisplay>()?.onOpenLink;
 
+  static Map<String, MdLinkDef> refsOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MdDisplay>()?.refs ??
+      const <String, MdLinkDef>{};
+
   @override
   bool updateShouldNotify(_MdDisplay oldWidget) =>
-      renderMath != oldWidget.renderMath || onOpenLink != oldWidget.onOpenLink;
+      renderMath != oldWidget.renderMath ||
+      onOpenLink != oldWidget.onOpenLink ||
+      !identical(refs, oldWidget.refs);
 }

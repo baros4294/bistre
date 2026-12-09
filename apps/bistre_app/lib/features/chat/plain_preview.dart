@@ -1,5 +1,8 @@
 import 'package:flutter/widgets.dart';
 
+import 'markdown_block_parser.dart';
+import 'markdown_inline_parser.dart';
+
 /// [text] cut to at most [max] characters, then "…". A character is what a reader sees
 /// (an emoji, an accented letter), so a cut never splits one.
 String clipText(String text, int max) {
@@ -20,37 +23,69 @@ int wholeUnits(String text, int n) {
 /// markers are kept as written.
 String markdownToPlainText(String markdown) {
   final out = <String>[];
-  var inCode = false;
-  for (final raw in markdown.split('\n')) {
-    final t = raw.trimLeft();
-    if (t.startsWith('```') || t.startsWith('~~~')) {
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) {
+  var fenceChar = '';
+  var fenceLen = 0;
+  final normalized = markdown.contains('\r')
+      ? markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
+      : markdown;
+
+  for (final raw in normalized.split('\n')) {
+    if (fenceChar.isNotEmpty) {
+      if (isClosingFenceLine(raw, fenceChar, fenceLen)) {
+        fenceChar = '';
+        fenceLen = 0;
+        continue;
+      }
       out.add(raw);
       continue;
     }
-    final line = raw
+    final t = raw.trimLeft();
+    if (raw.length - t.length <= 3) {
+      final fm = RegExp(r'^(`{3,}|~{3,})(.*)$').firstMatch(t);
+      if (fm != null) {
+        final marker = fm.group(1)!;
+        final info = fm.group(2)!;
+        if (!(marker.startsWith('`') && info.contains('`'))) {
+          fenceChar = marker[0];
+          fenceLen = marker.length;
+          continue;
+        }
+      }
+    }
+    final stripped = raw
         .replaceFirst(RegExp(r'^\s*#{1,6}\s+'), '')
         .replaceFirst(RegExp(r'^\s*(>\s?)+'), '');
-    // Inline code (between backticks) keeps its text as written.
-    final parts = line.split('`');
-    for (var i = 0; i < parts.length; i += 2) {
-      parts[i] = parts[i]
-          .replaceAllMapped(
-            RegExp(r'!?\[([^\]]*)\]\([^)]*\)'),
-            (m) => m[1] ?? '',
-          )
-          .replaceAll(RegExp(r'(\*\*|__|~~)'), '')
-          .replaceAllMapped(
-            RegExp(r'(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])'),
-            (m) => m[1] ?? '',
-          );
-    }
-    out.add(parts.join());
+    final inlines = parseMarkdownInlines(stripped, renderMath: false);
+    out.add(_flattenInlines(inlines));
   }
   return out.join('\n').trim();
+}
+
+String _flattenInlines(List<MdInline> inlines) {
+  final buf = StringBuffer();
+  for (final node in inlines) {
+    switch (node) {
+      case MdText(:final text):
+        buf.write(text);
+      case MdLineBreak():
+        buf.write('\n');
+      case MdCodeSpan(:final code):
+        buf.write(code);
+      case MdEmphasis(:final children):
+      case MdStrong(:final children):
+      case MdStrikethrough(:final children):
+      case MdLink(:final children):
+        buf.write(_flattenInlines(children));
+      case MdImage(:final alt):
+        buf.write(alt);
+      case MdInlineMath(:final raw):
+        buf.write(raw);
+      case MdSubscript(:final text):
+      case MdSuperscript(:final text):
+        buf.write(text);
+    }
+  }
+  return buf.toString();
 }
 
 /// One line of a message as plain words, for previews (the conversation tree): the marks

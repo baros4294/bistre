@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/context_menu.dart';
@@ -17,8 +19,11 @@ import '../../platform/desktop_host.dart';
 import 'code_syntax_highlighter.dart';
 import 'code_wrap_scope.dart';
 import 'content_direction.dart';
+import 'markdown_block_parser.dart';
+import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
+import 'plain_preview.dart';
 import 'svg_preview_painter.dart';
 
 export 'code_syntax_highlighter.dart' show highlightCodeSpans;
@@ -26,7 +31,7 @@ export 'code_syntax_highlighter.dart' show highlightCodeSpans;
 part 'markdown_cards.dart';
 part 'markdown_code_card.dart';
 
-/// Pure `package:flutter/widgets.dart` editorial Markdown, GFM Table, TeX Math,
+/// Pure `package:flutter/widgets.dart` CommonMark + GFM editorial Markdown, Table, TeX Math,
 /// Mermaid Vector Diagram, and framed code renderer.
 class MarkdownFolioView extends StatelessWidget {
   const MarkdownFolioView({
@@ -38,6 +43,7 @@ class MarkdownFolioView extends StatelessWidget {
     this.renderMath = true,
     this.foldCodeBlocks = false,
     this.compact = false,
+    this.isStreaming = false,
   });
 
   final String markdown;
@@ -58,20 +64,27 @@ class MarkdownFolioView extends StatelessWidget {
   /// Secondary-ink compact typography and tighter rhythm (used inside thinking drawers).
   final bool compact;
 
+  /// Stabilizes dangling inline syntax (`**`, `*`, `` ` ``, `[label](partial`) while streaming.
+  final bool isStreaming;
+
   @override
   Widget build(BuildContext context) {
     final parsed = _parseBlocksStreaming(markdown);
+    final effectiveBlocks = isStreaming
+        ? _stabilizeTrailingBlock(parsed.blocks)
+        : parsed.blocks;
     // A message reads in its own direction, not the app's (see [contentDirection]).
     final direction = parsed.direction;
     Widget blocks(BuildContext context) => _MdDisplay(
       renderMath: renderMath,
       onOpenLink: onOpenLink,
+      refs: parsed.refs,
       child: direction == null
-          ? _buildBlocks(context, parsed.blocks)
+          ? _buildBlocks(context, effectiveBlocks)
           : Directionality(
               textDirection: direction,
               child: Builder(
-                builder: (ctx) => _buildBlocks(ctx, parsed.blocks),
+                builder: (ctx) => _buildBlocks(ctx, effectiveBlocks),
               ),
             ),
     );
@@ -84,106 +97,115 @@ class MarkdownFolioView extends StatelessWidget {
     );
   }
 
-  Widget _buildBlocks(BuildContext context, List<_MdBlock> blocks) {
+  Widget _buildBlocks(BuildContext context, List<MdBlock> blocks) {
     final theme = BistreTheme.of(context);
-    final codeGap = compact ? BistreSpacing.s8 : BistreSpacing.s12;
-    final bodyGap = compact ? BistreSpacing.s4 : BistreSpacing.s8;
-
     return LineSelection(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < blocks.length; i++) ...[
-            if (i > 0)
-              SizedBox(
-                height:
-                    blocks[i] is _MdCodeBlock || blocks[i - 1] is _MdCodeBlock
-                    ? codeGap
-                    : bodyGap,
-              ),
-            _buildBlock(context, theme, blocks[i]),
-          ],
-        ],
+      child: _buildBlockColumn(
+        context,
+        theme,
+        blocks,
+        inQuote: false,
+        listDepth: 0,
       ),
     );
+  }
+
+  Widget _buildBlockColumn(
+    BuildContext context,
+    BistreThemeData theme,
+    List<MdBlock> blocks, {
+    required bool inQuote,
+    required int listDepth,
+    bool tight = false,
+  }) {
+    final codeGap = compact ? BistreSpacing.s8 : BistreSpacing.s12;
+    final bodyGap = tight
+        ? BistreSpacing.s4
+        : (compact ? BistreSpacing.s4 : BistreSpacing.s8);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < blocks.length; i++) ...[
+          if (i > 0)
+            SizedBox(
+              height: _gapBetween(blocks[i - 1], blocks[i], codeGap, bodyGap),
+            ),
+          _buildBlock(
+            context,
+            theme,
+            blocks[i],
+            inQuote: inQuote,
+            listDepth: listDepth,
+          ),
+        ],
+      ],
+    );
+  }
+
+  double _gapBetween(
+    MdBlock prev,
+    MdBlock next,
+    double codeGap,
+    double bodyGap,
+  ) {
+    if (next is MdHeading) {
+      return compact ? BistreSpacing.s8 : BistreSpacing.s12;
+    }
+    if (prev is MdHeading) {
+      return BistreSpacing.s4;
+    }
+    if (prev is MdCodeBlock ||
+        next is MdCodeBlock ||
+        prev is MdTable ||
+        next is MdTable ||
+        prev is MdMathBlock ||
+        next is MdMathBlock) {
+      return codeGap;
+    }
+    return bodyGap;
   }
 
   Widget _buildBlock(
     BuildContext context,
     BistreThemeData theme,
-    _MdBlock block, {
-    bool inQuote = false,
+    MdBlock block, {
+    required bool inQuote,
+    required int listDepth,
   }) {
     final typo = theme.typography;
     final proseStyle = compact || inQuote
         ? BistreTypography.bodyCompact(theme.inkSecondary, config: typo)
         : BistreTypography.bodyProse(theme.inkPrimary, config: typo);
     return switch (block) {
-      _MdHeading() => Padding(
-        padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s4),
-        child: InkText(
-          block.text,
-          role: compact || inQuote
-              ? InkTextRole.labelStrong
-              : (block.level <= 2
-                    ? InkTextRole.titleMedium
-                    : InkTextRole.labelStrong),
-          color: compact || inQuote ? theme.inkSecondary : theme.inkPrimary,
+      MdHeading() => _wrapBlockDirection(
+        context,
+        block.text,
+        Padding(
+          padding: EdgeInsetsDirectional.only(
+            top: compact
+                ? BistreSpacing.s4
+                : (block.level <= 2 ? BistreSpacing.s4 : 2),
+          ),
+          child: _InlineRichText(
+            text: block.text,
+            baseStyle: _headingStyle(theme, block.level, inQuote: inQuote),
+          ),
         ),
       ),
-      _MdRule() => const Padding(
+      MdRule() => const Padding(
         padding: EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s4),
         child: FolioDivider(),
       ),
-      _MdQuote() => DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface.withValues(alpha: theme.isDark ? 0.45 : 0.55),
-          borderRadius: const BorderRadiusDirectional.only(
-            topEnd: Radius.circular(8),
-            bottomEnd: Radius.circular(8),
-          ),
-          border: BorderDirectional(
-            start: BorderSide(color: theme.accentBrass, width: 2.5),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            BistreSpacing.s12,
-            8,
-            BistreSpacing.s12,
-            8,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < block.blocks.length; i++) ...[
-                if (i > 0) const SizedBox(height: 6),
-                _buildBlock(context, theme, block.blocks[i], inQuote: true),
-              ],
-            ],
-          ),
-        ),
+      MdQuote() => _buildQuote(context, theme, block, listDepth: listDepth),
+      MdList() => _buildList(
+        context,
+        theme,
+        block,
+        inQuote: inQuote,
+        listDepth: listDepth,
       ),
-      _MdListItem() => Padding(
-        padding: const EdgeInsetsDirectional.only(start: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: compact ? 18 : 22,
-              child: InkText(
-                block.marker,
-                role: InkTextRole.labelStrong,
-                color: theme.accentBrass,
-              ),
-            ),
-            Expanded(
-              child: _InlineRichText(text: block.text, baseStyle: proseStyle),
-            ),
-          ],
-        ),
-      ),
-      _MdCodeBlock() =>
+      MdCodeBlock() =>
         block.language.toLowerCase() == 'mermaid'
             ? MermaidCanvasView(source: block.code, onCopySource: onCopyCode)
             : _FencedCodeCard(
@@ -193,60 +215,241 @@ class MarkdownFolioView extends StatelessWidget {
                 onSave: onSaveCode,
                 startFolded: foldCodeBlocks,
               ),
-      _MdMathBlock() =>
-        renderMath
+      MdMathBlock() =>
+        renderMath && (!block.open || !isStreaming)
             ? MathFolioView(latex: block.latex, onCopyLatex: onCopyCode)
             : InkText(
                 _typedMath(block.latex),
                 role: compact ? InkTextRole.bodyCompact : InkTextRole.bodyProse,
                 color: compact ? theme.inkSecondary : theme.inkPrimary,
               ),
-      _MdTable() => _GfmTableCard(
+      MdTable() => _GfmTableCard(
         headers: block.headers,
         alignments: block.alignments,
         rows: block.rows,
         rawMarkdown: block.rawMarkdown,
         onCopy: onCopyCode,
       ),
-      _MdParagraph() => _InlineRichText(
-        text: block.text,
-        baseStyle: inQuote
-            ? proseStyle.copyWith(fontStyle: FontStyle.italic)
-            : proseStyle,
+      MdDetails() => _MdDetailsCard(
+        summary: block.summary,
+        child: _buildBlockColumn(
+          context,
+          theme,
+          block.blocks,
+          inQuote: inQuote,
+          listDepth: listDepth,
+        ),
+      ),
+      MdParagraph() => _wrapBlockDirection(
+        context,
+        block.text,
+        _InlineRichText(text: block.text, baseStyle: proseStyle),
       ),
     };
   }
 
-  static bool _isTableSeparatorLine(String line) {
-    final trimmed = line.trim();
-    if (!trimmed.contains('|') || !trimmed.contains('-')) return false;
-    final cells = _splitTableRow(trimmed);
-    if (cells.isEmpty) return false;
-    return cells.every(_tableRulePattern.hasMatch);
+  TextStyle _headingStyle(
+    BistreThemeData theme,
+    int level, {
+    required bool inQuote,
+  }) {
+    final typo = theme.typography;
+    final color = compact || inQuote ? theme.inkSecondary : theme.inkPrimary;
+    if (compact || inQuote) {
+      return BistreTypography.labelStrong(color, config: typo);
+    }
+    return switch (level) {
+      1 => BistreTypography.titleLarge(color, config: typo),
+      2 => BistreTypography.titleMedium(
+        color,
+        config: typo,
+      ).copyWith(fontSize: (typo.baseFontSizePx * 1.22).clamp(16.0, 30.0)),
+      3 => BistreTypography.titleMedium(color, config: typo),
+      4 => BistreTypography.bodyProse(
+        color,
+        config: typo,
+      ).copyWith(fontWeight: FontWeight.w600),
+      _ => BistreTypography.labelStrong(theme.inkSecondary, config: typo),
+    };
   }
 
-  static List<String> _splitTableRow(String line) {
-    var s = line.trim();
-    if (s.startsWith('|')) s = s.substring(1);
-    if (s.endsWith('|')) s = s.substring(0, s.length - 1);
-    return s.split('|').map((c) => c.trim()).toList(growable: false);
+  Widget _buildQuote(
+    BuildContext context,
+    BistreThemeData theme,
+    MdQuote quote, {
+    required int listDepth,
+  }) {
+    final l10n = BistreLocalizations.of(context);
+    final callout = quote.calloutKind;
+    final accent = switch (callout) {
+      MdCalloutKind.tip => theme.statusOk,
+      MdCalloutKind.warning => theme.statusWarn,
+      MdCalloutKind.caution => theme.statusErr,
+      MdCalloutKind.note ||
+      MdCalloutKind.important ||
+      null => theme.accentBrass,
+    };
+    final calloutLabel = switch (callout) {
+      MdCalloutKind.note => l10n.t(L10nKey.chatCalloutNote),
+      MdCalloutKind.tip => l10n.t(L10nKey.chatCalloutTip),
+      MdCalloutKind.important => l10n.t(L10nKey.chatCalloutImportant),
+      MdCalloutKind.warning => l10n.t(L10nKey.chatCalloutWarning),
+      MdCalloutKind.caution => l10n.t(L10nKey.chatCalloutCaution),
+      null => null,
+    };
+    final calloutIcon = switch (callout) {
+      MdCalloutKind.note => BistreUiIcon.info,
+      MdCalloutKind.tip => BistreUiIcon.think,
+      MdCalloutKind.important => BistreUiIcon.info,
+      MdCalloutKind.warning || MdCalloutKind.caution => BistreUiIcon.shield,
+      null => null,
+    };
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgSurface.withValues(alpha: theme.isDark ? 0.45 : 0.55),
+        borderRadius: const BorderRadiusDirectional.only(
+          topEnd: Radius.circular(8),
+          bottomEnd: Radius.circular(8),
+        ),
+        border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          BistreSpacing.s12,
+          8,
+          BistreSpacing.s12,
+          8,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (calloutLabel != null && calloutIcon != null) ...[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BistreIcon(calloutIcon, size: 14, color: accent),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: InkText(
+                      calloutLabel,
+                      role: InkTextRole.labelStrong,
+                      color: accent,
+                    ),
+                  ),
+                ],
+              ),
+              if (quote.blocks.isNotEmpty) const SizedBox(height: 6),
+            ],
+            if (quote.blocks.isNotEmpty)
+              _buildBlockColumn(
+                context,
+                theme,
+                quote.blocks,
+                inQuote: true,
+                listDepth: listDepth,
+                tight: true,
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
-  static List<TextAlign> _parseTableAlignments(String sepLine) {
-    return _splitTableRow(sepLine)
-        .map((c) {
-          final start = c.startsWith(':');
-          final end = c.endsWith(':');
-          if (start && end) return TextAlign.center;
-          if (end) return TextAlign.end;
-          return TextAlign.start;
-        })
-        .toList(growable: false);
+  Widget _buildList(
+    BuildContext context,
+    BistreThemeData theme,
+    MdList list, {
+    required bool inQuote,
+    required int listDepth,
+  }) {
+    final itemGap = list.tight ? (compact ? 3.0 : 5.0) : (compact ? 6.0 : 10.0);
+    final bulletGlyph = switch (listDepth % 3) {
+      0 => '•',
+      1 => '◦',
+      _ => '▪',
+    };
+    final markerStyle = BistreTypography.labelStrong(
+      theme.accentBrass,
+      config: theme.typography,
+    ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
+
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: listDepth == 0 ? 4 : 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < list.items.length; i++) ...[
+            if (i > 0) SizedBox(height: itemGap),
+            _buildListItem(
+              context,
+              theme,
+              list.items[i],
+              ordered: list.ordered,
+              bulletGlyph: bulletGlyph,
+              markerStyle: markerStyle,
+              inQuote: inQuote,
+              listDepth: listDepth,
+              tight: list.tight,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildListItem(
+    BuildContext context,
+    BistreThemeData theme,
+    MdListItem item, {
+    required bool ordered,
+    required String bulletGlyph,
+    required TextStyle markerStyle,
+    required bool inQuote,
+    required int listDepth,
+    required bool tight,
+  }) {
+    final markerWidget = item.checked != null
+        ? _TaskCheckbox(checked: item.checked!)
+        : ConstrainedBox(
+            constraints: BoxConstraints(minWidth: compact ? 16 : 20),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: Text(
+                ordered ? item.marker : bulletGlyph,
+                style: markerStyle,
+                textAlign: ordered ? TextAlign.end : TextAlign.start,
+              ),
+            ),
+          );
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        markerWidget,
+        Expanded(
+          child: _buildBlockColumn(
+            context,
+            theme,
+            item.blocks,
+            inQuote: inQuote,
+            listDepth: listDepth + 1,
+            tight: tight,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _wrapBlockDirection(BuildContext context, String text, Widget child) {
+    final own = contentDirection(text);
+    if (own == null || own == Directionality.of(context)) return child;
+    return Directionality(textDirection: own, child: child);
   }
 
   /// Up to four replies streaming inside an unterminated code fence. While a reply only grows
-  /// and no new fence marker or `\r` arrives, the fence's code is simply the rest of the message,
-  /// so the block list is extended without re-splitting the whole message on every delta.
+  /// and no closing fence marker or `\r` arrives, the fence's code is simply the rest of the
+  /// message, so the block list is extended without re-splitting the whole message on every delta.
   static final List<_OpenFenceMemo> _openFenceMemos = <_OpenFenceMemo>[];
 
   /// Up to four replies streaming prose/lists/headings/tables. Completed blocks before the
@@ -285,14 +488,6 @@ class MarkdownFolioView extends StatelessWidget {
     if (_parsedBlocks.remove(key) != null) _parsedChars -= key.length;
   }
 
-  static final RegExp _tableRulePattern = RegExp(r'^:?-{2,}:?$');
-  static final RegExp _headingPattern = RegExp(r'^(#{1,3})\s+(.*)$');
-  static final RegExp _rulePattern = RegExp(r'^([-*_])(?:\s*\1){2,}\s*$');
-  static final RegExp _bulletPattern = RegExp(r'^[-*+]\s+(.*)$');
-  static final RegExp _numberedPattern = RegExp(r'^(\d+\.)\s+(.*)$');
-  static final RegExp _listStartPattern = RegExp(r'^([-*+]|\d+\.)\s+');
-  static const int _kMaxQuoteDepth = 6;
-
   static bool _containsMathDelimiter(String source, [int start = 0]) =>
       source.contains(r'$', start) ||
       source.contains(r'\(', start) ||
@@ -321,26 +516,38 @@ class MarkdownFolioView extends StatelessWidget {
           !_matchesPrefixFast(source, memo.source)) {
         continue;
       }
-      // A closing fence may straddle the previous end, so rescan its last two characters.
-      final rescanFrom = math.max(memo.codeStart, memo.source.length - 2);
-      if (source.contains('```', rescanFrom) ||
+      final open = memo.doc.blocks.last as MdCodeBlock;
+      final marker = open.fenceChar * open.fenceLen;
+      // A closing fence may straddle the previous end, so rescan its last `fenceLen - 1` chars.
+      final rescanFrom = math.max(
+        memo.codeStart,
+        memo.source.length - (open.fenceLen - 1),
+      );
+      if (source.contains(marker, rescanFrom) ||
           source.contains('\r', memo.source.length)) {
         _openFenceMemos.removeAt(i);
         break;
       }
-      final open = memo.doc.blocks.last as _MdCodeBlock;
-      final blocks = <_MdBlock>[
+      final blocks = <MdBlock>[
         ...memo.doc.blocks.sublist(0, memo.doc.blocks.length - 1),
-        _MdCodeBlock(
+        MdCodeBlock(
           language: open.language,
+          info: open.info,
           code: source.substring(memo.codeStart),
           open: true,
+          fenceChar: open.fenceChar,
+          fenceLen: open.fenceLen,
         ),
       ];
       final hasMath =
           memo.doc.hasMath ||
           _containsMathDelimiter(source, memo.source.length);
-      final doc = _ParsedDoc(blocks, memo.doc.direction, hasMath);
+      final doc = _ParsedDoc(
+        blocks,
+        memo.doc.refs,
+        memo.doc.direction,
+        hasMath,
+      );
       _openFenceMemos[i] = _OpenFenceMemo(source, doc, memo.codeStart);
       return doc;
     }
@@ -352,15 +559,22 @@ class MarkdownFolioView extends StatelessWidget {
           source.contains('\r', memo.source.length)) {
         continue;
       }
-      final tailParsed = _parseBlocksWithBoundary(
-        source.substring(memo.splitOffset),
+      final tailSlice = source.substring(memo.splitOffset);
+      // If a new link reference definition arrived in the tail, re-parse the whole doc once.
+      if (tailSlice.contains(']:')) {
+        _proseStreamMemos.removeAt(i);
+        break;
+      }
+      final tailParsed = parseMarkdownBlocksWithBoundary(
+        tailSlice,
+        inheritedRefs: memo.doc.refs,
       );
-      final blocks = <_MdBlock>[...memo.prefixBlocks, ...tailParsed.blocks];
+      final blocks = <MdBlock>[...memo.prefixBlocks, ...tailParsed.blocks];
       final hasMath =
           memo.doc.hasMath ||
           _containsMathDelimiter(source, memo.source.length);
       final direction = memo.doc.direction ?? contentDirection(source);
-      final doc = _ParsedDoc(blocks, direction, hasMath);
+      final doc = _ParsedDoc(blocks, memo.doc.refs, direction, hasMath);
       final codeStart = _openFenceCodeStart(source, blocks);
       if (codeStart >= 0) {
         _proseStreamMemos.removeAt(i);
@@ -372,7 +586,7 @@ class MarkdownFolioView extends StatelessWidget {
           ? memo.splitOffset + tailParsed.cleanSplitOffset
           : memo.splitOffset;
       final nextPrefix = tailParsed.cleanSplitOffset > 0
-          ? <_MdBlock>[
+          ? <MdBlock>[
               ...memo.prefixBlocks,
               ...tailParsed.blocks.sublist(0, tailParsed.cleanBlockCount),
             ]
@@ -387,14 +601,14 @@ class MarkdownFolioView extends StatelessWidget {
     }
     final cached = _parsedBlocks.remove(source);
     if (cached != null) {
-      // Re-insert to mark it most recently used (the size is unchanged).
       _parsedBlocks[source] = cached;
       return cached;
     }
-    final parsedFull = _parseBlocksWithBoundary(source);
+    final parsedFull = parseMarkdownBlocksWithBoundary(source);
     final blocks = parsedFull.blocks;
     final doc = _ParsedDoc(
       blocks,
+      parsedFull.refs,
       contentDirection(source),
       _containsMathDelimiter(source),
     );
@@ -432,12 +646,12 @@ class MarkdownFolioView extends StatelessWidget {
     return doc;
   }
 
-  /// Offset where the code of a trailing, still-open fence starts, or `-1`. The memo is only
-  /// trusted when the parser explicitly recorded the trailing fence as unterminated.
-  static int _openFenceCodeStart(String source, List<_MdBlock> blocks) {
+  /// Offset where the code of a trailing, still-open fence starts, or `-1`.
+  static int _openFenceCodeStart(String source, List<MdBlock> blocks) {
     final last = blocks.isEmpty ? null : blocks.last;
-    if (last is! _MdCodeBlock || !last.open) return -1;
-    final marker = source.lastIndexOf('```');
+    if (last is! MdCodeBlock || !last.open) return -1;
+    final markerStr = last.fenceChar * last.fenceLen;
+    final marker = source.lastIndexOf(markerStr);
     if (marker < 0) return -1;
     final lineStart = source.lastIndexOf('\n', marker) + 1;
     if (source.substring(lineStart, marker).trim().isNotEmpty) return -1;
@@ -447,239 +661,27 @@ class MarkdownFolioView extends StatelessWidget {
     return source.substring(codeStart) == last.code ? codeStart : -1;
   }
 
-  static _ParsedBlocksWithBoundary _parseBlocksWithBoundary(
-    String source, {
-    int depth = 0,
-  }) {
-    final normalized = source.contains('\r')
-        ? source.replaceAll('\r\n', '\n')
-        : source;
-    final lines = normalized.split('\n');
-    final lineStarts = List<int>.filled(lines.length, 0);
-    var pos = 0;
-    for (var k = 0; k < lines.length; k++) {
-      lineStarts[k] = pos;
-      pos += lines[k].length + 1;
+  static List<MdBlock> _stabilizeTrailingBlock(List<MdBlock> blocks) {
+    if (blocks.isEmpty) return blocks;
+    final last = blocks.last;
+    if (last is MdParagraph) {
+      final stable = stabilizeStreamingTail(last.text);
+      if (stable == last.text) return blocks;
+      return <MdBlock>[
+        ...blocks.sublist(0, blocks.length - 1),
+        MdParagraph(text: stable),
+      ];
     }
-    final blocks = <_MdBlock>[];
-    var cleanSplitOffset = 0;
-    var cleanBlockCount = 0;
-    var i = 0;
-
-    while (i < lines.length) {
-      final line = lines[i];
-      final trimmed = line.trim();
-      if (trimmed.isEmpty) {
-        if (blocks.isNotEmpty) {
-          // Every block before a top-level blank line is complete and immutable.
-          final nextStart = i + 1 < lines.length
-              ? lineStarts[i + 1]
-              : normalized.length;
-          cleanSplitOffset = nextStart;
-          cleanBlockCount = blocks.length;
-        }
-        i++;
-        continue;
-      }
-
-      if (trimmed.startsWith(r'$$')) {
-        if (trimmed.length > 4 && trimmed.endsWith(r'$$')) {
-          blocks.add(
-            _MdMathBlock(
-              latex: trimmed.substring(2, trimmed.length - 2).trim(),
-            ),
-          );
-          i++;
-          continue;
-        }
-        final mathLines = <String>[];
-        final firstRest = trimmed.substring(2).trim();
-        if (firstRest.isNotEmpty) mathLines.add(firstRest);
-        i++;
-        while (i < lines.length && !lines[i].trim().endsWith(r'$$')) {
-          mathLines.add(lines[i]);
-          i++;
-        }
-        if (i < lines.length) {
-          final tail = lines[i].trim();
-          final beforeClose = tail.substring(0, tail.length - 2).trim();
-          if (beforeClose.isNotEmpty) mathLines.add(beforeClose);
-          i++;
-        }
-        blocks.add(_MdMathBlock(latex: mathLines.join('\n').trim()));
-        continue;
-      }
-
-      if (trimmed.startsWith(r'\[')) {
-        if (trimmed.length > 4 && trimmed.endsWith(r'\]')) {
-          blocks.add(
-            _MdMathBlock(
-              latex: trimmed.substring(2, trimmed.length - 2).trim(),
-            ),
-          );
-          i++;
-          continue;
-        }
-        final mathLines = <String>[];
-        final firstRest = trimmed.substring(2).trim();
-        if (firstRest.isNotEmpty) mathLines.add(firstRest);
-        i++;
-        while (i < lines.length && !lines[i].trim().endsWith(r'\]')) {
-          mathLines.add(lines[i]);
-          i++;
-        }
-        if (i < lines.length) {
-          final tail = lines[i].trim();
-          final beforeClose = tail.substring(0, tail.length - 2).trim();
-          if (beforeClose.isNotEmpty) mathLines.add(beforeClose);
-          i++;
-        }
-        blocks.add(_MdMathBlock(latex: mathLines.join('\n').trim()));
-        continue;
-      }
-
-      if (_rulePattern.hasMatch(trimmed)) {
-        blocks.add(const _MdRule());
-        i++;
-        continue;
-      }
-
-      if (trimmed.startsWith('```')) {
-        final lang = trimmed.substring(3).trim();
-        final codeLines = <String>[];
-        i++;
-        while (i < lines.length && !lines[i].trim().startsWith('```')) {
-          codeLines.add(lines[i]);
-          i++;
-        }
-        final isOpen = i >= lines.length;
-        if (!isOpen) i++;
-        blocks.add(
-          _MdCodeBlock(
-            language: lang,
-            code: codeLines.join('\n'),
-            open: isOpen,
-          ),
-        );
-        continue;
-      }
-
-      // GFM pipe table: header line followed by separator line (`| --- | --- |`).
-      if (trimmed.contains('|') &&
-          i + 1 < lines.length &&
-          _isTableSeparatorLine(lines[i + 1])) {
-        final rawTableLines = <String>[lines[i], lines[i + 1]];
-        final headers = _splitTableRow(lines[i]);
-        final alignments = _parseTableAlignments(lines[i + 1]);
-        final rows = <List<String>>[];
-        i += 2;
-        while (i < lines.length &&
-            lines[i].trim().isNotEmpty &&
-            lines[i].contains('|')) {
-          rawTableLines.add(lines[i]);
-          rows.add(_splitTableRow(lines[i]));
-          i++;
-        }
-        blocks.add(
-          _MdTable(
-            headers: headers,
-            alignments: alignments,
-            rows: rows,
-            rawMarkdown: rawTableLines.join('\n'),
-          ),
-        );
-        continue;
-      }
-
-      final headingMatch = _headingPattern.firstMatch(trimmed);
-      if (headingMatch != null) {
-        blocks.add(
-          _MdHeading(
-            level: headingMatch.group(1)!.length,
-            text: headingMatch.group(2)!.trim(),
-          ),
-        );
-        i++;
-        continue;
-      }
-
-      if (trimmed.startsWith('>')) {
-        final quoteLines = <String>[];
-        while (i < lines.length && lines[i].trimLeft().startsWith('>')) {
-          final afterMarker = lines[i].trimLeft().substring(1);
-          // Strip at most one leading space after `>` so inner code/list indentation survives.
-          quoteLines.add(
-            afterMarker.startsWith(' ')
-                ? afterMarker.substring(1)
-                : afterMarker,
-          );
-          i++;
-        }
-        final innerSource = quoteLines.join('\n');
-        final innerBlocks = depth < _kMaxQuoteDepth
-            ? _parseBlocksWithBoundary(innerSource, depth: depth + 1).blocks
-            : <_MdBlock>[
-                if (innerSource.trim().isNotEmpty)
-                  _MdParagraph(text: quoteLines.join(' ').trim()),
-              ];
-        if (innerBlocks.isNotEmpty) {
-          blocks.add(_MdQuote(blocks: innerBlocks));
-        }
-        continue;
-      }
-
-      final bulletMatch = _bulletPattern.firstMatch(trimmed);
-      if (bulletMatch != null) {
-        blocks.add(_MdListItem(marker: '•', text: bulletMatch.group(1)!));
-        i++;
-        continue;
-      }
-
-      final numMatch = _numberedPattern.firstMatch(trimmed);
-      if (numMatch != null) {
-        blocks.add(
-          _MdListItem(marker: numMatch.group(1)!, text: numMatch.group(2)!),
-        );
-        i++;
-        continue;
-      }
-
-      final paraLines = <String>[trimmed];
-      i++;
-      while (i < lines.length) {
-        final next = lines[i].trim();
-        if (next.isEmpty ||
-            next.startsWith('```') ||
-            next.startsWith(r'$$') ||
-            next.startsWith(r'\[') ||
-            _rulePattern.hasMatch(next) ||
-            next.startsWith('#') ||
-            next.startsWith('>') ||
-            (next.contains('|') &&
-                i + 1 < lines.length &&
-                _isTableSeparatorLine(lines[i + 1])) ||
-            _listStartPattern.hasMatch(next)) {
-          break;
-        }
-        paraLines.add(next);
-        i++;
-      }
-      blocks.add(_MdParagraph(text: paraLines.join(' ')));
+    if (last is MdHeading) {
+      final stable = stabilizeStreamingTail(last.text);
+      if (stable == last.text) return blocks;
+      return <MdBlock>[
+        ...blocks.sublist(0, blocks.length - 1),
+        MdHeading(level: last.level, text: stable),
+      ];
     }
-
-    return _ParsedBlocksWithBoundary(blocks, cleanSplitOffset, cleanBlockCount);
+    return blocks;
   }
-}
-
-final class _ParsedBlocksWithBoundary {
-  const _ParsedBlocksWithBoundary(
-    this.blocks,
-    this.cleanSplitOffset,
-    this.cleanBlockCount,
-  );
-  final List<_MdBlock> blocks;
-  final int cleanSplitOffset;
-  final int cleanBlockCount;
 }
 
 final class _ProseStreamMemo {
@@ -692,12 +694,13 @@ final class _ProseStreamMemo {
   final String source;
   final _ParsedDoc doc;
   final int splitOffset;
-  final List<_MdBlock> prefixBlocks;
+  final List<MdBlock> prefixBlocks;
 }
 
 final class _ParsedDoc {
-  const _ParsedDoc(this.blocks, this.direction, this.hasMath);
-  final List<_MdBlock> blocks;
+  const _ParsedDoc(this.blocks, this.refs, this.direction, this.hasMath);
+  final List<MdBlock> blocks;
+  final Map<String, MdLinkDef> refs;
   final TextDirection? direction;
   final bool hasMath;
 }
@@ -708,63 +711,4 @@ final class _OpenFenceMemo {
   final String source;
   final _ParsedDoc doc;
   final int codeStart;
-}
-
-sealed class _MdBlock {
-  const _MdBlock();
-}
-
-final class _MdRule extends _MdBlock {
-  const _MdRule();
-}
-
-final class _MdHeading extends _MdBlock {
-  const _MdHeading({required this.level, required this.text});
-  final int level;
-  final String text;
-}
-
-final class _MdQuote extends _MdBlock {
-  const _MdQuote({required this.blocks});
-  final List<_MdBlock> blocks;
-}
-
-final class _MdListItem extends _MdBlock {
-  const _MdListItem({required this.marker, required this.text});
-  final String marker;
-  final String text;
-}
-
-final class _MdCodeBlock extends _MdBlock {
-  const _MdCodeBlock({
-    required this.language,
-    required this.code,
-    this.open = false,
-  });
-  final String language;
-  final String code;
-  final bool open;
-}
-
-final class _MdMathBlock extends _MdBlock {
-  const _MdMathBlock({required this.latex});
-  final String latex;
-}
-
-final class _MdTable extends _MdBlock {
-  const _MdTable({
-    required this.headers,
-    required this.alignments,
-    required this.rows,
-    required this.rawMarkdown,
-  });
-  final List<String> headers;
-  final List<TextAlign> alignments;
-  final List<List<String>> rows;
-  final String rawMarkdown;
-}
-
-final class _MdParagraph extends _MdBlock {
-  const _MdParagraph({required this.text});
-  final String text;
 }

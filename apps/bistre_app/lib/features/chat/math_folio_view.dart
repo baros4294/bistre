@@ -24,8 +24,9 @@ class MathFolioView extends StatefulWidget {
   final ValueChanged<String> onCopyLatex;
   final bool displayMode;
 
-  /// Converts TeX symbol commands into crisp Unicode glyphs rendered in `NotoSansMath`.
-  static String renderInlineUnicode(String tex) => _substituteSymbols(tex);
+  /// Converts TeX commands, fractions, roots, superscripts, and subscripts into clean
+  /// copyable Unicode glyphs rendered in `NotoSansMath`.
+  static String renderInlineUnicode(String tex) => _renderInlineMath(tex);
 
   @override
   State<MathFolioView> createState() => _MathFolioViewState();
@@ -477,9 +478,143 @@ final RegExp _kTexCommandPattern = RegExp(
   r'\\(?:mathbb\{[RNZC]\}|[A-Za-z]+|[,;])',
 );
 
+String _renderInlineMath(String tex) {
+  var out = tex.trim();
+  // Convert `\frac{num}{den}` iteratively (innermost first) into readable inline fractions.
+  for (var pass = 0; pass < 4 && out.contains(r'\frac'); pass++) {
+    out = out.replaceAllMapped(
+      RegExp(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}'),
+      (m) {
+        final num = m.group(1)!.trim();
+        final den = m.group(2)!.trim();
+        final numSimple = !num.contains(' ') && num.length <= 3;
+        final denSimple = !den.contains(' ') && den.length <= 3;
+        final left = numSimple ? num : '($num)';
+        final right = denSimple ? den : '($den)';
+        return '$left/$right';
+      },
+    );
+  }
+  out = out.replaceAllMapped(RegExp(r'\\sqrt\s*\{([^{}]*)\}'), (m) {
+    final inner = m.group(1)!.trim();
+    return inner.length <= 2 ? '√$inner' : '√($inner)';
+  });
+  out = _substituteSymbols(out);
+  // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode superscripts/subscripts when supported.
+  out = out.replaceAllMapped(RegExp(r'\^\{([^{}]+)\}|\^([A-Za-z0-9+\-=()])'), (
+    m,
+  ) {
+    final body = m.group(1) ?? m.group(2) ?? '';
+    final mapped = _toUnicodeScript(body, _kSuperscripts);
+    return mapped ?? '^${m.group(1) != null ? '{$body}' : body}';
+  });
+  out = out.replaceAllMapped(RegExp(r'_\{([^{}]+)\}|_([A-Za-z0-9+\-=()])'), (
+    m,
+  ) {
+    final body = m.group(1) ?? m.group(2) ?? '';
+    final mapped = _toUnicodeScript(body, _kSubscripts);
+    return mapped ?? '_${m.group(1) != null ? '{$body}' : body}';
+  });
+  return out
+      .replaceAll('{', '')
+      .replaceAll('}', '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+}
+
+String? _toUnicodeScript(String raw, Map<String, String> table) {
+  final buf = StringBuffer();
+  for (var i = 0; i < raw.length; i++) {
+    final ch = raw[i];
+    if (ch == ' ') continue;
+    final mapped = table[ch];
+    if (mapped == null) return null;
+    buf.write(mapped);
+  }
+  return buf.isEmpty ? null : buf.toString();
+}
+
+const Map<String, String> _kSuperscripts = <String, String>{
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹',
+  '+': '⁺',
+  '-': '⁻',
+  '=': '⁼',
+  '(': '⁽',
+  ')': '⁾',
+  'n': 'ⁿ',
+  'i': 'ⁱ',
+  'a': 'ᵃ',
+  'b': 'ᵇ',
+  'c': 'ᶜ',
+  'd': 'ᵈ',
+  'e': 'ᵉ',
+  'f': 'ᶠ',
+  'g': 'ᵍ',
+  'h': 'ʰ',
+  'j': 'ʲ',
+  'k': 'ᵏ',
+  'l': 'ˡ',
+  'm': 'ᵐ',
+  'o': 'ᵒ',
+  'p': 'ᵖ',
+  'r': 'ʳ',
+  's': 'ˢ',
+  't': 'ᵗ',
+  'u': 'ᵘ',
+  'v': 'ᵛ',
+  'w': 'ʷ',
+  'x': 'ˣ',
+  'y': 'ʸ',
+  'z': 'ᶻ',
+};
+
+const Map<String, String> _kSubscripts = <String, String>{
+  '0': '₀',
+  '1': '₁',
+  '2': '₂',
+  '3': '₃',
+  '4': '₄',
+  '5': '₅',
+  '6': '₆',
+  '7': '₇',
+  '8': '₈',
+  '9': '₉',
+  '+': '₊',
+  '-': '₋',
+  '=': '₌',
+  '(': '₍',
+  ')': '₎',
+  'a': 'ₐ',
+  'e': 'ₑ',
+  'h': 'ₕ',
+  'i': 'ᵢ',
+  'j': 'ⱼ',
+  'k': 'ₖ',
+  'l': 'ₗ',
+  'm': 'ₘ',
+  'n': 'ₙ',
+  'o': 'ₒ',
+  'p': 'ₚ',
+  'r': 'ᵣ',
+  's': 'ₛ',
+  't': 'ₜ',
+  'u': 'ᵤ',
+  'v': 'ᵥ',
+  'x': 'ₓ',
+};
+
 String _substituteSymbols(String input) {
   var out = input.replaceAllMapped(
-    RegExp(r'\\(?:text|mathrm)\{([^}]*)\}'),
+    RegExp(r'\\(?:text|mathrm|mathbf)\{([^}]*)\}'),
     (m) => ' ${m.group(1) ?? ''}',
   );
   // Match whole TeX command names so shorter prefixes (`\le`, `\subset`) never

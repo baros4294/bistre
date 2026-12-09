@@ -36,6 +36,7 @@ TextSpan highlightCodeSpans(
   String source,
   BistreThemeData theme, {
   String? syntaxThemeIdOverride,
+  String language = '',
 }) {
   final syntaxId = syntaxThemeIdOverride ?? theme.syntaxThemeId;
   final palette = BistreSyntaxPalette.forId(syntaxId, isDark: theme.isDark);
@@ -49,15 +50,24 @@ TextSpan highlightCodeSpans(
     return _CodeHighlightStyles(palette, theme.typography);
   });
 
+  final lang = language.trim().toLowerCase();
+  final pattern = _usesHashComments(lang)
+      ? _codeTokenPatternHash
+      : (_usesDashComments(lang)
+            ? _codeTokenPatternDash
+            : _codeTokenPatternSlash);
   final spans = <InlineSpan>[];
   var cursor = 0;
 
-  for (final match in _codeTokenPattern.allMatches(source)) {
+  for (final match in pattern.allMatches(source)) {
     if (match.start > cursor) {
       spans.add(TextSpan(text: source.substring(cursor, match.start)));
     }
     final tok = match.group(0)!;
-    if (tok.startsWith('//') || tok.startsWith('/*') || tok.startsWith('#')) {
+    if (tok.startsWith('//') ||
+        tok.startsWith('/*') ||
+        (tok.startsWith('#') && _usesHashComments(lang)) ||
+        (tok.startsWith('--') && _usesDashComments(lang))) {
       spans.add(TextSpan(text: tok, style: styles.comment));
     } else if (tok.startsWith('"') ||
         tok.startsWith("'") ||
@@ -80,8 +90,56 @@ TextSpan highlightCodeSpans(
   return TextSpan(style: styles.base, children: spans);
 }
 
-final RegExp _codeTokenPattern = RegExp(
+bool _usesHashComments(String lang) =>
+    lang.isEmpty || _kHashCommentLanguages.contains(lang);
+
+bool _usesDashComments(String lang) =>
+    lang == 'sql' || lang == 'lua' || lang == 'haskell' || lang == 'hs';
+
+const Set<String> _kHashCommentLanguages = <String>{
+  'py',
+  'python',
+  'sh',
+  'bash',
+  'zsh',
+  'shell',
+  'yaml',
+  'yml',
+  'toml',
+  'rb',
+  'ruby',
+  'perl',
+  'pl',
+  'r',
+  'dockerfile',
+  'makefile',
+  'make',
+  'cmake',
+  'ini',
+  'conf',
+  'powershell',
+  'ps1',
+  'pwsh',
+  'nix',
+  'elixir',
+  'ex',
+  'coffee',
+};
+
+final RegExp _codeTokenPatternHash = RegExp(
   r'//[^\n]*|/\*[\s\S]*?\*/|#[^\n]*|"(?:\\.|[^"\\])*"|'
+  r"'(?:\\.|[^'\\])*'"
+  r'|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b[A-Za-z_][A-Za-z0-9_]*\b',
+);
+
+final RegExp _codeTokenPatternSlash = RegExp(
+  r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'
+  r"'(?:\\.|[^'\\])*'"
+  r'|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b[A-Za-z_][A-Za-z0-9_]*\b',
+);
+
+final RegExp _codeTokenPatternDash = RegExp(
+  r'--[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'
   r"'(?:\\.|[^'\\])*'"
   r'|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b[A-Za-z_][A-Za-z0-9_]*\b',
 );

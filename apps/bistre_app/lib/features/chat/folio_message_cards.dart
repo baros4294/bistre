@@ -327,6 +327,7 @@ class _StreamingPassageCard extends StatelessWidget {
             onCopyCode: onCopyCode,
             renderMath: prefs.renderMathFormulas,
             foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+            isStreaming: true,
           ),
         ],
       ],

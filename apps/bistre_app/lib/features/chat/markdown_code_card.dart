@@ -71,7 +71,7 @@ class _FencedCodeCardState extends State<_FencedCodeCard> {
   }
 
   List<Widget> _codeChunks(String code, BistreThemeData theme, bool wrap) {
-    final styleKey = (theme, wrap);
+    final styleKey = (theme, wrap, widget.language);
     if (styleKey != _chunkStyleKey) {
       _chunkStyleKey = styleKey;
       _chunkTexts.clear();
@@ -155,7 +155,7 @@ class _FencedCodeCardState extends State<_FencedCodeCard> {
     _chunkWidgets.add(
       RepaintBoundary(
         child: Text.rich(
-          _highlightCode(painted, theme),
+          _highlightCode(painted, theme, widget.language),
           textDirection: TextDirection.ltr,
           softWrap: wrap,
         ),
@@ -490,5 +490,8 @@ class _CodeSvgPreview extends StatelessWidget {
 /// layout: 8 lines cut it from ~4.0 to ~0.85 ms per slow frame in the profile trace (Spec 11).
 const int kCodeChunkLines = 8;
 
-TextSpan _highlightCode(String source, BistreThemeData theme) =>
-    highlightCodeSpans(source, theme);
+TextSpan _highlightCode(
+  String source,
+  BistreThemeData theme,
+  String language,
+) => highlightCodeSpans(source, theme, language: language);
