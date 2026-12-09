@@ -2,6 +2,19 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.2.0
+
+### Universal keyless web search
+
+- Replaced the Wikipedia-biased `Free (OSS)` search cascade with a simpler universal `Free` (`auto`) cascade in `crates/bistre-core/src/web_search.rs`: Exa keyless MCP (`https://mcp.exa.ai/mcp`, `web_search_exa`) -> Tavily keyless REST (`https://api.tavily.com/search`, `X-Tavily-Access-Mode: keyless`) -> hedged public `SearXNG` pool (promoting working JSON hosts) -> paced DuckDuckGo HTML with extracted result snippets, backed by per-provider cooldowns (60 s or `Retry-After` on HTTP 429, 15 min on HTTP 403, tool errors, or `isError: true`) and the 64-entry 10-minute LRU cache.
+- Deleted `crates/bistre-core/src/web_search_engines.rs` and removed the Wikipedia Action API, Marginalia, DuckDuckGo Instant Answer, and topic-vertical API fan-out so general web queries return balanced web results across languages and subjects.
+- Renamed `Free (OSS)` to `Free` across Settings, Assistants, the composer Tools popover, localization catalogs (`settings.agent.web_free` in `en`, `vi`, and `ar`), tests, and specs.
+
+### CommonMark and GFM Markdown renderer
+
+- Replaced the flat regex Markdown parser with a zero-dependency pure-Dart CommonMark + GFM + TeX AST engine (`markdown_block_parser.dart`, `markdown_inline_parser.dart`, `markdown_folio_view.dart`, `markdown_cards.dart`): distinct H1-H6 and Setext headings with inline formatting, 3+ backtick and `~~~` code fences matching exact fence length, nested bullet and ordered lists with tabular auto-sized markers, GFM task-list checkboxes (`[ ]` / `[x]`), escape- and code-span-aware GFM tables with rich-text wrapping cells, non-italic blockquotes and localized GFM callouts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), collapsible `<details><summary>` disclosures via `DisclosureReveal`, and per-block bidi direction.
+- Upgraded inline rendering with a CommonMark flanking delimiter stack supporting arbitrary emphasis nesting (`***`, `**bold *italic* \`code\`**`, `~~**strike**~~`), CommonMark intraword underscore and arithmetic asterisk protection (`snake_case_name`, `2 * 3 * 4`), multi-backtick code spans with RTL Unicode isolates (`LRI`/`PDI`), backslash escapes, HTML entities, balanced-parenthesis and reference-style links, bare autolinks, safe inline image links, stricter currency guards with Unicode inline math scripts (`x²`, `αᵢ`, `1/2`, `√x`), language-aware syntax highlighting comments (`code_syntax_highlighter.dart`), updated `markdownToPlainText` (`plain_preview.dart`), and active streaming tail stabilization (`isStreaming: true`) while keeping 8-line code chunks and the bounded 256-entry / 4 MiB parse cache.
+
 ## v2.1.1
 
 ### Compact vertical dropdowns and UI gallery polish
