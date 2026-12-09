@@ -141,7 +141,7 @@ class AssistantToolsSection extends StatelessWidget {
                 ),
                 BistreDropdownOption<String>(
                   value: 'auto',
-                  label: l10n.t(L10nKey.settingsAgentWebFreeOss),
+                  label: l10n.t(L10nKey.settingsAgentWebFree),
                 ),
               ],
             ),

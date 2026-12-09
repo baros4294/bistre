@@ -69,7 +69,7 @@ void main() {
 
       expect(ctrl.toolPermissions['web_search'], 'off');
 
-      // 4. Keyless Web Search selector switches between Free (OSS) (`auto`) and SearXNG (`searxng:<url>`).
+      // 4. Keyless Web Search selector switches between Free (`auto`) and SearXNG (`searxng:<url>`).
       final webSearchDropdown = find.byKey(
         const ValueKey<String>('web_search_provider_dropdown'),
       );
@@ -81,7 +81,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
-          matching: find.text(shell.t(L10nKey.settingsAgentWebFreeOss)),
+          matching: find.text(shell.t(L10nKey.settingsAgentWebFree)),
         ),
       );
       await tester.pumpAndSettle();

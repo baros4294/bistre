@@ -743,16 +743,14 @@ async fn dispatch_single_tool(
                 .and_then(Value::as_u64)
                 .and_then(|v| usize::try_from(v).ok())
                 .unwrap_or(5);
-            let topic = args.get("topic").and_then(Value::as_str);
             let endpoint = catalog.web_search_endpoint.clone().ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "web_search_off")
             })?;
-            crate::web_tools::tool_web_search_with_topic(
+            crate::web_tools::tool_web_search_with_endpoint(
                 &services.web,
                 query,
                 max_results,
                 &endpoint,
-                topic,
             )
             .await
         }

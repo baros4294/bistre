@@ -106,7 +106,7 @@ pub mod vault_key;
 pub mod voice;
 pub mod wallet;
 pub(crate) mod web_search;
-pub(crate) mod web_search_engines;
+pub(crate) mod web_search_parse;
 pub mod web_tools;
 pub mod wire_history;
 mod wire_history_gemini;

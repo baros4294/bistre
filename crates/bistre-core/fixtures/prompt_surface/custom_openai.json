@@ -169,14 +169,6 @@
             },
             "query": {
               "type": "string"
-            },
-            "topic": {
-              "enum": [
-                "general",
-                "code",
-                "papers"
-              ],
-              "type": "string"
             }
           },
           "required": [

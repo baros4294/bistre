@@ -326,8 +326,7 @@ pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "query": { "type": "string" },
-                    "max_results": { "type": "integer" },
-                    "topic": { "type": "string", "enum": ["general", "code", "papers"] }
+                    "max_results": { "type": "integer" }
                 },
                 "required": ["query"]
             }

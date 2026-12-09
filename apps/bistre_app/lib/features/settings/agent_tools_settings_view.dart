@@ -598,7 +598,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             ),
             const SizedBox(height: 16),
 
-            // 3. Web Search (Off | Free (OSS) | SearXNG | Custom URL)
+            // 3. Web Search (Off | Free | SearXNG | Custom URL)
             WebSearchSettingsCard(controller: ctrl),
             const SizedBox(height: 16),
 

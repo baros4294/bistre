@@ -122,7 +122,7 @@ pub(crate) fn truncate_head_tail(text: String, max_bytes: usize, net_truncated: 
 }
 
 /// Searches the public web (or a user-configured loopback SearXNG/custom endpoint) via
-/// `web_search::execute_search` (keyless OSS cascade by default, zero API keys required).
+/// `web_search::execute_search` (free keyless universal cascade by default, zero API keys required).
 pub async fn tool_web_search_with_endpoint(
     web: &crate::ssrf::PublicWebTransport,
     query: &str,
@@ -130,17 +130,6 @@ pub async fn tool_web_search_with_endpoint(
     endpoint: &str,
 ) -> BistreResult<ToolExecutionOutput> {
     crate::web_search::execute_search(web, query, max_results, endpoint).await
-}
-
-/// [`tool_web_search_with_endpoint`] with optional topic focus (`general`, `code`, `papers`).
-pub(crate) async fn tool_web_search_with_topic(
-    web: &crate::ssrf::PublicWebTransport,
-    query: &str,
-    max_results: usize,
-    endpoint: &str,
-    topic: Option<&str>,
-) -> BistreResult<ToolExecutionOutput> {
-    crate::web_search::execute_search_with_topic(web, query, max_results, endpoint, topic).await
 }
 
 pub(crate) fn percent_decode_url(raw: &str) -> String {

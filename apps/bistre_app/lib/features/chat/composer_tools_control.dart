@@ -353,7 +353,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                         ],
                       ),
                       const SizedBox(height: BistreSpacing.s8),
-                      // 4. Web search toggle (keyless OSS default or configured endpoint)
+                      // 4. Web search toggle (keyless Free default or configured endpoint)
                       Row(
                         children: [
                           Expanded(
@@ -366,9 +366,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                                   : webSearch.isNotEmpty
                                   ? (webSearch == 'auto' ||
                                             webSearch == 'duckduckgo'
-                                        ? l10n.t(
-                                            L10nKey.settingsAgentWebFreeOss,
-                                          )
+                                        ? l10n.t(L10nKey.settingsAgentWebFree)
                                         : webSearch.startsWith('searxng:')
                                         ? webSearch.substring('searxng:'.length)
                                         : webSearch)

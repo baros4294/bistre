@@ -8449,11 +8449,53 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.agent.web_free_oss": {
-      "message": "Miễn phí (OSS)",
-      "context": "Free keyless open-source web search mode",
+    "settings.agent.web_free": {
+      "message": "Miễn phí",
+      "context": "Free keyless web search mode",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.callout.note": {
+      "message": "Ghi chú",
+      "context": "Markdown callout block title for notes",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.callout.tip": {
+      "message": "Mẹo",
+      "context": "Markdown callout block title for tips",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.callout.important": {
+      "message": "Quan trọng",
+      "context": "Markdown callout block title for important items",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.callout.warning": {
+      "message": "Cảnh báo",
+      "context": "Markdown callout block title for warnings",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.callout.caution": {
+      "message": "Thận trọng",
+      "context": "Markdown callout block title for cautions",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.details.default_summary": {
+      "message": "Chi tiết",
+      "context": "Default label for a collapsible Markdown details block without a summary",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "settings.agent.web_searxng": {

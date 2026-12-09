@@ -11,7 +11,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
 
-/// Keyless web search configuration card (`Off | Free (OSS) | SearXNG | Custom`).
+/// Keyless web search configuration card (`Off | Free | SearXNG | Custom`).
 class WebSearchSettingsCard extends StatefulWidget {
   const WebSearchSettingsCard({super.key, required this.controller});
 
@@ -148,7 +148,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 ),
                 BistreDropdownOption<String>(
                   value: 'auto',
-                  label: l10n.t(L10nKey.settingsAgentWebFreeOss),
+                  label: l10n.t(L10nKey.settingsAgentWebFree),
                 ),
                 BistreDropdownOption<String>(
                   value: 'searxng',
