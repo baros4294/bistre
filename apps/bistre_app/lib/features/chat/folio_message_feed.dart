@@ -66,11 +66,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   final ScrollController _scrollController = SmoothScrollController();
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
   final BistreSelectionControls _selectionControls = BistreSelectionControls();
+  late final Listenable _bottomOverlayListenable = Listenable.merge(
+    <Listenable>[widget.controller.voiceState, _showJumpToLatest],
+  );
   bool _autoFollow = true;
-  bool _showJumpToLatest = false;
+  final ValueNotifier<bool> _showJumpToLatest = ValueNotifier<bool>(false);
   bool _liveScrollScheduled = false;
   bool _programmaticScroll = false;
-  bool _navRailScrollActive = false;
+  final ValueNotifier<bool> _navRailScrollActive = ValueNotifier<bool>(false);
   bool _navRailHovering = false;
   Timer? _navRailHideTimer;
   double? _lastViewport;
@@ -108,6 +111,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     _scrollController.removeListener(_onScrollPositionChanged);
     _scrollController.dispose();
     _codeWrapOverrides.dispose();
+    _showJumpToLatest.dispose();
+    _navRailScrollActive.dispose();
     super.dispose();
   }
 
@@ -124,16 +129,16 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   /// of scroll inactivity (paused while hovered).
   void _bumpNavRailScrollCooldown() {
     if (widget.controller.messageNavVisibility != 'while_scrolling') return;
-    if (!_navRailScrollActive) {
-      setState(() => _navRailScrollActive = true);
+    if (!_navRailScrollActive.value) {
+      _navRailScrollActive.value = true;
     }
     _navRailHideTimer?.cancel();
     if (_navRailHovering) return;
     _navRailHideTimer = Timer(_kNavRailScrollCooldown, () {
       _navRailHideTimer = null;
       if (!mounted || _navRailHovering) return;
-      if (_navRailScrollActive) {
-        setState(() => _navRailScrollActive = false);
+      if (_navRailScrollActive.value) {
+        _navRailScrollActive.value = false;
       }
     });
   }
@@ -141,7 +146,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   void _resetNavRailScrollCooldown() {
     _navRailHideTimer?.cancel();
     _navRailHideTimer = null;
-    _navRailScrollActive = false;
+    _navRailScrollActive.value = false;
   }
 
   /// Opens a chat at its newest message. Lazily built slivers only estimate their extent, so
@@ -224,8 +229,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final pos = _scrollController.position;
     final distFromBottom = pos.maxScrollExtent - pos.pixels;
     final shouldShow = distFromBottom > 120;
-    if (shouldShow != _showJumpToLatest) {
-      setState(() => _showJumpToLatest = shouldShow);
+    if (shouldShow != _showJumpToLatest.value) {
+      _showJumpToLatest.value = shouldShow;
     }
     // Following resumes only when a scroll ends near the bottom (idle, below) or on
     // Jump to latest, never mid-drag, so a slow upward drag is not pulled back down.
@@ -275,7 +280,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   void _jumpToLatest() {
     _autoFollow = true;
-    setState(() => _showJumpToLatest = false);
+    _showJumpToLatest.value = false;
     if (!_scrollController.hasClients) return;
     final dur = BistreMotion.panelDuration(
       context,
@@ -366,10 +371,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final ctrl = widget.controller;
     final visibleNodes = ctrl.visibleBranchNodes;
     final viewportWidth = MediaQuery.sizeOf(context).width;
-    final showJump =
-        _showJumpToLatest &&
-        ctrl.searchQuery.isEmpty &&
-        visibleNodes.isNotEmpty;
     return RepaintBoundary(
       child: ListenableBuilder(
         listenable: ctrl.search,
@@ -405,61 +406,67 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 alignment: AlignmentDirectional.centerEnd,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(end: 10),
-                  child: MessageNavRail(
-                    nodes: visibleNodes,
-                    visible:
-                        ctrl.messageNavVisibility == 'always' ||
-                        (ctrl.messageNavVisibility == 'while_scrolling' &&
-                            _navRailScrollActive),
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onHoverChanged: (hovering) {
-                      _navRailHovering = hovering;
-                      if (hovering) {
-                        _navRailHideTimer?.cancel();
-                        _navRailHideTimer = null;
-                      } else if (_navRailScrollActive) {
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _navRailScrollActive,
+                    builder: (context, railScrollActive, _) => MessageNavRail(
+                      nodes: visibleNodes,
+                      visible:
+                          ctrl.messageNavVisibility == 'always' ||
+                          (ctrl.messageNavVisibility == 'while_scrolling' &&
+                              railScrollActive),
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onHoverChanged: (hovering) {
+                        _navRailHovering = hovering;
+                        if (hovering) {
+                          _navRailHideTimer?.cancel();
+                          _navRailHideTimer = null;
+                        } else if (_navRailScrollActive.value) {
+                          _bumpNavRailScrollCooldown();
+                        }
+                      },
+                      onJumpTop: () {
                         _bumpNavRailScrollCooldown();
-                      }
-                    },
-                    onJumpTop: () {
-                      _bumpNavRailScrollCooldown();
-                      _autoFollow = false;
-                      _scrollToOffset(0);
-                    },
-                    onJumpPrev: () {
-                      _bumpNavRailScrollCooldown();
-                      if (!_scrollController.hasClients) return;
-                      _autoFollow = false;
-                      _scrollToOffset(
-                        _scrollController.position.pixels -
-                            _scrollController.position.viewportDimension * 0.75,
-                      );
-                    },
-                    onJumpNext: () {
-                      _bumpNavRailScrollCooldown();
-                      if (!_scrollController.hasClients) return;
-                      _scrollToOffset(
-                        _scrollController.position.pixels +
-                            _scrollController.position.viewportDimension * 0.75,
-                      );
-                    },
-                    onJumpLatest: () {
-                      _bumpNavRailScrollCooldown();
-                      _jumpToLatest();
-                    },
-                    onJumpToIndex: (index) {
-                      _bumpNavRailScrollCooldown();
-                      _jumpToTurnIndex(index);
-                    },
+                        _autoFollow = false;
+                        _scrollToOffset(0);
+                      },
+                      onJumpPrev: () {
+                        _bumpNavRailScrollCooldown();
+                        if (!_scrollController.hasClients) return;
+                        _autoFollow = false;
+                        _scrollToOffset(
+                          _scrollController.position.pixels -
+                              _scrollController.position.viewportDimension *
+                                  0.75,
+                        );
+                      },
+                      onJumpNext: () {
+                        _bumpNavRailScrollCooldown();
+                        if (!_scrollController.hasClients) return;
+                        _scrollToOffset(
+                          _scrollController.position.pixels +
+                              _scrollController.position.viewportDimension *
+                                  0.75,
+                        );
+                      },
+                      onJumpLatest: () {
+                        _bumpNavRailScrollCooldown();
+                        _jumpToLatest();
+                      },
+                      onJumpToIndex: (index) {
+                        _bumpNavRailScrollCooldown();
+                        _jumpToTurnIndex(index);
+                      },
+                    ),
                   ),
                 ),
               ),
-            ValueListenableBuilder<int>(
-              valueListenable: ctrl.voiceState,
-              builder: (context, _, _) {
+            ListenableBuilder(
+              listenable: _bottomOverlayListenable,
+              builder: (context, _) {
                 final voiceActive = FloatingVoicePill.shows(ctrl);
                 final canJump =
                     ctrl.searchQuery.isEmpty && visibleNodes.isNotEmpty;
+                final showJump = _showJumpToLatest.value && canJump;
                 if (!canJump && !voiceActive) return const SizedBox.shrink();
                 return Align(
                   alignment: AlignmentDirectional.bottomCenter,

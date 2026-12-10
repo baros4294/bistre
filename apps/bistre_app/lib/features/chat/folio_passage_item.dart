@@ -304,7 +304,7 @@ class _PassageItemState extends State<_PassageItem>
                 ),
             ],
           );
-    // A left-out message stays readable, dimmed, under a plain note.
+    // A left-out message stays readable, muted via theme tokens (zero `Opacity` saveLayer).
     final contentBody = widget.isExcluded && !_editing
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -315,7 +315,20 @@ class _PassageItemState extends State<_PassageItem>
                 color: theme.inkMuted,
               ),
               const SizedBox(height: BistreSpacing.s4),
-              Opacity(opacity: 0.55, child: readBody),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: BorderDirectional(
+                    start: BorderSide(color: theme.borderHairline, width: 2),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 10),
+                  child: BistreTheme(
+                    data: _excludedMutedTheme(theme),
+                    child: readBody,
+                  ),
+                ),
+              ),
             ],
           )
         : readBody;
@@ -718,6 +731,23 @@ class _PassageItemState extends State<_PassageItem>
     );
   }
 
+  Widget _actionBtn(
+    BistreUiIcon icon,
+    String label,
+    VoidCallback? onPressed, {
+    double size = 13,
+    bool active = false,
+    Color? color,
+  }) => BistreIconButton(
+    icon: icon,
+    size: size,
+    dimension: 28,
+    active: active,
+    color: color,
+    semanticsLabel: label,
+    onPressed: onPressed,
+  );
+
   Widget _buildActionBar(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -734,15 +764,15 @@ class _PassageItemState extends State<_PassageItem>
         _revealed ||
         widget.showActionsAtRest;
 
-    // A hidden action never takes a tap (Regenerate is a paid call).
+    // A hidden action never takes a tap (Regenerate is a paid call); Visibility keeps stable
+    // layout height with zero `AnimatedOpacity` saveLayer per message row.
     return IgnorePointer(
       ignoring: !alwaysShow,
-      child: AnimatedOpacity(
-        opacity: alwaysShow ? 1.0 : 0.0,
-        duration: BistreMotion.overlayDuration(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        ),
+      child: Visibility(
+        visible: alwaysShow,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
         // The actions wrap onto a second line when they are wider than the row (a phone at
         // 200% text with every action open).
         child: Wrap(
@@ -802,55 +832,46 @@ class _PassageItemState extends State<_PassageItem>
               const SizedBox(width: 6),
             ],
             if (!isAssistant && widget.onEditResend != null && !_editing)
-              BistreIconButton(
-                icon: BistreUiIcon.edit,
+              _actionBtn(
+                BistreUiIcon.edit,
+                l10n.t(L10nKey.chatActionEdit),
+                _startEdit,
                 size: 14,
-                dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.chatActionEdit),
-                onPressed: _startEdit,
               ),
-            BistreIconButton(
-              icon: _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
-              size: 14,
-              dimension: 28,
-              active: _copiedMessage,
-              color: _copiedMessage ? theme.accentBrass : null,
-              semanticsLabel: l10n.t(
+            _actionBtn(
+              _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
+              l10n.t(
                 _copiedMessage
                     ? L10nKey.chatActionCopied
                     : L10nKey.chatActionCopy,
               ),
-              onPressed: _copyMessage,
+              _copyMessage,
+              size: 14,
+              active: _copiedMessage,
+              color: _copiedMessage ? theme.accentBrass : null,
             ),
             if (widget.onSpeak != null)
-              BistreIconButton(
-                icon: widget.isSpeaking
-                    ? BistreUiIcon.stop
-                    : BistreUiIcon.volume,
+              _actionBtn(
+                widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
+                l10n.t(
+                  widget.isSpeaking
+                      ? L10nKey.chatActionStop
+                      : L10nKey.chatActionListen,
+                ),
+                widget.onSpeak,
                 size: 14,
-                dimension: 28,
                 active: widget.isSpeaking,
                 color: widget.isSpeaking ? theme.accentWax : null,
-                semanticsLabel: widget.isSpeaking
-                    ? l10n.t(L10nKey.chatActionStop)
-                    : l10n.t(L10nKey.chatActionListen),
-                onPressed: widget.onSpeak,
               ),
             if (widget.onRegenerate case final regenerate?)
-              BistreIconButton(
-                icon: _regenerateArmed
-                    ? BistreUiIcon.check
-                    : BistreUiIcon.refresh,
-                size: 14,
-                dimension: 28,
-                active: _regenerateArmed,
-                color: _regenerateArmed ? theme.accentWax : null,
-                semanticsLabel: l10n.t(
+              _actionBtn(
+                _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
+                l10n.t(
                   _regenerateArmed
                       ? L10nKey.chatActionRegenerateConfirm
                       : L10nKey.chatActionRegenerate,
                 ),
-                onPressed: () {
+                () {
                   if (widget.prefs.confirmBeforeRegenerating &&
                       !_regenerateArmed) {
                     setState(() => _regenerateArmed = true);
@@ -859,124 +880,102 @@ class _PassageItemState extends State<_PassageItem>
                   setState(() => _regenerateArmed = false);
                   regenerate();
                 },
+                size: 14,
+                active: _regenerateArmed,
+                color: _regenerateArmed ? theme.accentWax : null,
               ),
             if (_moreActionsOpen) ...[
               if (isAssistant)
-                BistreIconButton(
-                  icon: BistreUiIcon.reply,
+                _actionBtn(
+                  BistreUiIcon.reply,
+                  l10n.t(L10nKey.chatActionReply),
+                  widget.onReply,
                   size: 14,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                  onPressed: widget.onReply,
                 ),
               if (widget.onTogglePinReply != null && !_editing)
-                BistreIconButton(
-                  icon: widget.isPinnedReply
+                _actionBtn(
+                  widget.isPinnedReply
                       ? BistreUiIcon.pinFilled
                       : BistreUiIcon.pin,
-                  size: 13,
-                  dimension: 28,
+                  l10n.t(
+                    widget.isPinnedReply
+                        ? L10nKey.chatUnpinReply
+                        : L10nKey.chatPinReply,
+                  ),
+                  widget.onTogglePinReply,
                   color: widget.isPinnedReply
                       ? theme.accentBrass
                       : theme.inkMuted,
-                  semanticsLabel: widget.isPinnedReply
-                      ? l10n.t(L10nKey.chatUnpinReply)
-                      : l10n.t(L10nKey.chatPinReply),
-                  onPressed: widget.onTogglePinReply,
                 ),
               if (widget.onToggleContextPin != null && !_editing)
-                BistreIconButton(
-                  icon: BistreUiIcon.branchTree,
-                  size: 13,
-                  dimension: 28,
+                _actionBtn(
+                  BistreUiIcon.branchTree,
+                  l10n.t(L10nKey.chatPinContextStart),
+                  widget.onToggleContextPin,
                   color: widget.isPinnedContextStart
                       ? theme.accentBrass
                       : theme.inkMuted,
-                  semanticsLabel: l10n.t(L10nKey.chatPinContextStart),
-                  onPressed: widget.onToggleContextPin,
                 ),
               if (isAssistant && widget.onEditReply != null && !_editing)
-                BistreIconButton(
-                  icon: BistreUiIcon.edit,
-                  size: 13,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatActionEditReply),
-                  onPressed: _startEdit,
+                _actionBtn(
+                  BistreUiIcon.edit,
+                  l10n.t(L10nKey.chatActionEditReply),
+                  _startEdit,
                 ),
               if (widget.onToggleExcluded != null && !_editing)
-                BistreIconButton(
-                  icon: widget.isExcluded
-                      ? BistreUiIcon.eye
-                      : BistreUiIcon.eyeOff,
-                  size: 13,
-                  dimension: 28,
-                  active: widget.isExcluded,
-                  semanticsLabel: l10n.t(
+                _actionBtn(
+                  widget.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+                  l10n.t(
                     widget.isExcluded
                         ? L10nKey.chatActionIncludeContext
                         : L10nKey.chatActionExcludeContext,
                   ),
-                  onPressed: widget.onToggleExcluded,
+                  widget.onToggleExcluded,
+                  active: widget.isExcluded,
                 ),
               if (widget.onTranslate != null && !_editing)
-                BistreIconButton(
-                  icon: BistreUiIcon.globe,
-                  size: 13,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatActionTranslate),
-                  onPressed: widget.onTranslate,
+                _actionBtn(
+                  BistreUiIcon.globe,
+                  l10n.t(L10nKey.chatActionTranslate),
+                  widget.onTranslate,
                 ),
               if (widget.onInspectTurnDetails != null)
-                BistreIconButton(
-                  icon: BistreUiIcon.info,
-                  size: 13,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatTurnDetails),
-                  onPressed: widget.onInspectTurnDetails,
+                _actionBtn(
+                  BistreUiIcon.info,
+                  l10n.t(L10nKey.chatTurnDetails),
+                  widget.onInspectTurnDetails,
                 ),
               if (widget.onCopyPlain != null)
-                BistreIconButton(
-                  icon: BistreUiIcon.document,
-                  size: 13,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatActionCopyPlain),
-                  onPressed: widget.onCopyPlain,
+                _actionBtn(
+                  BistreUiIcon.document,
+                  l10n.t(L10nKey.chatActionCopyPlain),
+                  widget.onCopyPlain,
                 ),
               if (isAssistant && widget.onSaveAsSkill != null && !_editing)
-                BistreIconButton(
-                  icon: BistreUiIcon.bookOpen,
-                  size: 13,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatActionSaveSkill),
-                  onPressed: widget.onSaveAsSkill,
+                _actionBtn(
+                  BistreUiIcon.bookOpen,
+                  l10n.t(L10nKey.chatActionSaveSkill),
+                  widget.onSaveAsSkill,
                 ),
               if (widget.onBranchNewChat != null && !_editing)
-                BistreIconButton(
-                  icon: BistreUiIcon.newChat,
-                  size: 13,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatActionBranchNewChat),
-                  onPressed: widget.onBranchNewChat,
+                _actionBtn(
+                  BistreUiIcon.newChat,
+                  l10n.t(L10nKey.chatActionBranchNewChat),
+                  widget.onBranchNewChat,
                 ),
               if (widget.onDelete != null && !_editing)
-                BistreIconButton(
-                  icon: BistreUiIcon.trash,
+                _actionBtn(
+                  BistreUiIcon.trash,
+                  l10n.t(L10nKey.chatActionDelete),
+                  widget.onDelete,
                   size: 14,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatActionDelete),
-                  onPressed: widget.onDelete,
                 ),
             ],
-            BistreIconButton(
-              icon: _moreActionsOpen
-                  ? BistreUiIcon.chevronEnd
-                  : BistreUiIcon.sliders,
-              size: 13,
-              dimension: 28,
+            _actionBtn(
+              _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
+              l10n.t(L10nKey.chatActionMore),
+              () => setState(() => _moreActionsOpen = !_moreActionsOpen),
               active: _moreActionsOpen,
-              semanticsLabel: l10n.t(L10nKey.chatActionMore),
-              onPressed: () =>
-                  setState(() => _moreActionsOpen = !_moreActionsOpen),
             ),
           ],
         ),

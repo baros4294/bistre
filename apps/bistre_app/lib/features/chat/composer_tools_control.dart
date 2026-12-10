@@ -172,6 +172,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           offset: Offset(shift, vertical.openBelow ? 8 : -8),
           child: FolioFadeSlide(
             beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
+            fade: false,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             child: ConstrainedBox(
               constraints: BoxConstraints(

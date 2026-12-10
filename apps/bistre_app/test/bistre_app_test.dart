@@ -151,9 +151,11 @@ void main() {
       await tester.tap(find.text('Save key'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Load models'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Load models'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('gpt-4.1'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('gpt-4.1'));
       await tester.pumpAndSettle();
 
@@ -161,6 +163,7 @@ void main() {
       await tester.tap(find.text('Anthropic').first);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Delete provider'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Delete provider'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Click again to delete'));

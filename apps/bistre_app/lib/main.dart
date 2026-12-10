@@ -11,6 +11,7 @@ import 'app/app_appearance.dart';
 import 'bridge/bistre_engine.dart';
 import 'design/bistre_theme.dart';
 import 'design/ink_primitives.dart';
+import 'design/smooth_scroll.dart';
 import 'features/chat/markdown_folio_view.dart';
 import 'features/shell/folio_controller.dart';
 import 'features/shell/folio_shell_screen.dart';
@@ -460,7 +461,10 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
               builder: (context, child) {
                 final app = Directionality(
                   textDirection: widget.l10nController.textDirection,
-                  child: child ?? const SizedBox.shrink(),
+                  child: ScrollConfiguration(
+                    behavior: const BistreScrollBehavior(),
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 );
                 // The in-app Reduce motion applies everywhere, like the OS setting.
                 if (!look.reduceMotion) {

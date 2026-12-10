@@ -43,7 +43,7 @@ Future<void> _record(
   LogicalKeyboardKey key,
 ) async {
   final row = find.text(shell.t(L10nKey.shortcutsQuickEntry));
-  await tester.ensureVisible(row);
+  await scrollSettingsTo(tester, row);
   await tester.tap(row);
   await tester.pumpAndSettle();
   for (final m in modifiers) {
@@ -82,6 +82,7 @@ void main() {
       _mockHost(tester, registers: false);
       final shell = await _shortcuts(tester);
       final taken = find.text(shell.t(L10nKey.shortcutsQuickEntryRefused));
+      await scrollSettingsTo(tester, taken);
       expect(taken, findsOneWidget);
 
       // A host without the method (an older runner) is not "another app".
@@ -124,15 +125,14 @@ void main() {
   ) async {
     final combos = _mockHost(tester, registers: false);
     final shell = await _shortcuts(tester);
-    expect(
-      find.text(shell.t(L10nKey.shortcutsQuickEntryRefused)),
-      findsOneWidget,
-    );
+    final refused = find.text(shell.t(L10nKey.shortcutsQuickEntryRefused));
+    await scrollSettingsTo(tester, refused);
+    expect(refused, findsOneWidget);
     final off = find.byWidgetPredicate(
       (w) =>
           w is EngravedButton && w.label == shell.t(L10nKey.shortcutsTurnOff),
     );
-    await tester.ensureVisible(off);
+    await scrollSettingsTo(tester, off);
     await tester.tap(off);
     await tester.pumpAndSettle();
     expect(shell.controller.uiPrefs.quickEntryShortcut, isEmpty);

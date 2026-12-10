@@ -347,6 +347,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               constraints: BoxConstraints(maxHeight: vertical.maxHeight),
               child: FolioFadeSlide(
                 beginOffset: Offset(0, vertical.openBelow ? -0.02 : 0.02),
+                fade: false,
                 child: FocusScope(
                   autofocus: true,
                   child: Focus(

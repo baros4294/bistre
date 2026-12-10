@@ -847,6 +847,7 @@ class _FolioComposerState extends State<FolioComposer> {
                           ),
                           child: ScrollEdgeFade(
                             axis: Axis.horizontal,
+                            fadeColor: theme.bgElevated,
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               child: Row(

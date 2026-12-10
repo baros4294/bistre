@@ -13,7 +13,6 @@ import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
-import '../../design/smooth_scroll.dart';
 import '../../design/user_avatar_thumb.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -55,7 +54,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
 
   bool _prosePickerOpen = false;
   bool _monoPickerOpen = false;
-  bool _accentPickerOpen = false;
   bool _moreDisplayOpen = false;
   String _proseFilter = '';
   String _monoFilter = '';
@@ -171,620 +169,617 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     final ctrl = widget.controller;
     final s = ctrl.settings;
     final lineHeightVal = (s.lineHeightBps.clamp(13000, 20000)) / 10000.0;
+    final pad = settingsPagePadding(context, top: 18, bottom: 36);
 
-    return SmoothScrollable(
-      builder: (_, scroll) => SingleChildScrollView(
-        controller: scroll,
-        padding: settingsPagePadding(context, top: 18, bottom: 36),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BistreSettingsSection(
-              title: l10n.t(L10nKey.settingsProfileSection),
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final nameField = QuillInput(
-                      controller: _nameCtrl,
-                      focusNode: _nameFocus,
-                      placeholder: l10n.t(L10nKey.settingsProfileName),
-                      maxLines: 1,
-                      compact: true,
-                      onSubmitted: _commitName,
-                    );
-                    final stackField = constraints.maxWidth < 520;
-                    return BistreSettingRow(
-                      label: l10n.t(L10nKey.settingsProfileName),
-                      description: l10n.t(L10nKey.settingsProfileNameHint),
-                      trailing: stackField
-                          ? null
-                          : SizedBox(width: 240, child: nameField),
-                      bottom: stackField ? nameField : null,
-                    );
-                  },
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsProfileAvatar),
-                  description: ctrl.profileAvatarPath.isNotEmpty
-                      ? ctrl.profileAvatarPath
-                      : null,
-                  trailing: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      UserAvatarThumb(path: ctrl.profileAvatarPath, size: 34),
-                      EngravedButton(
-                        label: l10n.t(L10nKey.settingsProfileAvatarChoose),
+    return CustomScrollView(
+      primary: false,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(480),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsetsDirectional.only(
+            start: pad.start,
+            end: pad.end,
+            top: pad.top,
+          ),
+          sliver: SliverList.list(
+            children: [
+              BistreSettingsSection(
+                title: l10n.t(L10nKey.settingsProfileSection),
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final nameField = QuillInput(
+                        controller: _nameCtrl,
+                        focusNode: _nameFocus,
+                        placeholder: l10n.t(L10nKey.settingsProfileName),
+                        maxLines: 1,
                         compact: true,
-                        onPressed: () => unawaited(_pickProfileAvatar()),
-                      ),
-                      if (ctrl.profileAvatarPath.isNotEmpty)
+                        onSubmitted: _commitName,
+                      );
+                      final stackField = constraints.maxWidth < 520;
+                      return BistreSettingRow(
+                        label: l10n.t(L10nKey.settingsProfileName),
+                        description: l10n.t(L10nKey.settingsProfileNameHint),
+                        trailing: stackField
+                            ? null
+                            : SizedBox(width: 240, child: nameField),
+                        bottom: stackField ? nameField : null,
+                      );
+                    },
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsProfileAvatar),
+                    description: ctrl.profileAvatarPath.isNotEmpty
+                        ? ctrl.profileAvatarPath
+                        : null,
+                    trailing: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        UserAvatarThumb(path: ctrl.profileAvatarPath, size: 34),
                         EngravedButton(
-                          label: l10n.t(L10nKey.settingsProfileAvatarClear),
+                          label: l10n.t(L10nKey.settingsProfileAvatarChoose),
                           compact: true,
-                          onPressed: () =>
-                              unawaited(ctrl.setProfileAvatarPath('')),
+                          onPressed: () => unawaited(_pickProfileAvatar()),
                         ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: BistreSpacing.s16),
-            LanguageSettingsView(controller: ctrl, embedded: true),
-            const SizedBox(height: BistreSpacing.s16),
-            // Live Typography & Theme Preview Card
-            _buildPreviewCard(theme, l10n),
-            const SizedBox(height: BistreSpacing.s16),
-
-            // Section 1: Typography & Local Custom Fonts (directly under Live Preview)
-            BistreSettingsSection(
-              title: l10n.t(L10nKey.settingsAppearanceTypographySection),
-              children: [
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceProseFont),
-                  // The picker names the font in use (state on the control); its list holds
-                  // the bundled default, installed fonts, and Choose file.
-                  trailing: EngravedButton(
-                    label: s.proseFontFamily.isNotEmpty
-                        ? s.proseFontFamily
-                        : BistreTypography.fontProse,
-                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceProseFont),
-                    compact: true,
-                    trailing: BistreIcon(
-                      _prosePickerOpen
-                          ? BistreUiIcon.chevronUp
-                          : BistreUiIcon.chevronDown,
-                      size: 12,
-                      color: theme.inkSecondary,
-                    ),
-                    onPressed: () =>
-                        setState(() => _prosePickerOpen = !_prosePickerOpen),
-                  ),
-                  bottom: _prosePickerOpen
-                      ? _buildFontPickerList(
-                          theme: theme,
-                          l10n: l10n,
-                          fonts: ctrl.systemFonts,
-                          filterCtrl: _proseFilterCtrl,
-                          filterFocus: _proseFilterFocus,
-                          filter: _proseFilter,
-                          selectedFamily: s.proseFontFamily,
-                          onFilterChanged: (q) => setState(
-                            () => _proseFilter = q.trim().toLowerCase(),
+                        if (ctrl.profileAvatarPath.isNotEmpty)
+                          EngravedButton(
+                            label: l10n.t(L10nKey.settingsProfileAvatarClear),
+                            compact: true,
+                            onPressed: () =>
+                                unawaited(ctrl.setProfileAvatarPath('')),
                           ),
-                          onReset: () => unawaited(ctrl.resetProseFont()),
-                          onBrowse: () =>
-                              unawaited(_browseLocalFont(isMono: false)),
-                          onPickFont: (f) => unawaited(
-                            ctrl.applyLocalProseFont(
-                              familyLabel: f.familyName,
-                              filePath: f.filePath,
-                            ),
-                          ),
-                        )
-                      : null,
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceMonoFont),
-                  // The picker names the font in use (state on the control); its list holds
-                  // the bundled default, installed fonts, and Choose file.
-                  trailing: EngravedButton(
-                    label: s.monoFontFamily.isNotEmpty
-                        ? s.monoFontFamily
-                        : BistreTypography.fontMono,
-                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceMonoFont),
-                    compact: true,
-                    trailing: BistreIcon(
-                      _monoPickerOpen
-                          ? BistreUiIcon.chevronUp
-                          : BistreUiIcon.chevronDown,
-                      size: 12,
-                      color: theme.inkSecondary,
-                    ),
-                    onPressed: () =>
-                        setState(() => _monoPickerOpen = !_monoPickerOpen),
-                  ),
-                  bottom: _monoPickerOpen
-                      ? _buildFontPickerList(
-                          theme: theme,
-                          l10n: l10n,
-                          fonts: ctrl.systemFonts
-                              .where((f) => f.isMonospaceHint)
-                              .toList(growable: false),
-                          filterCtrl: _monoFilterCtrl,
-                          filterFocus: _monoFilterFocus,
-                          filter: _monoFilter,
-                          selectedFamily: s.monoFontFamily,
-                          onFilterChanged: (q) => setState(
-                            () => _monoFilter = q.trim().toLowerCase(),
-                          ),
-                          onReset: () => unawaited(ctrl.resetMonoFont()),
-                          onBrowse: () =>
-                              unawaited(_browseLocalFont(isMono: true)),
-                          onPickFont: (f) => unawaited(
-                            ctrl.applyLocalMonoFont(
-                              familyLabel: f.familyName,
-                              filePath: f.filePath,
-                            ),
-                          ),
-                        )
-                      : null,
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceFontSize),
-                  trailing: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    runSpacing: 6,
-                    children: [
-                      SizedBox(
-                        width: 68,
-                        child: QuillInput(
-                          controller: _fontSizeCtrl,
-                          focusNode: _fontSizeFocus,
-                          placeholder: '',
-                          maxLines: 1,
-                          submitOnEnter: false,
-                          onSubmitted: () {
-                            final parsed = int.tryParse(
-                              _fontSizeCtrl.text.trim(),
-                            );
-                            if (parsed != null) _commitFontSizePx(parsed);
-                          },
-                        ),
-                      ),
-                      if (s.fontSizePx != 15) ...[
-                        const SizedBox(width: 8),
-                        EngravedButton(
-                          label: l10n.t(L10nKey.settingsAppearanceFontReset),
-                          compact: true,
-                          onPressed: () => _commitFontSizePx(15),
-                        ),
                       ],
-                    ],
-                  ),
-                  bottom: BistreSlider(
-                    value: s.fontSizePx.clamp(12, 28).toDouble(),
-                    min: 12,
-                    max: 28,
-                    step: 1,
-                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceFontSize),
-                    onChanged: (v) => _commitFontSizePx(v.round()),
-                  ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceLineSpacing),
-                  trailing: _valueWithReset(
-                    theme,
-                    l10n,
-                    lineHeightVal.toStringAsFixed(2),
-                    s.lineHeightBps == 16000
-                        ? null
-                        : () => unawaited(
-                            ctrl.updateSettings(
-                              s.copyWith(lineHeightBps: 16000),
-                              quiet: true,
-                            ),
-                          ),
-                  ),
-                  bottom: BistreSlider(
-                    value: lineHeightVal,
-                    min: 1.30,
-                    max: 2.00,
-                    step: 0.05,
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAppearanceLineSpacing,
-                    ),
-                    onChanged: (v) => unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(lineHeightBps: (v * 10000).round()),
-                        quiet: true,
-                      ),
                     ),
                   ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceReadingWidthLabel),
-                  trailing: _valueWithReset(
-                    theme,
-                    l10n,
-                    l10n.t(L10nKey.settingsAppearancePixels, <String, Object?>{
-                      'px': s.readingWidthPx,
-                    }),
-                    s.readingWidthPx == BistreSpacing.readingWidthDefault
-                        ? null
-                        : () => unawaited(
-                            ctrl.updateSettings(
-                              s.copyWith(
-                                readingWidthPx: BistreSpacing
-                                    .readingWidthDefault
-                                    .toInt(),
-                              ),
-                              quiet: true,
-                            ),
-                          ),
-                  ),
-                  bottom: BistreSlider(
-                    value: s.readingWidthPx.toDouble().clamp(
-                      BistreSpacing.readingWidthMin,
-                      BistreSpacing.readingWidthMax,
-                    ),
-                    min: BistreSpacing.readingWidthMin,
-                    max: BistreSpacing.readingWidthMax,
-                    step: 20,
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAppearanceReadingWidthLabel,
-                    ),
-                    onChanged: (v) => unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(readingWidthPx: v.round()),
-                        quiet: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: BistreSpacing.s24),
+                ],
+              ),
+              const SizedBox(height: BistreSpacing.s16),
+              LanguageSettingsView(controller: ctrl, embedded: true),
+              const SizedBox(height: BistreSpacing.s16),
+              // Live Typography & Theme Preview Card
+              _buildPreviewCard(theme, l10n),
+              const SizedBox(height: BistreSpacing.s16),
 
-            // Section 2: Theme, Accent & Chat Layout
-            BistreSettingsSection(
-              title: l10n.t(L10nKey.settingsAppearanceThemeSection),
-              children: [
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceTheme),
-                  trailing: BistreDropdown<String>(
-                    key: const ValueKey<String>('appearance_theme_dropdown'),
-                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceTheme),
-                    selected: s.theme == 'system'
-                        ? 'system'
-                        : (ctrl.isDark ? 'night' : 'day'),
-                    onSelected: (v) => unawaited(
-                      ctrl.updateSettings(s.copyWith(theme: v), quiet: true),
+              // Section 1: Typography & Local Custom Fonts (directly under Live Preview)
+              BistreSettingsSection(
+                title: l10n.t(L10nKey.settingsAppearanceTypographySection),
+                children: [
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceProseFont),
+                    // The picker names the font in use (state on the control); its list holds
+                    // the bundled default, installed fonts, and Choose file.
+                    trailing: EngravedButton(
+                      label: s.proseFontFamily.isNotEmpty
+                          ? s.proseFontFamily
+                          : BistreTypography.fontProse,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceProseFont,
+                      ),
+                      compact: true,
+                      trailing: BistreIcon(
+                        _prosePickerOpen
+                            ? BistreUiIcon.chevronUp
+                            : BistreUiIcon.chevronDown,
+                        size: 12,
+                        color: theme.inkSecondary,
+                      ),
+                      onPressed: () =>
+                          setState(() => _prosePickerOpen = !_prosePickerOpen),
                     ),
-                    options: <BistreDropdownOption<String>>[
-                      BistreDropdownOption<String>(
-                        value: 'system',
-                        label: l10n.t(L10nKey.shellThemeSystem),
-                        leading: const BistreIcon(
-                          BistreUiIcon.systemTheme,
-                          size: 13,
-                        ),
-                      ),
-                      BistreDropdownOption<String>(
-                        value: 'day',
-                        label: l10n.t(L10nKey.shellThemeDay),
-                        leading: const BistreIcon(BistreUiIcon.sun, size: 13),
-                      ),
-                      BistreDropdownOption<String>(
-                        value: 'night',
-                        label: l10n.t(L10nKey.shellThemeNight),
-                        leading: const BistreIcon(BistreUiIcon.moon, size: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceThemePresets),
-                  bottom: _ThemePresetChoices(
-                    activePresetId: BistreThemePreset.activePresetId(
-                      s.theme,
-                      isDark: ctrl.isDark,
-                    ),
-                    l10n: l10n,
-                    onSelectPreset: (presetId) => unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(theme: presetId, accentPreset: 'preset'),
-                        quiet: true,
-                      ),
-                    ),
-                  ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceAccent),
-                  bottom: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final opt in BistreAccentOption.presets)
-                            _AccentSwatchPill(
-                              label: _accentLabel(l10n, opt.id),
-                              swatch: theme.isDark
-                                  ? opt.nightPrimary
-                                  : opt.dayPrimary,
-                              selected: s.accentPreset == opt.id,
-                              onTap: () => unawaited(
-                                ctrl.updateSettings(
-                                  s.copyWith(accentPreset: opt.id),
-                                  quiet: true,
-                                ),
+                    bottom: _prosePickerOpen
+                        ? _buildFontPickerList(
+                            theme: theme,
+                            l10n: l10n,
+                            fonts: ctrl.systemFonts,
+                            filterCtrl: _proseFilterCtrl,
+                            filterFocus: _proseFilterFocus,
+                            filter: _proseFilter,
+                            selectedFamily: s.proseFontFamily,
+                            onFilterChanged: (q) => setState(
+                              () => _proseFilter = q.trim().toLowerCase(),
+                            ),
+                            onReset: () => unawaited(ctrl.resetProseFont()),
+                            onBrowse: () =>
+                                unawaited(_browseLocalFont(isMono: false)),
+                            onPickFont: (f) => unawaited(
+                              ctrl.applyLocalProseFont(
+                                familyLabel: f.familyName,
+                                filePath: f.filePath,
                               ),
                             ),
-                        ],
+                          )
+                        : null,
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceMonoFont),
+                    // The picker names the font in use (state on the control); its list holds
+                    // the bundled default, installed fonts, and Choose file.
+                    trailing: EngravedButton(
+                      label: s.monoFontFamily.isNotEmpty
+                          ? s.monoFontFamily
+                          : BistreTypography.fontMono,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceMonoFont,
                       ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          PressableArea(
-                            label: l10n.t(L10nKey.settingsAppearancePickColor),
-                            onPressed: () => setState(
-                              () => _accentPickerOpen = !_accentPickerOpen,
+                      compact: true,
+                      trailing: BistreIcon(
+                        _monoPickerOpen
+                            ? BistreUiIcon.chevronUp
+                            : BistreUiIcon.chevronDown,
+                        size: 12,
+                        color: theme.inkSecondary,
+                      ),
+                      onPressed: () =>
+                          setState(() => _monoPickerOpen = !_monoPickerOpen),
+                    ),
+                    bottom: _monoPickerOpen
+                        ? _buildFontPickerList(
+                            theme: theme,
+                            l10n: l10n,
+                            fonts: ctrl.systemFonts
+                                .where((f) => f.isMonospaceHint)
+                                .toList(growable: false),
+                            filterCtrl: _monoFilterCtrl,
+                            filterFocus: _monoFilterFocus,
+                            filter: _monoFilter,
+                            selectedFamily: s.monoFontFamily,
+                            onFilterChanged: (q) => setState(
+                              () => _monoFilter = q.trim().toLowerCase(),
                             ),
-                            child: SizedBox.square(
-                              dimension: 26,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color:
-                                      BistreAccentOption.tryParseHex(
-                                        _hexCtrl.text,
-                                      ) ??
-                                      theme.accentWax,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: _accentPickerOpen
-                                        ? theme.accentBrass
-                                        : theme.borderHairline,
-                                    width: _accentPickerOpen ? 2 : 1,
-                                  ),
-                                ),
+                            onReset: () => unawaited(ctrl.resetMonoFont()),
+                            onBrowse: () =>
+                                unawaited(_browseLocalFont(isMono: true)),
+                            onPickFont: (f) => unawaited(
+                              ctrl.applyLocalMonoFont(
+                                familyLabel: f.familyName,
+                                filePath: f.filePath,
                               ),
                             ),
-                          ),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 140),
-                            child: QuillInput(
-                              controller: _hexCtrl,
-                              focusNode: _hexFocus,
-                              placeholder: l10n.t(L10nKey.placeholderHexColor),
-                              maxLines: 1,
-                              submitOnEnter: false,
-                              onChanged: (_) => setState(() {}),
-                              onSubmitted: _applyCustomHex,
-                            ),
-                          ),
-                          EngravedButton(
-                            label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-                            compact: true,
-                            onPressed: _applyCustomHex,
-                          ),
-                          EngravedButton(
-                            key: const ValueKey<String>(
-                              'appearance_accent_picker_toggle',
-                            ),
-                            label: l10n.t(L10nKey.settingsAppearancePickColor),
-                            compact: true,
-                            trailing: BistreIcon(
-                              _accentPickerOpen
-                                  ? BistreUiIcon.chevronUp
-                                  : BistreUiIcon.chevronDown,
-                              size: 12,
-                              color: theme.inkSecondary,
-                            ),
-                            onPressed: () => setState(
-                              () => _accentPickerOpen = !_accentPickerOpen,
-                            ),
-                          ),
-                        ],
-                      ),
-                      DisclosureReveal(
-                        open: _accentPickerOpen,
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(top: 10),
-                          child: BistreColorPicker(
-                            color:
-                                BistreAccentOption.tryParseHex(_hexCtrl.text) ??
-                                theme.accentWax,
-                            contrastAgainst: theme.bgCanvas,
-                            onChanged: (hex) {
-                              if (!_hexFocus.hasFocus &&
-                                  !_hexCtrl.value.composing.isValid) {
-                                _hexCtrl.text = hex;
-                              }
-                              unawaited(
-                                ctrl.updateSettings(
-                                  s.copyWith(
-                                    accentPreset: 'custom',
-                                    customAccentHex: hex,
-                                  ),
-                                  quiet: true,
-                                ),
+                          )
+                        : null,
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceFontSize),
+                    trailing: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      runSpacing: 6,
+                      children: [
+                        SizedBox(
+                          width: 68,
+                          child: QuillInput(
+                            controller: _fontSizeCtrl,
+                            focusNode: _fontSizeFocus,
+                            placeholder: '',
+                            maxLines: 1,
+                            submitOnEnter: false,
+                            onSubmitted: () {
+                              final parsed = int.tryParse(
+                                _fontSizeCtrl.text.trim(),
                               );
+                              if (parsed != null) _commitFontSizePx(parsed);
                             },
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                AppearanceThemeCustomizer(controller: ctrl),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceLayout),
-                  trailing: BistreDropdown<String>(
-                    key: const ValueKey<String>('appearance_layout_dropdown'),
-                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceLayout),
-                    selected: s.layoutMode,
-                    onSelected: (v) => unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(layoutMode: v),
-                        quiet: true,
-                      ),
+                        if (s.fontSizePx != 15) ...[
+                          const SizedBox(width: 8),
+                          EngravedButton(
+                            label: l10n.t(L10nKey.settingsAppearanceFontReset),
+                            compact: true,
+                            onPressed: () => _commitFontSizePx(15),
+                          ),
+                        ],
+                      ],
                     ),
-                    options: <BistreDropdownOption<String>>[
-                      BistreDropdownOption<String>(
-                        value: 'open_folio',
-                        label: l10n.t(L10nKey.shellLayoutFolio),
-                        leading: const BistreIcon(
-                          BistreUiIcon.document,
-                          size: 13,
+                    bottom: BistreSlider(
+                      value: s.fontSizePx.clamp(12, 28).toDouble(),
+                      min: 12,
+                      max: 28,
+                      step: 1,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceFontSize,
+                      ),
+                      onChanged: (v) => _commitFontSizePx(v.round()),
+                    ),
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceLineSpacing),
+                    trailing: _valueWithReset(
+                      theme,
+                      l10n,
+                      lineHeightVal.toStringAsFixed(2),
+                      s.lineHeightBps == 16000
+                          ? null
+                          : () => unawaited(
+                              ctrl.updateSettings(
+                                s.copyWith(lineHeightBps: 16000),
+                                quiet: true,
+                              ),
+                            ),
+                    ),
+                    bottom: BistreSlider(
+                      value: lineHeightVal,
+                      min: 1.30,
+                      max: 2.00,
+                      step: 0.05,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceLineSpacing,
+                      ),
+                      onChanged: (v) => unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(lineHeightBps: (v * 10000).round()),
+                          quiet: true,
                         ),
                       ),
-                      BistreDropdownOption<String>(
-                        value: 'bubbles',
-                        label: l10n.t(L10nKey.shellLayoutBubbles),
-                        leading: const BistreIcon(
-                          BistreUiIcon.bubbles,
-                          size: 13,
+                    ),
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceReadingWidthLabel),
+                    trailing: _valueWithReset(
+                      theme,
+                      l10n,
+                      l10n.t(
+                        L10nKey.settingsAppearancePixels,
+                        <String, Object?>{'px': s.readingWidthPx},
+                      ),
+                      s.readingWidthPx == BistreSpacing.readingWidthDefault
+                          ? null
+                          : () => unawaited(
+                              ctrl.updateSettings(
+                                s.copyWith(
+                                  readingWidthPx: BistreSpacing
+                                      .readingWidthDefault
+                                      .toInt(),
+                                ),
+                                quiet: true,
+                              ),
+                            ),
+                    ),
+                    bottom: BistreSlider(
+                      value: s.readingWidthPx.toDouble().clamp(
+                        BistreSpacing.readingWidthMin,
+                        BistreSpacing.readingWidthMax,
+                      ),
+                      min: BistreSpacing.readingWidthMin,
+                      max: BistreSpacing.readingWidthMax,
+                      step: 20,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceReadingWidthLabel,
+                      ),
+                      onChanged: (v) => unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(readingWidthPx: v.round()),
+                          quiet: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: BistreSpacing.s24),
+
+              // Section 2: Theme, Accent & Chat Layout
+              BistreSettingsSection(
+                title: l10n.t(L10nKey.settingsAppearanceThemeSection),
+                children: [
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceTheme),
+                    trailing: BistreDropdown<String>(
+                      key: const ValueKey<String>('appearance_theme_dropdown'),
+                      semanticsLabel: l10n.t(L10nKey.settingsAppearanceTheme),
+                      selected: s.theme == 'system'
+                          ? 'system'
+                          : (ctrl.isDark ? 'night' : 'day'),
+                      onSelected: (v) => unawaited(
+                        ctrl.updateSettings(s.copyWith(theme: v), quiet: true),
+                      ),
+                      options: <BistreDropdownOption<String>>[
+                        BistreDropdownOption<String>(
+                          value: 'system',
+                          label: l10n.t(L10nKey.shellThemeSystem),
+                          leading: const BistreIcon(
+                            BistreUiIcon.systemTheme,
+                            size: 13,
+                          ),
+                        ),
+                        BistreDropdownOption<String>(
+                          value: 'day',
+                          label: l10n.t(L10nKey.shellThemeDay),
+                          leading: const BistreIcon(BistreUiIcon.sun, size: 13),
+                        ),
+                        BistreDropdownOption<String>(
+                          value: 'night',
+                          label: l10n.t(L10nKey.shellThemeNight),
+                          leading: const BistreIcon(
+                            BistreUiIcon.moon,
+                            size: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceThemePresets),
+                    bottom: _ThemePresetChoices(
+                      activePresetId: BistreThemePreset.activePresetId(
+                        s.theme,
+                        isDark: ctrl.isDark,
+                      ),
+                      l10n: l10n,
+                      onSelectPreset: (presetId) => unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(theme: presetId, accentPreset: 'preset'),
+                          quiet: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceAccent),
+                    bottom: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final opt in BistreAccentOption.presets)
+                              _AccentSwatchPill(
+                                label: _accentLabel(l10n, opt.id),
+                                swatch: theme.isDark
+                                    ? opt.nightPrimary
+                                    : opt.dayPrimary,
+                                selected: s.accentPreset == opt.id,
+                                onTap: () => unawaited(
+                                  ctrl.updateSettings(
+                                    s.copyWith(accentPreset: opt.id),
+                                    quiet: true,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            BistreColorPickerButton(
+                              key: const ValueKey<String>(
+                                'appearance_accent_picker_toggle',
+                              ),
+                              color:
+                                  BistreAccentOption.tryParseHex(
+                                    _hexCtrl.text,
+                                  ) ??
+                                  theme.accentWax,
+                              semanticsLabel: l10n.t(
+                                L10nKey.settingsAppearancePickColor,
+                              ),
+                              contrastAgainst: theme.bgCanvas,
+                              reduceMotionOverride: ctrl.reduceMotionOverride,
+                              onChanged: (hex) {
+                                if (!_hexFocus.hasFocus &&
+                                    !_hexCtrl.value.composing.isValid) {
+                                  _hexCtrl.text = hex;
+                                }
+                                unawaited(
+                                  ctrl.updateSettings(
+                                    s.copyWith(
+                                      accentPreset: 'custom',
+                                      customAccentHex: hex,
+                                    ),
+                                    quiet: true,
+                                  ),
+                                );
+                              },
+                            ),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 140),
+                              child: QuillInput(
+                                controller: _hexCtrl,
+                                focusNode: _hexFocus,
+                                placeholder: l10n.t(
+                                  L10nKey.placeholderHexColor,
+                                ),
+                                maxLines: 1,
+                                submitOnEnter: false,
+                                onChanged: (_) => setState(() {}),
+                                onSubmitted: _applyCustomHex,
+                              ),
+                            ),
+                            EngravedButton(
+                              label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+                              compact: true,
+                              onPressed: _applyCustomHex,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  AppearanceThemeCustomizer(controller: ctrl),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceLayout),
+                    trailing: BistreDropdown<String>(
+                      key: const ValueKey<String>('appearance_layout_dropdown'),
+                      semanticsLabel: l10n.t(L10nKey.settingsAppearanceLayout),
+                      selected: s.layoutMode,
+                      onSelected: (v) => unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(layoutMode: v),
+                          quiet: true,
+                        ),
+                      ),
+                      options: <BistreDropdownOption<String>>[
+                        BistreDropdownOption<String>(
+                          value: 'open_folio',
+                          label: l10n.t(L10nKey.shellLayoutFolio),
+                          leading: const BistreIcon(
+                            BistreUiIcon.document,
+                            size: 13,
+                          ),
+                        ),
+                        BistreDropdownOption<String>(
+                          value: 'bubbles',
+                          label: l10n.t(L10nKey.shellLayoutBubbles),
+                          leading: const BistreIcon(
+                            BistreUiIcon.bubbles,
+                            size: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceCodeWrap),
+                    description: l10n.t(L10nKey.settingsAppearanceCodeWrapHint),
+                    trailing: BistreDropdown<String>(
+                      key: const ValueKey<String>(
+                        'appearance_code_wrap_dropdown',
+                      ),
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceCodeWrap,
+                      ),
+                      selected: s.codeWrapMode,
+                      onSelected: (v) => unawaited(ctrl.setCodeWrapMode(v)),
+                      options: <BistreDropdownOption<String>>[
+                        BistreDropdownOption<String>(
+                          value: 'auto',
+                          label: l10n.t(L10nKey.settingsAppearanceCodeWrapAuto),
+                        ),
+                        BistreDropdownOption<String>(
+                          value: 'on',
+                          label: l10n.t(L10nKey.settingsAppearanceCodeWrapOn),
+                        ),
+                        BistreDropdownOption<String>(
+                          value: 'off',
+                          label: l10n.t(L10nKey.settingsAppearanceCodeWrapOff),
+                        ),
+                      ],
+                    ),
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceShowTokens),
+                    trailing: BistreSwitch(
+                      value: s.showTokenMetrics,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceShowTokens,
+                      ),
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onChanged: (v) => unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(showTokenMetrics: v),
+                          quiet: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceMotion),
+                    trailing: BistreDropdown<bool>(
+                      key: const ValueKey<String>('appearance_motion_dropdown'),
+                      semanticsLabel: l10n.t(L10nKey.settingsAppearanceMotion),
+                      selected: s.reduceMotionOverride,
+                      onSelected: (v) => unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(reduceMotionOverride: v),
+                          quiet: true,
+                        ),
+                      ),
+                      options: <BistreDropdownOption<bool>>[
+                        BistreDropdownOption<bool>(
+                          value: false,
+                          label: l10n.t(L10nKey.settingsAppearanceMotionSmooth),
+                        ),
+                        BistreDropdownOption<bool>(
+                          value: true,
+                          label: l10n.t(
+                            L10nKey.settingsAppearanceMotionReduced,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsAppearanceEnterSends),
+                    description: s.sendOnEnter
+                        ? null
+                        : l10n.t(L10nKey.settingsAppearanceEnterSendsOff),
+                    trailing: BistreSwitch(
+                      value: s.sendOnEnter,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceEnterSends,
+                      ),
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onChanged: (v) => unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(sendOnEnter: v),
+                          quiet: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: BistreSpacing.s16),
+              PressableArea(
+                label: l10n.t(L10nKey.settingsAppearanceMoreOptions),
+                onPressed: () =>
+                    setState(() => _moreDisplayOpen = !_moreDisplayOpen),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 4,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      BistreIcon(
+                        _moreDisplayOpen
+                            ? BistreUiIcon.chevronDown
+                            : (Directionality.of(context) == TextDirection.rtl
+                                  ? BistreUiIcon.chevronStart
+                                  : BistreUiIcon.chevronEnd),
+                        size: 13,
+                        color: theme.inkMuted,
+                      ),
+                      const SizedBox(width: BistreSpacing.s8),
+                      Expanded(
+                        child: InkText(
+                          l10n.t(L10nKey.settingsAppearanceMoreOptions),
+                          role: InkTextRole.labelStrong,
+                          color: theme.inkSecondary,
                         ),
                       ),
                     ],
                   ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceCodeWrap),
-                  description: l10n.t(L10nKey.settingsAppearanceCodeWrapHint),
-                  trailing: BistreDropdown<String>(
-                    key: const ValueKey<String>(
-                      'appearance_code_wrap_dropdown',
-                    ),
-                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceCodeWrap),
-                    selected: s.codeWrapMode,
-                    onSelected: (v) => unawaited(ctrl.setCodeWrapMode(v)),
-                    options: <BistreDropdownOption<String>>[
-                      BistreDropdownOption<String>(
-                        value: 'auto',
-                        label: l10n.t(L10nKey.settingsAppearanceCodeWrapAuto),
-                      ),
-                      BistreDropdownOption<String>(
-                        value: 'on',
-                        label: l10n.t(L10nKey.settingsAppearanceCodeWrapOn),
-                      ),
-                      BistreDropdownOption<String>(
-                        value: 'off',
-                        label: l10n.t(L10nKey.settingsAppearanceCodeWrapOff),
-                      ),
-                    ],
-                  ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceShowTokens),
-                  trailing: BistreSwitch(
-                    value: s.showTokenMetrics,
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAppearanceShowTokens,
-                    ),
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onChanged: (v) => unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(showTokenMetrics: v),
-                        quiet: true,
-                      ),
-                    ),
-                  ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceMotion),
-                  trailing: BistreDropdown<bool>(
-                    key: const ValueKey<String>('appearance_motion_dropdown'),
-                    semanticsLabel: l10n.t(L10nKey.settingsAppearanceMotion),
-                    selected: s.reduceMotionOverride,
-                    onSelected: (v) => unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(reduceMotionOverride: v),
-                        quiet: true,
-                      ),
-                    ),
-                    options: <BistreDropdownOption<bool>>[
-                      BistreDropdownOption<bool>(
-                        value: false,
-                        label: l10n.t(L10nKey.settingsAppearanceMotionSmooth),
-                      ),
-                      BistreDropdownOption<bool>(
-                        value: true,
-                        label: l10n.t(L10nKey.settingsAppearanceMotionReduced),
-                      ),
-                    ],
-                  ),
-                ),
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsAppearanceEnterSends),
-                  description: s.sendOnEnter
-                      ? null
-                      : l10n.t(L10nKey.settingsAppearanceEnterSendsOff),
-                  trailing: BistreSwitch(
-                    value: s.sendOnEnter,
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAppearanceEnterSends,
-                    ),
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onChanged: (v) => unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(sendOnEnter: v),
-                        quiet: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: BistreSpacing.s16),
-            PressableArea(
-              label: l10n.t(L10nKey.settingsAppearanceMoreOptions),
-              onPressed: () =>
-                  setState(() => _moreDisplayOpen = !_moreDisplayOpen),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 4,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: [
-                    BistreIcon(
-                      _moreDisplayOpen
-                          ? BistreUiIcon.chevronDown
-                          : (Directionality.of(context) == TextDirection.rtl
-                                ? BistreUiIcon.chevronStart
-                                : BistreUiIcon.chevronEnd),
-                      size: 13,
-                      color: theme.inkMuted,
-                    ),
-                    const SizedBox(width: BistreSpacing.s8),
-                    Expanded(
-                      child: InkText(
-                        l10n.t(L10nKey.settingsAppearanceMoreOptions),
-                        role: InkTextRole.labelStrong,
-                        color: theme.inkSecondary,
-                      ),
-                    ),
-                  ],
                 ),
               ),
-            ),
-            DisclosureReveal(
-              open: _moreDisplayOpen,
-              child: AppearancePreferencesExtra(controller: ctrl),
-            ),
-            const SizedBox(height: BistreSpacing.s24),
-            ShortcutsSettingsView(controller: ctrl, embedded: true),
-          ],
+            ],
+          ),
         ),
-      ),
+        SliverPadding(
+          padding: EdgeInsetsDirectional.only(start: pad.start, end: pad.end),
+          sliver: SliverDisclosureReveal(
+            open: _moreDisplayOpen,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            sliver: buildAppearancePreferencesExtraSliver(context, ctrl),
+          ),
+        ),
+        SliverPadding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            pad.start,
+            BistreSpacing.s24,
+            pad.end,
+            pad.bottom,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: ShortcutsSettingsView(controller: ctrl, embedded: true),
+          ),
+        ),
+      ],
     );
   }
 
@@ -901,44 +896,44 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
         const SizedBox(height: 8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 204),
-          child: SmoothScrollable(
-            builder: (_, scroll) => SingleChildScrollView(
-              controller: scroll,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(6, 2, 6, 4),
-                    child: InkText(
-                      l10n.t(L10nKey.settingsAppearanceFontsBundled),
-                      role: InkTextRole.captionMeta,
-                      color: theme.accentBrass,
-                    ),
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: 2 + (visible.isNotEmpty ? 1 + visible.length : 0),
+            itemBuilder: (_, i) {
+              if (i == 0) {
+                return Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(6, 2, 6, 4),
+                  child: InkText(
+                    l10n.t(L10nKey.settingsAppearanceFontsBundled),
+                    role: InkTextRole.captionMeta,
+                    color: theme.accentBrass,
                   ),
-                  _FontListRow(
-                    label: l10n.t(L10nKey.settingsAppearanceFontDefault),
-                    selected: selectedFamily.isEmpty,
-                    onTap: onReset,
+                );
+              }
+              if (i == 1) {
+                return _FontListRow(
+                  label: l10n.t(L10nKey.settingsAppearanceFontDefault),
+                  selected: selectedFamily.isEmpty,
+                  onTap: onReset,
+                );
+              }
+              if (i == 2) {
+                return Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 6, 4),
+                  child: InkText(
+                    l10n.t(L10nKey.settingsAppearanceFontsSystem),
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
                   ),
-                  if (visible.isNotEmpty) ...[
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 6, 4),
-                      child: InkText(
-                        l10n.t(L10nKey.settingsAppearanceFontsSystem),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                    ),
-                    for (final f in visible.take(80))
-                      _FontListRow(
-                        label: f.familyName,
-                        selected: selectedFamily == f.familyName,
-                        onTap: () => onPickFont(f),
-                      ),
-                  ],
-                ],
-              ),
-            ),
+                );
+              }
+              final f = visible[i - 3];
+              return _FontListRow(
+                label: f.familyName,
+                selected: selectedFamily == f.familyName,
+                onTap: () => onPickFont(f),
+              );
+            },
           ),
         ),
       ],

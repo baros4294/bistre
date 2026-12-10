@@ -1,4 +1,5 @@
-import 'package:flutter/scheduler.dart';
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../design/bistre_theme.dart';
@@ -22,44 +23,49 @@ class InlineLiveRunStatus extends StatefulWidget {
   State<InlineLiveRunStatus> createState() => _InlineLiveRunStatusState();
 }
 
-class _InlineLiveRunStatusState extends State<InlineLiveRunStatus>
-    with SingleTickerProviderStateMixin {
-  Ticker? _ticker;
-  int _lastWholeSecond = -1;
+class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
+  Timer? _secondTimer;
+  String? _cachedToolId;
+  String? _cachedToolArgsJson;
+  Map<String, Object?> _cachedToolArgs = const <String, Object?>{};
 
   @override
   void initState() {
     super.initState();
-    _syncTicker();
+    _syncTimer();
   }
 
   @override
   void didUpdateWidget(covariant InlineLiveRunStatus oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncTicker();
+    _syncTimer();
   }
 
-  void _syncTicker() {
+  void _syncTimer() {
     final active = widget.controller.isStreaming;
-    if (active && _ticker == null) {
-      _ticker = createTicker((_) {
-        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-        if (nowSec != _lastWholeSecond) {
-          _lastWholeSecond = nowSec;
-          if (mounted) setState(() {});
-        }
-      })..start();
-    } else if (!active && _ticker != null) {
-      _ticker!.stop();
-      _ticker!.dispose();
-      _ticker = null;
-      _lastWholeSecond = -1;
+    if (active && _secondTimer == null) {
+      // Wake once per second (instead of 60-120 Hz) solely for the whole-second counter.
+      _secondTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!active && _secondTimer != null) {
+      _secondTimer!.cancel();
+      _secondTimer = null;
     }
+  }
+
+  Map<String, Object?> _memoizedToolArgs(String toolId, String rawJson) {
+    if (_cachedToolId == toolId && _cachedToolArgsJson == rawJson) {
+      return _cachedToolArgs;
+    }
+    _cachedToolId = toolId;
+    _cachedToolArgsJson = rawJson;
+    return _cachedToolArgs = decodeToolArgsMap(rawJson);
   }
 
   @override
   void dispose() {
-    _ticker?.dispose();
+    _secondTimer?.cancel();
     super.dispose();
   }
 
@@ -110,7 +116,10 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus>
                 'tool': humanToolName(
                   runningTool.toolName,
                   l10n,
-                  args: decodeToolArgsMap(runningTool.argumentsJson),
+                  args: _memoizedToolArgs(
+                    runningTool.id,
+                    runningTool.argumentsJson,
+                  ),
                 ),
                 'elapsed': elapsedStr,
               });

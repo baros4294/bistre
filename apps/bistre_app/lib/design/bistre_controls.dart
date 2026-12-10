@@ -9,19 +9,9 @@ import 'package:flutter/widgets.dart';
 import 'bistre_theme.dart';
 import 'ink_primitives.dart';
 import 'label_control_layout.dart';
-import 'press_feedback.dart';
 import 'scroll_edge_fade.dart';
 
-/// Responsive horizontal page padding for settings views: `16 dp` on phones (`< 720 dp`) so
-/// segmented controls and input rows keep generous breathing room, `28 dp` on desktop.
-EdgeInsetsDirectional settingsPagePadding(
-  BuildContext context, {
-  double top = 22,
-  double bottom = 36,
-}) {
-  final horizontal = MediaQuery.sizeOf(context).width < 720 ? 16.0 : 28.0;
-  return EdgeInsetsDirectional.fromSTEB(horizontal, top, horizontal, bottom);
-}
+part 'bistre_settings_section.dart';
 
 /// Pure `package:flutter/widgets.dart` smooth VSYNC slider with keyboard support,
 /// RTL-aware fill, critically damped thumb glide, visible brass focus ring, and zero layout animations.
@@ -63,13 +53,6 @@ class BistreSlider extends StatefulWidget {
 
 class _BistreSliderState extends State<BistreSlider>
     with SingleTickerProviderStateMixin {
-  static final SpringDescription _thumbSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 520);
-  static const Tolerance _tolerance = Tolerance(
-    distance: 0.002,
-    velocity: 0.02,
-  );
-
   late final AnimationController _animFrac;
   bool _focused = false;
   bool _hovered = false;
@@ -88,6 +71,18 @@ class _BistreSliderState extends State<BistreSlider>
       vsync: this,
       value: _fractionFor(widget.value),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_animFrac.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _animFrac.value = _fractionFor(widget.value);
+    }
   }
 
   @override
@@ -111,11 +106,11 @@ class _BistreSliderState extends State<BistreSlider>
       _animFrac
           .animateWith(
             SpringSimulation(
-              _thumbSpring,
+              BistreMotion.sliderThumbSpring,
               _animFrac.value,
               target,
               _animFrac.velocity,
-              tolerance: _tolerance,
+              tolerance: BistreMotion.springTolerance,
             ),
           )
           .then((_) => _animFrac.value = target),
@@ -205,8 +200,6 @@ class _BistreSliderState extends State<BistreSlider>
           child: LayoutBuilder(
             builder: (context, constraints) {
               final trackW = constraints.maxWidth;
-              const thumbSize = 16.0;
-              final usableW = (trackW - thumbSize).clamp(0.0, double.infinity);
 
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -257,84 +250,34 @@ class _BistreSliderState extends State<BistreSlider>
                 child: SizedBox(
                   height: 30,
                   width: trackW,
-                  child: AnimatedBuilder(
-                    animation: _animFrac,
-                    builder: (context, _) {
-                      final fraction = (_dragFraction ?? _animFrac.value).clamp(
-                        0.0,
-                        1.0,
-                      );
-                      // The thumb starts at the start edge (the right one in RTL).
-                      final thumbOffset =
-                          (isRtl ? -fraction : fraction) * usableW;
-                      final thumbScale = _dragging
-                          ? 1.15
-                          : (_hovered || _focused ? 1.08 : 1.0);
-
-                      return Stack(
-                        alignment: AlignmentDirectional.centerStart,
-                        children: [
-                          SizedBox(
-                            height: 4,
-                            width: trackW,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: theme.bgSurface,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: theme.borderHairline,
-                                  width: 0.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (!widget.unset)
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: FractionallySizedBox(
-                                widthFactor: fraction,
-                                child: SizedBox(
-                                  height: 4,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: theme.accentBrass,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          Transform.translate(
-                            offset: Offset(thumbOffset, 0),
-                            child: Transform.scale(
-                              scale: thumbScale,
-                              child: SizedBox.square(
-                                dimension: thumbSize,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: widget.unset
-                                        ? theme.bgCanvas
-                                        : theme.bgElevated,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: _focused || _dragging || _hovered
-                                          ? theme.accentBrass
-                                          : widget.unset
-                                          ? theme.inkMuted
-                                          : theme.inkSecondary,
-                                      width: _focused || _dragging ? 2.2 : 1.6,
-                                    ),
-                                    boxShadow: widget.unset
-                                        ? null
-                                        : theme.cardShadow,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      size: Size(trackW, 30),
+                      painter: BistreSliderPainter(
+                        animation: _animFrac,
+                        dragFraction: _dragFraction,
+                        isRtl: isRtl,
+                        unset: widget.unset,
+                        thumbScale: _dragging
+                            ? 1.15
+                            : (_hovered || _focused ? 1.08 : 1.0),
+                        trackColor: theme.bgSurface,
+                        trackBorder: theme.borderHairline,
+                        fillColor: theme.accentBrass,
+                        thumbFill: widget.unset
+                            ? theme.bgCanvas
+                            : theme.bgElevated,
+                        thumbBorder: _focused || _dragging || _hovered
+                            ? theme.accentBrass
+                            : widget.unset
+                            ? theme.inkMuted
+                            : theme.inkSecondary,
+                        thumbBorderWidth: _focused || _dragging ? 2.2 : 1.6,
+                        shadow: widget.unset || theme.cardShadow.isEmpty
+                            ? null
+                            : theme.cardShadow.first,
+                      ),
+                    ),
                   ),
                 ),
               );
@@ -350,6 +293,130 @@ class _SliderStepIntent extends Intent {
   const _SliderStepIntent(this.delta, {this.horizontal = false});
   final int delta;
   final bool horizontal;
+}
+
+/// Leaf painter for [BistreSlider]; exposed for geometry tests (`auto_compact_setting_test.dart`).
+@visibleForTesting
+class BistreSliderPainter extends CustomPainter {
+  BistreSliderPainter({
+    required this.animation,
+    required this.dragFraction,
+    required this.isRtl,
+    required this.unset,
+    required this.thumbScale,
+    required this.trackColor,
+    required this.trackBorder,
+    required this.fillColor,
+    required this.thumbFill,
+    required this.thumbBorder,
+    required this.thumbBorderWidth,
+    required this.shadow,
+  }) : super(repaint: animation);
+
+  static const double _thumbSize = 16.0;
+  static const double _trackHeight = 4.0;
+
+  final Animation<double> animation;
+  final double? dragFraction;
+  final bool isRtl;
+  final bool unset;
+  final double thumbScale;
+  final Color trackColor;
+  final Color trackBorder;
+  final Color fillColor;
+  final Color thumbFill;
+  final Color thumbBorder;
+  final double thumbBorderWidth;
+  final BoxShadow? shadow;
+
+  /// Horizontal center of the painted thumb inside a track of [width] logical pixels.
+  double thumbCenterXForWidth(double width) {
+    final fraction = (dragFraction ?? animation.value).clamp(0.0, 1.0);
+    final usableW = (width - _thumbSize).clamp(0.0, double.infinity);
+    return isRtl
+        ? width - _thumbSize / 2.0 - fraction * usableW
+        : _thumbSize / 2.0 + fraction * usableW;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cy = size.height / 2.0;
+    final fraction = (dragFraction ?? animation.value).clamp(0.0, 1.0);
+    final trackRect = Rect.fromLTWH(
+      0,
+      cy - _trackHeight / 2.0,
+      size.width,
+      _trackHeight,
+    );
+    final trackRRect = RRect.fromRectAndRadius(
+      trackRect,
+      const Radius.circular(_trackHeight / 2.0),
+    );
+    canvas.drawRRect(trackRRect, Paint()..color = trackColor);
+    canvas.drawRRect(
+      trackRRect,
+      Paint()
+        ..color = trackBorder
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.5,
+    );
+
+    if (!unset && fraction > 0) {
+      final fillW = size.width * fraction;
+      final fillRect = isRtl
+          ? Rect.fromLTWH(
+              size.width - fillW,
+              cy - _trackHeight / 2.0,
+              fillW,
+              _trackHeight,
+            )
+          : Rect.fromLTWH(0, cy - _trackHeight / 2.0, fillW, _trackHeight);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          fillRect,
+          const Radius.circular(_trackHeight / 2.0),
+        ),
+        Paint()..color = fillColor,
+      );
+    }
+
+    final centerX = thumbCenterXForWidth(size.width);
+    final center = Offset(centerX, cy);
+    final radius = (_thumbSize / 2.0) * thumbScale;
+    final s = shadow;
+    if (s != null) {
+      canvas.drawCircle(
+        center + s.offset,
+        radius,
+        Paint()
+          ..color = s.color
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma),
+      );
+    }
+    canvas.drawCircle(center, radius, Paint()..color = thumbFill);
+    canvas.drawCircle(
+      center,
+      radius - thumbBorderWidth / 2.0,
+      Paint()
+        ..color = thumbBorder
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = thumbBorderWidth,
+    );
+  }
+
+  @override
+  bool shouldRepaint(BistreSliderPainter old) =>
+      old.dragFraction != dragFraction ||
+      old.isRtl != isRtl ||
+      old.unset != unset ||
+      old.thumbScale != thumbScale ||
+      old.trackColor != trackColor ||
+      old.trackBorder != trackBorder ||
+      old.fillColor != fillColor ||
+      old.thumbFill != thumbFill ||
+      old.thumbBorder != thumbBorder ||
+      old.thumbBorderWidth != thumbBorderWidth ||
+      old.shadow != shadow;
 }
 
 /// Pure-Widgets tactile toggle switch using GPU `Transform.translate` (zero layout animations).
@@ -382,6 +449,18 @@ class _BistreSwitchState extends State<BistreSwitch>
   void initState() {
     super.initState();
     _ctrl = AnimationController(vsync: this, value: widget.value ? 1.0 : 0.0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ctrl.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _ctrl.value = widget.value ? 1.0 : 0.0;
+    }
   }
 
   @override
@@ -418,6 +497,24 @@ class _BistreSwitchState extends State<BistreSwitch>
     final isRtl = Directionality.of(context) == TextDirection.rtl;
 
     final enabled = widget.enabled;
+    final offTrack = !enabled
+        ? theme.bgSurface.withValues(alpha: 0.5)
+        : theme.bgSurface;
+    final onTrack = !enabled
+        ? theme.bgSurface.withValues(alpha: 0.5)
+        : theme.accentWax;
+    final offBorder = _focused ? theme.accentBrass : theme.borderHairline;
+    final onBorder = _focused ? theme.accentBrass : theme.accentWax;
+    final thumbChild = SizedBox.square(
+      dimension: 18,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: widget.value ? theme.onAccentWax : theme.bgElevated,
+          shape: BoxShape.circle,
+          boxShadow: theme.cardShadow,
+        ),
+      ),
+    );
     return Semantics(
       toggled: widget.value,
       enabled: enabled,
@@ -446,50 +543,34 @@ class _BistreSwitchState extends State<BistreSwitch>
             child: SizedBox(
               width: 42,
               height: 24,
-              child: EaseDecoration(
-                decoration: BoxDecoration(
-                  color: !enabled
-                      ? theme.bgSurface.withValues(alpha: 0.5)
-                      : (widget.value ? theme.accentWax : theme.bgSurface),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: _focused
-                        ? theme.accentBrass
-                        : (widget.value
-                              ? theme.accentWax
-                              : theme.borderHairline),
-                    width: _focused ? 2 : 1,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(2),
-                  child: AnimatedBuilder(
-                    animation: _ctrl,
-                    builder: (context, child) {
-                      final t = BistreMotion.easeOut.transform(_ctrl.value);
-                      final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
-                      return Align(
+              // Single controller drives both track color and thumb translation (zero EaseDecoration overhead).
+              child: AnimatedBuilder(
+                animation: _ctrl,
+                child: thumbChild,
+                builder: (context, child) {
+                  final t = BistreMotion.easeOut.transform(_ctrl.value);
+                  final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: BistreHsv.lerpColor(offTrack, onTrack, t),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: BistreHsv.lerpColor(offBorder, onBorder, t),
+                        width: _focused ? 2 : 1,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.all(2),
+                      child: Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: Transform.translate(
                           offset: Offset(dx, 0),
                           child: child,
                         ),
-                      );
-                    },
-                    child: SizedBox.square(
-                      dimension: 18,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: widget.value
-                              ? theme.onAccentWax
-                              : theme.bgElevated,
-                          shape: BoxShape.circle,
-                          boxShadow: theme.cardShadow,
-                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
@@ -528,6 +609,8 @@ class BistreSegmentedControl<T> extends StatelessWidget {
 
   static const double _tilePadH = 9.0;
   static const double _tileGap = 2.0;
+  static const int _kMaxWidthCacheEntries = 64;
+  static final Map<Object, double> _widthCache = <Object, double>{};
 
   double _measureTileWidth(
     BistreSegmentedOption<T> opt,
@@ -535,14 +618,30 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     TextScaler scaler,
     TextDirection dir,
   ) {
+    final hasLeading = opt.leading != null;
+    final key = (
+      opt.label,
+      style.fontFamily,
+      style.fontSize,
+      scaler.scale(100),
+      dir,
+      hasLeading,
+    );
+    final cached = _widthCache[key];
+    if (cached != null) return cached;
     final tp = TextPainter(
       text: TextSpan(text: opt.label, style: style),
       maxLines: 1,
       textDirection: dir,
       textScaler: scaler,
     )..layout();
-    final leadingW = opt.leading != null ? 20.0 : 0.0;
-    return tp.width + leadingW + (_tilePadH * 2) + 2.0;
+    final leadingW = hasLeading ? 20.0 : 0.0;
+    final width = tp.width + leadingW + (_tilePadH * 2) + 2.0;
+    if (_widthCache.length >= _kMaxWidthCacheEntries) {
+      _widthCache.remove(_widthCache.keys.first);
+    }
+    _widthCache[key] = width;
+    return width;
   }
 
   @override
@@ -809,135 +908,6 @@ class _SegmentTileState<T> extends State<_SegmentTile<T>> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Spacious vertical settings card & section header enforcing consistent Studio Atelier rhythm.
-class BistreSettingsSection extends StatelessWidget {
-  const BistreSettingsSection({
-    super.key,
-    this.title = '',
-    this.subtitle,
-    required this.children,
-  });
-
-  /// Empty when the page title above already names the card (no heading repeats it).
-  final String title;
-  final String? subtitle;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return RepaintBoundary(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (title.isNotEmpty) ...[
-            InkText(title, role: InkTextRole.titleMedium),
-            if (subtitle != null && subtitle!.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              InkText(
-                subtitle!,
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
-            ],
-            const SizedBox(height: BistreSpacing.s12),
-          ],
-          FolioSurface(
-            tone: FolioTone.elevated,
-            padding: EdgeInsetsDirectional.zero,
-            borderRadius: 12,
-            boxShadow: theme.cardShadow,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(11),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0) const FolioDivider(),
-                    children[i],
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Clean standardized row inside a `BistreSettingsSection`.
-class BistreSettingRow extends StatelessWidget {
-  const BistreSettingRow({
-    super.key,
-    required this.label,
-    this.description,
-    this.trailing,
-    this.bottom,
-    this.forceStacked,
-  });
-
-  final String label;
-  final String? description;
-  final Widget? trailing;
-  final Widget? bottom;
-
-  /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
-  final bool? forceStacked;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The control stays on its label's row whenever its real width fits beside a
-          // readable label (a switch, a compact picker, a short button), on a phone and at
-          // 200% text alike; only a control too wide for that drops below the label.
-          Builder(
-            builder: (context) {
-              final labels = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkText(
-                    label,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                  ),
-                  if (description != null && description!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    InkText(
-                      description!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ],
-              );
-              if (trailing == null) return labels;
-              return LabelControlLayout(
-                label: labels,
-                control: trailing!,
-                forceStacked: forceStacked,
-              );
-            },
-          ),
-          if (bottom != null) ...[
-            const SizedBox(height: BistreSpacing.s12),
-            bottom!,
-          ],
-        ],
       ),
     );
   }

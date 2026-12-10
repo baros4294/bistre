@@ -212,10 +212,11 @@ void main() {
       // Stream a reply and confirm InlineLiveRunStatus mounts beside the assistant title.
       shell.controller.openSettings();
       await tester.pumpAndSettle();
-      expect(
-        find.text(shell.t(L10nKey.settingsDefaultModelsThinkingLevelsHeading)),
-        findsOneWidget,
+      final thinkingHeading = find.text(
+        shell.t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
       );
+      await scrollSettingsTo(tester, thinkingHeading);
+      expect(thinkingHeading, findsOneWidget);
       shell.controller.closeSettings();
       await tester.pumpAndSettle();
 

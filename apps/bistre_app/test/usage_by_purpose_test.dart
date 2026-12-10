@@ -49,8 +49,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       final section = find.byType(UsageByPurposeSection);
-      await tester.ensureVisible(section);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, section);
       expect(tester.takeException(), isNull);
       final l10n = shell.l10n;
       for (final text in <String>[

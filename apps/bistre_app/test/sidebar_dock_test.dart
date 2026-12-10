@@ -1,33 +1,61 @@
-import 'dart:ui';
-
 import 'package:bistre_app/design/ink_primitives.dart';
+import 'package:bistre_app/features/chat/folio_composer.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_engine_gateway.dart';
 import 'support/shell_harness.dart';
 
-/// Pumps frame by frame through a sidebar toggle and records the chat area's rects.
-Future<List<Rect>> _chatRectsDuringToggle(
-  WidgetTester tester,
-  ShellHarness shell,
-) async {
+/// Pumps frame by frame through a sidebar toggle and records main width, composer center X,
+/// and header toggle X to verify compositor-driven monotonic glide with zero per-frame reflow.
+Future<
+  ({
+    List<double> mainWidths,
+    List<double> composerCenters,
+    List<double> toggleXs,
+    int layoutBuilderCount,
+  })
+>
+_sampleSidebarToggle(WidgetTester tester, ShellHarness shell) async {
   final chat = find.byType(BistreScaffold).first;
-  final rects = <Rect>[tester.getRect(chat)];
+  final composer = find.byType(FolioComposer).first;
+  final toggle = find.bySemanticsLabel(shell.t(L10nKey.sidebarToggle)).first;
+  final mainWidths = <double>[tester.getRect(chat).width];
+  final composerCenters = <double>[tester.getRect(composer).center.dx];
+  final toggleXs = <double>[tester.getRect(toggle).left];
+
+  FlutterTimeline.debugCollectionEnabled = true;
+  debugProfileLayoutsEnabled = true;
+  FlutterTimeline.debugReset();
   shell.controller.toggleSidebar();
   for (var i = 0; i < 30; i++) {
     await tester.pump(const Duration(milliseconds: 16));
-    rects.add(tester.getRect(chat));
+    mainWidths.add(tester.getRect(chat).width);
+    composerCenters.add(tester.getRect(composer).center.dx);
+    toggleXs.add(tester.getRect(toggle).left);
   }
-  return rects;
+  final blocks = FlutterTimeline.debugCollect().aggregatedBlocks;
+  debugProfileLayoutsEnabled = false;
+  FlutterTimeline.debugCollectionEnabled = false;
+  final layoutBuilderCount = blocks
+      .where((b) => b.name == '_RenderLayoutBuilder')
+      .fold<int>(0, (sum, b) => sum + b.count);
+  return (
+    mainWidths: mainWidths,
+    composerCenters: composerCenters,
+    toggleXs: toggleXs,
+    layoutBuilderCount: layoutBuilderCount,
+  );
 }
 
 void main() {
   for (final rtl in [false, true]) {
     testWidgets(
-      'opening or closing the sidebar interpolates main width smoothly with pinned trailing edge (3a, rtl: $rtl)',
+      'opening or closing the sidebar glides monotonically on GPU without per-frame main reflow (3a, rtl: $rtl)',
       (tester) async {
         final gateway = FakeEngineGateway(seedConnectedOpenAi: true);
         final chat = gateway.seedThread(title: 'Chat', updatedAtMs: 1000);
@@ -43,45 +71,53 @@ void main() {
         );
         expect(shell.controller.sidebarOpen, isTrue);
 
-        final closing = await _chatRectsDuringToggle(tester, shell);
-        // Width expands monotonically across multiple frames from open to full viewport width.
-        expect(closing.map((r) => r.width).toSet().length, greaterThan(3));
-        for (var i = 1; i < closing.length; i++) {
-          expect(
-            closing[i].width,
-            greaterThanOrEqualTo(closing[i - 1].width - 0.01),
-          );
-          // Opposite edge stays pinned at the viewport boundary (right in LTR, left in RTL).
-          if (rtl) {
-            expect(closing[i].left, closeTo(closing[0].left, 0.01));
-          } else {
-            expect(closing[i].right, closeTo(closing[0].right, 0.01));
-          }
-          // Center moves monotonically in one direction without jumping backward.
+        final closing = await _sampleSidebarToggle(tester, shell);
+        // Zero per-frame main-pane width thrashing: width only takes settled open vs full.
+        expect(closing.mainWidths.toSet().length, lessThanOrEqualTo(2));
+        // Centered composer and header toggle glide smoothly across multiple frames.
+        expect(
+          closing.composerCenters.map((v) => v.round()).toSet().length,
+          greaterThan(3),
+        );
+        expect(
+          closing.toggleXs.map((v) => v.round()).toSet().length,
+          greaterThan(3),
+        );
+        for (var i = 1; i < closing.composerCenters.length; i++) {
           if (rtl) {
             expect(
-              closing[i].center.dx,
-              greaterThanOrEqualTo(closing[i - 1].center.dx - 0.01),
+              closing.composerCenters[i],
+              greaterThanOrEqualTo(closing.composerCenters[i - 1] - 0.5),
             );
           } else {
             expect(
-              closing[i].center.dx,
-              lessThanOrEqualTo(closing[i - 1].center.dx + 0.01),
+              closing.composerCenters[i],
+              lessThanOrEqualTo(closing.composerCenters[i - 1] + 0.5),
             );
           }
         }
 
-        final opening = await _chatRectsDuringToggle(tester, shell);
-        expect(opening.map((r) => r.width).toSet().length, greaterThan(3));
-        for (var i = 1; i < opening.length; i++) {
-          expect(
-            opening[i].width,
-            lessThanOrEqualTo(opening[i - 1].width + 0.01),
-          );
+        final opening = await _sampleSidebarToggle(tester, shell);
+        expect(opening.mainWidths.toSet().length, lessThanOrEqualTo(2));
+        expect(
+          opening.composerCenters.map((v) => v.round()).toSet().length,
+          greaterThan(3),
+        );
+        expect(
+          opening.toggleXs.map((v) => v.round()).toSet().length,
+          greaterThan(3),
+        );
+        for (var i = 1; i < opening.composerCenters.length; i++) {
           if (rtl) {
-            expect(opening[i].left, closeTo(opening[0].left, 0.01));
+            expect(
+              opening.composerCenters[i],
+              lessThanOrEqualTo(opening.composerCenters[i - 1] + 0.5),
+            );
           } else {
-            expect(opening[i].right, closeTo(opening[0].right, 0.01));
+            expect(
+              opening.composerCenters[i],
+              greaterThanOrEqualTo(opening.composerCenters[i - 1] - 0.5),
+            );
           }
         }
       },

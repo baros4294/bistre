@@ -17,6 +17,39 @@ class HoverHint extends StatefulWidget {
   final String message;
   final Widget child;
 
+  static int _activeOverlayCount = 0;
+  static bool _suppressedUntilMove = false;
+  static Offset? _suppressedAtPosition;
+  static final Set<_HoverHintState> _mountedHints = <_HoverHintState>{};
+
+  /// Suppresses all hover hints while an overlay or popover is open.
+  static void beginOverlay() {
+    _activeOverlayCount++;
+    _suppressedUntilMove = true;
+    _suppressedAtPosition = null;
+    for (final hint in _mountedHints.toList(growable: false)) {
+      hint._leave();
+    }
+  }
+
+  /// Ends overlay suppression; hints remain quiet until the pointer moves >= 4 px
+  /// so dismissing a popover never pops a tooltip onto the trigger underneath.
+  static void endOverlay() {
+    if (_activeOverlayCount > 0) _activeOverlayCount--;
+    _suppressedUntilMove = true;
+    _suppressedAtPosition = null;
+    for (final hint in _mountedHints.toList(growable: false)) {
+      hint._leave();
+    }
+  }
+
+  /// Resets global overlay suppression state (used between widget tests).
+  static void resetOverlaySuppression() {
+    _activeOverlayCount = 0;
+    _suppressedUntilMove = false;
+    _suppressedAtPosition = null;
+  }
+
   @override
   State<HoverHint> createState() => _HoverHintState();
 }
@@ -24,6 +57,7 @@ class HoverHint extends StatefulWidget {
 class _HoverHintState extends State<HoverHint> {
   static const Duration _delay = Duration(milliseconds: 500);
   static const Duration _touchLinger = Duration(milliseconds: 1800);
+  static const double _moveUnsuppressPx = 4.0;
   static const Set<PointerDeviceKind> _touchDevices = <PointerDeviceKind>{
     PointerDeviceKind.touch,
     PointerDeviceKind.stylus,
@@ -38,16 +72,43 @@ class _HoverHintState extends State<HoverHint> {
   Offset _gap = const Offset(0, 6);
 
   @override
+  void initState() {
+    super.initState();
+    HoverHint._mountedHints.add(this);
+  }
+
+  @override
   void dispose() {
+    HoverHint._mountedHints.remove(this);
     _timer?.cancel();
     _dismissTimer?.cancel();
     super.dispose();
   }
 
-  void _enter() {
+  void _enter(Offset? position) {
     _timer?.cancel();
     _dismissTimer?.cancel();
+    if (HoverHint._activeOverlayCount > 0) return;
+    if (HoverHint._suppressedUntilMove) {
+      HoverHint._suppressedAtPosition ??= position;
+      return;
+    }
     _timer = Timer(_delay, () => _show(preferAbove: false));
+  }
+
+  void _onHoverMove(PointerHoverEvent event) {
+    if (HoverHint._activeOverlayCount > 0) return;
+    if (!HoverHint._suppressedUntilMove) return;
+    final anchor = HoverHint._suppressedAtPosition;
+    if (anchor == null) {
+      HoverHint._suppressedAtPosition = event.position;
+      return;
+    }
+    if ((event.position - anchor).distance >= _moveUnsuppressPx) {
+      HoverHint._suppressedUntilMove = false;
+      HoverHint._suppressedAtPosition = null;
+      _enter(event.position);
+    }
   }
 
   void _leave() {
@@ -59,6 +120,7 @@ class _HoverHintState extends State<HoverHint> {
   }
 
   void _onTouchLongPress() {
+    if (HoverHint._activeOverlayCount > 0) return;
     _timer?.cancel();
     _dismissTimer?.cancel();
     unawaited(HapticFeedback.selectionClick());
@@ -74,6 +136,7 @@ class _HoverHintState extends State<HoverHint> {
 
   void _show({required bool preferAbove}) {
     _timer = null;
+    if (HoverHint._activeOverlayCount > 0) return;
     final box = context.findRenderObject();
     final view = MediaQuery.maybeSizeOf(context);
     if (!mounted || box is! RenderBox || !box.hasSize || view == null) return;
@@ -102,7 +165,8 @@ class _HoverHintState extends State<HoverHint> {
         link: _link,
         child: MouseRegion(
           opaque: false,
-          onEnter: (_) => _enter(),
+          onEnter: (e) => _enter(e.position),
+          onHover: _onHoverMove,
           onExit: (_) => _leave(),
           child: Listener(
             onPointerDown: (e) {
@@ -146,7 +210,7 @@ class _HoverHintState extends State<HoverHint> {
                     vertical: 4,
                   ),
                   borderRadius: 6,
-                  boxShadow: theme.floatingShadow,
+                  boxShadow: theme.cardShadow,
                   child: InkText(
                     widget.message,
                     role: InkTextRole.captionMeta,

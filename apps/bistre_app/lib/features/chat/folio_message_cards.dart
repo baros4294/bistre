@@ -536,6 +536,31 @@ class _BackgroundTaskWakeupNote extends StatelessWidget {
   }
 }
 
+/// Mutes ink and accents for excluded messages without allocating an `Opacity` `saveLayer`.
+BistreThemeData _excludedMutedTheme(BistreThemeData theme) => BistreThemeData(
+  isDark: theme.isDark,
+  bgCanvas: theme.bgCanvas,
+  bgSurface: theme.bgSurface,
+  bgElevated: theme.bgElevated,
+  inkPrimary: theme.inkMuted,
+  inkSecondary: theme.inkMuted,
+  inkMuted: theme.inkMuted,
+  accentWax: theme.inkMuted,
+  onAccentWax: theme.onAccentWax,
+  accentBrass: theme.inkMuted,
+  statusOk: theme.statusOk,
+  statusWarn: theme.statusWarn,
+  statusErr: theme.statusErr,
+  borderHairline: theme.borderHairline,
+  selectionFill: theme.selectionFill,
+  hoverTint: theme.hoverTint,
+  scrim: theme.scrim,
+  windowBorder: theme.windowBorder,
+  typography: theme.typography,
+  reducedEffects: theme.reducedEffects,
+  syntaxThemeId: theme.syntaxThemeId,
+);
+
 extension _PassageMenuEntries on _PassageItemState {
   /// Right-click menu mirroring the message action bar plus translate, pin & turn details.
   List<ContextMenuEntry> _buildPassageMenuEntries(

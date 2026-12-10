@@ -201,11 +201,36 @@ class BistreMotion {
   }
 
   /// Motion timings (`docs/design/design.md` §6): 150 ms arriving,
-  /// 110 ms leaving, 180 ms travelling. Overlays and drawers disappear instantly when closed, so
-  /// closing never waits on an animation.
+  /// 110 ms leaving, 180 ms travelling.
   static const Duration arriving = Duration(milliseconds: 150);
   static const Duration leaving = Duration(milliseconds: 110);
   static const Duration travelling = Duration(milliseconds: 180);
+  static const Duration pulsePeriod = Duration(milliseconds: 750);
+  static const Duration cursorPeriod = Duration(milliseconds: 700);
+  static const Duration progressIndeterminate = Duration(milliseconds: 1200);
+  static const Duration progressStep = Duration(milliseconds: 140);
+
+  /// Shared spring physics specs (single source of truth across all design primitives).
+  static final SpringDescription pressScaleSpring =
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 680, ratio: 0.78);
+  static final SpringDescription hoverLiftSpring =
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 560);
+  static final SpringDescription sliderThumbSpring =
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 520);
+  static final SpringDescription disclosureSpring =
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 420);
+  static const SpringDescription drawerSettleSpring = SpringDescription(
+    mass: 1.0,
+    stiffness: 380.0,
+    damping: 39.0,
+  );
+  static final SpringDescription toastPopSpring =
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 580);
+
+  static const Tolerance springTolerance = Tolerance(
+    distance: 0.002,
+    velocity: 0.02,
+  );
 
   /// `leaving`, or zero under reduced motion.
   static Duration leaveDuration(
@@ -244,6 +269,8 @@ class BistreMotion {
   }
 
   static const Curve easeOut = Curves.easeOutCubic;
+  static const Curve easeIn = Curves.easeInCubic;
+  static const Curve decelerate = Curves.easeOutQuart;
 }
 
 /// 8pt spacing scale & layout geometry constants.

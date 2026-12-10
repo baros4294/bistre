@@ -8,7 +8,6 @@ import '../../design/bistre_safe_area.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
-import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
@@ -115,6 +114,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
       color: theme.bgCanvas,
       child: FolioFadeSlide(
         beginOffset: const Offset(0, 0.015),
+        fade: false,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -173,6 +173,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                                 child: FolioFadeSlide(
                                   key: ValueKey<SettingsTab>(ctrl.settingsTab),
                                   beginOffset: const Offset(0, 0.012),
+                                  fade: false,
                                   reduceMotionOverride:
                                       ctrl.reduceMotionOverride,
                                   child: _buildActivePage(
@@ -478,73 +479,63 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     final theme = BistreTheme.of(context);
     final q = _query.text.trim().toLowerCase();
     final visible = widget.tabs.where((t) => _tabMatches(l10n, t, q)).toList();
-    return SmoothScrollable(
-      builder: (_, scroll) => SingleChildScrollView(
-        controller: scroll,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            QuillInput(
-              controller: _query,
-              focusNode: _focus,
-              placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-              maxLines: 1,
-              submitOnEnter: false,
-              onSubmitted: () {
-                if (visible.isNotEmpty) widget.onSelected(visible.first.$1);
-              },
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: BistreSpacing.s12),
-            for (final t in visible) ...[
-              _SettingsNavTile(
-                icon: t.$3,
-                label: l10n.t(t.$2),
-                selected: widget.selected == t.$1,
-                onTap: () => widget.onSelected(t.$1),
-              ),
-              const SizedBox(height: 3),
-              for (final label in _matchingLabels(l10n, t.$1, q))
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: 36,
-                    bottom: 3,
-                  ),
-                  child: PressFeedback(
-                    pressScale: kRowPressScale,
-                    hoverScale: 1,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => widget.onSelected(t.$1, label),
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          vertical: 4,
-                        ),
-                        child: InkText(
-                          label,
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkSecondary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+    return ListView(
+      primary: false,
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
+      children: [
+        QuillInput(
+          controller: _query,
+          focusNode: _focus,
+          placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+          maxLines: 1,
+          submitOnEnter: false,
+          onSubmitted: () {
+            if (visible.isNotEmpty) widget.onSelected(visible.first.$1);
+          },
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: BistreSpacing.s12),
+        for (final t in visible) ...[
+          _SettingsNavTile(
+            icon: t.$3,
+            label: l10n.t(t.$2),
+            selected: widget.selected == t.$1,
+            onTap: () => widget.onSelected(t.$1),
+          ),
+          const SizedBox(height: 3),
+          for (final label in _matchingLabels(l10n, t.$1, q))
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 36, bottom: 3),
+              child: PressFeedback(
+                pressScale: kRowPressScale,
+                hoverScale: 1,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => widget.onSelected(t.$1, label),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+                    child: InkText(
+                      label,
+                      role: InkTextRole.captionMeta,
+                      color: theme.inkSecondary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
-            ],
-            if (visible.isEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-                child: InkText(
-                  l10n.t(L10nKey.settingsSearchEmpty),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                ),
               ),
-          ],
-        ),
-      ),
+            ),
+        ],
+        if (visible.isEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
+            child: InkText(
+              l10n.t(L10nKey.settingsSearchEmpty),
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            ),
+          ),
+      ],
     );
   }
 }

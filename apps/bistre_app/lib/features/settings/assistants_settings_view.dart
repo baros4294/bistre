@@ -9,7 +9,6 @@ import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
-import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
@@ -265,21 +264,16 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
         final editorPane = _buildEditor(theme, l10n, ctrl);
 
         if (!wide) {
-          return SmoothScrollable(
-            builder: (_, scroll) => SingleChildScrollView(
-              controller: scroll,
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  listPane,
-                  const SizedBox(height: BistreSpacing.s16),
-                  const FolioDivider(),
-                  const SizedBox(height: BistreSpacing.s16),
-                  editorPane,
-                ],
-              ),
-            ),
+          return ListView(
+            primary: false,
+            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+            children: [
+              listPane,
+              const SizedBox(height: BistreSpacing.s16),
+              const FolioDivider(),
+              const SizedBox(height: BistreSpacing.s16),
+              editorPane,
+            ],
           );
         }
 
@@ -288,22 +282,18 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           children: [
             SizedBox(
               width: 248,
-              child: SmoothScrollable(
-                builder: (_, scroll) => SingleChildScrollView(
-                  controller: scroll,
-                  padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24),
-                  child: listPane,
-                ),
+              child: ListView(
+                primary: false,
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24),
+                children: [listPane],
               ),
             ),
             const FolioDivider(vertical: true),
             Expanded(
-              child: SmoothScrollable(
-                builder: (_, scroll) => SingleChildScrollView(
-                  controller: scroll,
-                  padding: settingsPagePadding(context, top: 22, bottom: 36),
-                  child: editorPane,
-                ),
+              child: ListView(
+                primary: false,
+                padding: settingsPagePadding(context, top: 22, bottom: 36),
+                children: [editorPane],
               ),
             ),
           ],

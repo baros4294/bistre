@@ -230,21 +230,36 @@ class _EngravedButtonState extends State<EngravedButton> {
     final theme = BistreTheme.of(context);
     final enabled = widget.onPressed != null;
     // Disabled buttons stay legible: no fill, but a visible outline and muted ink (never just
-    // a faded primary fill).
-    final bg = !enabled
+    // a faded primary fill). Modulate colors directly so hover/press allocate zero `saveLayer`.
+    final alphaScale = !enabled
+        ? 1.0
+        : _pressed
+        ? 0.84
+        : _hovered
+        ? 0.93
+        : 1.0;
+    final baseBg = !enabled
         ? theme.bgElevated.withValues(alpha: 0)
         : widget.primary
         ? theme.accentWax
-        : theme.bgElevated;
-    final fg = !enabled
+        : (_hovered || _pressed
+              ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
+              : theme.bgElevated);
+    final bg = alphaScale == 1.0 || !widget.primary
+        ? baseBg
+        : baseBg.withValues(alpha: baseBg.a * alphaScale);
+    final baseFg = !enabled
         ? theme.inkMuted
         : widget.primary
         ? theme.onAccentWax
         : theme.inkPrimary;
+    final fg = alphaScale == 1.0
+        ? baseFg
+        : baseFg.withValues(alpha: baseFg.a * alphaScale);
     final outline = !enabled
         ? theme.inkMuted.withValues(alpha: 0.5)
         : widget.primary
-        ? theme.accentWax
+        ? bg
         : theme.borderHairline;
     final minH = widget.compact ? 34.0 : 38.0;
 
@@ -291,70 +306,62 @@ class _EngravedButtonState extends State<EngravedButton> {
                       }
                     : null,
                 onTapCancel: () => setState(() => _pressed = false),
-                child: Opacity(
-                  opacity: !enabled
-                      ? 1.0
-                      : _pressed
-                      ? 0.84
-                      : _hovered
-                      ? 0.93
-                      : 1.0,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: minH, minWidth: 40),
-                    child: EaseDecoration(
-                      decoration: BoxDecoration(
-                        color: bg,
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(
-                          color: _focused ? theme.accentBrass : outline,
-                          width: _focused ? 2 : 1,
-                        ),
-                        boxShadow: enabled && widget.primary
-                            ? theme.cardShadow
-                            : null,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: minH, minWidth: 40),
+                  child: EaseDecoration(
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(
+                        color: _focused ? theme.accentBrass : outline,
+                        width: _focused ? 2 : 1,
                       ),
-                      child: Padding(
-                        padding: EdgeInsetsDirectional.symmetric(
-                          horizontal: widget.compact ? 12 : 14,
-                          vertical: widget.compact ? 6 : 8,
-                        ),
-                        child: Center(
-                          widthFactor: 1,
-                          heightFactor: 1,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (widget.leading != null) ...[
-                                // S2: a disabled button's icon takes the muted ink too (a light icon meant
-                                // for the filled primary would vanish on the empty disabled face).
-                                enabled
-                                    ? widget.leading!
-                                    : ColorFiltered(
-                                        colorFilter: ColorFilter.mode(
-                                          fg,
-                                          BlendMode.srcIn,
-                                        ),
-                                        child: widget.leading,
-                                      ),
-                                if (widget.label.isNotEmpty)
-                                  const SizedBox(width: 7),
-                              ],
+                      boxShadow: enabled && widget.primary
+                          ? theme.cardShadow
+                          : null,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsetsDirectional.symmetric(
+                        horizontal: widget.compact ? 12 : 14,
+                        vertical: widget.compact ? 6 : 8,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.leading != null) ...[
+                              // Disabled icons inherit muted ink directly (zero `ColorFiltered` saveLayer).
+                              enabled
+                                  ? widget.leading!
+                                  : BistreIconTintScope(
+                                      color: fg,
+                                      child: widget.leading!,
+                                    ),
                               if (widget.label.isNotEmpty)
-                                Flexible(
-                                  child: InkText(
-                                    widget.label,
-                                    role: InkTextRole.labelStrong,
-                                    color: fg,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              if (widget.trailing != null) ...[
-                                const SizedBox(width: 6),
-                                widget.trailing!,
-                              ],
+                                const SizedBox(width: 7),
                             ],
-                          ),
+                            if (widget.label.isNotEmpty)
+                              Flexible(
+                                child: InkText(
+                                  widget.label,
+                                  role: InkTextRole.labelStrong,
+                                  color: fg,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            if (widget.trailing != null) ...[
+                              const SizedBox(width: 6),
+                              enabled
+                                  ? widget.trailing!
+                                  : BistreIconTintScope(
+                                      color: fg,
+                                      child: widget.trailing!,
+                                    ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
@@ -479,6 +486,7 @@ class _QuillInputState extends State<QuillInput>
     state: this,
   );
   bool _focused = false;
+  late bool _wasEmpty = widget.controller.text.isEmpty;
 
   @override
   GlobalKey<EditableTextState> get editableTextKey => _editableTextKey;
@@ -506,6 +514,7 @@ class _QuillInputState extends State<QuillInput>
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChange);
       widget.controller.addListener(_onControllerChange);
+      _wasEmpty = widget.controller.text.isEmpty;
     }
   }
 
@@ -523,8 +532,11 @@ class _QuillInputState extends State<QuillInput>
   }
 
   void _onControllerChange() {
-    // IME composition guard: never programmatically alter text while composing is active.
-    setState(() {});
+    // Only the placeholder visibility depends on empty/non-empty; skip rebuilds on ordinary typing.
+    final isEmpty = widget.controller.text.isEmpty;
+    if (isEmpty != _wasEmpty) {
+      setState(() => _wasEmpty = isEmpty);
+    }
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
@@ -842,6 +854,25 @@ class FolioOverlay extends StatelessWidget {
   }
 }
 
+/// Optional inherited tint override for monochrome [EngravedIcon]s (e.g. disabled buttons)
+/// so icons adopt muted ink directly without `ColorFiltered` `saveLayer` overhead.
+class BistreIconTintScope extends InheritedWidget {
+  const BistreIconTintScope({
+    super.key,
+    required this.color,
+    required super.child,
+  });
+
+  final Color color;
+
+  static Color? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BistreIconTintScope>()?.color;
+
+  @override
+  bool updateShouldNotify(BistreIconTintScope oldWidget) =>
+      color != oldWidget.color;
+}
+
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled
 /// `.vec` (`vector_graphics`) icons. Draws crisp mathematical vector paths directly at
 /// native display DPR (avoiding `VectorGraphic`'s default low-res raster cache & bilinear blur)
@@ -938,6 +969,7 @@ class _EngravedIconState extends State<EngravedIcon> {
         _pictureCache[widget.assetPath] ??
         (_picturePath == widget.assetPath ? _pictureInfo : null);
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    final effectiveColor = BistreIconTintScope.maybeOf(context) ?? widget.color;
     final Widget vector = SizedBox.square(
       dimension: widget.size,
       child: info == null
@@ -948,7 +980,7 @@ class _EngravedIconState extends State<EngravedIcon> {
                 assetPath: widget.assetPath,
                 pictureInfo: info,
                 devicePixelRatio: dpr,
-                color: widget.color,
+                color: effectiveColor,
               ),
             ),
     );

@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_engine_gateway.dart';
 import 'support/gallery_harness.dart';
+import 'support/shell_harness.dart' show scrollSettingsTo;
 
 class _MultiProviderGateway extends GalleryGateway {
   _MultiProviderGateway() : super(connected: true);
@@ -580,8 +581,7 @@ void main() {
       final nightBlueFinder = find.text(
         l10n.t(L10nKey.settingsAppearancePresetNightBlue),
       );
-      await tester.ensureVisible(nightBlueFinder);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, nightBlueFinder);
       for (final key in const <L10nKey>[
         L10nKey.settingsAppearancePresetWarmSepia,
         L10nKey.settingsAppearancePresetBlueCream,

@@ -1,6 +1,7 @@
 @Tags(<String>['gallery'])
 library;
 
+import 'package:bistre_app/design/bistre_color_picker.dart';
 import 'package:bistre_app/features/chat/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/folio_composer.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
+import 'support/shell_harness.dart' show scrollSettingsTo;
 
 /// `just ui-gallery`, overlays: composer popovers and menus, the model picker, the context
 /// popover, the command palette, the tab switcher, and the message context menu, on desktop
@@ -142,6 +144,25 @@ void main() {
       size: GallerySize.phone,
       prepare: (s) => s.openPhoneDrawer(),
     );
+    for (final (suffix, size) in const <(String, Size)>[
+      ('desktop', GallerySize.desktop),
+      ('phone', GallerySize.phone),
+    ]) {
+      await g.shoot(
+        'overlay-color-picker-$suffix',
+        size: size,
+        prepare: (s) async {
+          s.ctrl.openSettings(SettingsTab.appearance);
+          await s.tester.pumpAndSettle();
+          final picker = find.byType(BistreColorPickerButton).first;
+          await scrollSettingsTo(
+            s.tester,
+            find.byType(BistreColorPickerButton),
+          );
+          await s.tap(picker);
+        },
+      );
+    }
     g.verify();
   });
 }

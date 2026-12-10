@@ -62,8 +62,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final historyRow = find.byType(HistoryLimitRow);
-      await tester.ensureVisible(historyRow);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, historyRow);
 
       final dropdown = find.byKey(
         const ValueKey<String>('history_limit_dropdown'),
@@ -117,8 +116,7 @@ void main() {
         final dropdown = find.byKey(
           const ValueKey<String>('history_limit_dropdown'),
         );
-        await tester.ensureVisible(dropdown);
-        await tester.pumpAndSettle();
+        await scrollSettingsTo(tester, dropdown);
         await tester.tap(dropdown);
         await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -139,15 +137,13 @@ void main() {
       await tester.pumpAndSettle();
 
       final shortcuts = find.byType(ShortcutsSettingsView);
-      await tester.ensureVisible(shortcuts);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, shortcuts);
 
       final ids = <String>['palette', 'theme', 'layout', 'escape'];
       final rightEdges = <double>[];
       for (final id in ids) {
         final row = find.byKey(ValueKey<String>('shortcut_row_$id'));
-        await tester.ensureVisible(row);
-        await tester.pumpAndSettle();
+        await scrollSettingsTo(tester, row);
         final rowBox = tester.getRect(row);
         // Keycap strip sits on the trailing half of the row, never wrapped to the left edge.
         final keycapTexts = find.descendant(
@@ -260,15 +256,13 @@ void main() {
       final unattended = find.byKey(
         const ValueKey<String>('agent_unattended_policy_dropdown'),
       );
-      await tester.ensureVisible(unattended);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, unattended);
       expect(unattended, findsOneWidget);
 
       final phoneUseRow = find.byKey(
         const ValueKey<String>('agent_phone_use_row'),
       );
-      await tester.ensureVisible(phoneUseRow);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, phoneUseRow);
       final rowLayout = tester.renderObject<RenderLabelControlLayout>(
         find.descendant(
           of: phoneUseRow,
@@ -298,16 +292,14 @@ void main() {
       final moreToggle = find.text(
         shell.t(L10nKey.settingsAppearanceMoreOptions),
       );
-      await tester.ensureVisible(moreToggle);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, moreToggle);
       await tester.tap(moreToggle);
       await tester.pumpAndSettle();
 
       final syntaxDropdown = find.byKey(
         const ValueKey<String>('prefs_syntax_theme_dropdown'),
       );
-      await tester.ensureVisible(syntaxDropdown);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, syntaxDropdown);
       expect(syntaxDropdown, findsOneWidget);
 
       await tester.tap(syntaxDropdown);

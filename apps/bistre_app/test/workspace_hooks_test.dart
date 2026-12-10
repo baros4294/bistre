@@ -32,14 +32,16 @@ void main() {
         shell.controller.openSettings(SettingsTab.agent);
         await tester.pumpAndSettle();
 
-        expect(find.text('cargo fmt --check'), findsOneWidget);
+        final hookCmd = find.text('cargo fmt --check');
+        await scrollSettingsTo(tester, hookCmd);
+        expect(hookCmd, findsOneWidget);
         expect(
           find.text(shell.t(L10nKey.settingsAgentHooksPending)),
           findsOneWidget,
         );
 
         final allow = find.text(shell.t(L10nKey.settingsAgentHooksAllow));
-        await tester.ensureVisible(allow);
+        await scrollSettingsTo(tester, allow);
         await tester.tap(allow);
         await tester.pumpAndSettle();
 
@@ -48,10 +50,9 @@ void main() {
           'workspaceRoot': 'C:/work/repo',
           'digest': 'abc123',
         });
-        expect(
-          find.text(shell.t(L10nKey.settingsAgentHooksAllowed)),
-          findsOneWidget,
-        );
+        final allowed = find.text(shell.t(L10nKey.settingsAgentHooksAllowed));
+        await scrollSettingsTo(tester, allowed);
+        expect(allowed, findsOneWidget);
         await tester.pump(const Duration(seconds: 10));
       },
     );

@@ -88,6 +88,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
             width: _menuWidth,
             child: FolioFadeSlide(
               beginOffset: const Offset(0, -0.02),
+              fade: false,
               child: FocusScope(
                 autofocus: true,
                 child: FolioSurface(

@@ -107,3 +107,48 @@ BistreLocalizationController loadShellCatalogs() {
   );
   return BistreLocalizationController(catalogs: _cachedShellCatalogs!);
 }
+
+/// Scrolls the active vertical page scrollable (excluding text-field internals) until [finder]
+/// is built and visible inside a lazy `ListView` / `CustomScrollView`, then settles.
+Future<void> scrollSettingsTo(
+  WidgetTester tester,
+  Finder finder, {
+  Finder? scrollable,
+  double delta = 260,
+}) async {
+  final targetScrollable = scrollable ?? _findVerticalPageScrollable();
+  if (finder.evaluate().isEmpty) {
+    try {
+      await tester.scrollUntilVisible(
+        finder,
+        delta,
+        scrollable: targetScrollable,
+        maxScrolls: 45,
+      );
+    } on StateError {
+      await tester.scrollUntilVisible(
+        finder,
+        -delta,
+        scrollable: targetScrollable,
+        maxScrolls: 45,
+      );
+    }
+  }
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+}
+
+Finder _findVerticalPageScrollable() {
+  final candidates = find.byType(Scrollable).evaluate().where((e) {
+    final s = e.widget as Scrollable;
+    if (s.axisDirection != AxisDirection.down) return false;
+    if (e.findAncestorWidgetOfExactType<EditableText>() != null) return false;
+    final state = (e as StatefulElement).state as ScrollableState;
+    return state.position.hasContentDimensions &&
+        state.position.maxScrollExtent > 0;
+  }).toList();
+  if (candidates.isEmpty) {
+    return find.byType(Scrollable).last;
+  }
+  return find.byElementPredicate((e) => identical(e, candidates.last));
+}

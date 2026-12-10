@@ -403,18 +403,25 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                         !ctrl.isStreaming &&
                         ctrl.searchQuery.isEmpty &&
                         constraints.maxHeight >= 520;
-                    final workspace = Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(flex: centerEmpty ? 2 : 1, child: messageFeed),
-                        RepaintBoundary(
-                          child: FolioComposer(
-                            controller: ctrl,
-                            focusNode: _composerFocus,
+                    final workspace = SidebarDockSlideFollower(
+                      leadingFactor: 0.5,
+                      trailingFactor: 0.5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            flex: centerEmpty ? 2 : 1,
+                            child: messageFeed,
                           ),
-                        ),
-                        if (centerEmpty) const Spacer(flex: 3),
-                      ],
+                          RepaintBoundary(
+                            child: FolioComposer(
+                              controller: ctrl,
+                              focusNode: _composerFocus,
+                            ),
+                          ),
+                          if (centerEmpty) const Spacer(flex: 3),
+                        ],
+                      ),
                     );
 
                     Widget buildRunsDock(BuildContext _) =>
@@ -422,17 +429,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
                     // The header spans the chat and its side panes, so opening the inspector or
                     // Studio never moves New chat, Studio and Settings (DESIGN §6).
-                    // The inspector and Studio slide in like the sidebar: the chat takes its
-                    // final width once per toggle instead of re-laying out every frame, and
-                    // lazy `sidebarBuilder` skips building them while closed.
+                    // The inspector and Studio slide on the GPU compositor with zero per-frame
+                    // relayout, and lazy `sidebarBuilder` skips building them while closed.
                     Widget trailingDock(
                       bool open,
                       WidgetBuilder paneBuilder,
+                      VoidCallback onDismiss,
                       Widget child,
                     ) => SidebarDock(
                       open: open,
                       trailing: true,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
+                      minDockedContentWidth: 420,
+                      onDismissOverlay: onDismiss,
                       sidebarBuilder: (ctx) => Row(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -457,9 +466,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                         ? trailingDock(
                             ctrl.studioPaneOpen,
                             buildRunsDock,
+                            ctrl.toggleStudioPane,
                             trailingDock(
                               ctrl.inspectorOpen,
                               (_) => ChatInspectorDrawer(controller: ctrl),
+                              ctrl.toggleInspector,
                               chatPanes,
                             ),
                           )
@@ -512,6 +523,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                               builder: (context, open, child) => SidebarDock(
                                 open: open,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
+                                minDockedContentWidth:
+                                    theme.typography.readingWidthPx,
+                                onDismissOverlay: ctrl.toggleSidebar,
                                 sidebar: desktopSidebar,
                                 child: child!,
                               ),
@@ -827,7 +841,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(children: leading),
+                        SidebarDockSlideFollower(
+                          leadingFactor: 1.0,
+                          child: Row(children: leading),
+                        ),
                         const SizedBox(height: BistreSpacing.s4),
                         // Wrap (not Row) so very large text never overflows; flex wrappers
                         // only matter inside the single-row layout.
@@ -845,7 +862,12 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   }
                   return Row(
                     children: [
-                      ...leading,
+                      Expanded(
+                        child: SidebarDockSlideFollower(
+                          leadingFactor: 1.0,
+                          child: Row(children: leading),
+                        ),
+                      ),
                       const SizedBox(width: BistreSpacing.s8),
                       ...trailing,
                     ],

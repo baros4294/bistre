@@ -73,10 +73,9 @@ void main() {
       // and "Computer use" on desktop.
       shell.controller.openSettings(SettingsTab.agent);
       await tester.pumpAndSettle();
-      expect(
-        find.text(shell.t(L10nKey.settingsAgentComputerUse)),
-        findsOneWidget,
-      );
+      final computerUse = find.text(shell.t(L10nKey.settingsAgentComputerUse));
+      await scrollSettingsTo(tester, computerUse);
+      expect(computerUse, findsOneWidget);
 
       await tester.pump(const Duration(seconds: 9));
     },

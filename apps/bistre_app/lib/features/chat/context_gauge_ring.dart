@@ -251,6 +251,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
           ),
           child: FolioFadeSlide(
             beginOffset: const Offset(0, 0.06),
+            fade: false,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 minWidth: PopoverPlacement.popoverWidthFor(context, 300),
