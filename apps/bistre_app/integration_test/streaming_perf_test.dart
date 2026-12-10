@@ -161,13 +161,18 @@ void main() {
         240,
         scrollable: scroll,
       );
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 5; i++) {
         await tester.tap(find.text(moreLabel));
         for (var f = 0; f < 14; f++) {
           await tester.pump(const Duration(milliseconds: 16));
         }
       }
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byType(BistreSwitch),
+        180,
+        scrollable: scroll,
+      );
       expect(find.byType(BistreSwitch), findsWidgets);
     }
 
