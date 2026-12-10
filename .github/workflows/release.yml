@@ -90,9 +90,8 @@ jobs:
       # and RUSTFLAGS). Linux builds clean inside the glibc 2.31 container (never mixing glibc 2.39).
       - if: runner.os == 'Windows'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v3-windows-2025 cache; --locked build
-          shared-key: flutter-desktop-v3-windows-2025
-          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v4-windows-2025 cache; --locked build
+          shared-key: flutter-desktop-v4-windows-2025
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
@@ -319,9 +318,8 @@ jobs:
         shell: bash
         run: bash .github/scripts/install-rust.sh --target aarch64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v2 cache; Cargo.lock enforced with --locked
-          shared-key: android-arm64-v2
-          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v3 cache; Cargo.lock enforced with --locked
+          shared-key: android-arm64-v3
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
@@ -456,6 +454,37 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      - name: Prepare writable Android SDK directories for cache restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mkdir -p \
+            "/usr/local/lib/android/sdk/platforms/android-${ANDROID_COMPILE_SDK}" \
+            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
+            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK_VERSION}" \
+            /usr/local/lib/android/sdk/cmake/3.22.1 \
+            /usr/local/lib/android/sdk/licenses
+          sudo chown "$(id -u):$(id -g)" \
+            /usr/local/lib/android/sdk \
+            /usr/local/lib/android/sdk/platforms \
+            /usr/local/lib/android/sdk/build-tools \
+            /usr/local/lib/android/sdk/ndk \
+            /usr/local/lib/android/sdk/cmake
+          sudo chown -R "$(id -u):$(id -g)" \
+            "/usr/local/lib/android/sdk/platforms/android-${ANDROID_COMPILE_SDK}" \
+            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
+            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK_VERSION}" \
+            /usr/local/lib/android/sdk/cmake/3.22.1 \
+            /usr/local/lib/android/sdk/licenses
+      - name: Restore cached Android build-tools (read-only from main cache)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped SDK cache; signer certificate SHA-256 is verified fail-closed
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
+            /usr/local/lib/android/sdk/cmake/3.22.1
+          key: android-sdk-v2-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Provision Android build-tools only (apksigner)
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --build-tools-only
@@ -680,9 +709,8 @@ jobs:
         shell: bash
         run: bash .github/scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress-v2 dev cache; manifest signature is verified by checksum-pinned minisign binary
-          shared-key: rust-fortress-v2-ubuntu-24.04
-          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress-v3 dev cache; manifest signature is verified by checksum-pinned minisign binary
+          shared-key: rust-fortress-v3-ubuntu-24.04
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
