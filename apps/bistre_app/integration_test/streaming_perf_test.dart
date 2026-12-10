@@ -169,7 +169,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.byType(BistreSwitch),
+        find.byType(BistreSwitch).first,
         180,
         scrollable: scroll,
       );
