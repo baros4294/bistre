@@ -6,15 +6,17 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Mechanically enforces design.md Section 6: animate `transform` and `opacity` locked to display
-/// vsync (`AnimationController`/`Ticker`/`SchedulerBinding`), never implicit layout animations or
-/// fixed-interval `Timer.periodic` in design primitives; disclosure height goes through
-/// `DisclosureReveal` (`lib/design/disclosure_reveal.dart`).
+/// Mechanically enforces design.md Section 6: animate GPU transforms locked to display
+/// vsync (`AnimationController`/`Ticker`/`SchedulerBinding`), never implicit layout animations,
+/// offscreen `saveLayer` widgets (`Opacity`, `AnimatedOpacity`, `BackdropFilter`,
+/// `ColorFiltered`, `ShaderMask`, `Clip.antiAliasWithSaveLayer`), or fixed-interval
+/// `Timer.periodic` in design primitives. Disclosure height goes through `DisclosureReveal` /
+/// `SliverDisclosureReveal` (`lib/design/disclosure_reveal.dart`).
 class ForbidLayoutAnimationsRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_layout_animations',
-    'Implicit layout-mutating animation widget or non-vsync design timer is forbidden in Bistre.',
-    correctionMessage: 'Animate transform/opacity honoring BistreMotion on display vsync, or use DisclosureReveal for a disclosure height.',
+    'Implicit layout-mutating animation, expensive saveLayer widget/clip, or non-vsync design timer is forbidden in Bistre.',
+    correctionMessage: 'Use vsync GPU transforms, direct color alpha tinting, DisclosureReveal, or Clip.hardEdge/antiAlias.',
     severity: DiagnosticSeverity.ERROR,
   );
 
@@ -31,12 +33,18 @@ class ForbidLayoutAnimationsRule extends AnalysisRule {
     'AnimatedCrossFade',
     'AnimatedDefaultTextStyle',
     'AnimatedFractionallySizedBox',
+    // Expensive offscreen GPU saveLayer wrappers (use direct color alpha or composited transforms).
+    'Opacity',
+    'AnimatedOpacity',
+    'BackdropFilter',
+    'ColorFiltered',
+    'ShaderMask',
   };
 
   ForbidLayoutAnimationsRule()
     : super(
         name: 'bistre_forbid_layout_animations',
-        description: 'Forbids layout-mutating implicit animation widgets in apps/bistre_app/lib and Timer.periodic in lib/design.',
+        description: 'Forbids layout-mutating implicit animation widgets, saveLayer wrappers/clips in apps/bistre_app/lib, and Timer.periodic in lib/design.',
       );
 
   @override
@@ -54,10 +62,16 @@ class ForbidLayoutAnimationsRule extends AnalysisRule {
     );
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
+    registry.addPrefixedIdentifier(this, visitor);
+    registry.addPropertyAccess(this, visitor);
   }
 
   /// Pure helper exposed for unit tests.
   static bool isForbiddenWidget(String name) => forbiddenWidgets.contains(name);
+
+  /// Pure helper exposed for unit tests: `Clip.antiAliasWithSaveLayer` allocates an offscreen layer.
+  static bool isForbiddenClipMember(String targetName, String memberName) =>
+      targetName == 'Clip' && memberName == 'antiAliasWithSaveLayer';
 
   /// Pure helper exposed for unit tests: `Timer.periodic` is banned in design animations.
   static bool isForbiddenDesignTimer(String typeName, String? ctorName) =>
@@ -97,6 +111,28 @@ class _LayoutAnimationVisitor extends SimpleAstVisitor<void> {
         ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
           target.name,
           node.methodName.name,
+        )) {
+      rule.reportAtNode(node);
+    }
+  }
+
+  @override
+  void visitPrefixedIdentifier(PrefixedIdentifier node) {
+    if (ForbidLayoutAnimationsRule.isForbiddenClipMember(
+      node.prefix.name,
+      node.identifier.name,
+    )) {
+      rule.reportAtNode(node);
+    }
+  }
+
+  @override
+  void visitPropertyAccess(PropertyAccess node) {
+    final target = node.target;
+    if (target is SimpleIdentifier &&
+        ForbidLayoutAnimationsRule.isForbiddenClipMember(
+          target.name,
+          node.propertyName.name,
         )) {
       rule.reportAtNode(node);
     }

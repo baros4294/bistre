@@ -116,6 +116,12 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     )) {
       nonDirectionalGeometry.add(node);
     }
+    if (ForbidLayoutAnimationsRule.isForbiddenClipMember(
+      node.prefix.name,
+      node.identifier.name,
+    )) {
+      layoutAnimations.add('${node.prefix.name}.${node.identifier.name}');
+    }
     super.visitPrefixedIdentifier(node);
   }
 
@@ -128,6 +134,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
           node.propertyName.name,
         )) {
       nonDirectionalGeometry.add(node);
+    }
+    if (target is SimpleIdentifier &&
+        ForbidLayoutAnimationsRule.isForbiddenClipMember(
+          target.name,
+          node.propertyName.name,
+        )) {
+      layoutAnimations.add('${target.name}.${node.propertyName.name}');
     }
     super.visitPropertyAccess(node);
   }
@@ -197,20 +210,46 @@ Widget buildGood(dynamic l10n) {
     expect(collector.hardcodedStrings.length, 6);
   });
 
-  test('forbids implicit layout-mutating animation widgets', () {
-    const source = '''
-Widget buildBad() => AnimatedContainer(duration: Duration.zero, child: AnimatedPadding(padding: EdgeInsetsDirectional.zero, duration: Duration.zero));
-Widget buildGood() => AnimatedOpacity(opacity: 1, duration: Duration.zero);
+  test(
+    'forbids implicit layout-mutating animation widgets and saveLayer wrappers',
+    () {
+      const source = '''
+Widget buildBad() => AnimatedContainer(
+  duration: Duration.zero,
+  child: AnimatedPadding(
+    padding: EdgeInsetsDirectional.zero,
+    duration: Duration.zero,
+    child: Opacity(
+      opacity: 0.5,
+      child: AnimatedOpacity(
+        opacity: 1,
+        duration: Duration.zero,
+        child: ShaderMask(
+          child: ColorFiltered(
+            child: ClipRect(clipBehavior: Clip.antiAliasWithSaveLayer),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+Widget buildGood() => Transform.translate(offset: Offset.zero, child: ClipRect(clipBehavior: Clip.hardEdge));
 ''';
-    final parsed = parseString(content: source);
-    final collector = _TestAstCollector();
-    parsed.unit.visitChildren(collector);
+      final parsed = parseString(content: source);
+      final collector = _TestAstCollector();
+      parsed.unit.visitChildren(collector);
 
-    expect(collector.layoutAnimations, <String>[
-      'AnimatedContainer',
-      'AnimatedPadding',
-    ]);
-  });
+      expect(collector.layoutAnimations, <String>[
+        'AnimatedContainer',
+        'AnimatedPadding',
+        'Opacity',
+        'AnimatedOpacity',
+        'ShaderMask',
+        'ColorFiltered',
+        'Clip.antiAliasWithSaveLayer',
+      ]);
+    },
+  );
 
   test('forbids raw Color literals outside bistre_theme.dart', () {
     const source = '''
