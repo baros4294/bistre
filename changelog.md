@@ -2,6 +2,24 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.3.0
+
+### Zero-reflow motion, compositor rendering, and lazy Settings
+
+- Standardized motion tokens (`BistreMotion` in `bistre_theme_metrics.dart`), cached single-pass shadows (`bistre_theme.dart`), and installed a global `BistreScrollBehavior` (`smooth_scroll.dart`, `main.dart`) that smooths discrete mouse-wheel ticks (`PointerDeviceKind.mouse`, delta above 16 px) on a refresh-aware critically damped spring while passing trackpad, touch, and Reduce motion straight through.
+- Rebuilt `SidebarDock` (`sidebar_slide_reveal.dart`, `folio_shell_screen.dart`) to eliminate per-frame layout reflow: both sidebar and main pane stay cached in `RepaintBoundary` layers under constant layout constraints during flight, `SidebarDockSlideFollower` translates leading header chrome and the centered reading column on the GPU while trailing actions stay pinned, narrow desktop viewports (`viewportWidth - panelWidth < readingWidth`) switch to a compositor overlay sheet, and `[sidebar, main]` focus order stays intact.
+- Replaced full-width `Opacity` `saveLayer` fades in `DisclosureReveal` (`disclosure_reveal.dart`) with GPU clip-and-glide and `_ClampedStartSimulation` (fixing the frame-1 jump on first mount), added `SliverDisclosureReveal` and `SliverSettingsSection` (`bistre_settings_section.dart`), converted Appearance Settings and `More display options` to lazy `CustomScrollView` + `SliverList`, and converted the remaining Settings tabs to lazy `ListView(primary: false)` with `FolioFadeSlide(fade: false)` category transitions.
+- Eliminated `Opacity`, `AnimatedOpacity`, `ColorFiltered`, `ShaderMask`, and double-nested `FadeTransition` across `ScrollEdgeFade`, `EngravedButton`, `FolioPassageItem`, `FloatingVoicePill`, `MessageNavRail`, `ThinkingControl`, `FolioModalBackdrop`, and popovers; rebuilt `BistreSlider` as a leaf `CustomPaint` (`BistreSliderPainter`) on one spring; unified `BistreSwitch` to one controller; memoized `BistreSegmentedControl`; replaced the 120 Hz `Ticker` and per-delta `jsonDecode` in `LiveRunStatusBar`; isolated `QuillInput` rebuilds to empty-state changes; suppressed `HoverHint` until pointer motion reaches 4 px after overlay dismiss; and extended `bistre_forbid_layout_animations` (`forbid_layout_animations.dart`) to reject `saveLayer`-inducing animation widgets mechanically.
+
+### Compact anchored color picker
+
+- Replaced the inline color picker dropdown beside `#RRGGBB` in `appearance_settings_view.dart` and per-surface rows in `appearance_theme_customizer.dart` with `BistreColorPickerButton` (`bistre_color_picker.dart`): a circular swatch trigger opening a 268 px anchored popover with separated `RepaintBoundary` saturation/value and hue painters, vsync-throttled drag updates (`onChangeEnd` on release), `#RRGGBB` input, and live WCAG contrast readouts.
+
+### CI, release workflows, and motion benchmarks
+
+- Extended `integration_test/streaming_perf_test.dart` with sidebar toggle, disclosure reveal, popover open/close, and mouse-wheel scroll sweeps for Linux profile-mode CI gating.
+- Refined `.github/workflows/ci.yml` `plan` path routing to separate `ffi_roundtrip` and `desktop_build` from unit-test-only edits, passed `--no-pub` on desktop `flutter build` and `flutter drive` invocations, stabilized `rust-cache` keys across `ci.yml` and `release.yml`, and prepared writable Android SDK directories before cache restore in `sign-android`.
+
 ## v2.2.0
 
 ### Universal keyless web search
