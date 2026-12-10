@@ -32,13 +32,15 @@ jobs:
     outputs:
       rust: ${{ steps.plan.outputs.rust }}
       flutter: ${{ steps.plan.outputs.flutter }}
+      ffi_roundtrip: ${{ steps.plan.outputs.ffi_roundtrip }}
+      desktop_build: ${{ steps.plan.outputs.desktop_build }}
       android: ${{ steps.plan.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Plan jobs from changed paths (docs-only changes skip heavy builds)
+      - name: Plan jobs from changed paths (docs-only and test-only changes skip unneeded heavy builds)
         id: plan
         shell: bash
         env:
@@ -53,6 +55,8 @@ jobs:
             {
               echo "rust=true"
               echo "flutter=true"
+              echo "ffi_roundtrip=true"
+              echo "desktop_build=true"
               echo "android=true"
             } >> "$GITHUB_OUTPUT"
             exit 0
@@ -67,26 +71,34 @@ jobs:
           if [ ! -s "$changed" ]; then all; fi
           rust=false
           flutter=false
+          ffi_roundtrip=false
+          desktop_build=false
           android=false
           while IFS= read -r path; do
             case "$path" in
               .github/*|packaging/*) all ;;
               crates/*|Cargo.toml|Cargo.lock|.cargo/*|rust-toolchain.toml|clippy.toml|deny.toml)
-                rust=true; flutter=true; android=true ;;
+                rust=true; flutter=true; ffi_roundtrip=true; desktop_build=true; android=true ;;
               apps/bistre_app/android/*) android=true ;;
-              apps/bistre_app/test/*|apps/bistre_app/integration_test/*|apps/bistre_app/test_driver/*|tools/*)
+              apps/bistre_app/lib/bridge/*|apps/bistre_app/hook/*|apps/bistre_app/test/ffi_roundtrip_test.dart)
+                flutter=true; ffi_roundtrip=true; desktop_build=true; android=true ;;
+              apps/bistre_app/integration_test/*|apps/bistre_app/test_driver/*|tools/bistre_guard/lib/perf_runner.dart)
+                flutter=true; desktop_build=true ;;
+              apps/bistre_app/test/*|tools/*)
                 flutter=true ;;
               apps/*|l10n/*|pubspec.yaml|pubspec.lock|analysis_options.yaml)
-                flutter=true; android=true ;;
+                flutter=true; desktop_build=true; android=true ;;
               *) ;;
             esac
           done < "$changed"
           {
             echo "rust=${rust}"
             echo "flutter=${flutter}"
+            echo "ffi_roundtrip=${ffi_roundtrip}"
+            echo "desktop_build=${desktop_build}"
             echo "android=${android}"
           } >> "$GITHUB_OUTPUT"
-          echo "Planned: rust=${rust} flutter=${flutter} android=${android}"
+          echo "Planned: rust=${rust} flutter=${flutter} ffi_roundtrip=${ffi_roundtrip} desktop_build=${desktop_build} android=${android}"
 
   security-and-hygiene:
     name: security-and-hygiene
@@ -178,8 +190,7 @@ jobs:
         run: bash .github/scripts/install-rust.sh --component rustfmt,clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: rust-fortress-v2-${{ matrix.os }}
-          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          shared-key: rust-fortress-v3-${{ matrix.os }}
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
@@ -449,7 +460,7 @@ jobs:
   flutter-ffi-roundtrip:
     name: flutter-ffi-roundtrip (${{ matrix.os }})
     needs: [plan, rust-fortress]
-    if: ${{ !cancelled() && needs.plan.outputs.flutter == 'true' && (needs.rust-fortress.result == 'success' || needs.rust-fortress.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.plan.outputs.ffi_roundtrip == 'true' && (needs.rust-fortress.result == 'success' || needs.rust-fortress.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -475,8 +486,7 @@ jobs:
       - if: needs.rust-fortress.result != 'success'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: flutter-ffi-v2-${{ matrix.os }}
-          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          shared-key: flutter-ffi-v3-${{ matrix.os }}
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
@@ -526,7 +536,7 @@ jobs:
   flutter-desktop:
     name: flutter-desktop (${{ matrix.os }})
     needs: [plan]
-    if: needs.plan.outputs.flutter == 'true'
+    if: needs.plan.outputs.desktop_build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -544,8 +554,7 @@ jobs:
         run: bash .github/scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: flutter-desktop-v3-${{ matrix.os }}
-          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          shared-key: flutter-desktop-v4-${{ matrix.os }}
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
@@ -600,7 +609,7 @@ jobs:
           set -euo pipefail
           mkdir -p .dart_tool
           printf '{"prebuilt_ffi_lib":"%s"}\n' "${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" > .dart_tool/bistre_hook_mode.json
-          flutter build linux --release
+          flutter build linux --release --no-pub
       - name: Launch the release build and enforce Spec 11 performance budgets (xvfb)
         if: runner.os == 'Linux'
         shell: bash
@@ -616,14 +625,14 @@ jobs:
         # UI-thread build p99 over 16 ms fails; raster p99 is reported (software GL on xvfb).
         run: |
           set -euo pipefail
-          xvfb-run -a flutter drive --profile -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart
+          xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart
       - name: Enforce the app-owned idle memory budget (Spec 11, Linux profile build, xvfb)
         if: runner.os == 'Linux'
         shell: bash
         # Dart heap + external of the idle profile app over the VM service: budget 60 MB, fail > 80.
         run: |
           set -euo pipefail
-          (cd apps/bistre_app && flutter build linux --profile)
+          (cd apps/bistre_app && flutter build linux --profile --no-pub)
           xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --skip-streaming --skip-desktop --app-memory --strict
       - name: Upload the streaming timeline for attribution
         if: always() && runner.os == 'Linux'
@@ -642,7 +651,7 @@ jobs:
           mkdir -p .dart_tool
           lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
           printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > .dart_tool/bistre_hook_mode.json
-          flutter build windows --release
+          flutter build windows --release --no-pub
       - name: Launch the Windows release build and report Spec 11 budgets
         if: runner.os == 'Windows'
         shell: bash
@@ -679,8 +688,7 @@ jobs:
         run: bash .github/scripts/install-rust.sh --component clippy --target aarch64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: android-arm64-v2
-          key: ${{ hashFiles('crates/**/src/**', 'Cargo.toml') }}
+          shared-key: android-arm64-v3
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
@@ -835,6 +843,8 @@ jobs:
       RES_PLAN: ${{ needs.plan.result }}
       PLAN_RUST: ${{ needs.plan.outputs.rust }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
+      PLAN_FFI: ${{ needs.plan.outputs.ffi_roundtrip }}
+      PLAN_DESKTOP: ${{ needs.plan.outputs.desktop_build }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android }}
       RES_SECURITY: ${{ needs.security-and-hygiene.result }}
       RES_GUARD: ${{ needs.repo-guard-and-docs.result }}
@@ -869,7 +879,7 @@ jobs:
           optional rust-fortress "$PLAN_RUST" "$RES_RUST"
           optional flutter-unit-and-widget "$PLAN_FLUTTER" "$RES_FLUTTER_UNIT"
           optional flutter-gallery-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GALLERY"
-          optional flutter-ffi-roundtrip "$PLAN_FLUTTER" "$RES_FLUTTER_FFI"
-          optional flutter-desktop "$PLAN_FLUTTER" "$RES_DESKTOP"
+          optional flutter-ffi-roundtrip "$PLAN_FFI" "$RES_FLUTTER_FFI"
+          optional flutter-desktop "$PLAN_DESKTOP" "$RES_DESKTOP"
           optional android-arm64-16kb "$PLAN_ANDROID" "$RES_ANDROID"
           echo "OK: all Bistre CI gates passed."
