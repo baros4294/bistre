@@ -29,10 +29,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Both stdio and http MCP servers expose Refresh tools (not Load models).
-      expect(
-        find.text(shell.t(L10nKey.settingsAgentMcpDiscover)),
-        findsOneWidget,
-      );
+      final discover = find.text(shell.t(L10nKey.settingsAgentMcpDiscover));
+      await scrollSettingsTo(tester, discover);
+      expect(discover, findsOneWidget);
       expect(
         find.text(shell.t(L10nKey.providerActionLoadModels)),
         findsNothing,
@@ -42,9 +41,8 @@ void main() {
       final mcpSwitch = find.byKey(
         const ValueKey<String>('mcp_enabled_mcp_stdio_1'),
       );
+      await scrollSettingsTo(tester, mcpSwitch);
       expect(mcpSwitch, findsOneWidget);
-      await tester.ensureVisible(mcpSwitch);
-      await tester.pumpAndSettle();
       await tester.tap(mcpSwitch);
       await tester.pumpAndSettle();
 
@@ -57,6 +55,7 @@ void main() {
       final webSearchPermRow = find.byKey(
         const ValueKey<String>('tool_perm_row_web_search'),
       );
+      await scrollSettingsTo(tester, webSearchPermRow);
       expect(webSearchPermRow, findsOneWidget);
       await tester.ensureVisible(webSearchPermRow);
       await tester.pumpAndSettle();

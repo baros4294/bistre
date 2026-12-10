@@ -41,8 +41,7 @@ void main() {
     final speechDropdown = find.byKey(
       const ValueKey<String>('default_models_speech_provider_dropdown'),
     );
-    await tester.ensureVisible(speechDropdown);
-    await tester.pumpAndSettle();
+    await scrollSettingsTo(tester, speechDropdown);
     expect(
       find.descendant(
         of: speechDropdown,

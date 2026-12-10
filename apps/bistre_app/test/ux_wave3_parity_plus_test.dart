@@ -160,6 +160,7 @@ void main() {
         l10n.t(L10nKey.settingsAssistantsCreateAction),
       );
       await tester.ensureVisible(createBtn);
+      await tester.pumpAndSettle();
       await tester.tap(createBtn);
       await tester.pumpAndSettle();
 

@@ -7,6 +7,7 @@ import 'package:bistre_app/features/chat/composer_notice.dart';
 import 'package:bistre_app/features/chat/message_nav_rail.dart';
 import 'package:bistre_app/features/settings/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/settings_workspace.dart';
+import 'package:bistre_app/features/settings/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -292,7 +293,16 @@ void main() {
       await tester.pumpAndSettle();
 
       final logCard = find.byType(DiagnosticLogCard);
-      await tester.ensureVisible(logCard);
+      await tester.scrollUntilVisible(
+        logCard,
+        260,
+        scrollable: find
+            .descendant(
+              of: find.byType(UpdatesStorageSettingsView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       expect(logCard, findsOneWidget);
 
@@ -372,38 +382,38 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      double railOpacity() {
+      bool railVisible() {
         final rail = find.byType(MessageNavRail);
         expect(rail, findsOneWidget);
-        final anim = tester.widget<AnimatedOpacity>(
-          find.descendant(of: rail, matching: find.byType(AnimatedOpacity)),
+        final anim = tester.widget<AnimatedSlide>(
+          find.descendant(of: rail, matching: find.byType(AnimatedSlide)),
         );
-        return anim.opacity;
+        return anim.offset == Offset.zero;
       }
 
       // Starts hidden after opening and anchoring at the bottom.
-      expect(railOpacity(), 0.0);
+      expect(railVisible(), isFalse);
 
       // User scroll reveals the rail immediately.
       await tester.drag(find.byType(CustomScrollView), const Offset(0, 260));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(railOpacity(), 1.0);
+      expect(railVisible(), isTrue);
 
       // Still visible right before the 5 s cooldown expires.
       await tester.pump(const Duration(milliseconds: 4600));
-      expect(railOpacity(), 1.0);
+      expect(railVisible(), isTrue);
 
-      // Fades out once 5 s of inactivity has elapsed.
+      // Slides out once 5 s of inactivity has elapsed.
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(railOpacity(), 0.0);
+      expect(railVisible(), isFalse);
 
       // Scroll again, hover the rail, and verify cooldown pauses while hovered.
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(railOpacity(), 1.0);
+      expect(railVisible(), isTrue);
 
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await gesture.addPointer(location: Offset.zero);
@@ -412,16 +422,16 @@ void main() {
       await tester.pump();
 
       await tester.pump(const Duration(seconds: 6));
-      expect(railOpacity(), 1.0);
+      expect(railVisible(), isTrue);
 
       // Leaving the rail restarts the 5 s cooldown.
       await gesture.moveTo(const Offset(10, 10));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 4800));
-      expect(railOpacity(), 1.0);
+      expect(railVisible(), isTrue);
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(railOpacity(), 0.0);
+      expect(railVisible(), isFalse);
 
       // Hidden mode never shows the rail even while scrolling.
       await shell.controller.saveUiPrefs(
@@ -430,7 +440,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(find.byType(CustomScrollView), const Offset(0, 180));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(railOpacity(), 0.0);
+      expect(railVisible(), isFalse);
       await tester.pump(const Duration(seconds: 4));
     },
   );

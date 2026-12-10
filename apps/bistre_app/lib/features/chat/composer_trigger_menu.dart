@@ -78,6 +78,7 @@ class ComposerTriggerMenu extends StatelessWidget {
               // A row cut at the bottom fades out: the list scrolls.
               Flexible(
                 child: ScrollEdgeFade(
+                  fadeColor: theme.bgElevated,
                   child: SmoothScrollable(
                     builder: (_, scroll) => ListView.builder(
                       controller: scroll,

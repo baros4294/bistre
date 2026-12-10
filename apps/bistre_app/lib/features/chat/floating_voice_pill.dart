@@ -341,11 +341,10 @@ class JumpToLatestPill extends StatelessWidget {
 
     return IgnorePointer(
       ignoring: !visible,
-      child: AnimatedOpacity(
-        opacity: visible ? 1.0 : 0.0,
-        duration: dur,
+      child: ExcludeSemantics(
+        excluding: !visible,
         child: AnimatedScale(
-          scale: visible ? 1.0 : 0.85,
+          scale: visible ? 1.0 : 0.0,
           duration: dur,
           curve: BistreMotion.easeOut,
           child: HoverHint(

@@ -199,6 +199,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
           offset: const Offset(0, -6),
           child: FolioFadeSlide(
             beginOffset: const Offset(0, 0.05),
+            fade: false,
             reduceMotionOverride: widget.reduceMotionOverride,
             child: ConstrainedBox(
               constraints: BoxConstraints(minWidth: minW, maxWidth: maxW),

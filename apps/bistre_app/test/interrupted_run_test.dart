@@ -96,7 +96,9 @@ void main() {
     final shell = await ShellHarness.pump(tester, gateway: gateway);
     shell.controller.openSettings(SettingsTab.agent);
     await tester.pumpAndSettle();
-    expect(find.text(shell.t(L10nKey.settingsSleepDaemonActive)), findsOne);
+    final daemonActive = find.text(shell.t(L10nKey.settingsSleepDaemonActive));
+    await scrollSettingsTo(tester, daemonActive);
+    expect(daemonActive, findsOne);
     expect(
       find.text(shell.t(L10nKey.settingsSleepWindowsBattery)),
       Platform.isWindows ? findsOne : findsNothing,

@@ -105,6 +105,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
 
     return FolioFadeSlide(
       beginOffset: const Offset(0.04, 0),
+      fade: false,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       child: SizedBox(
         width: BistreSpacing.inspectorWidth,

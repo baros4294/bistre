@@ -38,8 +38,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       final row = find.byType(AutoCompactRow);
-      await tester.ensureVisible(row);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, row);
       expect(tester.takeException(), isNull);
       expect(ctrl.settings.autoCompactAtPercent, 85);
 
@@ -78,14 +77,17 @@ void main() {
         '$kAutoCompactMinPercent',
       );
       // The thumb sits at the start edge: on the right in Arabic.
-      final thumb = find.descendant(
-        of: slider,
-        matching: find.byWidgetPredicate(
-          (w) => w is SizedBox && w.width == 16 && w.height == 16,
+      final paintWidget = tester.widget<CustomPaint>(
+        find.descendant(
+          of: slider,
+          matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is BistreSliderPainter,
+          ),
         ),
       );
+      final painter = paintWidget.painter! as BistreSliderPainter;
       final track = tester.getRect(slider);
-      final thumbX = tester.getCenter(thumb).dx;
+      final thumbX = track.left + painter.thumbCenterXForWidth(track.width);
       if (locale == 'ar') {
         expect(thumbX, greaterThan(track.right - 16));
         expect(thumbX, lessThanOrEqualTo(track.right));

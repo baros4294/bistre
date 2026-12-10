@@ -51,14 +51,14 @@ void main() {
       expect(find.text('90%'), findsNothing);
       expect(find.text('115%'), findsNothing);
       expect(find.text('130%'), findsNothing);
-      expect(
-        find.text(shell.t(L10nKey.settingsAppearanceFontSize)),
-        findsOneWidget,
+      final fontSize = find.text(shell.t(L10nKey.settingsAppearanceFontSize));
+      await scrollSettingsTo(tester, fontSize);
+      expect(fontSize, findsOneWidget);
+      final enterSends = find.text(
+        shell.t(L10nKey.settingsAppearanceEnterSends),
       );
-      expect(
-        find.text(shell.t(L10nKey.settingsAppearanceEnterSends)),
-        findsOneWidget,
-      );
+      await scrollSettingsTo(tester, enterSends);
+      expect(enterSends, findsOneWidget);
     },
   );
 }

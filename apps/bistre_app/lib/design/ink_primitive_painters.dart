@@ -194,15 +194,40 @@ class _FolioOverlayFadeState extends State<_FolioOverlayFade>
     with SingleTickerProviderStateMixin {
   late final AnimationController _opacity = AnimationController(
     vsync: this,
-    value: 1,
-    duration: BistreMotion.leaving,
+    value: 0,
+    duration: BistreMotion.arriving,
+    reverseDuration: BistreMotion.leaving,
+  );
+  late final Animation<double> _curved = CurvedAnimation(
+    parent: _opacity,
+    curve: BistreMotion.easeOut,
+    reverseCurve: BistreMotion.easeIn,
   );
   bool _closing = false;
+  bool _started = false;
+  bool _overlayTracked = false;
 
   @override
   void initState() {
     super.initState();
     widget.controller._fade = this;
+    _overlayTracked = true;
+    HoverHint.beginOverlay();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = BistreMotion.shouldReduceMotion(context);
+    if (reduce) {
+      if (_opacity.isAnimating) _opacity.stop();
+      _opacity.value = _closing ? 0 : 1;
+      _started = true;
+      return;
+    }
+    if (_started) return;
+    _started = true;
+    _opacity.forward().ignore();
   }
 
   @override
@@ -210,23 +235,45 @@ class _FolioOverlayFadeState extends State<_FolioOverlayFade>
     if (identical(widget.controller._fade, this)) {
       widget.controller._fade = null;
     }
+    if (_overlayTracked) {
+      _overlayTracked = false;
+      HoverHint.endOverlay();
+    }
     _opacity.dispose();
     super.dispose();
   }
 
   void _resetVisible() {
-    _opacity.value = 1;
-    if (_closing && mounted) setState(() => _closing = false);
+    if (_closing && mounted) {
+      setState(() => _closing = false);
+    }
+    if (!_overlayTracked) {
+      _overlayTracked = true;
+      HoverHint.beginOverlay();
+    }
+    if (mounted && BistreMotion.shouldReduceMotion(context)) {
+      _opacity.value = 1;
+    } else {
+      _opacity.forward().ignore();
+    }
   }
 
   void _fadeOut(VoidCallback done) {
     if (_closing) return;
     if (BistreMotion.shouldReduceMotion(context)) {
+      if (_overlayTracked) {
+        _overlayTracked = false;
+        HoverHint.endOverlay();
+      }
       done();
       return;
     }
     setState(() => _closing = true);
     _opacity.reverse().then((_) {
+      if (_overlayTracked) {
+        _overlayTracked = false;
+        HoverHint.endOverlay();
+      }
       if (_closing) done();
     }).ignore();
   }
@@ -235,7 +282,7 @@ class _FolioOverlayFadeState extends State<_FolioOverlayFade>
   Widget build(BuildContext context) {
     return IgnorePointer(
       ignoring: _closing,
-      child: FadeTransition(opacity: _opacity, child: widget.child),
+      child: FadeTransition(opacity: _curved, child: widget.child),
     );
   }
 }

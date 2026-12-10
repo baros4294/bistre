@@ -255,20 +255,33 @@ mixin _MobileSettings on State<SettingsWorkspace> {
         for (final t in _kSettingsTabs)
           if (_tabMatches(l10n, t, q)) t,
       ];
-      body = SmoothScrollable(
-        builder: (_, scroll) => SingleChildScrollView(
-          controller: scroll,
-          padding: EdgeInsetsDirectional.fromSTEB(
-            BistreSpacing.s12 + safeBody.start,
-            BistreSpacing.s12,
-            BistreSpacing.s12 + safeBody.end,
-            BistreSpacing.s12 + safeBody.bottom,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final t in visible) ...[
-                _MobileSettingsCard(
+      body = visible.isEmpty
+          ? Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                BistreSpacing.s12 + safeBody.start,
+                BistreSpacing.s12,
+                BistreSpacing.s12 + safeBody.end,
+                BistreSpacing.s12 + safeBody.bottom,
+              ),
+              child: InkText(
+                l10n.t(L10nKey.settingsSearchEmpty),
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+              ),
+            )
+          : ListView.separated(
+              primary: false,
+              padding: EdgeInsetsDirectional.fromSTEB(
+                BistreSpacing.s12 + safeBody.start,
+                BistreSpacing.s12,
+                BistreSpacing.s12 + safeBody.end,
+                BistreSpacing.s12 + safeBody.bottom,
+              ),
+              itemCount: visible.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (_, i) {
+                final t = visible[i];
+                return _MobileSettingsCard(
                   icon: t.$3,
                   label: l10n.t(t.$2),
                   summary: _summary(l10n, t.$1),
@@ -277,22 +290,9 @@ mixin _MobileSettings on State<SettingsWorkspace> {
                     final m = _matchingLabels(l10n, t.$1, q);
                     _openMobilePage(t.$1, m.isEmpty ? null : m.first);
                   },
-                ),
-                const SizedBox(height: 10),
-              ],
-              if (visible.isEmpty)
-                Padding(
-                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-                  child: InkText(
-                    l10n.t(L10nKey.settingsSearchEmpty),
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      );
+                );
+              },
+            );
     }
 
     return Column(
@@ -314,6 +314,7 @@ mixin _MobileSettings on State<SettingsWorkspace> {
             child: FolioFadeSlide(
               key: ValueKey<SettingsTab?>(page),
               beginOffset: Offset.zero,
+              fade: false,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               child: body,
             ),

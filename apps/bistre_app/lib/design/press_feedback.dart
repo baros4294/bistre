@@ -32,11 +32,6 @@ class PressFeedback extends StatefulWidget {
 
 class _PressFeedbackState extends State<PressFeedback>
     with TickerProviderStateMixin {
-  static final SpringDescription _scaleSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 680, ratio: 0.78);
-  static final SpringDescription _liftSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 560);
-
   late final AnimationController _scale = AnimationController.unbounded(
     vsync: this,
     value: 1,
@@ -44,6 +39,7 @@ class _PressFeedbackState extends State<PressFeedback>
   late final AnimationController _lift = AnimationController.unbounded(
     vsync: this,
   );
+  late final Listenable _motion = Listenable.merge(<Listenable>[_scale, _lift]);
   bool _hovered = false;
   bool _pressed = false;
 
@@ -89,10 +85,22 @@ class _PressFeedbackState extends State<PressFeedback>
       return;
     }
     _scale.animateWith(
-      SpringSimulation(_scaleSpring, _scale.value, scale, _scale.velocity),
+      SpringSimulation(
+        BistreMotion.pressScaleSpring,
+        _scale.value,
+        scale,
+        _scale.velocity,
+        tolerance: BistreMotion.springTolerance,
+      ),
     );
     _lift.animateWith(
-      SpringSimulation(_liftSpring, _lift.value, lift, _lift.velocity),
+      SpringSimulation(
+        BistreMotion.hoverLiftSpring,
+        _lift.value,
+        lift,
+        _lift.velocity,
+        tolerance: BistreMotion.springTolerance,
+      ),
     );
   }
 
@@ -119,7 +127,7 @@ class _PressFeedbackState extends State<PressFeedback>
         onPointerUp: (_) => _setPressed(false),
         onPointerCancel: (_) => _setPressed(false),
         child: AnimatedBuilder(
-          animation: Listenable.merge(<Listenable>[_scale, _lift]),
+          animation: _motion,
           builder: (context, child) => Transform(
             alignment: Alignment.center,
             transform: Matrix4.translationValues(0, _lift.value, 0)

@@ -67,6 +67,11 @@ class BistreHsv {
   static Color pickerThumbStroke(Color swatch) =>
       BistreAccentOption.highContrastInkOn(swatch);
 
+  static Color lerpColor(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+
+  static Color blendOver(Color foreground, Color background) =>
+      Color.alphaBlend(foreground, background);
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -541,53 +546,60 @@ class BistreThemeData {
     );
   }
 
-  /// Soft warm diffused shadow for elevated surfaces and tactile active controls.
-  List<BoxShadow> get cardShadow => reducedEffects
-      ? const <BoxShadow>[]
-      : isDark
-      ? <BoxShadow>[
-          BoxShadow(
-            color: scrim.withValues(alpha: 0.42),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ]
-      : <BoxShadow>[
-          BoxShadow(
-            color: inkPrimary.withValues(alpha: 0.06),
-            blurRadius: 6,
-            offset: const Offset(0, 1),
-          ),
-        ];
+  static (bool, Color, Color)? _cardShadowKey;
+  static List<BoxShadow> _cardShadowCache = const <BoxShadow>[];
+  static (bool, Color, Color)? _floatShadowKey;
+  static List<BoxShadow> _floatShadowCache = const <BoxShadow>[];
 
-  /// Two-layer architectural depth for floating composer, popovers, and drawers.
-  List<BoxShadow> get floatingShadow => reducedEffects
-      ? const <BoxShadow>[]
-      : isDark
-      ? <BoxShadow>[
-          BoxShadow(
-            color: scrim.withValues(alpha: 0.65),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-          BoxShadow(
-            color: scrim.withValues(alpha: 0.45),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ]
-      : <BoxShadow>[
-          BoxShadow(
-            color: inkPrimary.withValues(alpha: 0.09),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-          BoxShadow(
-            color: inkPrimary.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ];
+  /// Soft warm diffused shadow for elevated surfaces and tactile active controls (cached).
+  List<BoxShadow> get cardShadow {
+    if (reducedEffects) return const <BoxShadow>[];
+    final key = (isDark, scrim, inkPrimary);
+    if (_cardShadowKey == key) return _cardShadowCache;
+    _cardShadowKey = key;
+    return _cardShadowCache = List<BoxShadow>.unmodifiable(
+      isDark
+          ? <BoxShadow>[
+              BoxShadow(
+                color: scrim.withValues(alpha: 0.42),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ]
+          : <BoxShadow>[
+              BoxShadow(
+                color: inkPrimary.withValues(alpha: 0.06),
+                blurRadius: 6,
+                offset: const Offset(0, 1),
+              ),
+            ],
+    );
+  }
+
+  /// Single-pass architectural shadow for floating composer, popovers, and drawers (cached).
+  List<BoxShadow> get floatingShadow {
+    if (reducedEffects) return const <BoxShadow>[];
+    final key = (isDark, scrim, inkPrimary);
+    if (_floatShadowKey == key) return _floatShadowCache;
+    _floatShadowKey = key;
+    return _floatShadowCache = List<BoxShadow>.unmodifiable(
+      isDark
+          ? <BoxShadow>[
+              BoxShadow(
+                color: scrim.withValues(alpha: 0.58),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ]
+          : <BoxShadow>[
+              BoxShadow(
+                color: inkPrimary.withValues(alpha: 0.10),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
+            ],
+    );
+  }
 
   static const BistreThemeData warmSepia = BistreThemeData(
     isDark: false,

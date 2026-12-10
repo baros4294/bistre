@@ -275,7 +275,7 @@ void main() {
       shell.controller.openProjectEditor('p1');
       await tester.pumpAndSettle();
       final delete = _button(shell.t(L10nKey.settingsProjectsDelete));
-      await tester.ensureVisible(delete);
+      await scrollSettingsTo(tester, delete);
       await tester.tap(delete);
       await tester.pumpAndSettle();
       expect(shell.gateway.projects.any((p) => p.id == 'p1'), isTrue);

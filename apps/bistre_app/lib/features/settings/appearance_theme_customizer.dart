@@ -130,7 +130,6 @@ class AppearanceThemeCustomizer extends StatefulWidget {
 
 class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
   bool _open = false;
-  String? _editingTokenKey;
 
   void _updateOverrides(BistreCustomThemeOverrides next) {
     final prefs = widget.controller.uiPrefs;
@@ -164,6 +163,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
       ),
       bottom: DisclosureReveal(
         open: _open,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         child: Padding(
           padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
           child: Column(
@@ -198,7 +198,6 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                     label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
                     compact: true,
                     onPressed: () {
-                      setState(() => _editingTokenKey = null);
                       _updateOverrides(
                         BistreCustomThemeOverrides(
                           autoContrast: overrides.autoContrast,
@@ -246,93 +245,85 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     final customHex = overrides.token(token.key);
     final isOverridden = customHex != null && customHex.isNotEmpty;
     final hexLabel = isOverridden ? customHex : BistreHsv.colorToHex(liveColor);
-    final isEditing = _editingTokenKey == token.key;
+    final ctrl = widget.controller;
 
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PressableArea(
-            key: ValueKey<String>('surface_token_${token.key}'),
-            label: l10n.t(token.labelKey),
-            onPressed: () =>
-                setState(() => _editingTokenKey = isEditing ? null : token.key),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: isEditing ? theme.hoverTint : theme.bgElevated,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: isEditing ? theme.accentBrass : theme.borderHairline,
-                ),
+      child: BistreColorPickerButton(
+        color: liveColor,
+        semanticsLabel: l10n.t(token.labelKey),
+        contrastAgainst: token.checkContrast ? theme.bgCanvas : null,
+        alignStart: false,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        onChanged: (hex) =>
+            _updateOverrides(overrides.withToken(token.key, hex)),
+        triggerBuilder: (context, isOpen, toggle) => PressableArea(
+          key: ValueKey<String>('surface_token_${token.key}'),
+          label: l10n.t(token.labelKey),
+          onPressed: toggle,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: isOpen ? theme.hoverTint : theme.bgElevated,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: isOpen ? theme.accentBrass : theme.borderHairline,
               ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
-                child: Row(
-                  children: [
-                    SizedBox.square(
-                      dimension: 22,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: liveColor,
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: theme.borderHairline),
-                        ),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 22,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: liveColor,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: theme.borderHairline),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: InkText(
-                        l10n.t(token.labelKey),
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                      ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: InkText(
+                      l10n.t(token.labelKey),
+                      role: InkTextRole.bodyCompact,
+                      color: theme.inkPrimary,
                     ),
-                    Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: InkText(
-                        hexLabel,
-                        role: InkTextRole.captionMeta,
-                        color: isOverridden ? theme.accentWax : theme.inkMuted,
-                      ),
+                  ),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText(
+                      hexLabel,
+                      role: InkTextRole.captionMeta,
+                      color: isOverridden ? theme.accentWax : theme.inkMuted,
                     ),
-                    if (isOverridden) ...[
-                      const SizedBox(width: 4),
-                      BistreIconButton(
-                        icon: BistreUiIcon.refresh,
-                        size: 12,
-                        dimension: 28,
-                        semanticsLabel: l10n.t(
-                          L10nKey.settingsAppearanceResetAllColors,
-                        ),
-                        onPressed: () => _updateOverrides(
-                          overrides.withToken(token.key, null),
-                        ),
-                      ),
-                    ] else
-                      const SizedBox(width: 6),
-                    BistreIcon(
-                      isEditing
-                          ? BistreUiIcon.chevronUp
-                          : BistreUiIcon.chevronDown,
+                  ),
+                  if (isOverridden) ...[
+                    const SizedBox(width: 4),
+                    BistreIconButton(
+                      icon: BistreUiIcon.refresh,
                       size: 12,
-                      color: theme.inkMuted,
+                      dimension: 28,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceResetAllColors,
+                      ),
+                      onPressed: () => _updateOverrides(
+                        overrides.withToken(token.key, null),
+                      ),
                     ),
-                  ],
-                ),
+                  ] else
+                    const SizedBox(width: 6),
+                  BistreIcon(
+                    isOpen ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+                    size: 12,
+                    color: theme.inkMuted,
+                  ),
+                ],
               ),
             ),
           ),
-          if (isEditing) ...[
-            const SizedBox(height: 6),
-            BistreColorPicker(
-              color: liveColor,
-              contrastAgainst: token.checkContrast ? theme.bgCanvas : null,
-              onChanged: (hex) =>
-                  _updateOverrides(overrides.withToken(token.key, hex)),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }

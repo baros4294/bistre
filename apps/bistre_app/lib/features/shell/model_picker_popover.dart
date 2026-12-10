@@ -197,6 +197,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           offset: Offset(shift, 8),
           child: FolioFadeSlide(
             beginOffset: const Offset(0, -0.04),
+            fade: false,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: popoverW),

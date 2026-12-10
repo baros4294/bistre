@@ -164,53 +164,54 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         ),
         if (levels.length > 1) ...[
           const SizedBox(height: BistreSpacing.s8),
-          Opacity(
-            opacity: at < 0 ? 0.48 : 1.0,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                BistreSlider(
-                  value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
-                  min: 0,
-                  max: (levels.length - 1).toDouble(),
-                  unset: at < 0,
-                  valueLabel: at < 0
-                      ? thinkingDisplayLabel(l10n, widget.value)
-                      : l10n.t(levels[at].$2),
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                  semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
-                  onChanged: (v) {
-                    final i = v.round().clamp(0, levels.length - 1);
-                    if (i != at) widget.onChanged(levels[i].$1);
-                  },
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: InkText(
-                        l10n.t(L10nKey.chatThinkingFaster),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BistreSlider(
+                value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
+                min: 0,
+                max: (levels.length - 1).toDouble(),
+                unset: at < 0,
+                valueLabel: at < 0
+                    ? thinkingDisplayLabel(l10n, widget.value)
+                    : l10n.t(levels[at].$2),
+                reduceMotionOverride: widget.reduceMotionOverride,
+                semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
+                onChanged: (v) {
+                  final i = v.round().clamp(0, levels.length - 1);
+                  if (i != at) widget.onChanged(levels[i].$1);
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkText(
+                      l10n.t(L10nKey.chatThinkingFaster),
+                      role: InkTextRole.captionMeta,
+                      color: at < 0
+                          ? theme.inkMuted.withValues(alpha: 0.55)
+                          : theme.inkMuted,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: InkText(
-                        l10n.t(L10nKey.chatThinkingThorough),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: InkText(
+                      l10n.t(L10nKey.chatThinkingThorough),
+                      role: InkTextRole.captionMeta,
+                      color: at < 0
+                          ? theme.inkMuted.withValues(alpha: 0.55)
+                          : theme.inkMuted,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ],
-                ),
-              ],
-            ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ],
         const SizedBox(height: BistreSpacing.s12),
@@ -356,6 +357,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
           offset: Offset(shift, vertical.openBelow ? 8 : -8),
           child: FolioFadeSlide(
             beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
+            fade: false,
             reduceMotionOverride: widget.reduceMotionOverride,
             child: ConstrainedBox(
               constraints: BoxConstraints(

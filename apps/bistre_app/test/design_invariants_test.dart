@@ -1,13 +1,20 @@
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/bistre_color_picker.dart';
 import 'package:bistre_app/design/bistre_controls.dart';
 import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/bistre_theme.dart';
+import 'package:bistre_app/design/disclosure_reveal.dart';
+import 'package:bistre_app/design/ink_primitives.dart';
+import 'package:bistre_app/design/scroll_edge_fade.dart';
+import 'package:bistre_app/features/settings/appearance_settings_view.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/features/shell/model_picker_popover.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -315,6 +322,181 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       }
+    },
+  );
+
+  testWidgets(
+    'EngravedButton and ScrollEdgeFade render zero Opacity, ColorFiltered, or ShaderMask saveLayers',
+    (tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreTheme(
+            data: BistreThemeData.warmSepia,
+            child: Overlay(
+              initialEntries: <OverlayEntry>[
+                OverlayEntry(
+                  builder: (_) => Column(
+                    children: [
+                      EngravedButton(
+                        label: 'Active',
+                        primary: true,
+                        leading: const BistreIcon(BistreUiIcon.send, size: 14),
+                        onPressed: () {},
+                      ),
+                      const EngravedButton(
+                        label: 'Disabled',
+                        leading: BistreIcon(BistreUiIcon.send, size: 14),
+                        onPressed: null,
+                      ),
+                      SizedBox(
+                        height: 60,
+                        child: ScrollEdgeFade(
+                          child: ListView(
+                            children: const [SizedBox(height: 200)],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(find.text('Active')));
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+
+      expect(find.byType(Opacity), findsNothing);
+      expect(find.byType(ColorFiltered), findsNothing);
+      expect(find.byType(ShaderMask), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'BistreColorPickerButton opens a compact anchored popup across desktop, phone, 200% text, and RTL',
+    (tester) async {
+      final app = await ShellHarness.pump(tester);
+      for (final (size, scale, dir) in <(Size, double, TextDirection)>[
+        (const Size(1280, 820), 1.0, TextDirection.ltr),
+        (const Size(360, 740), 2.0, TextDirection.ltr),
+        (const Size(360, 740), 1.5, TextDirection.rtl),
+      ]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        var committed = '';
+        await tester.pumpWidget(
+          BistreLocalizations(
+            controller: app.l10n,
+            child: Directionality(
+              textDirection: dir,
+              child: BistreTheme(
+                data: BistreThemeData.warmSepia,
+                child: MediaQuery.fromView(
+                  view: tester.view,
+                  child: Overlay(
+                    key: ValueKey<Object>((size, scale, dir)),
+                    initialEntries: <OverlayEntry>[
+                      OverlayEntry(
+                        builder: (_) => Center(
+                          child: BistreColorPickerButton(
+                            key: const ValueKey<String>('test_color_btn'),
+                            color: BistreThemeData.warmSepia.accentWax,
+                            semanticsLabel: 'Pick color',
+                            contrastAgainst: BistreThemeData.warmSepia.bgCanvas,
+                            onChanged: (_) {},
+                            onChangeEnd: (hex) => committed = hex,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey<String>('test_color_btn')));
+        await tester.pumpAndSettle();
+        final popFinder = find.byKey(
+          const ValueKey<String>('bistre_color_picker_popover'),
+        );
+        expect(popFinder, findsOneWidget);
+        final rect = tester.getRect(popFinder);
+        expect(rect.width, lessThanOrEqualTo(268.5));
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(size.width + 0.5));
+
+        final svPad = find.bySemanticsLabel(
+          app.t(L10nKey.settingsAppearanceColorSv),
+        );
+        await tester.tapAt(tester.getCenter(svPad));
+        await tester.pump();
+        expect(committed, startsWith('#'));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(popFinder, findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'AppearanceSettingsView uses lazy CustomScrollView + SliverDisclosureReveal for More display options',
+    (tester) async {
+      final app = await ShellHarness.pump(tester);
+      app.controller.openSettings(SettingsTab.appearance);
+      await tester.pumpAndSettle();
+
+      final appearance = find.byType(AppearanceSettingsView);
+      expect(appearance, findsOneWidget);
+      expect(
+        find.descendant(
+          of: appearance,
+          matching: find.byType(CustomScrollView),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: appearance,
+          matching: find.byType(SliverDisclosureReveal, skipOffstage: false),
+          skipOffstage: false,
+        ),
+        findsOneWidget,
+      );
+
+      final moreLabel = app.t(L10nKey.settingsAppearanceMoreOptions);
+      await tester.scrollUntilVisible(
+        find.text(moreLabel),
+        260,
+        scrollable: find
+            .descendant(of: appearance, matching: find.byType(Scrollable))
+            .first,
+      );
+      await tester.tap(find.text(moreLabel));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(find.byType(Opacity), findsNothing);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(app.t(L10nKey.settingsPrefsDisplayHeading)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

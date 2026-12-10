@@ -51,7 +51,7 @@ void main() {
     shell.controller.openSettings(SettingsTab.appearance);
     await tester.pumpAndSettle();
     final sidebarRow = find.bySemanticsLabel(shell.t(L10nKey.shortcutSidebar));
-    await tester.ensureVisible(sidebarRow);
+    await scrollSettingsTo(tester, sidebarRow);
     await tester.tap(sidebarRow);
     await tester.pumpAndSettle();
 

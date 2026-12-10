@@ -213,9 +213,8 @@ void main() {
     ctrl.openSettings(SettingsTab.agent);
     await tester.pumpAndSettle();
     final add = _button(shell.t(L10nKey.settingsAgentMcpTokenAdd));
+    await scrollSettingsTo(tester, add);
     expect(add, findsOneWidget);
-    await tester.ensureVisible(add);
-    await tester.pumpAndSettle();
     await tester.tap(add);
     await tester.pumpAndSettle();
     Finder inRow(Finder f) =>
@@ -247,8 +246,7 @@ void main() {
     shell.controller.openSettings(SettingsTab.updates);
     await tester.pumpAndSettle();
     final erase = _button(shell.t(L10nKey.settingsStorageEraseAction));
-    await tester.ensureVisible(erase);
-    await tester.pumpAndSettle();
+    await scrollSettingsTo(tester, erase);
     await tester.tap(erase);
     await tester.pumpAndSettle();
     expect(gateway.callsTo('requestDataWipe'), isEmpty);

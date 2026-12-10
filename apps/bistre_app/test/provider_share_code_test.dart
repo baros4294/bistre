@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_engine_gateway.dart';
 import 'support/gallery_harness.dart' show loadDiskCatalogs;
+import 'support/shell_harness.dart' show scrollSettingsTo;
 
 Map<String, Object?> _payload(String code) => jsonDecode(
   utf8.decode(
@@ -78,8 +79,7 @@ Future<(FolioController, BistreLocalizationController, List<String>)> _pump(
 
 /// Scrolls [finder] into view inside the settings page before tapping it.
 Future<void> _tap(WidgetTester tester, Finder finder) async {
-  await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
+  await scrollSettingsTo(tester, finder);
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
@@ -112,13 +112,15 @@ void main() {
         await _tap(tester, share);
         expect(_payload(copied.last)['apiKey'], 'sk-test-primary-key');
 
-        await _tap(tester, find.text(l10n.t(L10nKey.providerAddButton)).first);
+        final addBtn = find.text(l10n.t(L10nKey.providerAddButton));
+        await scrollSettingsTo(tester, addBtn);
+        await _tap(tester, addBtn.first);
         final field = find.byWidgetPredicate(
           (w) =>
               w is QuillInput &&
               w.semanticsLabel == l10n.t(L10nKey.providerImportTitle),
         );
-        await tester.ensureVisible(field);
+        await scrollSettingsTo(tester, field);
         await tester.enterText(field, 'not a code');
         await _tap(tester, find.text(l10n.t(L10nKey.providerImportAction)));
         expect(

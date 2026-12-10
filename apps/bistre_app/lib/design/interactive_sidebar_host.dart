@@ -106,6 +106,19 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_anim.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _anim.stop();
+      _anim.value = _openState ? 1.0 : 0.0;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant InteractiveSidebarHost oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
@@ -114,6 +127,15 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
       }
       widget.controller._state = this;
       widget.controller.openNotifier.value = _openState;
+    }
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+        _anim.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _anim.stop();
+      _anim.value = _openState ? 1.0 : 0.0;
     }
   }
 
@@ -177,10 +199,11 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     }
     final clampedVelocity = velocityPerUnit.clamp(-8.0, 8.0);
     final sim = SpringSimulation(
-      InteractiveSidebarHost.settleSpring,
+      BistreMotion.drawerSettleSpring,
       _anim.value,
       target,
       clampedVelocity,
+      tolerance: BistreMotion.springTolerance,
     );
     unawaited(
       _anim.animateWith(sim).then((_) {
@@ -268,45 +291,54 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
               : null,
           onHorizontalDragCancel: widget.gestureEnabled ? _onDragCancel : null,
           child: ClipRect(
-            child: AnimatedBuilder(
-              animation: _anim,
-              child: chatLayer,
-              builder: (context, cachedChat) {
-                final t = _anim.value;
-                final sign = rtl ? -1.0 : 1.0;
-                final sidebarDx = sign * (-drawerWidth * 0.22 * (1.0 - t));
-                final chatDx = sign * (drawerWidth * t);
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    PositionedDirectional(
-                      top: 0,
-                      bottom: 0,
-                      start: 0,
-                      width: drawerWidth,
-                      child: Offstage(
-                        offstage: _isFullyClosed,
-                        child: TickerMode(
-                          enabled: !_isFullyClosed,
-                          child: Transform.translate(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                PositionedDirectional(
+                  top: 0,
+                  bottom: 0,
+                  start: 0,
+                  width: drawerWidth,
+                  child: Offstage(
+                    offstage: _isFullyClosed,
+                    child: TickerMode(
+                      enabled: !_isFullyClosed,
+                      child: AnimatedBuilder(
+                        animation: _anim,
+                        child: sidebarLayer,
+                        builder: (context, cachedSidebar) {
+                          final sign = rtl ? -1.0 : 1.0;
+                          final sidebarDx =
+                              sign *
+                              (-drawerWidth * 0.22 * (1.0 - _anim.value));
+                          return Transform.translate(
                             offset: Offset(sidebarDx, 0),
-                            child: sidebarLayer,
-                          ),
-                        ),
+                            child: cachedSidebar,
+                          );
+                        },
                       ),
                     ),
-                    Transform.translate(
+                  ),
+                ),
+                AnimatedBuilder(
+                  animation: _anim,
+                  child: ExcludeSemantics(
+                    excluding: _openState,
+                    child: ExcludeFocus(
+                      excluding: _openState,
+                      child: chatLayer,
+                    ),
+                  ),
+                  builder: (context, cachedChat) {
+                    final t = _anim.value;
+                    final sign = rtl ? -1.0 : 1.0;
+                    final chatDx = sign * (drawerWidth * t);
+                    return Transform.translate(
                       offset: Offset(chatDx, 0),
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          ExcludeSemantics(
-                            excluding: _openState,
-                            child: ExcludeFocus(
-                              excluding: _openState,
-                              child: cachedChat!,
-                            ),
-                          ),
+                          cachedChat!,
                           if (t > 0.0)
                             PositionedDirectional(
                               top: 0,
@@ -327,10 +359,10 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                             ),
                         ],
                       ),
-                    ),
-                  ],
-                );
-              },
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         );

@@ -59,8 +59,7 @@ void main() {
         InkChip,
         l10n.t(L10nKey.settingsAgentMcpRegistryOpen),
       );
-      await tester.ensureVisible(open);
-      await tester.pumpAndSettle();
+      await scrollSettingsTo(tester, open);
       expect(find.byType(McpRegistryBrowser), findsNothing);
       await tester.tap(open);
       await tester.pumpAndSettle();
@@ -82,7 +81,7 @@ void main() {
       expect(find.text('notes'), findsNothing);
       expect(find.text('notesx'), findsOneWidget);
       final more = find.text(l10n.t(L10nKey.settingsAgentMcpRegistryMore));
-      await tester.ensureVisible(more);
+      await scrollSettingsTo(tester, more);
       await tester.tap(more);
       await tester.pumpAndSettle();
       expect(find.text('files'), findsOneWidget);
@@ -90,7 +89,7 @@ void main() {
 
       final add = find.text(l10n.t(L10nKey.settingsAgentMcpRegistryAdd));
       expect(add, findsNWidgets(2));
-      await tester.ensureVisible(add.first);
+      await scrollSettingsTo(tester, add.first);
       await tester.tap(add.first);
       await tester.pumpAndSettle();
       expect(ctrl.mcpServers.map((s) => (s.name, s.enabled)), <(String, bool)>[
@@ -114,7 +113,7 @@ void main() {
       InkChip,
       shell.l10n.t(L10nKey.settingsAgentMcpRegistryOpen),
     );
-    await tester.ensureVisible(open);
+    await scrollSettingsTo(tester, open);
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(

@@ -238,7 +238,9 @@ void main() {
     expect(find.text(label), findsNothing);
     shell.controller.openSettings(SettingsTab.updates);
     await tester.pumpAndSettle();
-    expect(find.text(label), findsOneWidget);
+    final deleteAll = find.text(label);
+    await scrollSettingsTo(tester, deleteAll);
+    expect(deleteAll, findsOneWidget);
   });
 
   testWidgets('tool permissions use plain names', (tester) async {

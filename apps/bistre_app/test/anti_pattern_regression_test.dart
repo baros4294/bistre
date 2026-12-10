@@ -5,6 +5,7 @@ import 'package:bistre_app/design/bistre_controls.dart';
 import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/bistre_theme.dart';
 import 'package:bistre_app/design/disclosure_reveal.dart';
+import 'package:bistre_app/design/hover_hint.dart';
 import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/design/press_feedback.dart';
 import 'package:bistre_app/design/smooth_scroll.dart';
@@ -13,6 +14,7 @@ import 'package:bistre_app/features/chat/content_direction.dart';
 import 'package:bistre_app/features/chat/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/thinking_control.dart';
 import 'package:bistre_app/features/chat/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/features/shell/live_turn_notifier.dart';
@@ -780,6 +782,185 @@ void main() {
       expect(find.byKey(const Key('body')), findsNothing);
     },
   );
+
+  testWidgets(
+    'DisclosureReveal and SliverDisclosureReveal emit zero OpacityLayer saveLayers mid-flight',
+    (WidgetTester tester) async {
+      var open = false;
+      late StateSetter setHost;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreTheme(
+            data: BistreThemeData.warmSepia,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                setHost = setState;
+                return CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: DisclosureReveal(
+                        open: open,
+                        child: const SizedBox(height: 120),
+                      ),
+                    ),
+                    SliverDisclosureReveal(
+                      open: open,
+                      sliver: SliverList.builder(
+                        itemCount: 4,
+                        itemBuilder: (_, i) =>
+                            SizedBox(height: 48, child: Text('row $i')),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      setHost(() => open = true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(tester.layers.whereType<OpacityLayer>(), isEmpty);
+      expect(tester.layers.whereType<ShaderMaskLayer>(), isEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text('row 0'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'global BistreScrollBehavior smooths plain ListView mouse-wheel ticks while keeping trackpad 1:1',
+    (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ScrollConfiguration(
+            behavior: const BistreScrollBehavior(),
+            child: ListView.builder(
+              controller: controller,
+              itemCount: 120,
+              itemBuilder: (_, i) => SizedBox(height: 40, child: Text('r$i')),
+            ),
+          ),
+        ),
+      );
+      final center = tester.getCenter(find.byType(ListView));
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
+      mouse.hover(center);
+      await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(controller.offset, greaterThan(0));
+      expect(controller.offset, lessThan(120));
+      await tester.pumpAndSettle();
+      expect(controller.offset, closeTo(120, 1.0));
+
+      // Small/trackpad-sized delta stays 1:1 on the next frame.
+      await tester.sendEventToBinding(mouse.scroll(const Offset(0, 8)));
+      await tester.pump();
+      expect(controller.offset, closeTo(128, 1.0));
+    },
+  );
+
+  testWidgets(
+    'dismissing a popover suppresses HoverHint on the trigger underneath until pointer moves',
+    (WidgetTester tester) async {
+      HoverHint.resetOverlaySuppression();
+      addTearDown(HoverHint.resetOverlaySuppression);
+      tester.view.physicalSize = const Size(1280, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final l10n = loadDiskCatalogs();
+      await tester.pumpWidget(
+        BistreLocalizations(
+          controller: l10n,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: Overlay(
+                initialEntries: <OverlayEntry>[
+                  OverlayEntry(
+                    builder: (_) => Center(
+                      child: ThinkingControl(value: 'xhigh', onChanged: (_) {}),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final chip = find.byType(ThinkingControl);
+      final center = tester.getCenter(chip);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: center);
+      addTearDown(mouse.removePointer);
+
+      // Open Thinking popover, then close it by tapping the backdrop while mouse rests on chip.
+      await tester.tapAt(center);
+      await tester.pumpAndSettle();
+      expect(find.byType(BistreSlider), findsOneWidget);
+
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(find.byType(BistreSlider), findsNothing);
+
+      // Even after the 500 ms hover delay, HoverHint stays suppressed until the pointer moves.
+      await mouse.moveTo(center);
+      await tester.pump(const Duration(milliseconds: 650));
+      expect(find.text(l10n.t(L10nKey.chatThinkingHint)), findsNothing);
+
+      // Moving the pointer >= 4 px re-enables hover hints cleanly.
+      await mouse.moveTo(center + const Offset(10, 0));
+      await tester.pump(const Duration(milliseconds: 650));
+      expect(find.text(l10n.t(L10nKey.chatThinkingHint)), findsOneWidget);
+    },
+  );
+
+  testWidgets('QuillInput skips rebuilds on ordinary non-empty typing', (
+    WidgetTester tester,
+  ) async {
+    final textCtrl = TextEditingController(text: 'hi');
+    final focus = FocusNode();
+    addTearDown(textCtrl.dispose);
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: BistreTheme(
+          data: BistreThemeData.warmSepia,
+          child: Center(
+            child: QuillInput(
+              controller: textCtrl,
+              focusNode: focus,
+              placeholder: 'Message',
+              onSubmitted: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    var quillRebuilds = 0;
+    final prev = debugOnRebuildDirtyWidget;
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      if (element.widget is QuillInput) quillRebuilds++;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = prev);
+
+    textCtrl.text = 'hello world';
+    await tester.pump();
+    textCtrl.text = 'hello world!';
+    await tester.pump();
+    expect(quillRebuilds, 0);
+  });
 }
 
 bool _endsWithLoneHighSurrogate(String s) {
