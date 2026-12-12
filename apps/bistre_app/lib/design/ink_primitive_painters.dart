@@ -1,5 +1,117 @@
 part of 'ink_primitives.dart';
 
+/// Optional inherited tint override for monochrome [EngravedIcon]s (e.g. disabled buttons)
+/// so icons adopt muted ink directly without `ColorFiltered` `saveLayer` overhead.
+class BistreIconTintScope extends InheritedWidget {
+  const BistreIconTintScope({
+    super.key,
+    required this.color,
+    required super.child,
+  });
+
+  final Color color;
+
+  static Color? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BistreIconTintScope>()?.color;
+
+  @override
+  bool updateShouldNotify(BistreIconTintScope oldWidget) =>
+      color != oldWidget.color;
+}
+
+class _EngravedIconState extends State<EngravedIcon> {
+  static final Map<String, PictureInfo> _pictureCache = <String, PictureInfo>{};
+  static final Map<String, Future<PictureInfo>> _inFlight =
+      <String, Future<PictureInfo>>{};
+
+  PictureInfo? _pictureInfo;
+  String? _picturePath;
+  String? _loadedPath;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPicture();
+  }
+
+  @override
+  void didUpdateWidget(EngravedIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.assetPath != widget.assetPath) {
+      _syncPicture();
+    }
+  }
+
+  void _syncPicture() {
+    final path = widget.assetPath;
+    if (_loadedPath == path && _picturePath == path && _pictureInfo != null) {
+      return;
+    }
+    _loadedPath = path;
+
+    final cached = _pictureCache[path];
+    if (cached != null) {
+      _pictureInfo = cached;
+      _picturePath = path;
+      return;
+    }
+
+    // Clear stale picture immediately so a prior assetPath can never paint or
+    // poison the raster cache under the new assetPath while loading asynchronously.
+    _pictureInfo = null;
+    _picturePath = null;
+    unawaited(_loadAndApply(path));
+  }
+
+  Future<void> _loadAndApply(String path) async {
+    try {
+      final info = await _inFlight.putIfAbsent(path, () async {
+        try {
+          final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
+          _pictureCache[path] = loaded;
+          return loaded;
+        } finally {
+          final _ = _inFlight.remove(path);
+        }
+      });
+      if (!mounted || widget.assetPath != path) return;
+      setState(() {
+        _pictureInfo = info;
+        _picturePath = path;
+      });
+    } on Object {
+      final _ = _inFlight.remove(path);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final info =
+        _pictureCache[widget.assetPath] ??
+        (_picturePath == widget.assetPath ? _pictureInfo : null);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final effectiveColor = BistreIconTintScope.maybeOf(context) ?? widget.color;
+    final Widget vector = SizedBox.square(
+      dimension: widget.size,
+      child: info == null
+          ? null
+          : CustomPaint(
+              size: Size.square(widget.size),
+              painter: _VectorPicturePainter(
+                assetPath: widget.assetPath,
+                pictureInfo: info,
+                devicePixelRatio: dpr,
+                color: effectiveColor,
+              ),
+            ),
+    );
+    if (widget.semanticsLabel.isEmpty) {
+      return ExcludeSemantics(child: vector);
+    }
+    return Semantics(image: true, label: widget.semanticsLabel, child: vector);
+  }
+}
+
 class _SealGlyphPainter extends CustomPainter {
   const _SealGlyphPainter({required this.color, required this.status});
 

@@ -234,85 +234,88 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: Semantics(
-          button: true,
-          toggled: open,
-          label: label,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() {
-              _userToggled = true;
-              _expanded = !open;
-            }),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  AnimatedRotation(
-                    turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
-                    duration: BistreMotion.overlayDuration(
-                      context,
-                      reduceMotionOverride: widget.reduceMotionOverride,
+      child: DefaultSelectionStyle.merge(
+        mouseCursor: MouseCursor.defer,
+        child: PressFeedback(
+          pressScale: kRowPressScale,
+          hoverScale: 1,
+          child: Semantics(
+            button: true,
+            toggled: open,
+            label: label,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() {
+                _userToggled = true;
+                _expanded = !open;
+              }),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    AnimatedRotation(
+                      turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
+                      duration: BistreMotion.overlayDuration(
+                        context,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                      ),
+                      child: BistreIcon(
+                        isRtl
+                            ? BistreUiIcon.chevronStart
+                            : BistreUiIcon.chevronEnd,
+                        size: 12,
+                        color: theme.inkMuted,
+                      ),
                     ),
-                    child: BistreIcon(
-                      isRtl
-                          ? BistreUiIcon.chevronStart
-                          : BistreUiIcon.chevronEnd,
-                      size: 12,
-                      color: theme.inkMuted,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  if (widget.isStreaming)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 6),
-                      child: SizedBox.square(
-                        dimension: 6,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: _hasPendingApproval
-                                ? theme.accentWax
-                                : theme.accentBrass,
-                            shape: BoxShape.circle,
+                    const SizedBox(width: 6),
+                    if (widget.isStreaming)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: SizedBox.square(
+                          dimension: 6,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: _hasPendingApproval
+                                  ? theme.accentWax
+                                  : theme.accentBrass,
+                              shape: BoxShape.circle,
+                            ),
                           ),
                         ),
                       ),
+                    Flexible(
+                      child: InkText(
+                        label,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkSecondary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  Flexible(
-                    child: InkText(
-                      label,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (durationLabel.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    InkText(
-                      durationLabel,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
+                    if (durationLabel.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      InkText(
+                        durationLabel,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                    ],
+                    if (widget.hasSignature) ...[
+                      const SizedBox(width: 6),
+                      BistreIcon(
+                        BistreUiIcon.shield,
+                        size: 11,
+                        color: theme.inkMuted,
+                      ),
+                      const SizedBox(width: 3),
+                      InkText(
+                        l10n.t(L10nKey.chatPeekSignatureVerified),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                    ],
                   ],
-                  if (widget.hasSignature) ...[
-                    const SizedBox(width: 6),
-                    BistreIcon(
-                      BistreUiIcon.shield,
-                      size: 11,
-                      color: theme.inkMuted,
-                    ),
-                    const SizedBox(width: 3),
-                    InkText(
-                      l10n.t(L10nKey.chatPeekSignatureVerified),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
           ),

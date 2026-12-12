@@ -136,28 +136,31 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                     },
                   ),
                 },
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _toggle,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: _hovered || _popover.isShowing
-                          ? theme.hoverTint
-                          : null,
-                      borderRadius: BorderRadius.circular(6),
-                      border: _focused
-                          ? Border.all(color: theme.accentBrass, width: 1.5)
-                          : null,
-                    ),
-                    child: InkText(
-                      widget.summaryText,
-                      role: InkTextRole.captionMeta,
-                      color: _hovered || _popover.isShowing
-                          ? theme.accentBrass
-                          : theme.inkMuted,
-                      // Wraps rather than hiding the cost at large text.
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                child: DefaultSelectionStyle.merge(
+                  mouseCursor: MouseCursor.defer,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _toggle,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: _hovered || _popover.isShowing
+                            ? theme.hoverTint
+                            : null,
+                        borderRadius: BorderRadius.circular(6),
+                        border: _focused
+                            ? Border.all(color: theme.accentBrass, width: 1.5)
+                            : null,
+                      ),
+                      child: InkText(
+                        widget.summaryText,
+                        role: InkTextRole.captionMeta,
+                        color: _hovered || _popover.isShowing
+                            ? theme.accentBrass
+                            : theme.inkMuted,
+                        // Wraps rather than hiding the cost at large text.
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),
