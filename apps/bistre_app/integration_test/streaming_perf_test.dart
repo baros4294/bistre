@@ -28,9 +28,11 @@ Map<String, Object> _summarizeTimings(
   'build_p50_ms': _percentileMs(timings.map((t) => t.buildDuration), 0.50),
   'build_p95_ms': _percentileMs(timings.map((t) => t.buildDuration), 0.95),
   'build_p99_ms': _percentileMs(timings.map((t) => t.buildDuration), 0.99),
+  'build_max_ms': _percentileMs(timings.map((t) => t.buildDuration), 1.00),
   'raster_p50_ms': _percentileMs(timings.map((t) => t.rasterDuration), 0.50),
   'raster_p95_ms': _percentileMs(timings.map((t) => t.rasterDuration), 0.95),
   'raster_p99_ms': _percentileMs(timings.map((t) => t.rasterDuration), 0.99),
+  'raster_max_ms': _percentileMs(timings.map((t) => t.rasterDuration), 1.00),
 };
 
 /// Profile-mode performance benchmark (Spec 11 §1; `flutter drive --profile`):
@@ -114,67 +116,125 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 2. Interactive UI motion benchmark: sidebar toggle, popover, and Settings disclosure.
+    // 2. Interactive UI motion benchmark: sidebar toggle, Studio toggle, popover, Settings
+    //    category switches, smooth wheel scrolling, and lazy disclosure.
     final motionTimings = <FrameTiming>[];
     void collectMotion(List<FrameTiming> batch) => motionTimings.addAll(batch);
     WidgetsBinding.instance.addTimingsCallback(collectMotion);
 
-    // 2a. Sidebar open/close cycles (zero-reflow SidebarDock).
-    for (var i = 0; i < 6; i++) {
-      ctrl.toggleSidebar();
-      for (var f = 0; f < 14; f++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-    }
-    await tester.pumpAndSettle();
-
-    // 2b. Thinking popover open/close cycles.
-    final thinking = find.byType(ThinkingControl);
-    if (thinking.evaluate().isNotEmpty) {
-      for (var i = 0; i < 4; i++) {
-        await tester.tap(thinking.first);
-        await tester.pumpAndSettle();
-        await tester.tapAt(const Offset(12, 12));
-        await tester.pumpAndSettle();
-      }
-    }
-
-    // 2c. Settings > Appearance smooth scroll + "More display options" lazy disclosure.
-    ctrl.openSettings(SettingsTab.appearance);
-    await tester.pumpAndSettle();
-    final appearance = find.byType(AppearanceSettingsView);
-    if (appearance.evaluate().isNotEmpty) {
-      final scroll = find
-          .descendant(of: appearance, matching: find.byType(Scrollable))
-          .first;
-      final pointer = TestPointer(7, PointerDeviceKind.mouse);
-      pointer.hover(tester.getCenter(scroll));
-      for (var i = 0; i < 6; i++) {
-        await tester.sendEventToBinding(pointer.scroll(const Offset(0, 180)));
-        for (var f = 0; f < 8; f++) {
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-      }
-      final moreLabel = l10n.t(L10nKey.settingsAppearanceMoreOptions);
-      await tester.scrollUntilVisible(
-        find.text(moreLabel),
-        240,
-        scrollable: scroll,
-      );
-      for (var i = 0; i < 5; i++) {
-        await tester.tap(find.text(moreLabel));
-        for (var f = 0; f < 14; f++) {
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-      }
+    Future<Map<String, Object>> measureMotion(
+      Future<void> Function() action,
+    ) async {
+      final start = motionTimings.length;
+      await action();
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byType(BistreSwitch).first,
-        180,
-        scrollable: scroll,
-      );
-      expect(find.byType(BistreSwitch), findsWidgets);
+      return _summarizeTimings(motionTimings.sublist(start));
     }
+
+    // 2a. Sidebar open/close cycles: both slow settled and rapid repeated toggles.
+    final sidebarSummary = await measureMotion(() async {
+      for (var i = 0; i < 6; i++) {
+        ctrl.toggleSidebar();
+        for (var f = 0; f < 18; f++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+      // Rapid mid-flight reversals.
+      for (var i = 0; i < 4; i++) {
+        ctrl.toggleSidebar();
+        for (var f = 0; f < 5; f++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+    });
+
+    // 2b. Studio right panel open/close cycles (nested trailing SidebarDock).
+    final studioSummary = await measureMotion(() async {
+      for (var i = 0; i < 6; i++) {
+        ctrl.toggleStudioPane();
+        for (var f = 0; f < 18; f++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+    });
+
+    // 2c. Thinking popover open/close cycles.
+    final popoverSummary = await measureMotion(() async {
+      final thinking = find.byType(ThinkingControl);
+      if (thinking.evaluate().isNotEmpty) {
+        for (var i = 0; i < 4; i++) {
+          await tester.tap(thinking.first);
+          await tester.pumpAndSettle();
+          await tester.tapAt(const Offset(12, 12));
+          await tester.pumpAndSettle();
+        }
+      }
+    });
+
+    // 2d. Settings category switches (Providers -> Assistants -> Appearance),
+    //     slow & rapid smooth wheel scroll, and "More display options" lazy disclosure.
+    final settingsSummary = await measureMotion(() async {
+      ctrl.openSettings();
+      await tester.pumpAndSettle();
+      ctrl.openSettings(SettingsTab.assistants);
+      await tester.pumpAndSettle();
+      ctrl.openSettings(SettingsTab.appearance);
+      await tester.pumpAndSettle();
+      final appearance = find.byType(AppearanceSettingsView);
+      if (appearance.evaluate().isNotEmpty) {
+        final scroll = find
+            .descendant(of: appearance, matching: find.byType(Scrollable))
+            .first;
+        final pointer = TestPointer(7, PointerDeviceKind.mouse);
+        pointer.hover(tester.getCenter(scroll));
+        // Slow single-notch scrolling (each notch settles cleanly).
+        for (var i = 0; i < 4; i++) {
+          await tester.sendEventToBinding(pointer.scroll(const Offset(0, 100)));
+          for (var f = 0; f < 14; f++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        // Rapid consecutive wheel scrolling down and back up.
+        for (var i = 0; i < 6; i++) {
+          await tester.sendEventToBinding(pointer.scroll(const Offset(0, 120)));
+          for (var f = 0; f < 3; f++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        for (var i = 0; i < 6; i++) {
+          await tester.sendEventToBinding(
+            pointer.scroll(const Offset(0, -120)),
+          );
+          for (var f = 0; f < 3; f++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        for (var f = 0; f < 16; f++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        final moreLabel = l10n.t(L10nKey.settingsAppearanceMoreOptions);
+        await tester.scrollUntilVisible(
+          find.text(moreLabel),
+          240,
+          scrollable: scroll,
+        );
+        await tester.ensureVisible(find.text(moreLabel));
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 5; i++) {
+          await tester.tap(find.text(moreLabel));
+          for (var f = 0; f < 14; f++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        await tester.pumpAndSettle();
+        final switches = find.descendant(
+          of: appearance,
+          matching: find.byType(BistreSwitch),
+        );
+        expect(switches, findsWidgets);
+      }
+      ctrl.closeSettings();
+    });
 
     await Future<void>.delayed(const Duration(seconds: 1));
     WidgetsBinding.instance.removeTimingsCallback(collectMotion);
@@ -183,7 +243,11 @@ void main() {
       '[BISTRE_PERF] motion_frames=${motionTimings.length} '
       'motion_build_p95_ms=${(motionSummary['build_p95_ms']! as double).toStringAsFixed(2)} '
       'motion_build_p99_ms=${(motionSummary['build_p99_ms']! as double).toStringAsFixed(2)} '
-      'motion_raster_p99_ms=${(motionSummary['raster_p99_ms']! as double).toStringAsFixed(2)}',
+      'motion_raster_p95_ms=${(motionSummary['raster_p95_ms']! as double).toStringAsFixed(2)} '
+      'motion_raster_p99_ms=${(motionSummary['raster_p99_ms']! as double).toStringAsFixed(2)} '
+      'sidebar_raster_p99_ms=${(sidebarSummary['raster_p99_ms']! as double).toStringAsFixed(2)} '
+      'studio_raster_p99_ms=${(studioSummary['raster_p99_ms']! as double).toStringAsFixed(2)} '
+      'settings_raster_p99_ms=${(settingsSummary['raster_p99_ms']! as double).toStringAsFixed(2)}',
     );
 
     // Merge, never replace: traceAction stored the timeline under 'timeline'.
@@ -194,6 +258,12 @@ void main() {
       'raster_p99_ms': raster,
       'streaming': streamSummary,
       'motion': motionSummary,
+      'motion_scenarios': <String, Object>{
+        'sidebar': sidebarSummary,
+        'studio': studioSummary,
+        'popover': popoverSummary,
+        'settings': settingsSummary,
+      },
     };
 
     ctrl.dispose();

@@ -201,10 +201,12 @@ class BistreMotion {
   }
 
   /// Motion timings (`docs/design/design.md` §6): 150 ms arriving,
-  /// 110 ms leaving, 180 ms travelling.
+  /// 110 ms leaving, 180 ms travelling, 240 ms panel slide (keeps peak 60 Hz step <= ~31 px).
   static const Duration arriving = Duration(milliseconds: 150);
   static const Duration leaving = Duration(milliseconds: 110);
   static const Duration travelling = Duration(milliseconds: 180);
+  static const Duration panelSlide = Duration(milliseconds: 240);
+  static const Curve panelSlideCurve = Cubic(0.22, 0.61, 0.36, 1.0);
   static const Duration pulsePeriod = Duration(milliseconds: 750);
   static const Duration cursorPeriod = Duration(milliseconds: 700);
   static const Duration progressIndeterminate = Duration(milliseconds: 1200);

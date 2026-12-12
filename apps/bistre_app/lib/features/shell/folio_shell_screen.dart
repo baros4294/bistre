@@ -403,9 +403,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                         !ctrl.isStreaming &&
                         ctrl.searchQuery.isEmpty &&
                         constraints.maxHeight >= 520;
+                    final splitDocked = canDockInspector && ctrl.splitViewOpen;
                     final workspace = SidebarDockSlideFollower(
-                      leadingFactor: 0.5,
-                      trailingFactor: 0.5,
+                      leadingFactor: splitDocked ? 0.75 : 0.5,
+                      trailingFactor: splitDocked ? 0.25 : 0.5,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -456,9 +457,15 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(child: workspace),
-                        if (canDockInspector && ctrl.splitViewOpen) ...[
+                        if (splitDocked) ...[
                           const FolioDivider(vertical: true),
-                          Expanded(child: SplitSecondaryPane(controller: ctrl)),
+                          Expanded(
+                            child: SidebarDockSlideFollower(
+                              leadingFactor: 0.25,
+                              trailingFactor: 0.75,
+                              child: SplitSecondaryPane(controller: ctrl),
+                            ),
+                          ),
                         ],
                       ],
                     );
