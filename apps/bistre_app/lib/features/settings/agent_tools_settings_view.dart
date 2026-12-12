@@ -10,6 +10,7 @@ import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
@@ -34,6 +35,7 @@ class AgentToolsSettingsView extends StatefulWidget {
 }
 
 class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
+  final SmoothScrollController _scrollCtrl = SmoothScrollController();
   final TextEditingController _mcpNameCtrl = TextEditingController();
   final FocusNode _mcpNameFocus = FocusNode();
   final TextEditingController _mcpUrlCtrl = TextEditingController();
@@ -61,6 +63,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
 
   @override
   void dispose() {
+    _scrollCtrl.dispose();
     _mcpNameCtrl.dispose();
     _mcpNameFocus.dispose();
     _mcpUrlCtrl.dispose();
@@ -185,7 +188,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     final servers = ctrl.mcpServers;
 
     return ListView(
-      primary: false,
+      controller: _scrollCtrl,
       padding: settingsPagePadding(context, top: 22, bottom: 32),
       children: [
         // 1. Workspace Folders (native OS folder picker + Git branch indicator)

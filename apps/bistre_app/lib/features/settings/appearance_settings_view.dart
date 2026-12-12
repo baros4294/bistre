@@ -13,6 +13,7 @@ import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
+import '../../design/smooth_scroll.dart';
 import '../../design/user_avatar_thumb.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -41,6 +42,7 @@ class AppearanceSettingsView extends StatefulWidget {
 }
 
 class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
+  final SmoothScrollController _scrollCtrl = SmoothScrollController();
   final TextEditingController _hexCtrl = TextEditingController();
   final TextEditingController _nameCtrl = TextEditingController();
   final FocusNode _nameFocus = FocusNode();
@@ -85,6 +87,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
 
   @override
   void dispose() {
+    _scrollCtrl.dispose();
     _hexCtrl.dispose();
     _nameCtrl.dispose();
     _nameFocus.dispose();
@@ -172,7 +175,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     final pad = settingsPagePadding(context, top: 18, bottom: 36);
 
     return CustomScrollView(
-      primary: false,
+      controller: _scrollCtrl,
       scrollCacheExtent: const ScrollCacheExtent.pixels(480),
       slivers: [
         SliverPadding(

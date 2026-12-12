@@ -10,6 +10,7 @@ import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
@@ -35,6 +36,7 @@ class UpdatesStorageSettingsView extends StatefulWidget {
 
 class _UpdatesStorageSettingsViewState
     extends State<UpdatesStorageSettingsView> {
+  final SmoothScrollController _scrollCtrl = SmoothScrollController();
   final TextEditingController _feedUrlCtrl = TextEditingController();
   final FocusNode _feedUrlFocus = FocusNode();
   bool _showOtaDetails = false;
@@ -74,6 +76,7 @@ class _UpdatesStorageSettingsViewState
 
   @override
   void dispose() {
+    _scrollCtrl.dispose();
     widget.controller.removeListener(_syncFeedUrl);
     _feedUrlCtrl.dispose();
     _feedUrlFocus.dispose();
@@ -215,7 +218,7 @@ class _UpdatesStorageSettingsViewState
     final installedVersion = health?.coreVersion;
 
     return ListView(
-      primary: false,
+      controller: _scrollCtrl,
       padding: settingsPagePadding(context, top: 22, bottom: 40),
       children: [
         // Section 1: Software & Data Updates (OTA)
