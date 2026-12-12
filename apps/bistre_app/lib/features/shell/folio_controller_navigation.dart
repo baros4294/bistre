@@ -238,7 +238,8 @@ extension FolioNavigationAndSettingsActions on FolioController {
     _settings = next;
     _settingsSaveTimer?.cancel();
     _pendingQuietSettings = next;
-    _settingsSaveTimer = Timer(FolioController.settingsSaveDebounce, () {
+    // Wait until after the 240 ms sidebar slide settles before issuing the quiet SQLite write.
+    _settingsSaveTimer = Timer(const Duration(milliseconds: 350), () {
       _pendingQuietSettings = null;
       unawaited(_persistSettings(seq, next, quiet: true, notify: false));
     });

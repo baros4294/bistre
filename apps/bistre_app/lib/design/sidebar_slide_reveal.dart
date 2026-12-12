@@ -1,40 +1,130 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'bistre_theme.dart';
 
-/// Broadcasts the active GPU-composited slide displacement for a [SidebarDock] while in flight
+/// Shared layout measurements read by [_DockChannel] and [_RenderSidebarSlideFollower] at
+/// paint time without mutating widget state during `performLayout()`.
+class _DockMetrics {
+  double sidebarWidth = 0.0;
+  bool overlayMode = false;
+  bool fromRight = false;
+}
+
+/// Live animation channel for one [SidebarDock] instance.
+///
+/// Followers read [currentOffsetPx] during paint and `applyPaintTransform`, after
+/// `_RenderZeroReflowDock.performLayout()` has already measured any newly un-offstaged or
+/// lazily mounted sidebar, so Frame 1 of opening never overlaps or lags behind the panel.
+class _DockChannel {
+  _DockChannel({
+    required this.progress,
+    required this.phase,
+    required this.metrics,
+  });
+
+  final Animation<double> progress;
+  final ValueNotifier<int> phase;
+  final _DockMetrics metrics;
+  bool inFlight = false;
+
+  double currentOffsetPx() {
+    if (!inFlight || metrics.overlayMode || metrics.sidebarWidth <= 0.0) {
+      return 0.0;
+    }
+    final shown = metrics.sidebarWidth * progress.value.clamp(0.0, 1.0);
+    return metrics.fromRight ? -shown : shown;
+  }
+}
+
+/// Curve-backed [Simulation] whose first tick clamps a heavy mount/rasterization stall
+/// (`> 32 ms`) to one display frame step so opening a sidebar or Studio panel never skips
+/// half of its 180 ms ease-out slide in a single jump.
+class _ClampedCurveSimulation extends Simulation {
+  _ClampedCurveSimulation({
+    required this.begin,
+    required this.end,
+    required this.durationSec,
+    required this.curve,
+    required this.firstStepSec,
+  });
+
+  static const double _stallThresholdSec = 0.024;
+
+  final double begin;
+  final double end;
+  final double durationSec;
+  final Curve curve;
+  final double firstStepSec;
+  double? _timeOffset;
+
+  double _adjust(double time) {
+    if (time <= 0.0) return 0.0;
+    final offset = _timeOffset;
+    if (offset != null) return math.max(0.0, time - offset);
+    if (time > _stallThresholdSec) {
+      _timeOffset = time - firstStepSec;
+      return firstStepSec;
+    }
+    _timeOffset = 0.0;
+    return time;
+  }
+
+  @override
+  double x(double time) {
+    if (durationSec <= 0.0) return end;
+    final t = (_adjust(time) / durationSec).clamp(0.0, 1.0);
+    return begin + (end - begin) * curve.transform(t);
+  }
+
+  @override
+  double dx(double time) {
+    if (durationSec <= 0.0 || isDone(time)) return 0.0;
+    final adj = _adjust(time);
+    const eps = 1e-4;
+    final t0 = (adj / durationSec).clamp(0.0, 1.0);
+    final t1 = ((adj + eps) / durationSec).clamp(0.0, 1.0);
+    return (end - begin) * (curve.transform(t1) - curve.transform(t0)) / eps;
+  }
+
+  @override
+  bool isDone(double time) =>
+      durationSec <= 0.0 || _adjust(time) >= durationSec;
+}
+
+double _dockFrameStepSec(BuildContext context) {
+  final hz = View.maybeOf(context)?.display.refreshRate ?? 60.0;
+  return 1.0 / hz.clamp(60.0, 240.0);
+}
+
+/// Broadcasts active GPU-composited slide channels for ancestor [SidebarDock]s while in flight
 /// (`0 < progress < 1`) so header leading chrome and centered reading columns glide smoothly
-/// via `Transform.translate` with zero per-frame layout passes.
+/// via paint-time GPU `TransformLayer`s with zero per-frame widget rebuilds or layout passes.
 class SidebarDockMotion extends InheritedWidget {
-  const SidebarDockMotion({
-    super.key,
-    required this.leadingOffsetPx,
-    required this.trailingOffsetPx,
+  const SidebarDockMotion._({
+    required this.leadingChannels,
+    required this.trailingChannels,
     required super.child,
   });
 
-  /// Horizontal displacement (signed px, positive = rightward) of the leading dock edge
-  /// during an active slide; `0` when settled.
-  final ValueNotifier<double> leadingOffsetPx;
-
-  /// Horizontal displacement (signed px, negative = leftward in LTR) of a trailing dock
-  /// during an active slide; `0` when settled.
-  final ValueNotifier<double> trailingOffsetPx;
+  final List<_DockChannel> leadingChannels;
+  final List<_DockChannel> trailingChannels;
 
   static SidebarDockMotion? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SidebarDockMotion>();
 
   @override
   bool updateShouldNotify(SidebarDockMotion oldWidget) =>
-      oldWidget.leadingOffsetPx != leadingOffsetPx ||
-      oldWidget.trailingOffsetPx != trailingOffsetPx;
+      !listEquals(oldWidget.leadingChannels, leadingChannels) ||
+      !listEquals(oldWidget.trailingChannels, trailingChannels);
 }
 
-/// Translates [child] by a fraction of the nearest ancestor [SidebarDock]'s active slide
-/// offset purely on the GPU compositor (zero layout or widget rebuilds).
+/// Translates [child] by a fraction of ancestor [SidebarDock]s' active slide offsets purely
+/// on the GPU compositor at paint time (zero widget rebuilds or layout passes per frame).
 class SidebarDockSlideFollower extends StatelessWidget {
   const SidebarDockSlideFollower({
     super.key,
@@ -53,93 +143,211 @@ class SidebarDockSlideFollower extends StatelessWidget {
     if (motion == null || (leadingFactor == 0.0 && trailingFactor == 0.0)) {
       return child;
     }
-    if (trailingFactor == 0.0) {
-      return AnimatedBuilder(
-        animation: motion.leadingOffsetPx,
-        child: child,
-        builder: (_, cached) => Transform.translate(
-          offset: Offset(motion.leadingOffsetPx.value * leadingFactor, 0),
-          child: cached,
-        ),
-      );
-    }
-    if (leadingFactor == 0.0) {
-      return AnimatedBuilder(
-        animation: motion.trailingOffsetPx,
-        child: child,
-        builder: (_, cached) => Transform.translate(
-          offset: Offset(motion.trailingOffsetPx.value * trailingFactor, 0),
-          child: cached,
-        ),
-      );
-    }
-    return _DualDockSlideFollower(
-      leading: motion.leadingOffsetPx,
-      trailing: motion.trailingOffsetPx,
+    return _SidebarSlideFollowerRenderWidget(
+      leadingChannels: leadingFactor == 0.0
+          ? const <_DockChannel>[]
+          : motion.leadingChannels,
+      trailingChannels: trailingFactor == 0.0
+          ? const <_DockChannel>[]
+          : motion.trailingChannels,
       leadingFactor: leadingFactor,
       trailingFactor: trailingFactor,
-      child: child,
+      child: RepaintBoundary(child: child),
     );
   }
 }
 
-class _DualDockSlideFollower extends StatefulWidget {
-  const _DualDockSlideFollower({
-    required this.leading,
-    required this.trailing,
+class _SidebarSlideFollowerRenderWidget extends SingleChildRenderObjectWidget {
+  const _SidebarSlideFollowerRenderWidget({
+    required this.leadingChannels,
+    required this.trailingChannels,
     required this.leadingFactor,
     required this.trailingFactor,
-    required this.child,
+    required super.child,
   });
 
-  final ValueNotifier<double> leading;
-  final ValueNotifier<double> trailing;
+  final List<_DockChannel> leadingChannels;
+  final List<_DockChannel> trailingChannels;
   final double leadingFactor;
   final double trailingFactor;
-  final Widget child;
 
   @override
-  State<_DualDockSlideFollower> createState() => _DualDockSlideFollowerState();
+  _RenderSidebarSlideFollower createRenderObject(BuildContext context) =>
+      _RenderSidebarSlideFollower(
+        leadingChannels: leadingChannels,
+        trailingChannels: trailingChannels,
+        leadingFactor: leadingFactor,
+        trailingFactor: trailingFactor,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSidebarSlideFollower renderObject,
+  ) {
+    renderObject.updateChannels(
+      leadingChannels: leadingChannels,
+      trailingChannels: trailingChannels,
+      leadingFactor: leadingFactor,
+      trailingFactor: trailingFactor,
+    );
+  }
 }
 
-class _DualDockSlideFollowerState extends State<_DualDockSlideFollower> {
-  late Listenable _merged = Listenable.merge(<Listenable>[
-    widget.leading,
-    widget.trailing,
-  ]);
+class _RenderSidebarSlideFollower extends RenderProxyBox {
+  _RenderSidebarSlideFollower({
+    required List<_DockChannel> leadingChannels,
+    required List<_DockChannel> trailingChannels,
+    required double leadingFactor,
+    required double trailingFactor,
+  }) : _leadingChannels = leadingChannels,
+       _trailingChannels = trailingChannels,
+       _leadingFactor = leadingFactor,
+       _trailingFactor = trailingFactor;
+
+  List<_DockChannel> _leadingChannels;
+  List<_DockChannel> _trailingChannels;
+  double _leadingFactor;
+  double _trailingFactor;
+  final LayerHandle<TransformLayer> _transformHandle =
+      LayerHandle<TransformLayer>();
+
+  void _subscribeAll() {
+    for (final c in _leadingChannels) {
+      c.progress.addListener(_onTick);
+      c.phase.addListener(_onPhase);
+    }
+    for (final c in _trailingChannels) {
+      c.progress.addListener(_onTick);
+      c.phase.addListener(_onPhase);
+    }
+  }
+
+  void _unsubscribeAll() {
+    for (final c in _leadingChannels) {
+      c.progress.removeListener(_onTick);
+      c.phase.removeListener(_onPhase);
+    }
+    for (final c in _trailingChannels) {
+      c.progress.removeListener(_onTick);
+      c.phase.removeListener(_onPhase);
+    }
+  }
+
+  void updateChannels({
+    required List<_DockChannel> leadingChannels,
+    required List<_DockChannel> trailingChannels,
+    required double leadingFactor,
+    required double trailingFactor,
+  }) {
+    final sameLists =
+        listEquals(_leadingChannels, leadingChannels) &&
+        listEquals(_trailingChannels, trailingChannels);
+    final sameFactors =
+        _leadingFactor == leadingFactor && _trailingFactor == trailingFactor;
+    if (sameLists && sameFactors) return;
+    if (!sameLists && attached) _unsubscribeAll();
+    _leadingChannels = leadingChannels;
+    _trailingChannels = trailingChannels;
+    _leadingFactor = leadingFactor;
+    _trailingFactor = trailingFactor;
+    if (!sameLists && attached) _subscribeAll();
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  void _onTick() {
+    markNeedsPaint();
+  }
+
+  void _onPhase() {
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  bool get _hasInFlightChannel {
+    for (final c in _leadingChannels) {
+      if (c.inFlight) return true;
+    }
+    for (final c in _trailingChannels) {
+      if (c.inFlight) return true;
+    }
+    return false;
+  }
+
+  double _currentDx() {
+    var dx = 0.0;
+    if (_leadingFactor != 0.0) {
+      for (final c in _leadingChannels) {
+        dx += c.currentOffsetPx() * _leadingFactor;
+      }
+    }
+    if (_trailingFactor != 0.0) {
+      for (final c in _trailingChannels) {
+        dx += c.currentOffsetPx() * _trailingFactor;
+      }
+    }
+    return dx;
+  }
 
   @override
-  void didUpdateWidget(covariant _DualDockSlideFollower oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.leading != widget.leading ||
-        oldWidget.trailing != widget.trailing) {
-      _merged = Listenable.merge(<Listenable>[widget.leading, widget.trailing]);
+  bool get isRepaintBoundary => true;
+
+  @override
+  bool get alwaysNeedsCompositing => _hasInFlightChannel;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _subscribeAll();
+  }
+
+  @override
+  void detach() {
+    _unsubscribeAll();
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _transformHandle.layer = null;
+    super.dispose();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final dx = _currentDx();
+    if (dx == 0.0) {
+      _transformHandle.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    _transformHandle.layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      Matrix4.translationValues(dx, 0.0, 0.0),
+      super.paint,
+      oldLayer: _transformHandle.layer,
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final dx = _currentDx();
+    if (dx != 0.0) {
+      transform.translateByDouble(dx, 0.0, 0.0, 1.0);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _merged,
-      child: widget.child,
-      builder: (_, cached) => Transform.translate(
-        offset: Offset(
-          widget.leading.value * widget.leadingFactor +
-              widget.trailing.value * widget.trailingFactor,
-          0,
-        ),
-        child: cached,
-      ),
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    return result.addWithPaintOffset(
+      offset: Offset(_currentDx(), 0.0),
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset transformed) =>
+          super.hitTest(result, position: transformed),
     );
   }
-}
-
-/// Shared layout measurements read by [_SidebarDockState] on animation ticks without mutating
-/// widget state during `performLayout()`.
-class _DockMetrics {
-  double sidebarWidth = 0.0;
-  bool overlayMode = false;
-  bool fromRight = false;
 }
 
 /// Zero-reflow docked panel beside the main area (leading sidebar, or trailing Studio /
@@ -197,85 +405,86 @@ class _SidebarDockState extends State<SidebarDock>
     vsync: this,
     value: widget.open ? 1.0 : 0.0,
   );
-  final ValueNotifier<double> _ownOffsetPx = ValueNotifier<double>(0.0);
-  final ValueNotifier<double> _zeroOffsetPx = ValueNotifier<double>(0.0);
+  final ValueNotifier<int> _phase = ValueNotifier<int>(0);
   final _DockMetrics _metrics = _DockMetrics();
+  late final _DockChannel _ownChannel = _DockChannel(
+    progress: _progress,
+    phase: _phase,
+    metrics: _metrics,
+  );
   bool _sidebarDismissed = false;
   bool _inFlight = false;
+  int _runToken = 0;
 
   @override
   void initState() {
     super.initState();
     _sidebarDismissed = !widget.open;
-    _progress.addListener(_onProgressTick);
-    _progress.addStatusListener(_onProgressStatus);
   }
 
-  void _syncFollowerOffset() {
-    if (_metrics.overlayMode || !_inFlight) {
-      if (_ownOffsetPx.value != 0.0) _ownOffsetPx.value = 0.0;
-      return;
-    }
-    final shown = _metrics.sidebarWidth * _progress.value.clamp(0.0, 1.0);
-    final signed = _metrics.fromRight ? -shown : shown;
-    if (_ownOffsetPx.value != signed) {
-      _ownOffsetPx.value = signed;
-    }
+  void _setInFlight(bool value) {
+    _inFlight = value;
+    _ownChannel.inFlight = value;
+    _phase.value++;
   }
 
-  void _onProgressTick() {
-    _syncFollowerOffset();
-  }
-
-  void _onProgressStatus(AnimationStatus status) {
-    final settled =
-        status == AnimationStatus.dismissed ||
-        status == AnimationStatus.completed;
-    final nextDismissed = settled && !widget.open && _progress.value == 0.0;
-    final nextInFlight = !settled;
-    if (nextDismissed != _sidebarDismissed || nextInFlight != _inFlight) {
+  void _finishMove(int token, double target) {
+    if (!mounted || token != _runToken) return;
+    _progress.value = target;
+    final nextDismissed = !widget.open && target == 0.0;
+    if (nextDismissed != _sidebarDismissed || _inFlight) {
       setState(() {
         _sidebarDismissed = nextDismissed;
-        _inFlight = nextInFlight;
+        _setInFlight(false);
       });
-    }
-    if (settled && _ownOffsetPx.value != 0.0) {
-      _ownOffsetPx.value = 0.0;
+    } else {
+      _setInFlight(false);
     }
   }
 
   void _moveDock() {
     final target = widget.open ? 1.0 : 0.0;
+    final token = ++_runToken;
     if (BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     )) {
       _progress.value = target;
-      _inFlight = false;
-      _ownOffsetPx.value = 0.0;
       final nextDismissed = !widget.open;
-      if (nextDismissed != _sidebarDismissed) {
-        setState(() => _sidebarDismissed = nextDismissed);
-      } else {
-        setState(() {});
+      setState(() {
+        _sidebarDismissed = nextDismissed;
+        _setInFlight(false);
+      });
+      return;
+    }
+    final start = _progress.value;
+    final remaining = (target - start).abs();
+    if (remaining == 0.0) {
+      if (_inFlight || _sidebarDismissed != !widget.open) {
+        setState(() {
+          _sidebarDismissed = !widget.open;
+          _setInFlight(false);
+        });
       }
       return;
     }
-    final remaining = (target - _progress.value).abs();
-    if (remaining == 0) return;
     final wasInFlight = _inFlight;
-    _inFlight = true;
+    _setInFlight(true);
     if (widget.open) _sidebarDismissed = false;
-    // Set the initial displacement before starting so closing from settled-open keeps exact
-    // pixel continuity on frame 0 without notifying inside performLayout.
-    _syncFollowerOffset();
     if (!wasInFlight || widget.open) {
       setState(() {});
     }
-    _progress.animateTo(
-      target,
-      duration: BistreMotion.travelling * remaining,
-      curve: BistreMotion.easeOut,
+    final durationSec =
+        (BistreMotion.panelSlide.inMicroseconds / 1e6) * remaining;
+    final sim = _ClampedCurveSimulation(
+      begin: start,
+      end: target,
+      durationSec: durationSec,
+      curve: BistreMotion.panelSlideCurve,
+      firstStepSec: _dockFrameStepSec(context),
+    );
+    unawaited(
+      _progress.animateWith(sim).then((_) => _finishMove(token, target)),
     );
   }
 
@@ -307,11 +516,9 @@ class _SidebarDockState extends State<SidebarDock>
 
   @override
   void dispose() {
-    _progress.removeListener(_onProgressTick);
-    _progress.removeStatusListener(_onProgressStatus);
+    _runToken++;
     _progress.dispose();
-    _ownOffsetPx.dispose();
-    _zeroOffsetPx.dispose();
+    _phase.dispose();
     super.dispose();
   }
 
@@ -334,12 +541,12 @@ class _SidebarDockState extends State<SidebarDock>
     final fromRight = rtl != widget.trailing;
     _metrics.fromRight = fromRight;
     final parentMotion = SidebarDockMotion.maybeOf(context);
-    final leadingNotifier = widget.trailing
-        ? (parentMotion?.leadingOffsetPx ?? _zeroOffsetPx)
-        : _ownOffsetPx;
-    final trailingNotifier = widget.trailing
-        ? _ownOffsetPx
-        : (parentMotion?.trailingOffsetPx ?? _zeroOffsetPx);
+    final leadingChannels = widget.trailing
+        ? (parentMotion?.leadingChannels ?? const <_DockChannel>[])
+        : <_DockChannel>[...?parentMotion?.leadingChannels, _ownChannel];
+    final trailingChannels = widget.trailing
+        ? <_DockChannel>[...?parentMotion?.trailingChannels, _ownChannel]
+        : (parentMotion?.trailingChannels ?? const <_DockChannel>[]);
 
     final Widget sidebarChild =
         _sidebarDismissed && widget.sidebarBuilder != null
@@ -350,9 +557,9 @@ class _SidebarDockState extends State<SidebarDock>
             ),
           );
 
-    return SidebarDockMotion(
-      leadingOffsetPx: leadingNotifier,
-      trailingOffsetPx: trailingNotifier,
+    return SidebarDockMotion._(
+      leadingChannels: leadingChannels,
+      trailingChannels: trailingChannels,
       child: _ZeroReflowDockRenderWidget(
         progress: _progress,
         open: widget.open,
@@ -535,7 +742,7 @@ class _RenderZeroReflowDock extends RenderBox
   }
 
   @override
-  bool get isRepaintBoundary => false;
+  bool get isRepaintBoundary => true;
 
   @override
   bool get alwaysNeedsCompositing => _inFlight || _progress.value > 0.0;
@@ -565,11 +772,17 @@ class _RenderZeroReflowDock extends RenderBox
       parentUsesSize: true,
     );
     _sidebarWidth = sidebar.size.width;
+    final effectiveWidth = _sidebarWidth > 0.0
+        ? _sidebarWidth
+        : _metrics.sidebarWidth;
     _overlayMode =
         _minDockedContentWidth > 0 &&
-        (size.width - _sidebarWidth) < _minDockedContentWidth;
+        effectiveWidth > 0.0 &&
+        (size.width - effectiveWidth) < _minDockedContentWidth;
+    if (_sidebarWidth > 0.0) {
+      _metrics.sidebarWidth = _sidebarWidth;
+    }
     _metrics
-      ..sidebarWidth = _sidebarWidth
       ..overlayMode = _overlayMode
       ..fromRight = _fromRight;
 
@@ -650,6 +863,19 @@ class _RenderZeroReflowDock extends RenderBox
       },
       oldLayer: _clipHandle.layer,
     );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    if (identical(child, _sidebarChild)) {
+      final settledOpenDocked = !_inFlight && _open && !_overlayMode;
+      final dx = settledOpenDocked
+          ? (child.parentData! as _DockParentData).offset.dx
+          : _currentSidebarDx();
+      if (dx != 0.0) transform.translateByDouble(dx, 0.0, 0.0, 1.0);
+      return;
+    }
+    super.applyPaintTransform(child, transform);
   }
 
   @override
