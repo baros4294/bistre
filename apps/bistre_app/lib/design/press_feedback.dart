@@ -248,15 +248,18 @@ class _PressableAreaState extends State<PressableArea> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onPressed,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: widget.borderRadius,
-              border: _focused
-                  ? Border.all(color: theme.accentBrass, width: 2)
-                  : null,
+          child: DefaultSelectionStyle.merge(
+            mouseCursor: MouseCursor.defer,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: widget.borderRadius,
+                border: _focused
+                    ? Border.all(color: theme.accentBrass, width: 2)
+                    : null,
+              ),
+              child: widget.child,
             ),
-            child: widget.child,
           ),
         ),
       ),

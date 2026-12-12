@@ -306,62 +306,65 @@ class _EngravedButtonState extends State<EngravedButton> {
                       }
                     : null,
                 onTapCancel: () => setState(() => _pressed = false),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: minH, minWidth: 40),
-                  child: EaseDecoration(
-                    decoration: BoxDecoration(
-                      color: bg,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(
-                        color: _focused ? theme.accentBrass : outline,
-                        width: _focused ? 2 : 1,
+                child: DefaultSelectionStyle.merge(
+                  mouseCursor: MouseCursor.defer,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: minH, minWidth: 40),
+                    child: EaseDecoration(
+                      decoration: BoxDecoration(
+                        color: bg,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          color: _focused ? theme.accentBrass : outline,
+                          width: _focused ? 2 : 1,
+                        ),
+                        boxShadow: enabled && widget.primary
+                            ? theme.cardShadow
+                            : null,
                       ),
-                      boxShadow: enabled && widget.primary
-                          ? theme.cardShadow
-                          : null,
-                    ),
-                    child: Padding(
-                      padding: EdgeInsetsDirectional.symmetric(
-                        horizontal: widget.compact ? 12 : 14,
-                        vertical: widget.compact ? 6 : 8,
-                      ),
-                      child: Center(
-                        widthFactor: 1,
-                        heightFactor: 1,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (widget.leading != null) ...[
-                              // Disabled icons inherit muted ink directly (zero `ColorFiltered` saveLayer).
-                              enabled
-                                  ? widget.leading!
-                                  : BistreIconTintScope(
-                                      color: fg,
-                                      child: widget.leading!,
-                                    ),
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.symmetric(
+                          horizontal: widget.compact ? 12 : 14,
+                          vertical: widget.compact ? 6 : 8,
+                        ),
+                        child: Center(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.leading != null) ...[
+                                // Disabled icons inherit muted ink directly (zero `ColorFiltered` saveLayer).
+                                enabled
+                                    ? widget.leading!
+                                    : BistreIconTintScope(
+                                        color: fg,
+                                        child: widget.leading!,
+                                      ),
+                                if (widget.label.isNotEmpty)
+                                  const SizedBox(width: 7),
+                              ],
                               if (widget.label.isNotEmpty)
-                                const SizedBox(width: 7),
-                            ],
-                            if (widget.label.isNotEmpty)
-                              Flexible(
-                                child: InkText(
-                                  widget.label,
-                                  role: InkTextRole.labelStrong,
-                                  color: fg,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                Flexible(
+                                  child: InkText(
+                                    widget.label,
+                                    role: InkTextRole.labelStrong,
+                                    color: fg,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                              ),
-                            if (widget.trailing != null) ...[
-                              const SizedBox(width: 6),
-                              enabled
-                                  ? widget.trailing!
-                                  : BistreIconTintScope(
-                                      color: fg,
-                                      child: widget.trailing!,
-                                    ),
+                              if (widget.trailing != null) ...[
+                                const SizedBox(width: 6),
+                                enabled
+                                    ? widget.trailing!
+                                    : BistreIconTintScope(
+                                        color: fg,
+                                        child: widget.trailing!,
+                                      ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -455,6 +458,7 @@ class QuillInput extends StatefulWidget {
     this.onTapOutside,
     this.tapRegionGroupId = EditableText,
     this.semanticsLabel,
+    this.contentInsertionConfiguration,
   });
 
   final TextEditingController controller;
@@ -471,6 +475,7 @@ class QuillInput extends StatefulWidget {
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? semanticsLabel;
+  final ContentInsertionConfiguration? contentInsertionConfiguration;
 
   @override
   State<QuillInput> createState() => _QuillInputState();
@@ -621,6 +626,7 @@ class _QuillInputState extends State<QuillInput>
             onSubmitted: singleLine ? (_) => widget.onSubmitted() : null,
             onTapOutside: widget.onTapOutside,
             groupId: widget.tapRegionGroupId,
+            contentInsertionConfiguration: widget.contentInsertionConfiguration,
           ),
         ),
       ],
@@ -732,44 +738,52 @@ class _InkChipState extends State<InkChip> {
             },
             child: GestureDetector(
               onTap: widget.onSelected,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
-                child: EaseDecoration(
-                  decoration: BoxDecoration(
-                    color: widget.selected ? theme.bgElevated : theme.bgSurface,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: _focused || widget.selected
-                          ? theme.accentBrass
-                          : theme.borderHairline,
-                      width: _focused ? 2 : 1,
-                    ),
+              child: DefaultSelectionStyle.merge(
+                mouseCursor: MouseCursor.defer,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: 36,
+                    minWidth: 36,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: BistreSpacing.s12,
-                      vertical: 6,
+                  child: EaseDecoration(
+                    decoration: BoxDecoration(
+                      color: widget.selected
+                          ? theme.bgElevated
+                          : theme.bgSurface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: _focused || widget.selected
+                            ? theme.accentBrass
+                            : theme.borderHairline,
+                        width: _focused ? 2 : 1,
+                      ),
                     ),
-                    child: Center(
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.leading case final leading?) ...[
-                            leading,
-                            const SizedBox(width: 6),
-                          ],
-                          Flexible(
-                            child: InkText(
-                              widget.label,
-                              role: InkTextRole.captionMeta,
-                              color: widget.selected
-                                  ? theme.inkPrimary
-                                  : theme.inkSecondary,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: BistreSpacing.s12,
+                        vertical: 6,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.leading case final leading?) ...[
+                              leading,
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: InkText(
+                                widget.label,
+                                role: InkTextRole.captionMeta,
+                                color: widget.selected
+                                    ? theme.inkPrimary
+                                    : theme.inkSecondary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -854,25 +868,6 @@ class FolioOverlay extends StatelessWidget {
   }
 }
 
-/// Optional inherited tint override for monochrome [EngravedIcon]s (e.g. disabled buttons)
-/// so icons adopt muted ink directly without `ColorFiltered` `saveLayer` overhead.
-class BistreIconTintScope extends InheritedWidget {
-  const BistreIconTintScope({
-    super.key,
-    required this.color,
-    required super.child,
-  });
-
-  final Color color;
-
-  static Color? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<BistreIconTintScope>()?.color;
-
-  @override
-  bool updateShouldNotify(BistreIconTintScope oldWidget) =>
-      color != oldWidget.color;
-}
-
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled
 /// `.vec` (`vector_graphics`) icons. Draws crisp mathematical vector paths directly at
 /// native display DPR (avoiding `VectorGraphic`'s default low-res raster cache & bilinear blur)
@@ -896,97 +891,4 @@ class EngravedIcon extends StatefulWidget {
 
   @override
   State<EngravedIcon> createState() => _EngravedIconState();
-}
-
-class _EngravedIconState extends State<EngravedIcon> {
-  static final Map<String, PictureInfo> _pictureCache = <String, PictureInfo>{};
-  static final Map<String, Future<PictureInfo>> _inFlight =
-      <String, Future<PictureInfo>>{};
-
-  PictureInfo? _pictureInfo;
-  String? _picturePath;
-  String? _loadedPath;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncPicture();
-  }
-
-  @override
-  void didUpdateWidget(EngravedIcon oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.assetPath != widget.assetPath) {
-      _syncPicture();
-    }
-  }
-
-  void _syncPicture() {
-    final path = widget.assetPath;
-    if (_loadedPath == path && _picturePath == path && _pictureInfo != null) {
-      return;
-    }
-    _loadedPath = path;
-
-    final cached = _pictureCache[path];
-    if (cached != null) {
-      _pictureInfo = cached;
-      _picturePath = path;
-      return;
-    }
-
-    // Clear stale picture immediately so a prior assetPath can never paint or
-    // poison the raster cache under the new assetPath while loading asynchronously.
-    _pictureInfo = null;
-    _picturePath = null;
-    unawaited(_loadAndApply(path));
-  }
-
-  Future<void> _loadAndApply(String path) async {
-    try {
-      final info = await _inFlight.putIfAbsent(path, () async {
-        try {
-          final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
-          _pictureCache[path] = loaded;
-          return loaded;
-        } finally {
-          final _ = _inFlight.remove(path);
-        }
-      });
-      if (!mounted || widget.assetPath != path) return;
-      setState(() {
-        _pictureInfo = info;
-        _picturePath = path;
-      });
-    } on Object {
-      final _ = _inFlight.remove(path);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final info =
-        _pictureCache[widget.assetPath] ??
-        (_picturePath == widget.assetPath ? _pictureInfo : null);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    final effectiveColor = BistreIconTintScope.maybeOf(context) ?? widget.color;
-    final Widget vector = SizedBox.square(
-      dimension: widget.size,
-      child: info == null
-          ? null
-          : CustomPaint(
-              size: Size.square(widget.size),
-              painter: _VectorPicturePainter(
-                assetPath: widget.assetPath,
-                pictureInfo: info,
-                devicePixelRatio: dpr,
-                color: effectiveColor,
-              ),
-            ),
-    );
-    if (widget.semanticsLabel.isEmpty) {
-      return ExcludeSemantics(child: vector);
-    }
-    return Semantics(image: true, label: widget.semanticsLabel, child: vector);
-  }
 }

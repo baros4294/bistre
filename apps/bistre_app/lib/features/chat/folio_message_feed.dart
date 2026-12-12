@@ -830,35 +830,41 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 ),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
-                  child: PressFeedback(
-                    pressScale: kRowPressScale,
-                    hoverScale: 1,
-                    child: GestureDetector(
-                      onTap: () => widget.onSelectSearchHit(hit),
-                      child: FolioSurface(
-                        tone: FolioTone.elevated,
-                        boxShadow: theme.cardShadow,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                BistreIcon(
-                                  BistreUiIcon.search,
-                                  size: 13,
-                                  color: theme.accentBrass,
-                                ),
-                                const SizedBox(width: 6),
-                                InkText(
-                                  roleLabel,
-                                  role: InkTextRole.captionMeta,
-                                  color: theme.accentBrass,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: BistreSpacing.s4),
-                            InkText(hit.snippet, role: InkTextRole.bodyCompact),
-                          ],
+                  child: DefaultSelectionStyle.merge(
+                    mouseCursor: MouseCursor.defer,
+                    child: PressFeedback(
+                      pressScale: kRowPressScale,
+                      hoverScale: 1,
+                      child: GestureDetector(
+                        onTap: () => widget.onSelectSearchHit(hit),
+                        child: FolioSurface(
+                          tone: FolioTone.elevated,
+                          boxShadow: theme.cardShadow,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  BistreIcon(
+                                    BistreUiIcon.search,
+                                    size: 13,
+                                    color: theme.accentBrass,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  InkText(
+                                    roleLabel,
+                                    role: InkTextRole.captionMeta,
+                                    color: theme.accentBrass,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: BistreSpacing.s4),
+                              InkText(
+                                hit.snippet,
+                                role: InkTextRole.bodyCompact,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

@@ -835,15 +835,22 @@ void main() {
     (WidgetTester tester) async {
       final controller = ScrollController();
       addTearDown(controller.dispose);
+      var scrollEnds = 0;
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: ScrollConfiguration(
-            behavior: const BistreScrollBehavior(),
-            child: ListView.builder(
-              controller: controller,
-              itemCount: 120,
-              itemBuilder: (_, i) => SizedBox(height: 40, child: Text('r$i')),
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n is ScrollEndNotification) scrollEnds++;
+              return false;
+            },
+            child: ScrollConfiguration(
+              behavior: const BistreScrollBehavior(),
+              child: ListView.builder(
+                controller: controller,
+                itemCount: 120,
+                itemBuilder: (_, i) => SizedBox(height: 40, child: Text('r$i')),
+              ),
             ),
           ),
         ),
@@ -852,12 +859,18 @@ void main() {
       final mouse = TestPointer(1, PointerDeviceKind.mouse);
       mouse.hover(center);
       await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+      // Rewound before any frame paints; one _SmoothWheelActivity glides cleanly on vsync.
+      expect(controller.offset, 0.0);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 32));
       expect(controller.offset, greaterThan(0));
       expect(controller.offset, lessThan(120));
+      final endsMidFlight = scrollEnds;
       await tester.pumpAndSettle();
       expect(controller.offset, closeTo(120, 1.0));
+      // Zero per-frame jumpTo / IdleScrollActivity thrashing during the spring glide:
+      // only the final settle emits ScrollEndNotification after flight begins.
+      expect(scrollEnds - endsMidFlight, 1);
 
       // Small/trackpad-sized delta stays 1:1 on the next frame.
       await tester.sendEventToBinding(mouse.scroll(const Offset(0, 8)));

@@ -296,52 +296,62 @@ class _ToolTimelineViewState extends State<ToolTimelineView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PressFeedback(
-              pressScale: kRowPressScale,
-              hoverScale: 1,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _checklistOpen = !_checklistOpen),
-                child: Row(
-                  children: [
-                    if (running)
-                      const StreamingPulseDot(size: 7)
-                    else
-                      BistreIcon(
-                        BistreUiIcon.check,
-                        size: 13,
-                        color: done == total
-                            ? theme.statusOk
-                            : theme.accentBrass,
-                      ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: InkText(
-                        secs > 0
-                            ? l10n.t(
-                                L10nKey.chatChecklistSummaryTimed,
-                                <String, Object?>{
-                                  'seconds': secs,
-                                  'done': done,
-                                  'total': total,
-                                },
-                              )
-                            : l10n.t(
-                                L10nKey.chatChecklistSummary,
-                                <String, Object?>{'done': done, 'total': total},
-                              ),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkSecondary,
-                      ),
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: DefaultSelectionStyle.merge(
+                mouseCursor: MouseCursor.defer,
+                child: PressFeedback(
+                  pressScale: kRowPressScale,
+                  hoverScale: 1,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
+                        setState(() => _checklistOpen = !_checklistOpen),
+                    child: Row(
+                      children: [
+                        if (running)
+                          const StreamingPulseDot(size: 7)
+                        else
+                          BistreIcon(
+                            BistreUiIcon.check,
+                            size: 13,
+                            color: done == total
+                                ? theme.statusOk
+                                : theme.accentBrass,
+                          ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InkText(
+                            secs > 0
+                                ? l10n.t(
+                                    L10nKey.chatChecklistSummaryTimed,
+                                    <String, Object?>{
+                                      'seconds': secs,
+                                      'done': done,
+                                      'total': total,
+                                    },
+                                  )
+                                : l10n.t(
+                                    L10nKey.chatChecklistSummary,
+                                    <String, Object?>{
+                                      'done': done,
+                                      'total': total,
+                                    },
+                                  ),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkSecondary,
+                          ),
+                        ),
+                        BistreIcon(
+                          showOpen
+                              ? BistreUiIcon.chevronUp
+                              : BistreUiIcon.chevronDown,
+                          size: 12,
+                          color: theme.inkMuted,
+                        ),
+                      ],
                     ),
-                    BistreIcon(
-                      showOpen
-                          ? BistreUiIcon.chevronUp
-                          : BistreUiIcon.chevronDown,
-                      size: 12,
-                      color: theme.inkMuted,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -482,88 +492,92 @@ class _ToolActivityRowState extends State<_ToolActivityRow> {
             cursor: hasExpandableDetails
                 ? SystemMouseCursors.click
                 : SystemMouseCursors.basic,
-            child: PressFeedback(
-              pressScale: kRowPressScale,
-              hoverScale: 1,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: hasExpandableDetails
-                    ? () => setState(() => _expanded = !_expanded)
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: Semantics(
-                    label: statusText,
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 7,
-                          height: 7,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: statusColor,
-                              shape: BoxShape.circle,
+            child: DefaultSelectionStyle.merge(
+              mouseCursor: hasExpandableDetails ? MouseCursor.defer : null,
+              child: PressFeedback(
+                pressScale: kRowPressScale,
+                hoverScale: 1,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: hasExpandableDetails
+                      ? () => setState(() => _expanded = !_expanded)
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Semantics(
+                      label: statusText,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 7,
+                            height: 7,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: statusColor,
+                                shape: BoxShape.circle,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        BistreIcon(
-                          toolIconFor(entry.toolName),
-                          size: 13,
-                          color: theme.inkMuted,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: InkText(
-                            entry.summary.isNotEmpty
-                                ? entry.summary
-                                : entry.toolName,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkPrimary,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (durationBadge.isNotEmpty) ...[
                           const SizedBox(width: 8),
-                          InkText(
-                            durationBadge,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkMuted,
-                          ),
-                        ],
-                        if (showStatusWord) ...[
-                          const SizedBox(width: 8),
-                          InkText(
-                            statusText,
-                            role: InkTextRole.captionMeta,
-                            color: statusColor,
-                          ),
-                        ],
-                        if (entry.checkpointId != null &&
-                            widget.onRewindCheckpoint != null) ...[
-                          const SizedBox(width: 8),
-                          EngravedButton(
-                            label: l10n.t(L10nKey.toolRewind),
-                            compact: true,
-                            onPressed: () =>
-                                widget.onRewindCheckpoint!(entry.checkpointId!),
-                          ),
-                        ],
-                        if (hasExpandableDetails) ...[
-                          const SizedBox(width: 6),
                           BistreIcon(
-                            showDetails
-                                ? BistreUiIcon.chevronUp
-                                : BistreUiIcon.chevronDown,
+                            toolIconFor(entry.toolName),
                             size: 13,
                             color: theme.inkMuted,
                           ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: InkText(
+                              entry.summary.isNotEmpty
+                                  ? entry.summary
+                                  : entry.toolName,
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkPrimary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (durationBadge.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            InkText(
+                              durationBadge,
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                            ),
+                          ],
+                          if (showStatusWord) ...[
+                            const SizedBox(width: 8),
+                            InkText(
+                              statusText,
+                              role: InkTextRole.captionMeta,
+                              color: statusColor,
+                            ),
+                          ],
+                          if (entry.checkpointId != null &&
+                              widget.onRewindCheckpoint != null) ...[
+                            const SizedBox(width: 8),
+                            EngravedButton(
+                              label: l10n.t(L10nKey.toolRewind),
+                              compact: true,
+                              onPressed: () => widget.onRewindCheckpoint!(
+                                entry.checkpointId!,
+                              ),
+                            ),
+                          ],
+                          if (hasExpandableDetails) ...[
+                            const SizedBox(width: 6),
+                            BistreIcon(
+                              showDetails
+                                  ? BistreUiIcon.chevronUp
+                                  : BistreUiIcon.chevronDown,
+                              size: 13,
+                              color: theme.inkMuted,
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
