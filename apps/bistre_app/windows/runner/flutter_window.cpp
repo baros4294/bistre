@@ -22,6 +22,7 @@
 #include "host_speech.h"
 #include "resource.h"
 #include "utils.h"
+#include "win_vsync_fix.h"
 
 namespace {
 
@@ -961,6 +962,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         if (host_channel_) host_channel_->InvokeMethod("onQuickEntry", nullptr);
         return 0;
       }
+      break;
+    case WM_DISPLAYCHANGE:
+      NotifyWinVsyncDisplayChanged();
       break;
     case WM_SETTINGCHANGE:
       if (lparam != 0 &&

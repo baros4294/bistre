@@ -6,6 +6,7 @@
 
 #include "flutter_window.h"
 #include "utils.h"
+#include "win_vsync_fix.h"
 
 namespace {
 
@@ -19,10 +20,10 @@ std::wstring ReadEnvVar(const wchar_t* name) {
 }
 
 void ConfigureWindowsRenderer(flutter::DartProject& project) {
-  // Default to Flutter's production Windows backend (`ImpellerSwitch::Default`, Skia) because
-  // Windows Impeller GLES over ANGLE measured ~100x slower raster p95 on integrated GPUs
-  // (Spec 11 §5). `BISTRE_IMPELLER=on|off` remains for live A/B profiling alongside
-  // `BISTRE_UI_THREAD`, `BISTRE_GPU_PREF`, and `BISTRE_ANGLE_PLATFORM`.
+  // Default to Flutter's production Windows backend (`ImpellerSwitch::Default`, Impeller on
+  // Flutter 3.47+): A/B profile runs on Flutter 3.50.1 measured 4-6x lower raster p50/p99
+  // than Skia (`BISTRE_IMPELLER=off`, Spec 11 §5). `BISTRE_IMPELLER=on|off` remains for live
+  // A/B profiling alongside `BISTRE_UI_THREAD`, `BISTRE_GPU_PREF`, and `BISTRE_ANGLE_PLATFORM`.
   const std::wstring angle = ReadEnvVar(L"BISTRE_ANGLE_PLATFORM");
   if (!angle.empty()) {
     ::SetEnvironmentVariableW(L"ANGLE_DEFAULT_PLATFORM", angle.c_str());
@@ -40,10 +41,10 @@ void ConfigureWindowsRenderer(flutter::DartProject& project) {
   const std::wstring ui_thread = ReadEnvVar(L"BISTRE_UI_THREAD");
   if (ui_thread == L"separate") {
     project.set_ui_thread_policy(flutter::UIThreadPolicy::RunOnSeparateThread);
-  } else if (ui_thread == L"default") {
-    project.set_ui_thread_policy(flutter::UIThreadPolicy::Default);
-  } else {
+  } else if (ui_thread == L"merged") {
     project.set_ui_thread_policy(flutter::UIThreadPolicy::RunOnPlatformThread);
+  } else {
+    project.set_ui_thread_policy(flutter::UIThreadPolicy::Default);
   }
 
   const std::wstring gpu = ReadEnvVar(L"BISTRE_GPU_PREF");
@@ -70,6 +71,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  const std::wstring vsync_fix = ReadEnvVar(L"BISTRE_WIN_VSYNC");
+  if (vsync_fix == L"off") {
+    InstallWinVsyncFix(WinVsyncFixMode::kDisabled);
+  } else if (vsync_fix == L"stable") {
+    InstallWinVsyncFix(WinVsyncFixMode::kStableRateOnly);
+  } else {
+    InstallWinVsyncFix(WinVsyncFixMode::kStableRateAndSwapSync);
+  }
+
   flutter::DartProject project(L"data");
   ConfigureWindowsRenderer(project);
 
@@ -92,6 +102,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  ShutdownWinVsyncFix();
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }
