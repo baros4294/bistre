@@ -7,6 +7,7 @@ import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/composer_tools_control.dart' show trustPresetDescriptionKey;
@@ -28,6 +29,7 @@ class BudgetSafetySettingsView extends StatefulWidget {
 }
 
 class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
+  final SmoothScrollController _scrollCtrl = SmoothScrollController();
   final TextEditingController _customAmountCtrl = TextEditingController();
   final FocusNode _customAmountFocus = FocusNode();
   final TextEditingController _chatLimitCtrl = TextEditingController();
@@ -48,6 +50,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
 
   @override
   void dispose() {
+    _scrollCtrl.dispose();
     _customAmountCtrl.dispose();
     _customAmountFocus.dispose();
     _chatLimitCtrl.dispose();
@@ -122,7 +125,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     final spendBadgeLabel = isUnlimited ? spentStr : '$spentStr / $capStr';
 
     return ListView(
-      primary: false,
+      controller: _scrollCtrl,
       padding: settingsPagePadding(context, top: 22, bottom: 40),
       children: [
         // Live Wallet Shield Spend Card

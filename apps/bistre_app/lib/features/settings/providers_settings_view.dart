@@ -380,22 +380,24 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
 
         final showDefaults = !_creating && _subpage == 'main';
         if (!wide) {
-          return ListView(
-            primary: false,
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            children: [
-              listPane,
-              const SizedBox(height: BistreSpacing.s16),
-              const FolioDivider(),
-              const SizedBox(height: BistreSpacing.s16),
-              detailPane,
-              if (showDefaults) ...[
-                const SizedBox(height: BistreSpacing.s24),
+          return SmoothScrollable(
+            builder: (_, scroll) => ListView(
+              controller: scroll,
+              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+              children: [
+                listPane,
+                const SizedBox(height: BistreSpacing.s16),
                 const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s24),
-                DefaultModelsSettingsView(controller: ctrl, embedded: true),
+                const SizedBox(height: BistreSpacing.s16),
+                detailPane,
+                if (showDefaults) ...[
+                  const SizedBox(height: BistreSpacing.s24),
+                  const FolioDivider(),
+                  const SizedBox(height: BistreSpacing.s24),
+                  DefaultModelsSettingsView(controller: ctrl, embedded: true),
+                ],
               ],
-            ],
+            ),
           );
         }
 
@@ -404,26 +406,33 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
           children: [
             SizedBox(
               width: 264,
-              child: ListView(
-                primary: false,
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24),
-                children: [listPane],
+              child: SmoothScrollable(
+                builder: (_, scroll) => ListView(
+                  controller: scroll,
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24),
+                  children: [listPane],
+                ),
               ),
             ),
             const FolioDivider(vertical: true),
             Expanded(
-              child: ListView(
-                primary: false,
-                padding: settingsPagePadding(context, top: 22, bottom: 36),
-                children: [
-                  detailPane,
-                  if (showDefaults) ...[
-                    const SizedBox(height: BistreSpacing.s24),
-                    const FolioDivider(),
-                    const SizedBox(height: BistreSpacing.s24),
-                    DefaultModelsSettingsView(controller: ctrl, embedded: true),
+              child: SmoothScrollable(
+                builder: (_, scroll) => ListView(
+                  controller: scroll,
+                  padding: settingsPagePadding(context, top: 22, bottom: 36),
+                  children: [
+                    detailPane,
+                    if (showDefaults) ...[
+                      const SizedBox(height: BistreSpacing.s24),
+                      const FolioDivider(),
+                      const SizedBox(height: BistreSpacing.s24),
+                      DefaultModelsSettingsView(
+                        controller: ctrl,
+                        embedded: true,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ],
