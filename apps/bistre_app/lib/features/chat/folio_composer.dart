@@ -53,6 +53,11 @@ class _FolioComposerState extends State<FolioComposer> {
   bool _trayOpen = false;
 
   final TextEditingController _textController = TextEditingController();
+  late final ContentInsertionConfiguration _contentInsertion =
+      ContentInsertionConfiguration(
+        allowedMimeTypes: kComposerInsertedImageMimeTypes,
+        onContentInserted: _onKeyboardContentInserted,
+      );
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
   String _lastDraftText = '';
@@ -444,6 +449,7 @@ class _FolioComposerState extends State<FolioComposer> {
               : l10n.t(L10nKey.shellComposerMessageBistre),
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
+          contentInsertionConfiguration: _contentInsertion,
           onSubmitted: () => unawaited(_submit()),
           onChanged: _handleTextChanged,
         ),

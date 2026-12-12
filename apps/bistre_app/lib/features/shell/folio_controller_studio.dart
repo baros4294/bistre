@@ -3,6 +3,67 @@ part of 'folio_controller.dart';
 /// Pasted text longer than this many characters joins the message as a text file.
 const int kPasteAsFileChars = 8000;
 
+/// Image MIME types accepted from Android soft keyboards (`InputConnection.commitContent`).
+const List<String> kComposerInsertedImageMimeTypes = <String>[
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+];
+
+String? _imageExtensionForMimeOrBytes(String mimeType, Uint8List bytes) {
+  switch (mimeType.trim().toLowerCase()) {
+    case 'image/png':
+      return 'png';
+    case 'image/jpeg':
+    case 'image/jpg':
+      return 'jpg';
+    case 'image/webp':
+      return 'webp';
+    case 'image/gif':
+      return 'gif';
+  }
+  if (bytes.length >= 8 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47 &&
+      bytes[4] == 0x0D &&
+      bytes[5] == 0x0A &&
+      bytes[6] == 0x1A &&
+      bytes[7] == 0x0A) {
+    return 'png';
+  }
+  if (bytes.length >= 6 &&
+      bytes[0] == 0x47 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x38 &&
+      (bytes[4] == 0x37 || bytes[4] == 0x39) &&
+      bytes[5] == 0x61) {
+    return 'gif';
+  }
+  if (bytes.length >= 3 &&
+      bytes[0] == 0xFF &&
+      bytes[1] == 0xD8 &&
+      bytes[2] == 0xFF) {
+    return 'jpg';
+  }
+  if (bytes.length >= 12 &&
+      bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50) {
+    return 'webp';
+  }
+  return null;
+}
+
 /// Studio, memory, skills, and automation actions of [FolioController].
 extension FolioStudioActions on FolioController {
   // --- Session Tree, Multimodal Attachments & Provider QoL ---
@@ -138,6 +199,35 @@ extension FolioStudioActions on FolioController {
     } catch (e) {
       _fail(e);
       return null;
+    }
+  }
+
+  /// Attaches an image or GIF delivered by the Android IME (`InputConnection.commitContent`).
+  /// Fails closed on empty, oversized, or unrecognised payloads without mutating composer text.
+  Future<bool> attachInsertedImage({
+    required String mimeType,
+    required Uint8List? bytes,
+    required String imageFileName,
+  }) async {
+    if (bytes == null || bytes.isEmpty) {
+      _noteNonFatal('keyboard_insert_empty', mimeType);
+      return false;
+    }
+    if (bytes.length > kMaxPastedImageBytes) {
+      _noteNonFatal('keyboard_insert_too_large', bytes.length);
+      return false;
+    }
+    final ext = _imageExtensionForMimeOrBytes(mimeType, bytes);
+    if (ext == null) {
+      _noteNonFatal('keyboard_insert_unsupported_mime', mimeType);
+      return false;
+    }
+    try {
+      attachLocalFile(await _writePastedFile('$imageFileName.$ext', bytes));
+      return true;
+    } catch (e) {
+      _fail(e);
+      return false;
     }
   }
 

@@ -2,6 +2,29 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+EdgeInsetsDirectional _resolveDirectionalSafePadding({
+  required EdgeInsets pad,
+  required EdgeInsets insets,
+  required bool rtl,
+  required bool top,
+  required bool bottom,
+  required bool start,
+  required bool end,
+  required bool includeKeyboard,
+}) {
+  final startPad = rtl ? pad.right : pad.left;
+  final endPad = rtl ? pad.left : pad.right;
+  final bottomPad = includeKeyboard
+      ? math.max(pad.bottom, insets.bottom)
+      : pad.bottom;
+  return EdgeInsetsDirectional.fromSTEB(
+    start ? startPad : 0,
+    top ? pad.top : 0,
+    end ? endPad : 0,
+    bottom ? bottomPad : 0,
+  );
+}
+
 /// Resolves directional safe-area padding from physical [MediaQuery.paddingOf]
 /// (mirroring left/right display cutouts in RTL) and optionally avoids the
 /// software keyboard via `max(pad.bottom, viewInsets.bottom)`.
@@ -13,19 +36,15 @@ EdgeInsetsDirectional bistreDirectionalSafePadding(
   bool end = true,
   bool includeKeyboard = false,
 }) {
-  final pad = MediaQuery.paddingOf(context);
-  final insets = MediaQuery.viewInsetsOf(context);
-  final rtl = Directionality.of(context) == TextDirection.rtl;
-  final startPad = rtl ? pad.right : pad.left;
-  final endPad = rtl ? pad.left : pad.right;
-  final bottomPad = includeKeyboard
-      ? math.max(pad.bottom, insets.bottom)
-      : pad.bottom;
-  return EdgeInsetsDirectional.fromSTEB(
-    start ? startPad : 0,
-    top ? pad.top : 0,
-    end ? endPad : 0,
-    bottom ? bottomPad : 0,
+  return _resolveDirectionalSafePadding(
+    pad: MediaQuery.paddingOf(context),
+    insets: MediaQuery.viewInsetsOf(context),
+    rtl: Directionality.of(context) == TextDirection.rtl,
+    top: top,
+    bottom: bottom,
+    start: start,
+    end: end,
+    includeKeyboard: includeKeyboard,
   );
 }
 
@@ -53,31 +72,33 @@ class BistreSafeArea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final padding = bistreDirectionalSafePadding(
-      context,
+    final media = MediaQuery.of(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final padding = _resolveDirectionalSafePadding(
+      pad: media.padding,
+      insets: media.viewInsets,
+      rtl: rtl,
       top: top,
       bottom: bottom,
       start: start,
       end: end,
       includeKeyboard: includeKeyboard,
     );
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    Widget inner = MediaQuery.removePadding(
-      context: context,
+    var nextData = media.removePadding(
       removeTop: top,
       removeBottom: bottom,
       removeLeft: rtl ? end : start,
       removeRight: rtl ? start : end,
-      child: child,
     );
     if (bottom && includeKeyboard) {
-      inner = MediaQuery.removeViewInsets(
-        context: context,
-        removeBottom: true,
-        child: inner,
-      );
+      nextData = nextData.removeViewInsets(removeBottom: true);
     }
-    if (padding == EdgeInsetsDirectional.zero) return inner;
-    return Padding(padding: padding, child: inner);
+    // Keep Padding -> MediaQuery stable in the element tree regardless of inset values;
+    // omitting Padding when insets are zero swaps element types when the soft keyboard
+    // opens or closes, unmounting descendants and resetting focus and scroll offset.
+    return Padding(
+      padding: padding,
+      child: MediaQuery(data: nextData, child: child),
+    );
   }
 }
