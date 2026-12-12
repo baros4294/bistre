@@ -74,6 +74,7 @@ class MainActivity : FlutterActivity() {
             ensureTlsVerifierInitialized(appContext)
             SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
             SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
+            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
             runCatching { VaultKeyStore.obtainDataKey(appContext) }
         })
     }
@@ -391,10 +392,17 @@ class MainActivity : FlutterActivity() {
         hostChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "clipboardAttachments" -> {
-                    // Copying can take a while: off the UI thread, replying on the main looper.
-                    ioExecutor.execute {
-                        val files = SharedFiles.clipboardFiles(this)
-                        mainHandler.post { result.success(mapOf("files" to files)) }
+                    // Read primaryClip on the main thread (ClipboardManager uses the main looper),
+                    // then stream URI bytes into cache off the UI thread.
+                    val clip = SharedFiles.readPrimaryClip(this)
+                    if (clip == null) {
+                        result.success(mapOf("files" to emptyList<String>()))
+                    } else {
+                        val appContext = applicationContext
+                        ioExecutor.execute {
+                            val files = SharedFiles.copyClip(appContext, clip)
+                            mainHandler.post { result.success(mapOf("files" to files)) }
+                        }
                     }
                 }
                 "openFile" -> {

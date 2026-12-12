@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -178,4 +179,100 @@ void main() {
     expect(short, 'short');
     await tester.pump(const Duration(seconds: 9));
   });
+
+  testWidgets(
+    'keyboard content insertion attaches PNG and GIF images and rejects empty or oversized payloads',
+    (tester) async {
+      final shell = await pump(tester);
+      final editableFinder = find.descendant(
+        of: find.byKey(const Key('composer_input')),
+        matching: find.byType(EditableText),
+      );
+      final editable = tester.widget<EditableText>(editableFinder);
+      expect(
+        editable.contentInsertionConfiguration?.allowedMimeTypes,
+        containsAll(<String>[
+          'image/png',
+          'image/gif',
+          'image/jpeg',
+          'image/webp',
+        ]),
+      );
+
+      final state = tester.state<EditableTextState>(editableFinder);
+      final gifBytes = Uint8List.fromList(<int>[
+        0x47,
+        0x49,
+        0x46,
+        0x38,
+        0x39,
+        0x61,
+        0x01,
+        0x00,
+        0x01,
+        0x00,
+      ]);
+      final pngBytes = Uint8List.fromList(<int>[
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0x00,
+        0x00,
+      ]);
+
+      state.insertContent(
+        KeyboardInsertedContent(
+          mimeType: 'image/gif',
+          uri: 'content://com.google.android.inputmethod.latin/gif/1',
+          data: gifBytes,
+        ),
+      );
+      state.insertContent(
+        KeyboardInsertedContent(
+          mimeType: 'image/png',
+          uri: 'content://com.google.android.inputmethod.latin/img/2',
+          data: pngBytes,
+        ),
+      );
+      for (var i = 0; i < 20 && shell.controller.attachments.length < 2; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+
+      expect(
+        shell.controller.attachments.map((a) => (a.mimeType, a.isImage)),
+        <(String, bool)>[('image/gif', true), ('image/png', true)],
+      );
+      expect(shell.controller.attachments[0].name, endsWith('.gif'));
+      expect(shell.controller.attachments[1].name, endsWith('.png'));
+      expect(editable.controller.text, isEmpty);
+
+      // Empty and oversized payloads fail closed without adding attachments.
+      final emptyOk = await tester.runAsync(
+        () => shell.controller.attachInsertedImage(
+          mimeType: 'image/gif',
+          bytes: Uint8List(0),
+          imageFileName: 'Pasted picture',
+        ),
+      );
+      final oversizedOk = await tester.runAsync(
+        () => shell.controller.attachInsertedImage(
+          mimeType: 'image/png',
+          bytes: Uint8List(kMaxPastedImageBytes + 1),
+          imageFileName: 'Pasted picture',
+        ),
+      );
+      expect(emptyOk, isFalse);
+      expect(oversizedOk, isFalse);
+      expect(shell.controller.attachments.length, 2);
+      await tester.pump(const Duration(seconds: 9));
+    },
+  );
 }

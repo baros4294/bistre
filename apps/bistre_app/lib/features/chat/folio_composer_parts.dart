@@ -339,6 +339,18 @@ extension _ComposerCommands on _FolioComposerState {
     return true;
   }
 
+  void _onKeyboardContentInserted(KeyboardInsertedContent content) {
+    if (!mounted) return;
+    final l10n = BistreLocalizations.of(context);
+    unawaited(
+      widget.controller.attachInsertedImage(
+        mimeType: content.mimeType,
+        bytes: content.data,
+        imageFileName: l10n.t(L10nKey.composerPastedImageName),
+      ),
+    );
+  }
+
   /// Types the clipboard's text at the cursor, unless it became attachments.
   Future<void> _paste(BistreLocalizationController l10n) async {
     final text = await widget.controller.takeComposerPaste(
