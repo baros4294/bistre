@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'bistre_palette_solver.dart';
+import 'bistre_perceptual_color.dart';
 import 'bistre_theme_metrics.dart';
 export 'bistre_theme_metrics.dart';
 
@@ -337,26 +339,15 @@ class BistreAccentOption {
     return Color(0xFF000000 | parsed);
   }
 
-  /// `onFillInk`: warm ivory `#FFFDF8` whenever it reaches WCAG AA (>= 4.5:1) on `bg`,
-  /// otherwise whichever of ivory / espresso `#19120D` contrasts more.
-  static Color highContrastInkOn(Color bg) {
-    const darkInk = Color(0xFF19120D);
-    const lightInk = Color(0xFFFFFDF8);
-    final withLight = contrastRatio(lightInk, bg);
-    if (withLight >= 4.5) return lightInk;
-    return contrastRatio(darkInk, bg) >= withLight ? darkInk : lightInk;
-  }
+  /// `onFillInk`: selects optimal ink on filled accent pills enforcing both |Lc| >= 75 and WCAG >= 4.5.
+  static Color highContrastInkOn(Color bg) =>
+      BistrePerceptualColor.bestOnAccent(bg);
 
   /// WCAG 2.x contrast ratio between two opaque colors.
-  static double contrastRatio(Color a, Color b) {
-    final la = a.computeLuminance();
-    final lb = b.computeLuminance();
-    final hi = la > lb ? la : lb;
-    final lo = la > lb ? lb : la;
-    return (hi + 0.05) / (lo + 0.05);
-  }
+  static double contrastRatio(Color a, Color b) =>
+      BistrePerceptualColor.wcagContrast(a, b);
 
-  /// `readableInk`: nudges `ink` toward `toward` in small steps until it reaches `minRatio`
+  /// `readableInk`: constant-hue OKLCH lightness solver targeting WCAG & APCA contrast
   /// against EVERY surface in `surfaces` (`docs/design/design.md` §2, 4-surface auto-contrast).
   static Color readableInk(
     Color ink,
@@ -364,14 +355,17 @@ class BistreAccentOption {
     Color toward, {
     double minRatio = 4.5,
   }) {
-    var current = ink;
-    for (var step = 1; step <= 20; step++) {
-      if (surfaces.every((s) => contrastRatio(current, s) >= minRatio)) {
-        return current;
-      }
-      current = Color.lerp(ink, toward, step / 20)!;
-    }
-    return current;
+    final (l, c, h) = BistrePerceptualColor.rgbToOklch(ink);
+    final isDark = BistrePerceptualColor.rgbToOklab(toward).$1 >= 0.52;
+    return BistrePerceptualColor.solveLForSurfaces(
+      targetL: l,
+      targetC: c,
+      targetH: h,
+      surfaces: surfaces,
+      isDark: isDark,
+      reqLc: minRatio >= 7.0 ? 75.01 : 60.01,
+      reqWcag: minRatio,
+    );
   }
 }
 
@@ -401,6 +395,8 @@ class BistreThemeData {
     this.typography = BistreTypographyConfig.defaults,
     this.reducedEffects = false,
     this.syntaxThemeId = '',
+    this.defaultSyntaxThemeId = '',
+    this.codeBg,
   });
 
   final bool isDark;
@@ -429,6 +425,16 @@ class BistreThemeData {
   /// Active code block syntax theme id (`sepia_warm`, `github_light`, `espresso_amber`, `slate_dark`).
   final String syntaxThemeId;
 
+  /// Preset-aligned default syntax theme id used when [syntaxThemeId] is empty.
+  final String defaultSyntaxThemeId;
+
+  /// Perceptually harmonized code-card background derived in OKLab from [bgCanvas].
+  final Color? codeBg;
+
+  /// Effective syntax theme id for token highlighting.
+  String get effectiveSyntaxThemeId =>
+      syntaxThemeId.isNotEmpty ? syntaxThemeId : defaultSyntaxThemeId;
+
   /// Resolves a complete theme combining the chosen color preset (or Light/Dark default),
   /// user accent preset or custom hex, and user typography preferences.
   static BistreThemeData resolve({
@@ -440,6 +446,7 @@ class BistreThemeData {
     bool reducedEffects = false,
     String syntaxThemeId = '',
     BistreCustomThemeOverrides customTheme = BistreCustomThemeOverrides.empty,
+    bool highContrast = false,
   }) {
     final preset = BistreThemePreset.tryById(themeId);
     final base = preset?.theme ?? (isDark ? warmDark : warmSepia);
@@ -452,9 +459,10 @@ class BistreThemeData {
     final bgSurface = optHex(customTheme.bgSurface) ?? base.bgSurface;
     final bgElevated = optHex(customTheme.bgElevated) ?? base.bgElevated;
     final effectiveDark = customCanvas != null
-        ? customCanvas.computeLuminance() < 0.5
+        ? BistrePerceptualColor.rgbToOklab(customCanvas).$1 < 0.52
         : base.isDark;
 
+    var isCustomAccent = false;
     Color primaryAccent;
     Color brassAccent;
     if (accentPreset == 'preset') {
@@ -465,6 +473,7 @@ class BistreThemeData {
       if (custom != null) {
         primaryAccent = custom;
         brassAccent = custom;
+        isCustomAccent = true;
       } else {
         primaryAccent = base.accentWax;
         brassAccent = base.accentBrass;
@@ -475,8 +484,19 @@ class BistreThemeData {
       brassAccent = effectiveDark ? opt.nightBrass : opt.dayBrass;
     }
 
-    primaryAccent = optHex(customTheme.accentWax) ?? primaryAccent;
-    brassAccent = optHex(customTheme.accentBrass) ?? brassAccent;
+    final customWaxOverride = optHex(customTheme.accentWax);
+    final customBrassOverride = optHex(customTheme.accentBrass);
+    if (customWaxOverride != null) {
+      primaryAccent = customWaxOverride;
+      if (customBrassOverride == null) {
+        brassAccent = customWaxOverride;
+        isCustomAccent = true;
+      }
+    }
+    if (customBrassOverride != null) {
+      brassAccent = customBrassOverride;
+      isCustomAccent = false;
+    }
 
     final rawInkPrimary = optHex(customTheme.inkPrimary) ?? base.inkPrimary;
     final rawInkSecondary =
@@ -485,8 +505,75 @@ class BistreThemeData {
     final rawStatusOk = optHex(customTheme.statusOk) ?? base.statusOk;
     final rawStatusWarn = optHex(customTheme.statusWarn) ?? base.statusWarn;
     final rawStatusErr = optHex(customTheme.statusErr) ?? base.statusErr;
-    final borderHairline =
+    var borderHairline =
         optHex(customTheme.borderHairline) ?? base.borderHairline;
+    if (highContrast && borderHairline.a < 0.65) {
+      borderHairline = borderHairline.withValues(alpha: 0.65);
+    }
+
+    final defaultSyntaxId = preset?.id == 'dark_slate' ? 'slate_dark' : '';
+    final effectiveReducedEffects = reducedEffects || highContrast;
+
+    if (customTheme.autoContrast) {
+      final solved = BistrePaletteSolver.solvePalette(
+        bgCanvas: bgCanvas,
+        bgSurface: bgSurface,
+        bgElevated: bgElevated,
+        rawInkPrimary: rawInkPrimary,
+        rawInkSecondary: rawInkSecondary,
+        rawInkMuted: rawInkMuted,
+        primaryAccent: primaryAccent,
+        brassAccent: brassAccent,
+        isCustomAccent: isCustomAccent,
+        hasCustomCanvas: customCanvas != null,
+        hasCustomInkPrimary: customTheme.inkPrimary != null,
+        highContrast: highContrast,
+      );
+      final hasCustomSurface =
+          customCanvas != null || customTheme.inkPrimary != null;
+      final hoverTint = hasCustomSurface
+          ? solved.inkPrimary.withValues(alpha: 0.08)
+          : base.hoverTint;
+      final scrim = customCanvas != null
+          ? (solved.isDark
+                ? const Color(0x8F0D0906)
+                : solved.inkPrimary.withValues(alpha: 0.32))
+          : base.scrim;
+      final windowBorder = customCanvas != null
+          ? Color.lerp(
+              bgCanvas,
+              solved.inkPrimary,
+              solved.isDark ? 0.16 : 0.18,
+            )!
+          : base.windowBorder;
+      return BistreThemeData(
+        isDark: solved.isDark,
+        bgCanvas: bgCanvas,
+        bgSurface: bgSurface,
+        bgElevated: bgElevated,
+        inkPrimary: solved.inkPrimary,
+        inkSecondary: solved.inkSecondary,
+        inkMuted: solved.inkMuted,
+        accentWax: solved.accentWax,
+        onAccentWax: solved.onAccentWax,
+        accentBrass: solved.accentBrass,
+        statusOk: solved.statusOk,
+        statusWarn: solved.statusWarn,
+        statusErr: solved.statusErr,
+        borderHairline: borderHairline,
+        selectionFill: solved.accentBrass.withValues(
+          alpha: solved.isDark ? 0.28 : 0.22,
+        ),
+        hoverTint: hoverTint,
+        scrim: scrim,
+        windowBorder: windowBorder,
+        typography: typography,
+        reducedEffects: effectiveReducedEffects,
+        syntaxThemeId: syntaxThemeId,
+        defaultSyntaxThemeId: defaultSyntaxId,
+        codeBg: solved.codeBg,
+      );
+    }
 
     final hasCustomSurface =
         customCanvas != null || customTheme.inkPrimary != null;
@@ -502,47 +589,29 @@ class BistreThemeData {
         ? Color.lerp(bgCanvas, rawInkPrimary, effectiveDark ? 0.16 : 0.18)!
         : base.windowBorder;
 
-    // The four reading surfaces every ink must stay legible on (incl. the hover composite).
-    final surfaces = <Color>[
-      bgCanvas,
-      bgSurface,
-      bgElevated,
-      Color.alphaBlend(hoverTint, bgSurface),
-    ];
-    final inkTarget = effectiveDark
-        ? const Color(0xFFFFFDF8)
-        : const Color(0xFF19120D);
-    Color adjust(Color ink, Color toward) => customTheme.autoContrast
-        ? BistreAccentOption.readableInk(ink, surfaces, toward)
-        : ink;
-    final inkPrimary = customTheme.autoContrast && customCanvas != null
-        ? BistreAccentOption.readableInk(rawInkPrimary, surfaces, inkTarget)
-        : rawInkPrimary;
-    final wax = adjust(primaryAccent, inkPrimary);
-    final brass = adjust(brassAccent, inkPrimary);
-
     return BistreThemeData(
       isDark: effectiveDark,
       bgCanvas: bgCanvas,
       bgSurface: bgSurface,
       bgElevated: bgElevated,
-      inkPrimary: inkPrimary,
-      inkSecondary: adjust(rawInkSecondary, inkPrimary),
-      inkMuted: adjust(rawInkMuted, inkPrimary),
-      accentWax: wax,
-      onAccentWax: BistreAccentOption.highContrastInkOn(wax),
-      accentBrass: brass,
-      statusOk: adjust(rawStatusOk, inkPrimary),
-      statusWarn: adjust(rawStatusWarn, inkPrimary),
-      statusErr: adjust(rawStatusErr, inkPrimary),
+      inkPrimary: rawInkPrimary,
+      inkSecondary: rawInkSecondary,
+      inkMuted: rawInkMuted,
+      accentWax: primaryAccent,
+      onAccentWax: BistreAccentOption.highContrastInkOn(primaryAccent),
+      accentBrass: brassAccent,
+      statusOk: rawStatusOk,
+      statusWarn: rawStatusWarn,
+      statusErr: rawStatusErr,
       borderHairline: borderHairline,
-      selectionFill: brass.withValues(alpha: effectiveDark ? 0.28 : 0.22),
+      selectionFill: brassAccent.withValues(alpha: effectiveDark ? 0.28 : 0.22),
       hoverTint: hoverTint,
       scrim: scrim,
       windowBorder: windowBorder,
       typography: typography,
-      reducedEffects: reducedEffects,
+      reducedEffects: effectiveReducedEffects,
       syntaxThemeId: syntaxThemeId,
+      defaultSyntaxThemeId: defaultSyntaxId,
     );
   }
 
@@ -643,10 +712,13 @@ class BistreThemeData {
     windowBorder: Color(0xFF3D2F24),
   );
 
-  /// Code card body surface: harmonizes with the active dark theme when no explicit syntax
-  /// palette is selected, and uses the selected palette surface otherwise.
-  Color get codeCardSurface => syntaxThemeId.isEmpty && isDark
-      ? Color.lerp(bgCanvas, bgSurface, 0.55) ?? bgSurface
+  /// Code card body surface: uses OKLab-harmonized [codeBg] when no explicit syntax
+  /// palette is selected, and the selected palette surface otherwise.
+  Color get codeCardSurface => syntaxThemeId.isEmpty
+      ? (codeBg ??
+            (isDark
+                ? (Color.lerp(bgCanvas, bgSurface, 0.55) ?? bgSurface)
+                : BistreSyntaxPalette.sepiaWarm.background))
       : BistreSyntaxPalette.forId(syntaxThemeId, isDark: isDark).background;
 
   @override
@@ -673,7 +745,9 @@ class BistreThemeData {
           other.windowBorder == windowBorder &&
           other.typography == typography &&
           other.reducedEffects == reducedEffects &&
-          other.syntaxThemeId == syntaxThemeId);
+          other.syntaxThemeId == syntaxThemeId &&
+          other.defaultSyntaxThemeId == defaultSyntaxThemeId &&
+          other.codeBg == codeBg);
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -698,6 +772,8 @@ class BistreThemeData {
     typography,
     reducedEffects,
     syntaxThemeId,
+    defaultSyntaxThemeId,
+    codeBg,
   ]);
 }
 

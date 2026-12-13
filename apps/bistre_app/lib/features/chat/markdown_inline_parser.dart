@@ -3,6 +3,8 @@
 /// and a CommonMark flanking delimiter stack for arbitrary emphasis nesting.
 library;
 
+import 'markdown_streaming_fast_paths.dart';
+
 part 'markdown_inline_helpers.dart';
 
 /// A reference link definition parsed from `[label]: destination "title"`.
@@ -361,82 +363,8 @@ List<MdInline> parseMarkdownInlines(
 }
 
 /// Stabilizes unclosed inline syntax at the tail of an actively streaming message so
-/// dangling `**`, `*`, `~~`, `` ` ``, or `[label](partial-url` never flash raw marks.
-String stabilizeStreamingTail(String text) {
-  if (text.isEmpty) return text;
-
-  // Replace trailing incomplete inline link `[label](partial` with `label`.
-  final incompleteLink = RegExp(r'\[([^\]\n]+)\]\([^\s)\n]*$');
-  final out = text.replaceFirstMapped(incompleteLink, (m) => m.group(1) ?? '');
-
-  // Track open backtick span or open emphasis markers outside code spans/escapes.
-  var i = 0;
-  var openTicks = 0;
-  final openMarkers = <String>[];
-  while (i < out.length) {
-    final cu = out.codeUnitAt(i);
-    if (cu == 0x5C && openTicks == 0 && i + 1 < out.length) {
-      i += 2;
-      continue;
-    }
-    if (cu == 0x60) {
-      var run = 0;
-      while (i + run < out.length && out.codeUnitAt(i + run) == 0x60) {
-        run++;
-      }
-      if (openTicks == 0) {
-        openTicks = run;
-      } else if (openTicks == run) {
-        openTicks = 0;
-      }
-      i += run;
-      continue;
-    }
-    if (openTicks > 0) {
-      i++;
-      continue;
-    }
-    if (out.startsWith('**', i) ||
-        out.startsWith('~~', i) ||
-        out.startsWith('__', i)) {
-      final tok = out.substring(i, i + 2);
-      if (openMarkers.isNotEmpty && openMarkers.last == tok) {
-        openMarkers.removeLast();
-      } else if (i + 2 < out.length &&
-          !_isAsciiWhitespace(out.codeUnitAt(i + 2))) {
-        openMarkers.add(tok);
-      }
-      i += 2;
-      continue;
-    }
-    if (cu == 0x2A /* * */ ) {
-      if (openMarkers.isNotEmpty && openMarkers.last == '*') {
-        if (i > 0 && !_isAsciiWhitespace(out.codeUnitAt(i - 1))) {
-          openMarkers.removeLast();
-        }
-      } else if (i + 1 < out.length &&
-          !_isAsciiWhitespace(out.codeUnitAt(i + 1))) {
-        openMarkers.add('*');
-      }
-      i++;
-      continue;
-    }
-    i++;
-  }
-
-  final buf = StringBuffer(out);
-  if (openTicks > 0) {
-    buf.write('`' * openTicks);
-  } else {
-    for (var k = openMarkers.length - 1; k >= 0; k--) {
-      // Avoid closing a trailing bare marker with no text after it.
-      if (!out.endsWith(openMarkers[k])) {
-        buf.write(openMarkers[k]);
-      }
-    }
-  }
-  return buf.toString();
-}
+/// dangling `**`, `*`, `~~`, `` ` ``, `$`, `<tag`, or `[label](partial-url` never flash raw marks.
+String stabilizeStreamingTail(String text) => stabilizeStreamingTailImpl(text);
 
 /// Decodes common HTML named and numeric character references in plain strings.
 String decodeHtmlEntities(String input) {

@@ -38,7 +38,7 @@ TextSpan highlightCodeSpans(
   String? syntaxThemeIdOverride,
   String language = '',
 }) {
-  final syntaxId = syntaxThemeIdOverride ?? theme.syntaxThemeId;
+  final syntaxId = syntaxThemeIdOverride ?? theme.effectiveSyntaxThemeId;
   final palette = BistreSyntaxPalette.forId(syntaxId, isDark: theme.isDark);
   final cacheKey =
       '${palette.id}:${theme.typography.monoFontFamily}:'

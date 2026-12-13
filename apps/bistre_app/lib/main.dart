@@ -348,14 +348,20 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   }
 
   String? _lastWindowTitle;
-  AppAppearance? _themeKey;
+  (AppAppearance, bool)? _themeKey;
   BistreThemeData? _theme;
 
+  @override
+  void didChangeAccessibilityFeatures() {
+    if (mounted) setState(() {});
+  }
+
   /// Theme resolution runs contrast adjustment; reuse it until the appearance changes.
-  BistreThemeData _themeFor(AppAppearance look) {
+  BistreThemeData _themeFor(AppAppearance look, {required bool highContrast}) {
     final cached = _theme;
-    if (cached != null && _themeKey == look) return cached;
-    _themeKey = look;
+    final key = (look, highContrast);
+    if (cached != null && _themeKey == key) return cached;
+    _themeKey = key;
     return _theme = BistreThemeData.resolve(
       isDark: look.isDark,
       themeId: look.themeId,
@@ -365,6 +371,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
       reducedEffects: look.reducedEffects,
       syntaxThemeId: look.syntaxThemeId,
       customTheme: look.customTheme,
+      highContrast: highContrast,
     );
   }
 
@@ -435,7 +442,14 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
           final ctrl = widget.folioController;
           final look = ctrl.appearance.value;
           final typography = look.typography;
-          final themeData = _themeFor(look);
+          final highContrast =
+              MediaQuery.maybeHighContrastOf(context) ??
+              WidgetsBinding
+                  .instance
+                  .platformDispatcher
+                  .accessibilityFeatures
+                  .highContrast;
+          final themeData = _themeFor(look, highContrast: highContrast);
           _scheduleDesktopThemeSync(themeData);
           _syncWindowTitle();
 

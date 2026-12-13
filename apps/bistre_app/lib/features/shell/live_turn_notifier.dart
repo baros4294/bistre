@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../chat/plain_preview.dart';
+import '../chat/streaming_frame_scheduler.dart';
 
 bool _isWhitespaceUnit(int unit) =>
     unit == 0x20 ||
@@ -348,17 +349,12 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
         carry +
         paceCharsPerSecond * seconds +
         excess * (seconds / catchUpSeconds).clamp(0.0, 1.0);
-    var count = exact.floor().clamp(0, pending.length);
-    // Never split a surrogate pair.
-    if (count > 0 &&
-        count < pending.length &&
-        _isHighSurrogate(pending.codeUnitAt(count - 1))) {
-      count += 1;
-    }
+    final count = StreamingFrameScheduler.safeUtf16SliceEnd(
+      pending,
+      exact.floor(),
+    );
     return (count, count >= pending.length ? 0 : exact - exact.floor());
   }
-
-  static bool _isHighSurrogate(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
 
   void _stopFrameCallback() {
     final id = _frameCallbackId;
