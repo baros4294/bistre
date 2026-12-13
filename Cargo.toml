@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.3.1"
+version = "2.4.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -59,7 +59,6 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security_Authorization",
   "Win32_Security_Cryptography",
   "Win32_System_JobObjects",
-  "Win32_System_Memory",
   "Win32_System_Pipes",
   "Win32_System_Power",
   "Win32_System_SystemServices",
