@@ -19,6 +19,7 @@ pub(crate) mod capability_cache;
 mod chat_extras;
 pub(crate) mod chat_files;
 pub(crate) mod compaction;
+pub(crate) mod compaction_salience;
 pub(crate) mod computer_use;
 pub(crate) mod context_breakdown;
 pub(crate) mod context_exclusion;

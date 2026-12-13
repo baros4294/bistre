@@ -36,14 +36,12 @@ pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> 
 /// The skills in `dir` (`<dir>/<folder>/SKILL.md`), at most `MAX_INDEXED_SKILLS`, sorted by
 /// name. A missing folder has none; a `SKILL.md` that cannot be read is logged and skipped.
 pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
+    const MAX_SCAN_ENTRIES: usize = 512;
     let mut found = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return found;
     };
-    for entry in entries.flatten() {
-        if found.len() >= MAX_INDEXED_SKILLS {
-            break;
-        }
+    for entry in entries.flatten().take(MAX_SCAN_ENTRIES) {
         if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
@@ -68,6 +66,7 @@ pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
         }
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
+    found.truncate(MAX_INDEXED_SKILLS);
     found
 }
 

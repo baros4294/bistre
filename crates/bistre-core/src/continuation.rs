@@ -106,7 +106,18 @@ pub(crate) struct ContinuationSeed {
 /// Classifies whether a non-cancelled stream outcome stopped before producing a complete reply.
 #[must_use]
 pub(crate) fn classify_incomplete(res: &StreamOutcome) -> Option<IncompleteReason> {
-    if res.cancelled || !res.tool_calls.is_empty() || !res.media.is_empty() {
+    if res.cancelled {
+        return None;
+    }
+    let has_text = !res.full_text.trim().is_empty();
+    let has_thinking = !res.thinking_text.trim().is_empty();
+    if res.interrupted {
+        if !has_text && has_thinking && res.tool_calls.is_empty() && res.media.is_empty() {
+            return Some(IncompleteReason::ThinkingOnlyStop);
+        }
+        return Some(IncompleteReason::StreamInterrupted);
+    }
+    if !res.tool_calls.is_empty() || !res.media.is_empty() {
         return None;
     }
     if matches!(
@@ -115,13 +126,8 @@ pub(crate) fn classify_incomplete(res: &StreamOutcome) -> Option<IncompleteReaso
     ) {
         return None;
     }
-    let has_text = !res.full_text.trim().is_empty();
-    let has_thinking = !res.thinking_text.trim().is_empty();
     if !has_text && has_thinking {
         return Some(IncompleteReason::ThinkingOnlyStop);
-    }
-    if res.interrupted {
-        return Some(IncompleteReason::StreamInterrupted);
     }
     if matches!(res.finish, Some(FinishKind::Length)) {
         return Some(IncompleteReason::LengthTruncated);

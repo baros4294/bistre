@@ -9,7 +9,47 @@ use crate::tools::ToolExecutionOutput;
 use bistre_protocol::{BistreResult, ToolRiskTier};
 use regex::Regex;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
+use std::sync::LazyLock;
 use std::time::Instant;
+
+fn static_re(pat: &str) -> Option<Regex> {
+    match Regex::new(pat) {
+        Ok(re) => Some(re),
+        Err(err) => {
+            tracing::warn!(%err, "web_tools static regex failed");
+            None
+        }
+    }
+}
+
+static RE_HTML_TITLE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| static_re(r"(?is)<title[^>]*>(.*?)</title>"));
+static RE_STRIP_TAGS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| static_re(r"(?is)<(?:script|style)[^>]*>.*?</(?:script|style)>|<[^>]+>"));
+static RE_ANY_TAG: LazyLock<Option<Regex>> = LazyLock::new(|| static_re(r"(?is)<[^>]+>"));
+static RE_MAIN_REGION: LazyLock<Option<Regex>> =
+    LazyLock::new(|| static_re(r"(?is)<main\b[^>]*>(.*?)</main>"));
+static RE_ARTICLE_REGION: LazyLock<Option<Regex>> =
+    LazyLock::new(|| static_re(r"(?is)<article\b[^>]*>(.*?)</article>"));
+static RE_BOILERPLATE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    static_re(
+        r"(?is)<(?:script|style|noscript|svg|nav|header|footer|aside|form)\b[^>]*>.*?</(?:script|style|noscript|svg|nav|header|footer|aside|form)>|<!--.*?-->",
+    )
+});
+static RE_PRE_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    static_re(r"(?is)<pre\b[^>]*>\s*(?:<code\b[^>]*>)?(.*?)(?:</code>)?\s*</pre>")
+});
+static RE_HEADING: LazyLock<Option<Regex>> =
+    LazyLock::new(|| static_re(r"(?is)<h([1-6])\b[^>]*>(.*?)</h[1-6]>"));
+static RE_LINK: LazyLock<Option<Regex>> =
+    LazyLock::new(|| static_re(r#"(?is)<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>"#));
+static RE_LIST_ITEM: LazyLock<Option<Regex>> = LazyLock::new(|| static_re(r"(?is)<li\b[^>]*>"));
+static RE_BLOCK_BREAK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    static_re(r"(?is)</(?:p|div|section|tr|li|blockquote|ul|ol|table)>|<br\s*/?>")
+});
+static RE_TABLE_CELL: LazyLock<Option<Regex>> = LazyLock::new(|| static_re(r"(?is)</(?:td|th)>"));
+static RE_INLINE_CODE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| static_re(r"(?is)<code\b[^>]*>(.*?)</code>"));
 
 /// Maximum bytes read from the network for one `web_fetch` (socket-level stream cap).
 pub(crate) const MAX_WEB_FETCH_NETWORK_BYTES: usize = 2 * 1024 * 1024;
@@ -152,25 +192,16 @@ pub(crate) fn percent_decode_url(raw: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub(crate) fn truncate_utf8_in_place(text: &mut String, max_bytes: usize) {
-    text.truncate(text.floor_char_boundary(max_bytes));
-}
-
 pub(crate) fn extract_html_title(raw: &str) -> Option<String> {
-    let re = Regex::new(r"(?is)<title[^>]*>(.*?)</title>").ok()?;
-    let cap = re.captures(raw)?;
+    let cap = RE_HTML_TITLE.as_ref()?.captures(raw)?;
     let cleaned = decode_html_entities(&strip_html_tags(cap.get(1)?.as_str()));
     let clean = cleaned.trim();
     (!clean.is_empty()).then(|| clean.chars().take(200).collect())
 }
 
 pub(crate) fn strip_html_tags(raw: &str) -> String {
-    let tag_re = match Regex::new(r"(?is)<(?:script|style)[^>]*>.*?</(?:script|style)>|<[^>]+>") {
-        Ok(re) => re,
-        Err(err) => {
-            tracing::warn!(%err, "html tag pattern invalid; text returned unstripped");
-            return raw.to_owned();
-        }
+    let Some(tag_re) = RE_STRIP_TAGS.as_ref() else {
+        return raw.to_owned();
     };
     let no_tags = tag_re.replace_all(raw, " ");
     decode_html_entities(&no_tags)
@@ -241,17 +272,15 @@ pub(crate) fn html_to_markdown(raw_html: &str, base_url: &str) -> String {
     text = convert_headings(&text);
     text = convert_links(&text, base_url);
     text = convert_lists_and_breaks(&text);
-    let stripped = Regex::new(r"(?is)<[^>]+>").map_or_else(
-        |_| text.clone(),
-        |re| re.replace_all(&text, "").into_owned(),
-    );
+    let stripped = RE_ANY_TAG
+        .as_ref()
+        .map_or_else(|| text.clone(), |re| re.replace_all(&text, "").into_owned());
     collapse_markdown_lines(&decode_html_entities(&stripped))
 }
 
 fn extract_main_region(html: &str) -> Option<&str> {
-    for tag in ["main", "article"] {
-        let pat = format!(r"(?is)<{tag}\b[^>]*>(.*?)</{tag}>");
-        if let Ok(re) = Regex::new(&pat)
+    for re in [&*RE_MAIN_REGION, &*RE_ARTICLE_REGION] {
+        if let Some(re) = re.as_ref()
             && let Some(cap) = re.captures(html)
             && let Some(inner) = cap.get(1)
             && inner.as_str().len() >= 200
@@ -263,22 +292,20 @@ fn extract_main_region(html: &str) -> Option<&str> {
 }
 
 fn strip_boilerplate_blocks(html: &str) -> String {
-    let pat = r"(?is)<(?:script|style|noscript|svg|nav|header|footer|aside|form)\b[^>]*>.*?</(?:script|style|noscript|svg|nav|header|footer|aside|form)>|<!--.*?-->";
-    Regex::new(pat).map_or_else(
-        |_| html.to_owned(),
+    RE_BOILERPLATE.as_ref().map_or_else(
+        || html.to_owned(),
         |re| re.replace_all(html, "\n").into_owned(),
     )
 }
 
 fn convert_pre_code_blocks(html: &str) -> String {
-    let Ok(re) = Regex::new(r"(?is)<pre\b[^>]*>\s*(?:<code\b[^>]*>)?(.*?)(?:</code>)?\s*</pre>")
-    else {
+    let Some(re) = RE_PRE_CODE.as_ref() else {
         return html.to_owned();
     };
     re.replace_all(html, |caps: &regex::Captures<'_>| {
         let raw_code = caps.get(1).map_or("", |m| m.as_str());
-        let plain = Regex::new(r"(?is)<[^>]+>").map_or_else(
-            |_| raw_code.to_owned(),
+        let plain = RE_ANY_TAG.as_ref().map_or_else(
+            || raw_code.to_owned(),
             |r| r.replace_all(raw_code, "").into_owned(),
         );
         format!("\n\n```\n{}\n```\n\n", plain.trim())
@@ -287,7 +314,7 @@ fn convert_pre_code_blocks(html: &str) -> String {
 }
 
 fn convert_headings(html: &str) -> String {
-    let Ok(re) = Regex::new(r"(?is)<h([1-6])\b[^>]*>(.*?)</h[1-6]>") else {
+    let Some(re) = RE_HEADING.as_ref() else {
         return html.to_owned();
     };
     re.replace_all(html, |caps: &regex::Captures<'_>| {
@@ -307,7 +334,7 @@ fn convert_headings(html: &str) -> String {
 }
 
 fn convert_links(html: &str, base_url: &str) -> String {
-    let Ok(re) = Regex::new(r#"(?is)<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>"#) else {
+    let Some(re) = RE_LINK.as_ref() else {
         return html.to_owned();
     };
     let parsed_base = reqwest::Url::parse(base_url).ok();
@@ -332,17 +359,16 @@ fn convert_links(html: &str, base_url: &str) -> String {
 
 fn convert_lists_and_breaks(html: &str) -> String {
     let mut out = html.to_owned();
-    if let Ok(re) = Regex::new(r"(?is)<li\b[^>]*>") {
+    if let Some(re) = RE_LIST_ITEM.as_ref() {
         out = re.replace_all(&out, "\n- ").into_owned();
     }
-    if let Ok(re) = Regex::new(r"(?is)</(?:p|div|section|tr|li|blockquote|ul|ol|table)>|<br\s*/?>")
-    {
+    if let Some(re) = RE_BLOCK_BREAK.as_ref() {
         out = re.replace_all(&out, "\n").into_owned();
     }
-    if let Ok(re) = Regex::new(r"(?is)</(?:td|th)>") {
+    if let Some(re) = RE_TABLE_CELL.as_ref() {
         out = re.replace_all(&out, " | ").into_owned();
     }
-    if let Ok(re) = Regex::new(r"(?is)<code\b[^>]*>(.*?)</code>") {
+    if let Some(re) = RE_INLINE_CODE.as_ref() {
         out = re.replace_all(&out, "`$1`").into_owned();
     }
     out

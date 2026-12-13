@@ -479,6 +479,10 @@ impl Helper<'_> {
         Ok(cost)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Linear helper step loop with explicit Wallet Shield, cache-isolated replay, and tool execution."
+    )]
     async fn run(&self, task: &str) -> BistreResult<String> {
         let (provider, model) = (self.ctx.provider, self.ctx.model);
         let adv = crate::provider_prefs::load_provider_advanced(self.storage, &provider.id);
@@ -522,18 +526,26 @@ impl Helper<'_> {
                 .await?;
                 (Some(r), est)
             };
+            let cache_seed = format!("{}:helper:{}:{}", self.thread_id, self.run_id, step);
             let replay_ctx = crate::replay_policy::ReplayContext::new(
                 provider.dialect,
                 &provider.id,
                 model,
                 HELPER_PROMPT,
                 &tools_canonical,
-                Some(self.thread_id),
+                Some(&cache_seed),
             );
+            if last {
+                history.push(self.node(
+                    NodeRole::User,
+                    "Final step: do not call any more tools. Reply now with your concise factual summary naming exact file paths and line numbers.".to_owned(),
+                    None,
+                ));
+            }
             let options = crate::providers::StreamRequestOptions {
                 replay_ctx: Some(&replay_ctx),
-                // The last step has no tools, so the helper has to answer in words.
-                tools_wire: (!last && !tools_wire.is_empty()).then_some(tools_wire.as_slice()),
+                // Keep tools_wire intact on the final step so KV-cache prefix & ReplayContext stay stable.
+                tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
                 previous_server_id: None,
                 chain_first_new_index: 0,
                 store: false,
@@ -556,6 +568,10 @@ impl Helper<'_> {
                 transient_images_b64: &[],
                 ..crate::providers::StreamRequestOptions::default()
             };
+            let helper_gen = GenerationParams {
+                reasoning_effort: bistre_protocol::ReasoningEffort::Low,
+                ..GenerationParams::default()
+            };
             let res = crate::providers::stream_completion_with_options(
                 &self.services.http,
                 provider,
@@ -563,7 +579,7 @@ impl Helper<'_> {
                 model,
                 HELPER_PROMPT,
                 &history,
-                GenerationParams::default(),
+                helper_gen,
                 Some(&self.services.data_dir),
                 &options,
                 self.ctx.cancel_flag,
@@ -582,11 +598,14 @@ impl Helper<'_> {
                 return Ok(res.full_text);
             }
             let calls = res.tool_calls.clone();
-            history.push(self.node(
-                NodeRole::Assistant,
-                res.full_text,
-                Some(json!({ "tool_calls": calls })),
-            ));
+            let mut meta = json!({ "tool_calls": calls });
+            if !res.reasoning_blocks.is_empty()
+                && let Some(obj) = meta.as_object_mut()
+                && let Ok(blocks) = serde_json::to_value(&res.reasoning_blocks)
+            {
+                obj.insert("reasoning_blocks".to_owned(), blocks);
+            }
+            history.push(self.node(NodeRole::Assistant, res.full_text, Some(meta)));
             self.append_tool_results(&mut history, calls).await;
         }
         Err(BistreError::with_detail(

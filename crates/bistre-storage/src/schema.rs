@@ -103,6 +103,14 @@ pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreRes
             "v13_to_v14",
         )
     })?;
+    run_step(conn, db_path, v, 15, |c| {
+        apply_sql_migration(
+            c,
+            crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
+            15,
+            "v14_to_v15",
+        )
+    })?;
 
     Ok(())
 }

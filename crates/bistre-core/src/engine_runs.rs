@@ -7,8 +7,8 @@ use super::{
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::turn_context::{
-    CHECKPOINT_INTERVAL, CHECKPOINT_MIN_BYTES, DELTA_FRAME, Steering, compact_before_send,
-    emit_delta, finish_run, is_auto_retryable, near_context_limit,
+    DELTA_FRAME, Steering, compact_before_send, emit_delta, finish_run, is_auto_retryable,
+    near_context_limit,
 };
 pub(crate) use crate::turn_context::{
     StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
@@ -106,6 +106,12 @@ pub(crate) async fn execute_durable_stream_loop(
     // Set when the next step resumes a paused turn (its reply is sent back as-is).
     let mut resume_paused = false;
     let mut last_workspace_root: Option<std::path::PathBuf> = None;
+    // F-03: freeze `effective_system_prompt` per run (rebuilding only on mode switch) so mid-run
+    // AGENTS.md/memory edits never invalidate the provider KV prefix cache.
+    let mut frozen_system_prompt: Option<(bistre_protocol::ThreadMode, String)> = None;
+    // F-07: deterministic loop breaker for consecutive identical tool-call batches.
+    let mut last_tool_batch_sig: Option<String> = None;
+    let mut repeated_tool_batch_count: u32 = 0;
     loop {
         let prov_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
         let ctx_window = prov_adv
@@ -113,7 +119,7 @@ pub(crate) async fn execute_durable_stream_loop(
             .map(u64::from);
         // A storage failure here stops the run before any request: never send a paid request
         // with a silently empty or partial history.
-        let (history, thread_mode, effective_system_prompt) = match load_turn_context_with(
+        let (history, thread_mode, loaded_system_prompt) = match load_turn_context_with(
             storage,
             thread_id,
             &current_parent_id,
@@ -131,6 +137,15 @@ pub(crate) async fn execute_durable_stream_loop(
                     },
                 );
                 break;
+            }
+        };
+        let effective_system_prompt = match &frozen_system_prompt {
+            Some((cached_mode, cached_prompt)) if *cached_mode == thread_mode => {
+                cached_prompt.clone()
+            }
+            _ => {
+                frozen_system_prompt = Some((thread_mode, loaded_system_prompt.clone()));
+                loaded_system_prompt
             }
         };
         let mut history = history;
@@ -337,10 +352,10 @@ pub(crate) async fn execute_durable_stream_loop(
         let think_node = current_stream_node_id.clone();
         let buf_storage = Arc::clone(storage);
         let buf_run_id = run_id.to_owned();
-        // Checkpoint only the new suffix, at most every CHECKPOINT_INTERVAL and once at least
-        // CHECKPOINT_MIN_BYTES arrived (whole-buffer rewrites per chunk were quadratic).
-        let mut unsaved_suffix = String::new();
-        let mut last_checkpoint = std::time::Instant::now();
+        // AE-4: O(1) append-only WAL chunk checkpointer with CRLF normalization and group-commit staging.
+        let wal_checkpointer = std::sync::Mutex::new(
+            bistre_storage::wal_maintenance::StreamingWalCheckpointer::default(),
+        );
         // Coalesce text and thinking deltas to one event each per frame (DELTA_FRAME) so a fast
         // stream cannot overrun the bounded event bus. A frame ticker beside the stream flushes
         // them, so the last text of a burst is shown within a frame even when the provider then
@@ -452,6 +467,15 @@ pub(crate) async fn execute_durable_stream_loop(
                     },
                 );
             }
+            let tick_ms = step_started.elapsed().as_secs_f64() * 1_000.0;
+            let tick_batch =
+                bistre_protocol::lock_or_recover(&wal_checkpointer, "wal_checkpointer")
+                    .on_tick(tick_ms);
+            if !tick_batch.is_empty()
+                && let Err(err) = buf_storage.append_agent_run_chunks_queued(tick_batch)
+            {
+                note_write::<()>("agent_run_chunks", Err(err));
+            }
         };
         let outcome = {
             let stream = providers::stream_completion_with_options(
@@ -466,27 +490,46 @@ pub(crate) async fn execute_durable_stream_loop(
                 &stream_opts,
                 cancel_flag,
                 |chunk| {
-                    unsaved_suffix.push_str(chunk);
-                    if unsaved_suffix.len() >= CHECKPOINT_MIN_BYTES
-                        && last_checkpoint.elapsed() >= CHECKPOINT_INTERVAL
+                    let ts_ms = step_started.elapsed().as_secs_f64() * 1_000.0;
+                    let batch = {
+                        let mut ck =
+                            bistre_protocol::lock_or_recover(&wal_checkpointer, "wal_checkpointer");
+                        let (normalized, batch) = ck.on_chunk(
+                            &buf_run_id,
+                            bistre_storage::wal_maintenance::ChunkKind::Text,
+                            chunk,
+                            ts_ms,
+                        );
+                        bistre_protocol::lock_or_recover(&pending_delta, "pending_delta")
+                            .push_str(normalized.as_ref());
+                        batch
+                    };
+                    if !batch.is_empty()
+                        && let Err(err) = buf_storage.append_agent_run_chunks_queued(batch)
                     {
-                        let batch = std::mem::take(&mut unsaved_suffix);
-                        match buf_storage
-                            .append_agent_run_partial_text_queued(buf_run_id.clone(), batch.clone())
-                        {
-                            Ok(true) => last_checkpoint = std::time::Instant::now(),
-                            Ok(false) => unsaved_suffix = batch,
-                            Err(err) => {
-                                note_write::<()>("agent_run_checkpoint", Err(err));
-                            }
-                        }
+                        note_write::<()>("agent_run_chunks", Err(err));
                     }
-                    bistre_protocol::lock_or_recover(&pending_delta, "pending_delta")
-                        .push_str(chunk);
                 },
                 |thinking_chunk| {
-                    bistre_protocol::lock_or_recover(&pending_thinking, "pending_thinking")
-                        .push_str(thinking_chunk);
+                    let ts_ms = step_started.elapsed().as_secs_f64() * 1_000.0;
+                    let batch = {
+                        let mut ck =
+                            bistre_protocol::lock_or_recover(&wal_checkpointer, "wal_checkpointer");
+                        let (normalized, batch) = ck.on_chunk(
+                            &buf_run_id,
+                            bistre_storage::wal_maintenance::ChunkKind::Thinking,
+                            thinking_chunk,
+                            ts_ms,
+                        );
+                        bistre_protocol::lock_or_recover(&pending_thinking, "pending_thinking")
+                            .push_str(normalized.as_ref());
+                        batch
+                    };
+                    if !batch.is_empty()
+                        && let Err(err) = buf_storage.append_agent_run_chunks_queued(batch)
+                    {
+                        note_write::<()>("agent_run_chunks", Err(err));
+                    }
                 },
             );
             tokio::pin!(stream);
@@ -499,16 +542,38 @@ pub(crate) async fn execute_durable_stream_loop(
                 }
             }
         };
-        // Flush the last partial frame and checkpoint off-worker (FIFO after queued chunks).
+        // Flush the last partial frame and finalize staged WAL chunks off-worker.
+        let end_ms = step_started.elapsed().as_secs_f64() * 1_000.0;
+        let final_wal_batch = {
+            let mut ck = bistre_protocol::lock_or_recover(&wal_checkpointer, "wal_checkpointer");
+            let (text_tail, mut batch) = ck.finish(
+                &buf_run_id,
+                bistre_storage::wal_maintenance::ChunkKind::Text,
+                end_ms,
+            );
+            if let Some(tail) = text_tail {
+                bistre_protocol::lock_or_recover(&pending_delta, "pending_delta").push_str(tail);
+            }
+            let (think_tail, think_batch) = ck.finish(
+                &buf_run_id,
+                bistre_storage::wal_maintenance::ChunkKind::Thinking,
+                end_ms,
+            );
+            if let Some(tail) = think_tail {
+                bistre_protocol::lock_or_recover(&pending_thinking, "pending_thinking")
+                    .push_str(tail);
+            }
+            batch.extend(think_batch);
+            batch
+        };
         flush_frame();
-        if !unsaved_suffix.is_empty() {
+        if !final_wal_batch.is_empty() {
             let flush_storage = Arc::clone(storage);
-            let flush_run = run_id.to_owned();
             let res = crate::off_worker::blocking(move || {
-                flush_storage.append_agent_run_partial_text(flush_run, unsaved_suffix)
+                flush_storage.append_agent_run_chunks(final_wal_batch)
             })
             .await;
-            note_write("agent_run_checkpoint", res);
+            note_write("agent_run_chunks", res);
         }
 
         let elapsed_ms = i64::try_from(step_started.elapsed().as_millis()).unwrap_or(i64::MAX);
@@ -612,6 +677,10 @@ pub(crate) async fn execute_durable_stream_loop(
                     }
                     None => res,
                 };
+                // F-07: never execute or commit half-streamed tool calls when the stream broke mid-flight.
+                if combined.interrupted {
+                    combined.tool_calls.clear();
+                }
                 pending_tool_calls.clone_from(&combined.tool_calls);
                 let step_incomplete = crate::continuation::classify_incomplete(&combined);
                 if let Some(reason) = step_incomplete
@@ -912,6 +981,30 @@ pub(crate) async fn execute_durable_stream_loop(
         if !pending_tool_calls.is_empty()
             && let Some(asst_id) = committed_assistant_id.as_deref()
         {
+            let batch_sig: String = pending_tool_calls
+                .iter()
+                .map(|c| format!("{}:{}", c.name, c.arguments_json.trim()))
+                .collect::<Vec<_>>()
+                .join("|");
+            if last_tool_batch_sig.as_deref() == Some(batch_sig.as_str()) {
+                repeated_tool_batch_count = repeated_tool_batch_count.saturating_add(1);
+            } else {
+                last_tool_batch_sig = Some(batch_sig);
+                repeated_tool_batch_count = 1;
+            }
+            if repeated_tool_batch_count >= 4 {
+                failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
+                emit_logged(
+                    storage,
+                    events_tx,
+                    Some(thread_id.to_owned()),
+                    EngineEvent::DiagnosticRaised {
+                        key: DiagnosticKey::InternalError,
+                        detail_code: Some("tool_loop_breaker".to_owned()),
+                    },
+                );
+                break;
+            }
             let meter = crate::tool_batch::format_turn_meter(
                 step_index.saturating_add(1),
                 last_ctx_tokens.max(estimated_input_tokens),

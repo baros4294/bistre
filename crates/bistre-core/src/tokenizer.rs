@@ -9,7 +9,7 @@
 const ENCODING_NAME: &str = "o200k_base";
 
 /// Texts shorter than this are counted directly (hashing would not pay off).
-const CACHE_MIN_BYTES: usize = 1024;
+const CACHE_MIN_BYTES: usize = 128;
 /// Most cached counts; the cache starts over when full (bounded memory, about 400 KiB).
 const CACHE_MAX_ENTRIES: usize = 8192;
 

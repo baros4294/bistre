@@ -106,34 +106,39 @@ pub(crate) async fn tool_shell_with_progress(
         }
     })?;
 
+    let ok = output.status.success();
+    let code = output.status.code().unwrap_or(-1);
     let mut combined = String::new();
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let raw_stdout = String::from_utf8_lossy(&output.stdout);
+    let clean_stdout = sanitize_terminal_output(&raw_stdout);
     let raw_stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = if shell.is_powershell() {
+    let decoded_stderr = if shell.is_powershell() {
         crate::process_util::decode_clixml(&raw_stderr)
     } else {
         raw_stderr.into_owned()
     };
-    if !stdout.is_empty() {
-        combined.push_str(&stdout);
+    let clean_stderr = sanitize_terminal_output(&decoded_stderr);
+    if !clean_stdout.is_empty() {
+        combined.push_str(&clean_stdout);
     }
-    if !stderr.is_empty() {
+    if !clean_stderr.is_empty() {
         if !combined.is_empty() {
             combined.push('\n');
         }
         combined.push_str("[stderr]\n");
-        combined.push_str(&stderr);
+        combined.push_str(&clean_stderr);
     }
-    if combined.len() > crate::tools::MAX_TOOL_OUTPUT_BYTES {
-        crate::web_tools::truncate_utf8_in_place(
-            &mut combined,
-            crate::tools::MAX_TOOL_OUTPUT_BYTES,
-        );
-        combined.push_str("\n...[truncated]");
+    if !ok || combined.trim().is_empty() {
+        if !combined.is_empty() {
+            combined.push('\n');
+        }
+        combined.push_str("[exit_code: ");
+        combined.push_str(&code.to_string());
+        combined.push(']');
     }
-
-    let ok = output.status.success();
-    let code = output.status.code().unwrap_or(-1);
+    if combined.len() > MAX_SHELL_CAPTURE_BYTES {
+        combined = crate::web_tools::truncate_head_tail(combined, MAX_SHELL_CAPTURE_BYTES, false);
+    }
     Ok(crate::tools::ToolExecutionOutput {
         tool_name: "shell".to_owned(),
         risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
@@ -148,6 +153,55 @@ pub(crate) async fn tool_shell_with_progress(
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
         media_attachments: Vec::new(),
     })
+}
+
+const MAX_SHELL_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Strips ANSI CSI/OSC escape sequences and collapses carriage-return (`\r`) progress bars.
+pub(crate) fn sanitize_terminal_output(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut clean = String::with_capacity(raw.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+                i += 2;
+                while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+                continue;
+            }
+            if i + 1 < bytes.len() && bytes[i + 1] == b']' {
+                i += 2;
+                while i < bytes.len() && bytes[i] != 0x07 {
+                    if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+                continue;
+            }
+        }
+        if let Some(ch) = raw[i..].chars().next() {
+            clean.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let mut collapsed = String::with_capacity(clean.len());
+    for (idx, raw_line) in clean.split('\n').enumerate() {
+        if idx > 0 {
+            collapsed.push('\n');
+        }
+        let stripped = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let final_seg = stripped.rsplit('\r').next().unwrap_or(stripped);
+        collapsed.push_str(final_seg);
+    }
+    collapsed
 }
 
 fn first_line_preview(raw: &str, max_chars: usize) -> String {

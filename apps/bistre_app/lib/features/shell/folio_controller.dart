@@ -10,6 +10,8 @@ import 'package:flutter/widgets.dart';
 import '../../app/app_appearance.dart';
 import '../../app/shell_notifiers.dart';
 import '../../bridge/bistre_engine.dart';
+import '../../core/cache/adaptive_thread_window_loader.dart';
+import '../../core/cache/unified_mobile_cache_manager.dart';
 import '../../design/bistre_theme.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/crash_recorder.dart';
@@ -276,6 +278,7 @@ class FolioController extends ChangeNotifier {
   /// Whether the open chat has messages older than [_nodes] (see `FolioControllerPaging`).
   bool _hasEarlierNodes = false;
   bool _loadingEarlierNodes = false;
+  final AdaptiveThreadWindowLoader _windowLoader = AdaptiveThreadWindowLoader();
 
   /// Core's spend of a partly loaded chat; `null` when every message is loaded.
   int? _partialThreadSpendMicros;
@@ -1172,6 +1175,12 @@ extension FolioControllerPaging on FolioController {
     _nodes = page.nodes;
     _hasEarlierNodes = page.earlier;
     _partialThreadSpendMicros = spend;
+    _windowLoader.cacheActiveThreadTail(
+      threadId: threadId,
+      nodes: page.nodes,
+      viewportNodes: kFeedPage,
+      cache: UnifiedMobileCacheManager.instance,
+    );
   }
 
   /// Loads the page before the oldest loaded message. Returns whether it added any.

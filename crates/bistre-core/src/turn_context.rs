@@ -78,10 +78,6 @@ pub(crate) fn utc_day_start_unix_ms() -> i64 {
 /// Sentinel `max_steps` value meaning a run has no artificial step-count cap.
 pub(crate) const UNLIMITED_RUN_STEPS: u32 = 0;
 
-/// Minimum interval between partial-text checkpoints of a streaming reply.
-pub(crate) const CHECKPOINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
-/// Minimum new text before a checkpoint is written.
-pub(crate) const CHECKPOINT_MIN_BYTES: usize = 4 * 1024;
 /// One display frame: deltas inside it are sent as one event.
 pub(crate) const DELTA_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 

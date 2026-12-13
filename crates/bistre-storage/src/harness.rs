@@ -288,24 +288,31 @@ impl StorageHandle {
         })
     }
 
-    /// Non-blocking FIFO variant for SSE streaming checkpoints so Tokio workers never stall
-    /// waiting on SQLite WAL writes. Returns `Ok(true)` if accepted into the writer queue.
-    pub fn append_agent_run_partial_text_queued(
+    /// Non-blocking FIFO group-commit chunk writer for SSE streaming checkpoints (`Schema v15`).
+    /// Returns `Ok(true)` if accepted into the writer queue.
+    pub fn append_agent_run_chunks_queued(
         &self,
-        run_id: String,
-        suffix: String,
+        batch: Vec<crate::wal_maintenance::StagedChunkWrite>,
     ) -> BistreResult<bool> {
+        if batch.is_empty() {
+            return Ok(true);
+        }
         let now = now_unix_ms();
-        self.try_write_queued("agent_run_checkpoint", move |conn| {
-            conn.execute(
-                "UPDATE agent_runs SET partial_text_buffer = partial_text_buffer || ?2,
-                                       last_heartbeat_ms = ?3
-                 WHERE id = ?1",
-                params![run_id, suffix, now],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(())
+        self.try_write_queued("agent_run_chunks", move |conn| {
+            write_staged_chunks(conn, &batch, now)
         })
+    }
+
+    /// Blocking group-commit flush for final streaming chunks before step completion.
+    pub fn append_agent_run_chunks(
+        &self,
+        batch: Vec<crate::wal_maintenance::StagedChunkWrite>,
+    ) -> BistreResult<()> {
+        if batch.is_empty() {
+            return Ok(());
+        }
+        let now = now_unix_ms();
+        self.write(move |conn| write_staged_chunks(conn, &batch, now))
     }
 
     pub fn update_agent_run(
@@ -332,6 +339,7 @@ impl StorageHandle {
             let next_status = patch.status.unwrap_or(existing.status);
             let next_step = patch.step_index.unwrap_or(existing.step_index);
             let next_retry = patch.retry_after_ms.unwrap_or(existing.retry_after_ms);
+            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("");
             let next_partial_text = patch
                 .partial_text_buffer
                 .unwrap_or(existing.partial_text_buffer);
@@ -363,6 +371,10 @@ impl StorageHandle {
                 ],
             )
             .map_err(map_sqlite_err)?;
+            if clear_chunks {
+                conn.execute("DELETE FROM agent_run_chunks WHERE run_id = ?1", [&run_id])
+                    .map_err(map_sqlite_err)?;
+            }
 
             Ok(AgentRunRecord {
                 id: existing.id,
@@ -387,20 +399,25 @@ impl StorageHandle {
         })
     }
 
-    /// Fetches a single durable run record by ID.
+    /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        conn.query_row(
-            "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                    unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                    partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                    created_at_ms, updated_at_ms
-             FROM agent_runs WHERE id = ?1",
-            [run_id],
-            map_agent_run_row,
-        )
-        .optional()
-        .map_err(map_sqlite_err)
+        let mut run = conn
+            .query_row(
+                "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
+                        unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
+                        partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
+                        created_at_ms, updated_at_ms
+                 FROM agent_runs WHERE id = ?1",
+                [run_id],
+                map_agent_run_row,
+            )
+            .optional()
+            .map_err(map_sqlite_err)?;
+        if let Some(ref mut rec) = run {
+            hydrate_run_chunks(&conn, rec)?;
+        }
+        Ok(run)
     }
 
     /// Lists recent durable agent runs (optionally filtered to active/recoverable statuses).
@@ -936,6 +953,64 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> 
         last_run_id: row.get(11)?,
         last_status: row.get(12)?,
     })
+}
+
+fn write_staged_chunks(
+    conn: &mut rusqlite::Connection,
+    batch: &[crate::wal_maintenance::StagedChunkWrite],
+    now: i64,
+) -> BistreResult<()> {
+    let tx = conn.transaction().map_err(map_sqlite_err)?;
+    {
+        let mut insert_chunk = tx
+            .prepare_cached(
+                "INSERT OR REPLACE INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .map_err(map_sqlite_err)?;
+        let mut touch_run = tx
+            .prepare_cached("UPDATE agent_runs SET last_heartbeat_ms = ?2 WHERE id = ?1")
+            .map_err(map_sqlite_err)?;
+        for item in batch {
+            insert_chunk
+                .execute(params![
+                    item.run_id,
+                    item.kind.as_str(),
+                    item.seq,
+                    item.payload,
+                    now
+                ])
+                .map_err(map_sqlite_err)?;
+            touch_run
+                .execute(params![item.run_id, now])
+                .map_err(map_sqlite_err)?;
+        }
+    }
+    tx.commit().map_err(map_sqlite_err)
+}
+
+fn hydrate_run_chunks(conn: &rusqlite::Connection, run: &mut AgentRunRecord) -> BistreResult<()> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT kind, chunk FROM agent_run_chunks
+             WHERE run_id = ?1
+             ORDER BY kind ASC, seq ASC",
+        )
+        .map_err(map_sqlite_err)?;
+    let rows = stmt
+        .query_map([&run.id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(map_sqlite_err)?;
+    for row in rows {
+        let (kind, chunk) = row.map_err(map_sqlite_err)?;
+        if kind == "thinking" {
+            run.partial_thinking_buffer.push_str(&chunk);
+        } else {
+            run.partial_text_buffer.push_str(&chunk);
+        }
+    }
+    Ok(())
 }
 
 #[path = "harness_records.rs"]

@@ -20,6 +20,7 @@ mod tests;
 mod thread_repo;
 #[cfg(test)]
 mod thread_tests;
+pub mod wal_maintenance;
 mod wallet_repo;
 
 use bistre_protocol::lock_or_recover;
@@ -45,7 +46,7 @@ use uuid::Uuid;
 pub use harness::{AgentRunUpdate, CreateAgentRunParams};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 14;
+pub const CURRENT_SCHEMA_VERSION: u32 = 15;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";

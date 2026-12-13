@@ -274,7 +274,8 @@ pub(crate) fn compact_tool_outputs_cache_aware(
     }
     let compact_upto_idx = tool_positions[compact_count - 1];
     let cap = max_tool_chars.max(128);
-    let latest_read_idx = collect_latest_read_positions(history);
+    // F-01: scan ONLY the already-frozen quantum prefix so live-tail reads never mutate cached prefix nodes.
+    let latest_read_idx = collect_latest_read_positions(&history[..=compact_upto_idx]);
 
     if !force_chunk {
         let mut removed_chars = 0_usize;
@@ -314,16 +315,10 @@ pub(crate) fn compact_tool_outputs_cache_aware(
                 let char_len = node.content.chars().count();
                 if char_len > cap {
                     let mut cloned = node.clone();
-                    let half = cap / 2;
-                    let head: String = node.content.chars().take(half).collect();
-                    let tail: String = node
-                        .content
-                        .chars()
-                        .skip(char_len.saturating_sub(half))
-                        .collect();
-                    cloned.content = format!(
-                        "{head}\n[tool output compacted ({char_len} chars original; history_open(\"{}\") restores)]\n{tail}",
-                        node.id
+                    cloned.content = crate::compaction_salience::compact_tool_salience(
+                        &node.content,
+                        &node.id,
+                        cap,
                     );
                     return cloned;
                 }
@@ -713,42 +708,9 @@ pub(crate) fn undo_compaction(
 }
 
 /// Deterministic Level-3 extractive fallback summary (guaranteed convergence without an LLM):
-/// preserves the opening user objective, latest user instructions, touched files, and final
-/// assistant conclusion while staying within ~1,500 tokens.
+/// preserves user objectives, salient diagnostics/symbols, and source node IDs within ~1,500 tokens.
 pub(crate) fn synthesize_local_summary(nodes: &[&NodeRecord]) -> String {
-    let mut lines = vec![format!(
-        "Context summary ({} earlier messages condensed; original history preserved locally):",
-        nodes.len()
-    )];
-    let clip = |s: &str, max: usize| -> String {
-        s.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(max)
-            .collect()
-    };
-    if let Some(first_user) = nodes.iter().find(|n| n.role == NodeRole::User) {
-        lines.push(format!(
-            "- Initial request: {}",
-            clip(&first_user.content, 260)
-        ));
-    }
-    let recent_window = nodes.iter().rev().take(10).collect::<Vec<_>>();
-    for node in recent_window.into_iter().rev() {
-        let speaker = match node.role {
-            NodeRole::User => "User",
-            NodeRole::Assistant => "Assistant",
-            NodeRole::Tool => "Tool",
-            NodeRole::System => "System",
-            NodeRole::CompactionSummary => "Summary",
-        };
-        let snippet = clip(&node.content, 180);
-        if !snippet.is_empty() {
-            lines.push(format!("- {speaker} ({}): {snippet}", node.id));
-        }
-    }
-    lines.join("\n")
+    crate::compaction_salience::synthesize_local_summary_evolved(nodes, 6_000)
 }
 
 /// Returns the set of node IDs whose image attachments should remain attached on replay,
@@ -763,7 +725,8 @@ pub(crate) fn plan_image_retention(
     if max_recent_images == 0 {
         return keep;
     }
-    for node in history.iter().rev() {
+    let mut image_ids: Vec<String> = Vec::new();
+    for node in history {
         let has_image = node
             .provider_meta_json
             .as_deref()
@@ -777,11 +740,21 @@ pub(crate) fn plan_image_retention(
                 })
             });
         if has_image {
-            keep.insert(node.id.clone());
-            if keep.len() >= max_recent_images {
-                break;
-            }
+            image_ids.push(node.id.clone());
         }
+    }
+    // F-11a: quantize eviction to 2-image batches (rounding up so `keep.len() <= max_recent_images`)
+    // so alternating screenshot turns keep the prompt KV prefix byte-identical.
+    let drop_count = if image_ids.len() <= max_recent_images {
+        0
+    } else if max_recent_images >= 4 {
+        let excess = image_ids.len() - max_recent_images;
+        excess.div_ceil(2).saturating_mul(2).min(image_ids.len())
+    } else {
+        image_ids.len() - max_recent_images
+    };
+    for id in image_ids.into_iter().skip(drop_count) {
+        keep.insert(id);
     }
     keep
 }
