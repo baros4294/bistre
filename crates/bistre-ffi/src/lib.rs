@@ -39,7 +39,7 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeInitTlsVer
     _class: jni::objects::JClass<'caller>,
     context: jni::objects::JObject<'caller>,
 ) -> jni::sys::jboolean {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    if let Ok(ok) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         unowned_env
             .with_env(|env| -> jni::errors::Result<bool> {
                 rustls_platform_verifier::android::init_with_env(env, context)?;
@@ -47,10 +47,9 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeInitTlsVer
             })
             .resolve::<jni::errors::LogErrorAndDefault>()
     })) {
-        Ok(ok) => ok,
-        Err(_) => {
-            tracing::error!("panic caught at Android JNI TLS verifier boundary");
-            false
-        }
+        ok
+    } else {
+        tracing::error!("panic caught at Android JNI TLS verifier boundary");
+        false
     }
 }
