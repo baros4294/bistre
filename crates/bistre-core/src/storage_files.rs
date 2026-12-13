@@ -27,6 +27,10 @@ pub(crate) const MAX_IMPORT_JSON_BYTES: usize = 32 * 1024 * 1024;
 
 fn is_protected_file(rel_path: &str) -> bool {
     let lower = rel_path.to_ascii_lowercase();
+    let file_name = Path::new(&lower)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&lower);
     lower == "bistre.sqlite"
         || lower == "bistre.sqlite-wal"
         || lower == "bistre.sqlite-shm"
@@ -34,7 +38,8 @@ fn is_protected_file(rel_path: &str) -> bool {
         || lower == "bistre.db"
         || lower == "bistre.db-wal"
         || lower == "bistre.db-shm"
-        || lower.starts_with("vault")
+        || file_name.starts_with("vault")
+        || file_name.starts_with("bistre_vault")
         || Path::new(&lower)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
@@ -42,9 +47,14 @@ fn is_protected_file(rel_path: &str) -> bool {
 
 fn categorize_rel_path(rel_path: &str) -> &'static str {
     let lower = rel_path.to_ascii_lowercase();
+    let file_name = Path::new(&lower)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&lower);
     if lower.starts_with("bistre.sqlite")
         || lower.starts_with("bistre.db")
-        || lower.starts_with("vault")
+        || file_name.starts_with("vault")
+        || file_name.starts_with("bistre_vault")
     {
         "database"
     } else if lower.starts_with("attachments/") {
@@ -158,7 +168,16 @@ pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResu
         ));
     }
     let full = data_dir.join(&clean);
-    if !full.is_file() {
+    let Ok(meta) = std::fs::symlink_metadata(&full) else {
+        return Ok(false);
+    };
+    if meta.file_type().is_symlink() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "storage_file_protected",
+        ));
+    }
+    if !meta.is_file() {
         return Ok(false);
     }
     std::fs::remove_file(&full).map_err(|_| {

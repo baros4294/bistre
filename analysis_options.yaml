@@ -49,6 +49,7 @@ plugins:
       bistre_forbid_non_directional_geometry: true
       bistre_forbid_empty_catch: true
       bistre_forbid_bare_tap_gesture: true
+      bistre_forbid_raw_radii_and_breakpoints: true
 
 linter:
   rules:

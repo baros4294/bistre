@@ -43,6 +43,35 @@ fn clip(text: &mut String, max: usize) -> bool {
     true
 }
 
+fn scrub_url_for_log(raw: &str) -> String {
+    let Ok(mut parsed) = reqwest::Url::parse(raw) else {
+        return raw.to_owned();
+    };
+    if (!parsed.username().is_empty() || parsed.password().is_some())
+        && (parsed.set_username("redacted").is_err() || parsed.set_password(None).is_err())
+    {
+        return "redacted://url".to_owned();
+    }
+    if parsed.query().is_some() {
+        let pairs: Vec<(String, String)> = parsed
+            .query_pairs()
+            .map(|(k, v)| {
+                let lower = k.to_ascii_lowercase();
+                if matches!(
+                    lower.as_str(),
+                    "key" | "api_key" | "apikey" | "token" | "access_token" | "secret" | "auth"
+                ) {
+                    (k.into_owned(), "REDACTED".to_owned())
+                } else {
+                    (k.into_owned(), v.into_owned())
+                }
+            })
+            .collect();
+        parsed.query_pairs_mut().clear().extend_pairs(pairs);
+    }
+    parsed.to_string()
+}
+
 impl RawLog {
     fn record_request(&self, request_id: &str, url: &str, body: &serde_json::Value) {
         let mut request_body = match serde_json::to_string_pretty(body) {
@@ -60,7 +89,7 @@ impl RawLog {
         }
         log.push_back(RawExchange {
             request_id: request_id.to_owned(),
-            url: url.to_owned(),
+            url: scrub_url_for_log(url),
             request_body,
             response: String::new(),
             truncated,

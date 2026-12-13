@@ -48,7 +48,9 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
     'BistreIconButton': <String>{'semanticsLabel'},
     'FolioToastBanner': <String>{'message', 'actionLabel'},
     'FolioTopBanner': <String>{'message', 'actionLabel'},
-    'ContextMenuItem': <String>{'label'},
+    'ContextMenuEntry': <String>{'label'},
+    'BistreDropdownOption': <String>{'label'},
+    'BistreStatusNote': <String>{'label'},
     'HoverHint': <String>{'message'},
     'PressableArea': <String>{'label'},
   };

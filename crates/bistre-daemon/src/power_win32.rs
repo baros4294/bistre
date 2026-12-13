@@ -260,15 +260,21 @@ unsafe extern "system" fn suspend_resume_callback(
     if context.is_null() {
         return 0;
     }
-    // SAFETY: `context` is the valid `Box<Arc<PowerCoordinator>>` allocated in `register` and
-    // kept alive strictly until `PowerUnregisterSuspendResumeNotification` finishes.
-    let coord = unsafe { &*context.cast::<Arc<PowerCoordinator>>() };
-    match event_type {
-        PBT_APMSUSPEND => coord.notify_system_event(SystemPowerEvent::WillSuspend),
-        PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => {
-            coord.notify_system_event(SystemPowerEvent::DidResume);
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `context` is the valid `Box<Arc<PowerCoordinator>>` allocated in `register` and
+        // kept alive strictly until `PowerUnregisterSuspendResumeNotification` finishes.
+        let coord = unsafe { &*context.cast::<Arc<PowerCoordinator>>() };
+        match event_type {
+            PBT_APMSUSPEND => coord.notify_system_event(SystemPowerEvent::WillSuspend),
+            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => {
+                coord.notify_system_event(SystemPowerEvent::DidResume);
+            }
+            _ => {}
         }
-        _ => {}
+    }))
+    .is_err()
+    {
+        tracing::error!("power_win32 suspend_resume_callback panicked");
     }
     0
 }

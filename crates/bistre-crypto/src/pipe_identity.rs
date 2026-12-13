@@ -216,7 +216,10 @@ fn current_user_sid_string() -> BistreResult<String> {
     unsafe_code,
     reason = "Audited Win32 named-pipe server identity FFI (R29, ADR-0003)."
 )]
-pub fn pipe_server_is_current_user(pipe: std::os::windows::io::RawHandle) -> BistreResult<bool> {
+pub fn pipe_server_is_current_user(
+    pipe: std::os::windows::io::BorrowedHandle<'_>,
+) -> BistreResult<bool> {
+    use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Security::{EqualSid, TOKEN_USER};
     use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
     use windows_sys::Win32::System::Threading::{
@@ -225,7 +228,8 @@ pub fn pipe_server_is_current_user(pipe: std::os::windows::io::RawHandle) -> Bis
 
     let mut server_pid = 0_u32;
     // SAFETY: `pipe` is the live client end of a named pipe; `server_pid` is a valid out-pointer.
-    if unsafe { GetNamedPipeServerProcessId(pipe.cast(), &raw mut server_pid) } == 0 {
+    if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle().cast(), &raw mut server_pid) } == 0
+    {
         return Err(denied("pipe_server_pid"));
     }
     // SAFETY: OpenProcess with limited query rights on a PID; null means failure.

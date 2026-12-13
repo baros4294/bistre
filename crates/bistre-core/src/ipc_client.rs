@@ -186,7 +186,7 @@ pub type DaemonStream = tokio::net::UnixStream;
 pub async fn open_daemon_stream(endpoint: &str) -> BistreResult<DaemonStream> {
     #[cfg(windows)]
     {
-        use std::os::windows::io::AsRawHandle;
+        use std::os::windows::io::AsHandle;
         use tokio::net::windows::named_pipe::ClientOptions;
         // Win32 `ERROR_PIPE_BUSY`: every instance is taken for a moment; `ERROR_FILE_NOT_FOUND`
         // can occur briefly while the daemon rotates or binds the pipe instance.
@@ -210,7 +210,7 @@ pub async fn open_daemon_stream(endpoint: &str) -> BistreResult<DaemonStream> {
                 Err(_) => return Err(BistreError::new(DiagnosticKey::DaemonUnavailable)),
             }
         };
-        if !bistre_crypto::pipe_identity::pipe_server_is_current_user(client.as_raw_handle())? {
+        if !bistre_crypto::pipe_identity::pipe_server_is_current_user(client.as_handle())? {
             return Err(BistreError::with_detail(
                 DiagnosticKey::DaemonUnavailable,
                 "ipc_server_foreign_user",

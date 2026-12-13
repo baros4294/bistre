@@ -38,6 +38,15 @@ bool isCatchEnforcedFile(RuleContext context) {
   return path.contains('/apps/bistre_app/') || path.contains('/tools/');
 }
 
-/// True for `apps/bistre_app/lib/design/bistre_theme.dart`.
-bool isThemeFile(RuleContext context) =>
-    _normalizedPath(context).endsWith('/lib/design/bistre_theme.dart');
+/// True for `apps/bistre_app/lib/design/bistre_theme.dart` or its perceptual color solver modules.
+bool isThemeFile(RuleContext context) {
+  final p = _normalizedPath(context);
+  return p.endsWith('/lib/design/bistre_theme.dart') ||
+      p.endsWith('/lib/design/bistre_perceptual_color.dart') ||
+      p.endsWith('/lib/design/bistre_palette_solver.dart');
+}
+
+/// True for `apps/bistre_app/lib/platform/desktop_window_bounds.dart`.
+bool isWindowBoundsFile(RuleContext context) =>
+    _normalizedPath(context)
+        .endsWith('/lib/platform/desktop_window_bounds.dart');

@@ -29,6 +29,7 @@ pub(crate) use crate::web_tools::tool_web_fetch;
 
 pub(crate) const MAX_READ_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 32 * 1024;
+const MAX_READ_LINE_BYTES: usize = 4 * 1024;
 const MAX_GREP_LINE_CHARS: usize = 240;
 const MAX_GREP_MATCHES: usize = 100;
 const MAX_GLOB_RESULTS: usize = 250;
@@ -200,8 +201,11 @@ pub(crate) fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier 
         "shell" => {
             if let Some(cmd) = args.get("command").and_then(Value::as_str) {
                 let lower = cmd.to_ascii_lowercase();
-                if lower.contains("vault.bin")
+                if lower.contains("bistre_vault")
+                    || lower.contains("bistre.sqlite")
+                    || lower.contains("vault.bin")
                     || lower.contains("id_rsa")
+                    || lower.contains("id_ed25519")
                     || lower.contains("cryptunprotectdata")
                 {
                     return ToolRiskTier::Tier3Blocked;
@@ -249,13 +253,40 @@ pub(crate) fn is_forbidden_secret_path(raw: &str) -> bool {
     base == ".env"
         || base.starts_with(".env.")
         || base == "vault.bin"
-        || base == "id_rsa"
-        || base == "id_ed25519"
+        || base.starts_with("bistre_vault")
+        || base.starts_with("bistre.sqlite")
+        || base.starts_with("bistre.db")
+        || matches!(
+            base,
+            "id_rsa"
+                | "id_ed25519"
+                | "id_ecdsa"
+                | "id_dsa"
+                | ".npmrc"
+                | ".netrc"
+                | ".pypirc"
+                | "kubeconfig"
+                | "minisign.key"
+                | "key.properties"
+                | "secrets.yaml"
+                | "secrets.json"
+        )
         || lower.contains("/.ssh/")
         || lower.starts_with(".ssh/")
-        || Path::new(&lower)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("pem") || e.eq_ignore_ascii_case("key"))
+        || lower.contains("/.aws/credentials")
+        || lower.starts_with(".aws/credentials")
+        || lower.contains("/.aws/config")
+        || lower.starts_with(".aws/config")
+        || lower.contains("/.docker/config.json")
+        || lower.starts_with(".docker/config.json")
+        || lower.contains("/.kube/config")
+        || lower.starts_with(".kube/config")
+        || Path::new(&lower).extension().is_some_and(|e| {
+            matches!(
+                e.to_str(),
+                Some("pem" | "key" | "p12" | "pfx" | "jks" | "keystore" | "kdbx")
+            )
+        })
 }
 
 /// Computes an 8-character lowercase `blake3` hex anchor hash for a line slice.
@@ -502,7 +533,19 @@ pub(crate) fn tool_read_with_media(
     if from <= to && !lines.is_empty() {
         for (offset, line) in lines[(from - 1)..to].iter().enumerate() {
             let line_no = from + offset;
-            push_line(&mut out, format_args!("{line_no}: {line}"));
+            if line.len() > MAX_READ_LINE_BYTES {
+                let cut = line.floor_char_boundary(MAX_READ_LINE_BYTES);
+                push_line(
+                    &mut out,
+                    format_args!(
+                        "{line_no}: {} [...line truncated: {} bytes total]",
+                        &line[..cut],
+                        line.len()
+                    ),
+                );
+            } else {
+                push_line(&mut out, format_args!("{line_no}: {line}"));
+            }
             if out.len() >= MAX_TOOL_OUTPUT_BYTES {
                 push_line(
                     &mut out,
@@ -812,6 +855,46 @@ pub(crate) fn atomic_write_in_dir(dir: &Dir, rel_path: &str, bytes: &[u8]) -> Bi
     Ok(())
 }
 
+fn canonical_workspace_subpath(
+    workspace_root: &Path,
+    subpath: Option<&str>,
+) -> BistreResult<PathBuf> {
+    let canon_root = std::fs::canonicalize(workspace_root).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::ToolTierBlocked, "workspace_root_invalid")
+    })?;
+    let Some(sub) = subpath else {
+        return Ok(canon_root);
+    };
+    if is_forbidden_secret_path(sub) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "tier3_secret_path_blocked",
+        ));
+    }
+    let joined = canon_root.join(sub);
+    let Ok(canon_target) = std::fs::canonicalize(&joined) else {
+        return Ok(joined);
+    };
+    if !canon_target.starts_with(&canon_root) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "tier3_symlink_escape_blocked",
+        ));
+    }
+    let rel = canon_target
+        .strip_prefix(&canon_root)
+        .unwrap_or(&canon_target)
+        .to_string_lossy()
+        .replace('\\', "/");
+    if is_forbidden_secret_path(&rel) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "tier3_secret_path_blocked",
+        ));
+    }
+    Ok(canon_target)
+}
+
 /// Zero-fork in-process ripgrep search across workspace files honoring `.gitignore`.
 pub(crate) fn tool_grep(
     workspace_root: &Path,
@@ -819,19 +902,9 @@ pub(crate) fn tool_grep(
     subpath: Option<&str>,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
-    if let Some(sub) = subpath
-        && is_forbidden_secret_path(sub)
-    {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
-    }
-
-    let search_root = subpath.map_or_else(
-        || workspace_root.to_path_buf(),
-        |sub| workspace_root.join(sub),
-    );
+    let search_root = canonical_workspace_subpath(workspace_root, subpath)?;
+    let canon_root =
+        std::fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
     let matcher = RegexMatcherBuilder::new()
         .line_terminator(Some(b'\n'))
         .build(pattern)
@@ -842,6 +915,7 @@ pub(crate) fn tool_grep(
     let mut total_bytes: usize = 0;
     let mut visited_entries: usize = 0;
     let mut timed_out = false;
+    let mut capped = false;
 
     for entry in WalkBuilder::new(&search_root)
         .hidden(true)
@@ -854,6 +928,7 @@ pub(crate) fn tool_grep(
             break;
         }
         if hits.len() >= MAX_GREP_MATCHES || total_bytes >= MAX_TOOL_OUTPUT_BYTES {
+            capped = true;
             break;
         }
         if !entry.file_type().is_some_and(|ft| ft.is_file()) {
@@ -861,7 +936,8 @@ pub(crate) fn tool_grep(
         }
         let path = entry.path();
         let rel = path
-            .strip_prefix(workspace_root)
+            .strip_prefix(&canon_root)
+            .or_else(|_| path.strip_prefix(workspace_root))
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
@@ -883,8 +959,10 @@ pub(crate) fn tool_grep(
                     let formatted = format!("{rel}:{line_num}: {clipped}");
                     total_bytes = total_bytes.saturating_add(formatted.len());
                     hits.push(formatted);
+                } else {
+                    capped = true;
                 }
-                Ok(hits.len() < MAX_GREP_MATCHES)
+                Ok(hits.len() < MAX_GREP_MATCHES && total_bytes < MAX_TOOL_OUTPUT_BYTES)
             }),
         ) {
             tracing::debug!(%err, path = %rel, "grep skipped an unreadable file");
@@ -897,6 +975,14 @@ pub(crate) fn tool_grep(
     } else {
         hits.join("\n")
     };
+    if capped {
+        push_line(
+            &mut output_text,
+            format_args!(
+                "\n[grep truncated at {count} matches / {total_bytes} bytes; narrow `subpath` or `pattern`]"
+            ),
+        );
+    }
     if timed_out {
         output_text
             .push_str("\n[search bounded by workspace walk limit; narrow the path or pattern]");
@@ -949,6 +1035,7 @@ pub(crate) fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<To
         if matcher.is_match(&rel) {
             files.push(rel);
             if files.len() >= MAX_GLOB_RESULTS {
+                bounded = true;
                 break;
             }
         }

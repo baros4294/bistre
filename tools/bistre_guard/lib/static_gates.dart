@@ -93,6 +93,11 @@ void runStaticGates(
   checkSingleVersionSource(repoRoot, errors);
   checkDependencyBudget(repoRoot, errors);
   checkDesktopRendererDefault(repoRoot, errors);
+  checkExternalInspirationMentions(repoRoot, workspaceFiles, errors);
+  checkRustFfiCatchUnwind(repoRoot, workspaceFiles, errors);
+  checkCargoDuplicateRatchet(repoRoot, errors);
+  checkSecurityInvariants(repoRoot, workspaceFiles, errors);
+  checkCrossLanguageSingleSourceSync(repoRoot, workspaceFiles, errors);
   runQualityGates(repoRoot, workspaceFiles, errors);
 }
 
@@ -733,6 +738,202 @@ void checkNoSilentRustSkips(
     for (final m in silentSkip.allMatches(_read(root, rel))) {
       errors.add(
         '[silent-skip] $rel: `${m.group(1) ?? m.group(2)}` drops its error and returns early; use `?` or handle the error.',
+      );
+    }
+  }
+}
+
+/// 8. Every non-generated Rust FFI entrypoint (`extern "C"` / `extern "system"`)
+///    must guard its body with `catch_unwind`; ban `clippy::not_unsafe_ptr_arg_deref`.
+void checkRustFfiCatchUnwind(
+  Directory root,
+  List<String> files,
+  List<String> errors,
+) {
+  final ffiFn = RegExp(r'extern\s+"(?:C|system)"\s+fn\s+([A-Za-z0-9_]+)');
+  final rawPtrSuppress = RegExp(
+    r'#\[(?:expect|allow)\(clippy::not_unsafe_ptr_arg_deref\)\]',
+  );
+  for (final rel in files) {
+    if (!rel.startsWith('crates/') ||
+        !rel.endsWith('.rs') ||
+        rel.contains('frb_generated')) {
+      continue;
+    }
+    final content = rustProdPart(_read(root, rel));
+    for (final m in ffiFn.allMatches(content)) {
+      final name = m.group(1)!;
+      final openBrace = content.indexOf('{', m.end);
+      if (openBrace < 0) continue;
+      var depth = 0;
+      var bodyEnd = content.length;
+      var inLineComment = false;
+      var inString = false;
+      for (var k = openBrace; k < content.length; k++) {
+        final cu = content.codeUnitAt(k);
+        if (inLineComment) {
+          if (cu == 0x0A) inLineComment = false;
+          continue;
+        }
+        if (inString) {
+          if (cu == 0x5C) {
+            k++;
+            continue;
+          }
+          if (cu == 0x22) inString = false;
+          continue;
+        }
+        if (cu == 0x2F &&
+            k + 1 < content.length &&
+            content.codeUnitAt(k + 1) == 0x2F) {
+          inLineComment = true;
+          k++;
+          continue;
+        }
+        if (cu == 0x22) {
+          inString = true;
+          continue;
+        }
+        if (cu == 0x7B) depth++;
+        if (cu == 0x7D) {
+          depth--;
+          if (depth == 0) {
+            bodyEnd = k + 1;
+            break;
+          }
+        }
+      }
+      final fnBody = content
+          .substring(openBrace, bodyEnd)
+          .replaceAll(RegExp(r'//[^\n]*'), '');
+      if (!RegExp(r'\bcatch_unwind\s*\(').hasMatch(fnBody)) {
+        errors.add(
+          '[ffi-safety] $rel: FFI function `$name` must guard its body with `std::panic::catch_unwind(...)`.',
+        );
+      }
+    }
+    if (rawPtrSuppress.hasMatch(content)) {
+      errors.add(
+        '[ffi-safety] $rel: suppressions of `clippy::not_unsafe_ptr_arg_deref` are forbidden.',
+      );
+    }
+  }
+}
+
+/// 9. Ratchet duplicate Cargo crate names in Cargo.lock (verified baseline: 19).
+const int maxDuplicateCargoCrates = 19;
+
+void checkCargoDuplicateRatchet(Directory root, List<String> errors) {
+  final lockFile = File('${root.path}/Cargo.lock');
+  if (!lockFile.existsSync()) return;
+  final lock = lockFile.readAsStringSync();
+  final pkgRe = RegExp(
+    r'^\[\[package\]\]\r?\nname = "([^"]+)"\r?\nversion = "([^"]+)"',
+    multiLine: true,
+  );
+  final versions = <String, Set<String>>{};
+  for (final m in pkgRe.allMatches(lock)) {
+    versions.putIfAbsent(m.group(1)!, () => <String>{}).add(m.group(2)!);
+  }
+  final dups = versions.entries.where((e) => e.value.length > 1).toList();
+  if (dups.length > maxDuplicateCargoCrates) {
+    errors.add(
+      '[deps] Cargo.lock has ${dups.length} duplicate crate names (cap: $maxDuplicateCargoCrates).',
+    );
+  }
+}
+
+/// 10. Critical vault/env security invariants.
+void checkSecurityInvariants(
+  Directory root,
+  List<String> files,
+  List<String> errors,
+) {
+  final procUtilFile = File(
+    '${root.path}/crates/bistre-core/src/process_util.rs',
+  );
+  if (procUtilFile.existsSync() &&
+      !procUtilFile.readAsStringSync().contains('"BISTRE_VAULT_PASSPHRASE"')) {
+    errors.add(
+      '[security] crates/bistre-core/src/process_util.rs: SCRUBBED_ENV_VARS must include BISTRE_VAULT_PASSPHRASE.',
+    );
+  }
+  final storageFile = File(
+    '${root.path}/crates/bistre-core/src/storage_files.rs',
+  );
+  if (storageFile.existsSync() &&
+      !storageFile.readAsStringSync().contains('bistre_vault')) {
+    errors.add(
+      '[security] crates/bistre-core/src/storage_files.rs: is_protected_file must protect `bistre_vault*` files.',
+    );
+  }
+}
+
+/// 11. Cross-language single-source-of-truth & CI script integrity invariants.
+void checkCrossLanguageSingleSourceSync(
+  Directory root,
+  List<String> files,
+  List<String> errors,
+) {
+  for (final rel in files) {
+    if (rel == 'crates/bistre-protocol/src/settings.rs' ||
+        rel == 'tools/bistre_guard/lib/static_gates.dart' ||
+        rel.contains('_test') ||
+        rel.startsWith('docs/') ||
+        rel.endsWith('.md')) {
+      continue;
+    }
+    if (!rel.endsWith('.rs') && !rel.endsWith('.dart')) continue;
+    final src = rel.endsWith('.rs')
+        ? rustProdPart(_read(root, rel))
+        : _read(root, rel);
+    if (src.contains(
+      'baros4294/bistre/releases/latest/download/manifest.json',
+    )) {
+      errors.add(
+        '[single-source] $rel hardcodes OTA manifest URL; import DEFAULT_OTA_MANIFEST_URL from bistre-protocol.',
+      );
+    }
+  }
+
+  final winCpp = File(
+    '${root.path}/apps/bistre_app/windows/runner/flutter_window.cpp',
+  );
+  final dartTheme = File(
+    '${root.path}/apps/bistre_app/lib/design/bistre_theme.dart',
+  );
+  if (winCpp.existsSync() && dartTheme.existsSync()) {
+    final cppText = winCpp.readAsStringSync();
+    final themeText = dartTheme.readAsStringSync().toUpperCase();
+    for (final hex in const <String>['F6EFE2', '24160E', 'D8C8B2']) {
+      if (cppText.toUpperCase().contains('0X$hex') &&
+          !themeText.contains(hex)) {
+        errors.add(
+          '[single-source] flutter_window.cpp fallback color 0x$hex drifted from bistre_theme.dart parchmentDay.',
+        );
+      }
+    }
+  }
+
+  final plannerFile = File(
+    '${root.path}/tools/bistre_guard/scripts/ci_planner.py',
+  );
+  if (plannerFile.existsSync()) {
+    final plannerText = plannerFile.readAsStringSync();
+    if (!plannerText.contains('has_ffi_boundary') ||
+        !plannerText.contains('touches_android_cfg')) {
+      errors.add(
+        '[ci-security] tools/bistre_guard/scripts/ci_planner.py must escalate FFI/ABI and Android platform-cfg edits to `android-arm64-16kb`.',
+      );
+    }
+  }
+
+  for (final rel in files) {
+    if (!rel.startsWith('.github/scripts/') || !rel.endsWith('.sh')) continue;
+    final text = _read(root, rel);
+    if (text.contains('curl ') && !text.contains('sha256sum')) {
+      errors.add(
+        '[ci-security] $rel downloads via curl without `sha256sum` integrity verification.',
       );
     }
   }

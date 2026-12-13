@@ -31,11 +31,11 @@ esac
 
 # Guardrail: fail on unapproved weakening of lint/guard/test-harness configuration in working diff.
 if [ "${AGENT_ALLOW_GATE_EDIT:-0}" != "1" ] && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  changed_gates="$(git status --porcelain -- clippy.toml analysis_options.yaml Cargo.toml tools/bistre_guard tools/bistre_lints 2>/dev/null || true)"
+  changed_gates="$(git status --porcelain -- clippy.toml analysis_options.yaml Cargo.toml deny.toml .github/workflows/ci.yml tools/bistre_guard tools/bistre_lints tools/bistre_i18n 2>/dev/null || true)"
   if [ -n "$changed_gates" ]; then
-    diff_out="$(git diff -- clippy.toml analysis_options.yaml Cargo.toml tools/bistre_guard tools/bistre_lints 2>/dev/null || true)"
-    if printf '%s\n' "$diff_out" | grep -Eq '^\+.*(=[[:space:]]*"allow"|:[[:space:]]*false|allow-unwrap-in-tests[[:space:]]*=[[:space:]]*true|allow-expect-in-tests[[:space:]]*=[[:space:]]*true)'; then
-      echo "[agent-check] FAIL: detected potential lint/guard weakening in diff. Set AGENT_ALLOW_GATE_EDIT=1 only when explicitly scoped." >&2
+    diff_out="$(git diff HEAD -- clippy.toml analysis_options.yaml Cargo.toml deny.toml .github/workflows/ci.yml tools/bistre_guard tools/bistre_lints tools/bistre_i18n 2>/dev/null || true)"
+    if printf '%s\n' "$diff_out" | grep -Eq '^\+.*(=[[:space:]]*"allow"|=[[:space:]]*"warn"|:[[:space:]]*false|allow-unwrap-in-tests[[:space:]]*=[[:space:]]*true|allow-expect-in-tests[[:space:]]*=[[:space:]]*true)'; then
+      echo "[agent-check] FAIL: detected potential lint/guard/deny weakening in diff. Set AGENT_ALLOW_GATE_EDIT=1 only when explicitly scoped." >&2
       exit 1
     fi
     echo "[agent-check] NOTICE: gate/lint config modified; verify change is in task scope."

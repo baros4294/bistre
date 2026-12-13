@@ -4,7 +4,7 @@
 //! and provider advanced configs stay covered by provider share codes; vault secrets, local paths,
 //! and chat history are never exported).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
 use bistre_protocol::{
@@ -136,6 +136,7 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
     let mcp_servers = read_mcp_servers(storage)?
         .into_iter()
         .take(MAX_MCP_SERVERS)
+        .map(scrub_exported_mcp_server)
         .collect();
     let agent = ExportedAgentSettings {
         web_search: storage.get_kv_meta("agent.web_search")?,
@@ -339,16 +340,22 @@ fn import_agent_section(storage: &StorageHandle, agent: ExportedAgentSettings) -
         agent.tool_permissions.as_ref(),
     )?;
     if !agent.mcp_servers.is_empty() {
-        let already_enabled: HashSet<String> = read_mcp_servers(storage)?
+        let existing_enabled: HashMap<String, McpServerConfig> = read_mcp_servers(storage)?
             .into_iter()
             .filter(|s| s.enabled)
-            .map(|s| s.id)
+            .map(|s| (s.id.clone(), s))
             .collect();
         let merged: Vec<McpServerConfig> = agent
             .mcp_servers
             .into_iter()
             .map(|mut srv| {
-                if !already_enabled.contains(&srv.id) {
+                let identical_existing = existing_enabled.get(&srv.id).is_some_and(|cur| {
+                    cur.transport == srv.transport
+                        && cur.command == srv.command
+                        && cur.args == srv.args
+                        && cur.url == srv.url
+                });
+                if !identical_existing {
                     srv.enabled = false;
                 }
                 srv
@@ -590,7 +597,111 @@ fn bundle_loosens_safety(
             }
         }
     }
+    // Check MCP server execution-surface modifications on enabled servers.
+    if !bundle.agent.mcp_servers.is_empty() {
+        let Ok(existing_mcp) = read_mcp_servers(storage) else {
+            return true;
+        };
+        let by_id: HashMap<String, McpServerConfig> = existing_mcp
+            .into_iter()
+            .map(|s| (s.id.clone(), s))
+            .collect();
+        for inc in &bundle.agent.mcp_servers {
+            if !inc.enabled {
+                continue;
+            }
+            let identical = by_id.get(&inc.id).is_some_and(|cur| {
+                cur.enabled
+                    && cur.transport == inc.transport
+                    && cur.command == inc.command
+                    && cur.args == inc.args
+                    && cur.url == inc.url
+            });
+            if !identical {
+                return true;
+            }
+        }
+    }
+    // Check newly enabled or modified scheduled tasks.
+    if bundle.schedules.iter().any(|j| j.enabled) {
+        let Ok(existing_jobs) = storage.list_cron_jobs() else {
+            return true;
+        };
+        let existing_by_id: HashMap<&str, &CronJobRecord> =
+            existing_jobs.iter().map(|j| (j.id.as_str(), j)).collect();
+        for inc in &bundle.schedules {
+            if !inc.enabled {
+                continue;
+            }
+            let identical = existing_by_id.get(inc.id.as_str()).is_some_and(|cur| {
+                cur.enabled
+                    && cur.schedule_expr == inc.schedule_expr
+                    && cur.prompt == inc.prompt
+                    && cur.workspace_id == inc.workspace_id
+            });
+            if !identical {
+                return true;
+            }
+        }
+    }
+    // Check newly added or modified app skills.
+    if !bundle.app_skills.is_empty() {
+        let existing_skills: HashMap<String, String> =
+            storage.db_path().parent().map_or_default(|dir| {
+                crate::skill_install::list_skill_sources(dir, MAX_APP_SKILLS, MAX_SKILL_MD_BYTES)
+                    .into_iter()
+                    .collect()
+            });
+        for skill in &bundle.app_skills {
+            if existing_skills.get(&skill.slug) != Some(&skill.skill_md) {
+                return true;
+            }
+        }
+    }
     false
+}
+
+fn scrub_exported_mcp_server(mut srv: McpServerConfig) -> McpServerConfig {
+    if let Ok(mut parsed) = reqwest::Url::parse(srv.url.trim()) {
+        if (!parsed.username().is_empty() || parsed.password().is_some())
+            && (parsed.set_username("redacted").is_err() || parsed.set_password(None).is_err())
+        {
+            srv.url.clear();
+            return srv;
+        }
+        if parsed.query().is_some() {
+            let pairs: Vec<(String, String)> = parsed
+                .query_pairs()
+                .filter(|(k, _)| {
+                    let lower = k.to_ascii_lowercase();
+                    !["key", "token", "secret", "auth", "password", "sig"]
+                        .iter()
+                        .any(|tok| lower.contains(tok))
+                })
+                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                .collect();
+            parsed.query_pairs_mut().clear().extend_pairs(pairs);
+        }
+        srv.url = parsed.to_string();
+    }
+    let mut redact_next = false;
+    for arg in &mut srv.args {
+        if redact_next {
+            "[REDACTED]".clone_into(arg);
+            redact_next = false;
+            continue;
+        }
+        let lower = arg.to_ascii_lowercase();
+        if lower == "--api-key" || lower == "--token" || lower == "-k" {
+            redact_next = true;
+        } else if lower.starts_with("--api-key=")
+            || lower.starts_with("--token=")
+            || lower.contains("bearer ")
+        {
+            "[REDACTED]".clone_into(arg);
+        }
+    }
+    srv
 }
 
 #[cfg(test)]

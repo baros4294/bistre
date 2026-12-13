@@ -163,3 +163,46 @@ void checkDocBudgets(Directory root, List<String> files, List<String> errors) {
     }
   }
 }
+
+final RegExp externalInspirationBrands = RegExp(
+  r'\b(OpenCode|Kelivo|Hermes|SillyTavern|Manus|LobeChat|Cherry\s*Studio|OpenWebUI|LibreChat)\b',
+  caseSensitive: false,
+);
+
+/// Rejects external-inspiration brand mentions outside `THIRD_PARTY_NOTICES.md`.
+void checkExternalInspirationMentions(
+  Directory root,
+  List<String> files,
+  List<String> errors,
+) {
+  const allowlisted = <String>{
+    'THIRD_PARTY_NOTICES.md',
+    'tools/bistre_guard/lib/writing_gates.dart',
+    'tools/bistre_guard/test/writing_gates_test.dart',
+  };
+  const textExts = <String>{
+    '.rs', '.dart', '.kt', '.cpp', '.cc', '.h', '.sh', //
+    '.md', '.json', '.toml', '.yaml', '.yml', '.txt',
+  };
+  for (final rel in files) {
+    if (allowlisted.contains(rel)) continue;
+    if (!textExts.any(rel.endsWith)) continue;
+    final f = File('${root.path}/$rel');
+    if (!f.existsSync()) continue;
+    final String text;
+    try {
+      text = f.readAsStringSync();
+    } on FileSystemException {
+      continue;
+    }
+    final lines = text.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final m = externalInspirationBrands.firstMatch(lines[i]);
+      if (m != null) {
+        errors.add(
+          '[external-mention] $rel:${i + 1}: external inspiration mention `${m.group(0)}` is forbidden outside THIRD_PARTY_NOTICES.md.',
+        );
+      }
+    }
+  }
+}

@@ -27,3 +27,4 @@ esac
 
 just fmt-check
 just guard
+just i18n-check

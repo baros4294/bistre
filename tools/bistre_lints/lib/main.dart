@@ -6,6 +6,7 @@ import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_raw_colors.dart';
+import 'package:bistre_lints/src/forbid_raw_radii_and_breakpoints.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
 
 /// Required top-level plugin entrypoint discovered by Dart Analysis Server.
@@ -24,5 +25,6 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidNonDirectionalGeometryRule());
     registry.registerLintRule(ForbidEmptyCatchRule());
     registry.registerLintRule(ForbidBareTapGestureRule());
+    registry.registerLintRule(ForbidRawRadiiAndBreakpointsRule());
   }
 }

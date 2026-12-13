@@ -114,6 +114,8 @@ bool IsBlockedOpenExtension(const std::wstring& path) {
       L".scr", L".pif", L".lnk", L".url", L".reg", L".hta", L".cpl",
       L".msc", L".jar", L".dll", L".sys", L".drv", L".inf", L".sh",
       L".appimage", L".desktop", L".command", L".pkg", L".dmg", L".apk",
+      L".msix", L".appx", L".py", L".rb", L".pl", L".scf", L".svg",
+      L".chm",
   };
   for (const wchar_t* blocked : kBlocked) {
     if (ext == blocked) return true;

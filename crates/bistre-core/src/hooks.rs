@@ -68,11 +68,13 @@ const MAX_HOOKS_FILE_BYTES: u64 = 64 * 1024;
 /// an unreadable, oversized, or malformed one is an error, so a broken config never silently
 /// disables hooks.
 pub fn load_workspace_hooks(workspace_root: &Path) -> BistreResult<Option<WorkspaceHooks>> {
-    let path = workspace_root.join(".bistre").join("hooks.json");
     let read_err = || BistreError::with_detail(DiagnosticKey::InvalidInput, "hooks_json_read");
-    let bytes = match std::fs::metadata(&path) {
+    let root_dir = cap_std::fs::Dir::open_ambient_dir(workspace_root, cap_std::ambient_authority())
+        .map_err(|_| read_err())?;
+    let rel = Path::new(".bistre/hooks.json");
+    let bytes = match root_dir.metadata(rel) {
         Ok(meta) if meta.len() > MAX_HOOKS_FILE_BYTES => return Err(read_err()),
-        Ok(_) => std::fs::read(&path).map_err(|_| read_err())?,
+        Ok(_) => root_dir.read(rel).map_err(|_| read_err())?,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(read_err()),
     };

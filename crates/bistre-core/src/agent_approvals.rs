@@ -90,32 +90,106 @@ enum ChatGrant {
     },
 }
 
-/// Extracts a safe thread-grant scope for `web_fetch` (URL origin `scheme://host[:port]`) or
-/// simple single-command `shell` invocations (leading executable + optional subcommand).
+const NEVER_CHAT_GRANT_EXES: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "fish",
+    "cmd",
+    "cmd.exe",
+    "pwsh",
+    "pwsh.exe",
+    "powershell",
+    "powershell.exe",
+    "python",
+    "python3",
+    "python.exe",
+    "node",
+    "deno",
+    "bun",
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "awk",
+    "sed",
+    "find",
+    "xargs",
+    "env",
+    "sudo",
+    "su",
+    "doas",
+    "pkexec",
+    "rm",
+    "rmdir",
+    "del",
+    "chmod",
+    "chown",
+    "dd",
+    "mkfs",
+    "curl",
+    "wget",
+    "nc",
+    "ncat",
+    "ssh",
+    "scp",
+    "rsync",
+    "tar",
+];
+
+const SAFE_SUBCOMMAND_EXES: &[&str] = &[
+    "cargo", "rustc", "rustup", "flutter", "dart", "git", "just", "npm", "pnpm", "yarn", "pytest",
+    "go", "dotnet", "gradle", "gradlew", "make", "cmake", "rg", "fd",
+];
+
+/// Extracts a safe thread-grant scope for `web_fetch` (normalized origin + first path segment)
+/// or allowlisted subcommand `shell` invocations (never bare executables or flag-prefixed shells).
 fn grant_scope(tool: &str, args: &Value) -> Option<String> {
     match tool {
         "web_fetch" => {
             let raw = args.get("url").and_then(Value::as_str)?;
             let parsed = reqwest::Url::parse(raw.trim()).ok()?;
             let host = parsed.host_str()?.to_ascii_lowercase();
-            let port = parsed.port().map_or_else(String::new, |p| format!(":{p}"));
-            Some(format!("{}://{host}{port}", parsed.scheme()))
+            let port = parsed.port_or_known_default()?;
+            let first_seg = parsed
+                .path_segments()
+                .and_then(|mut s| s.next())
+                .unwrap_or("");
+            Some(format!("{}://{host}:{port}/{first_seg}", parsed.scheme()))
         }
         "shell" => {
             let cmd = args.get("command").and_then(Value::as_str)?.trim();
             if cmd.is_empty()
-                || cmd.contains([';', '|', '&', '`', '>', '<', '\n', '\r'])
-                || cmd.contains("$(")
+                || cmd.contains([
+                    ';', '|', '&', '`', '>', '<', '\n', '\r', '$', '%', '\'', '"',
+                ])
             {
                 return None;
             }
-            let mut parts = cmd.split_whitespace();
-            let exe = parts.next()?;
-            let sub = parts.next().filter(|s| !s.starts_with('-'));
-            Some(match sub {
-                Some(s) => format!("{exe} {s}"),
-                None => exe.to_owned(),
-            })
+            let tokens: Vec<&str> = cmd.split_whitespace().collect();
+            let exe_raw = *tokens.first()?;
+            let exe = Path::new(exe_raw)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(exe_raw)
+                .to_ascii_lowercase();
+            if NEVER_CHAT_GRANT_EXES.contains(&exe.as_str())
+                || !SAFE_SUBCOMMAND_EXES.contains(&exe.as_str())
+            {
+                return None;
+            }
+            let sub = tokens.get(1).copied().filter(|s| !s.starts_with('-'))?;
+            if matches!(
+                (exe.as_str(), sub),
+                (
+                    "git",
+                    "push" | "reset" | "clean" | "config" | "clone" | "submodule"
+                ) | ("cargo", "publish" | "install")
+            ) {
+                return None;
+            }
+            Some(format!("{exe} {sub}"))
         }
         _ => None,
     }
@@ -428,5 +502,66 @@ pub(crate) fn deliver_tool_approval(
     match waiter {
         Some(p) => p.reply.send(decision).is_ok(),
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn grant_scope_blocks_interpreters_metachars_and_mutating_subcommands() {
+        assert_eq!(
+            grant_scope("shell", &json!({"command": "cargo test -p bistre-core"})),
+            Some("cargo test".to_owned())
+        );
+        assert_eq!(
+            grant_scope("shell", &json!({"command": "git status"})),
+            Some("git status".to_owned())
+        );
+        assert_eq!(
+            grant_scope("shell", &json!({"command": "python -c 'print(1)'"})),
+            None
+        );
+        assert_eq!(
+            grant_scope("shell", &json!({"command": "powershell -c whoami"})),
+            None
+        );
+        assert_eq!(
+            grant_scope("shell", &json!({"command": "git push origin main"})),
+            None
+        );
+        assert_eq!(
+            grant_scope("shell", &json!({"command": "cargo publish"})),
+            None
+        );
+        assert_eq!(
+            grant_scope("shell", &json!({"command": "cargo test && rm -rf /"})),
+            None
+        );
+        assert_eq!(
+            grant_scope("shell", &json!({"command": "cargo --version"})),
+            None
+        );
+    }
+
+    #[test]
+    fn grant_scope_web_fetch_pins_origin_and_first_path_segment() {
+        assert_eq!(
+            grant_scope(
+                "web_fetch",
+                &json!({"url": "https://docs.rs/tokio/latest/tokio/"})
+            ),
+            Some("https://docs.rs:443/tokio".to_owned())
+        );
+        assert_ne!(
+            grant_scope("web_fetch", &json!({"url": "http://example.com/a"})),
+            grant_scope("web_fetch", &json!({"url": "https://example.com/a"}))
+        );
+        assert_ne!(
+            grant_scope("web_fetch", &json!({"url": "https://example.com/a/1"})),
+            grant_scope("web_fetch", &json!({"url": "https://example.com/b/1"}))
+        );
     }
 }

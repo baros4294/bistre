@@ -36,6 +36,10 @@ static LIFECYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
 static WRITER_LOCK: LazyLock<std::sync::Mutex<Option<bistre_core::daemon_launch::WriterLock>>> =
     LazyLock::new(|| std::sync::Mutex::new(None));
 
+#[expect(
+    clippy::option_option,
+    reason = "protocol patch fields use Option<Option<T>> for tri-state clearable updates"
+)]
 pub(crate) fn patch_clearable<T>(clear: bool, value: Option<T>) -> Option<Option<T>> {
     if clear {
         Some(None)

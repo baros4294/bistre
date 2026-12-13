@@ -96,29 +96,26 @@ impl KillOnCloseJob {
 
     /// Assigns a freshly spawned child (`tokio::process::Child::raw_handle`) to this job.
     /// Returns `false` when the kernel refuses (for example a parent job that forbids nesting).
-    #[expect(
-        clippy::not_unsafe_ptr_arg_deref,
-        reason = "A process HANDLE is an opaque kernel token the kernel validates; it is never dereferenced."
-    )]
-    pub fn assign(&self, process_handle: std::os::windows::io::RawHandle) -> bool {
+    pub fn assign(&self, process_handle_addr: usize) -> bool {
         use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
 
-        if process_handle.is_null() {
+        if process_handle_addr == 0 {
             return false;
         }
+        let process_handle = core::ptr::with_exposed_provenance_mut(process_handle_addr);
         // SAFETY: `self.raw()` is this guard's live job handle and `process_handle` is the caller's
         // open handle to a child that has not been reaped yet.
         unsafe { AssignProcessToJobObject(self.raw(), process_handle) != 0 }
     }
 
     /// Reports whether `process_handle` is a member of this job.
-    #[expect(
-        clippy::not_unsafe_ptr_arg_deref,
-        reason = "A process HANDLE is an opaque kernel token the kernel validates; it is never dereferenced."
-    )]
-    pub fn contains(&self, process_handle: std::os::windows::io::RawHandle) -> bool {
+    pub fn contains(&self, process_handle_addr: usize) -> bool {
         use windows_sys::Win32::System::JobObjects::IsProcessInJob;
 
+        if process_handle_addr == 0 {
+            return false;
+        }
+        let process_handle = core::ptr::with_exposed_provenance_mut(process_handle_addr);
         let mut result: windows_sys::core::BOOL = 0;
         // SAFETY: both handles are live for the call and `result` is a valid out-pointer.
         let ok = unsafe { IsProcessInJob(process_handle, self.raw(), &raw mut result) };
@@ -219,6 +216,6 @@ mod tests {
         let b = super::KillOnCloseJob::new();
         assert!(a.is_some() && b.is_some());
         assert_ne!(a.as_ref().map(|j| j.handle), b.as_ref().map(|j| j.handle));
-        assert!(a.is_some_and(|j| !j.assign(core::ptr::null_mut()) && j.terminate()));
+        assert!(a.is_some_and(|j| !j.assign(0) && j.terminate()));
     }
 }

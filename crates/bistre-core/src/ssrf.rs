@@ -104,10 +104,16 @@ impl PublicWebTransport {
                     .join(location)
                     .map_err(|_| blocked("redirect_invalid"))?;
                 let validated = validate_public_url(next.as_str())?;
-                if validated.host_str() != current.host_str() {
+                let same_origin = validated.scheme() == current.scheme()
+                    && validated.host_str() == current.host_str()
+                    && validated.port_or_known_default() == current.port_or_known_default();
+                if !same_origin {
                     active_headers.remove(reqwest::header::AUTHORIZATION);
+                    active_headers.remove(reqwest::header::PROXY_AUTHORIZATION);
+                    active_headers.remove(reqwest::header::COOKIE);
                     active_headers.remove("api-key");
                     active_headers.remove("x-api-key");
+                    active_headers.remove("x-goog-api-key");
                     active_headers.remove("x-subscription-token");
                 }
                 current = validated;

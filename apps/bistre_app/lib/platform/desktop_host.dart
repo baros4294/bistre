@@ -48,6 +48,7 @@ class BistreDesktopHost {
   static VoidCallback? _onMediaPlaybackFailed;
   static VoidCallback? _onHostPaste;
   static bool _channelHandlerAttached = false;
+  static File? _chimeTempFile;
 
   /// True while the saved quick entry shortcut is on but Windows refused it (another app
   /// holds it); Settings > Shortcuts says so.
@@ -580,8 +581,9 @@ class BistreDesktopHost {
   static const Set<String> blockedOpenExtensions = <String>{
     'exe', 'com', 'bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', //
     'wsf', 'wsh', 'msi', 'msp', 'scr', 'pif', 'cpl', 'hta', 'jar', 'lnk',
-    'url', 'reg', 'inf', 'dll', 'sys', 'drv', 'sh', 'appimage', 'desktop',
-    'command', 'pkg', 'dmg', 'apk',
+    'url', 'reg', 'inf', 'dll', 'sys', 'drv', 'msc', 'sh', 'appimage',
+    'desktop', 'command', 'pkg', 'dmg', 'apk', 'msix', 'appx', 'py', 'rb',
+    'pl', 'scf', 'svg', 'chm',
   };
 
   static bool _isUncOrBlocked(String path) {
@@ -882,17 +884,24 @@ class BistreDesktopHost {
       }
       // Fallback to in-process GStreamer playbin if no CLI audio player is installed.
       try {
-        final file = File('${Directory.systemTemp.path}/bistre_calm_chime.wav');
-        if (!file.existsSync() || file.lengthSync() != wav.length) {
-          await file.writeAsBytes(wav, flush: true);
+        var chimeFile = _chimeTempFile;
+        if (chimeFile == null) {
+          final chimeDir = await Directory.systemTemp.createTemp(
+            'bistre_chime_',
+          );
+          chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
+          await chimeFile.writeAsBytes(wav, flush: true);
+          _chimeTempFile = chimeFile;
         }
         await _channel.invokeMethod<bool>('playMediaFile', <String, Object?>{
-          'path': file.path,
+          'path': chimeFile.path,
           'title': 'Bistre',
           'video': false,
         });
       } on Object catch (e) {
-        debugPrint('[bistre] non-fatal linux_chime_fallback: $e');
+        debugPrint(
+          '[bistre] non-fatal linux_chime_fallback: ${CrashRecorder.redactSecrets('$e')}',
+        );
       }
     }
   }
