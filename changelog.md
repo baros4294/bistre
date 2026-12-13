@@ -2,6 +2,30 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.4.0
+
+### Default Persistent Mode, universal Act / Plan modes, and one-tap Continue
+
+- Added default Persistent Mode (`AppSettings.persistent_mode = true`, per-thread toggle in composer Tools, global default in Settings > Agent, Tools & Schedules, `ADR-0023`): Tier 1 automatically recovers from thinking-only stops, `eof_without_finish` stream drops, and `max_tokens` length truncations with bounded auto-continuation (`MAX_AUTO_CONTINUATIONS = 3`, independent Wallet Shield reservation/settlement per request, bounded <= 4,000-character thought-tail replay without synthetic user bubbles, 1-notch reasoning effort step-down on a second consecutive thinking-only EOF, and immediate partial commit if a recovery POST fails); Tier 2 runs bounded verification checks when an explicit `/goal` is open and persists `GoalStatus::Stopped` on exhaustion or cancellation, while single-turn Q&A incurs zero extra LLM calls.
+- Introduced exhaustive `RunDisposition` and `RunStatus::Incomplete` (`crates/bistre-core/src/continuation.rs`, `FfiNodeRecord.interrupted` / `truncated`) so interrupted, truncated, or thinking-only runs never finish as `RunStatus::Completed`, paired with a dedicated `continue_turn(thread_id, assistant_node_id)` RPC/FFI action, an inline `Continue` button on incomplete replies, and `/continue` resuming without duplicate user messages.
+- Simplified thread modes into universal `Act | Plan` (`ThreadMode::Act | ThreadMode::Plan`, with `/act`, `/plan`, and `/build` alias support; legacy `"chat"`, `"code"`, and `"build"` thread records parse directly into `Act` with zero database migration) and added inline objective and `max_checks` editing to Studio Goals (`studio_overview_sections.dart`).
+
+### OpenCode-style activity timeline, live Markdown thought peek, and unified duration formatting
+
+- Fixed duplicate `"Thinking"` headers during streaming by placing `InlineLiveRunStatus(compactMetaOnly: true)` inside `UnifiedThinkingToolDrawer`'s trigger row and moving the speaker header outside `FolioSurface` in Bubbles mode (`folio_message_cards.dart`).
+- Upgraded the collapsed live thought peek (`unified_thinking_tool_drawer.dart`, `turn_timeline.dart`) to a 128 dp viewport rendering real `MarkdownFolioView(compact: true, isStreaming: true)` via an O(1) backward tail scan and a zero-`saveLayer` top fade painter, added ICU-pluralized OpenCode collapsed headers (`Explored 2 files, 1 search, 1 web search`) with trailing `N actions` counts, and added a bottom `Collapse` button on long expanded thoughts and timelines.
+- Unified elapsed and countdown formatting through `BistreLocalizationController.formatDuration` across live timers, thinking headers, tool rows, backoff countdowns, usage metrics, and connection toasts, rolling cleanly across `s -> m -> h -> d` in `en`, `vi`, and `ar`.
+
+### Mobile ergonomics and input polish
+
+- Unified the phone breakpoint at `kPhoneBreakpoint = 720` (`bistre_decorations.dart`), added LIFO `AnchoredPopoverRegistry` Back dismissal and keyboard-aware `PopoverPlacement.verticalPlacementFor` across popovers, gated closed sidebar swipes (`InteractiveSidebarHost` 36 dp) and phone Settings back-swipes (`settings_mobile.dart` 32 dp) to start-edge touch-down bezels so sliders and horizontal code/table scrolling are never stolen, fixed phone Settings deep links (`Providers & Keys`), cleaned up the phone chat header and message action footer, kept `MessageNavRail` hidden on phones unless set to Always, clamped drawer/popover heights against the soft keyboard, added inline `Send now` while streaming on phones, and flushed empty drafts immediately on send.
+- Fixed `QuillInput` (`ink_primitives.dart`) placeholder overlap during the first keystrokes when the parent widget does not rebuild on `onChanged` by eagerly initializing `_wasEmpty` in `initState` instead of using a `late` field.
+
+### Structural quality guards, lean CI, and codebase pruning
+
+- Replaced superficial line/character caps with structural guards in `tools/bistre_guard` and `tools/bistre_lints`: added the `bistre_forbid_bare_tap_gesture` AST lint (converting all 14 bare tap handlers in `lib/` to `PressableArea`), complexity ratchets for `FolioController` and `EngineClient`, no-new-`part of` enforcement, strict Rust/Dart/L10n dead-code gating in `just check-all`, and repository agent workflow docs (`AGENTS.md`, `docs/STACK.md`, `DESIGN.md`, `docs/DESIGN_TOKENS.md`, `scripts/agent-check.sh`).
+- Removed the auto-pushing `version-bump.yml` bot, simplified `.github/workflows/ci.yml` and shared `.github/scripts/`, narrowed 58 internal `bistre-core` modules to `pub(crate)`, and deleted dead Rust items, legacy timeline widgets (`reasoning_block.dart`, `ToolTimelineView`), unused `.vec` icons, and unused localization keys.
+
 ## v2.3.1
 
 ### Smooth Studio and sidebar flight, single-activity wheel scroll, cursor hygiene, and Android image/GIF paste
