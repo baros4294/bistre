@@ -345,7 +345,7 @@ pub(crate) async fn wallet_local_first_routes_background_tasks_to_local_provider
     settings.active_model_id = "cloud-m".to_owned();
     engine.save_settings(settings).await?;
     let thread = engine
-        .create_thread(None, "New chat".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "New chat".to_owned(), ThreadMode::Act, None, None)
         .await?;
     engine
         .append_node(
@@ -413,7 +413,7 @@ pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_and_rej
     engine.save_settings(settings).await?;
 
     let thread = engine
-        .create_thread(None, "New chat".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "New chat".to_owned(), ThreadMode::Act, None, None)
         .await?;
     engine
         .update_thread(
@@ -528,7 +528,7 @@ pub(crate) async fn agent_web_search_setting_controls_tool_exposure() -> TestRes
     let storage = bistre_storage::StorageHandle::open(dir.path().join("ws.sqlite"))?;
     let has_search =
         |s: &bistre_storage::StorageHandle| -> Result<bool, Box<dyn std::error::Error>> {
-            let cat = crate::agent_tools::resolve_active_tool_catalog(s, None, ThreadMode::Chat)?;
+            let cat = crate::agent_tools::resolve_active_tool_catalog(s, None, ThreadMode::Act)?;
             Ok(cat
                 .canonical_schemas
                 .iter()
@@ -582,7 +582,7 @@ pub(crate) async fn agent_prompt_injects_claude_md_skills_and_memory_in_chat_mod
         None,
         true,
     )?;
-    let thread = storage.create_thread(None, "chat", ThreadMode::Chat, None, None)?;
+    let thread = storage.create_thread(None, "chat", ThreadMode::Act, None, None)?;
     let u = storage.append_node(
         thread.id.clone(),
         None,
@@ -616,7 +616,7 @@ pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() ->
         dir.path().to_string_lossy().into_owned(),
     )?;
     let empty_cat =
-        crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Chat)?;
+        crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?;
     let empty_names: Vec<&str> = empty_cat
         .canonical_schemas
         .iter()
@@ -643,7 +643,7 @@ pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() ->
         None,
         true,
     )?;
-    let cat = crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Chat)?;
+    let cat = crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?;
     let names: Vec<&str> = cat
         .canonical_schemas
         .iter()
@@ -668,14 +668,14 @@ pub(crate) async fn computer_use_is_off_by_default_and_never_exposed_in_plan_or_
             .iter()
             .any(|v| v.get("name").and_then(serde_json::Value::as_str) == Some("computer_use")))
     };
-    assert!(!has_cu(ThreadMode::Chat)?, "must be off by default");
+    assert!(!has_cu(ThreadMode::Act)?, "must be off by default");
 
     storage.set_kv_meta(
         "settings.ui_prefs".to_owned(),
         r#"{"computerUseEnabled":true}"#.to_owned(),
     )?;
-    assert!(has_cu(ThreadMode::Chat)?, "enabled in Chat mode");
-    assert!(has_cu(ThreadMode::Code)?, "enabled in Code mode");
+    assert!(has_cu(ThreadMode::Act)?, "enabled in Chat mode");
+    assert!(has_cu(ThreadMode::Act)?, "enabled in Code mode");
     assert!(
         !has_cu(ThreadMode::Plan)?,
         "never exposed in read-only Plan mode"

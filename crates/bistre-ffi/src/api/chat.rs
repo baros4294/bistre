@@ -118,6 +118,15 @@ pub async fn set_thread_goal(
         .map_err(crate::dto_mapping::ffi_err)
 }
 
+/// Continues an incomplete or interrupted assistant reply directly without adding a user bubble.
+#[frb]
+pub async fn continue_turn(thread_id: String, assistant_node_id: String) -> Result<String, String> {
+    current_engine()?
+        .continue_turn(thread_id, assistant_node_id)
+        .await
+        .map_err(crate::dto_mapping::ffi_err)
+}
+
 /// The raw request and response of a recent reply, by its `request_id` metadata.
 #[frb]
 pub async fn raw_exchange(request_id: String) -> Result<Option<FfiRawExchange>, String> {

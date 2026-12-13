@@ -36,7 +36,7 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
         serde_json::to_string(&defs)?,
     )?;
 
-    let catalog = resolve_active_tool_catalog(&storage, None, ThreadMode::Chat)?;
+    let catalog = resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?;
     assert_eq!(catalog.deferred_mcp_schemas.len(), 7);
     assert!(
         catalog
@@ -163,7 +163,7 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
         )
         .await?;
     let thread = engine
-        .create_thread(None, "Tool Loop".to_owned(), ThreadMode::Code, None, None)
+        .create_thread(None, "Tool Loop".to_owned(), ThreadMode::Act, None, None)
         .await?;
     engine
         .update_thread(

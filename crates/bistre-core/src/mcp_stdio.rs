@@ -46,15 +46,15 @@ use crate::process_util::{ChildContainment, no_window_command, spawn_contained};
 /// Maximum quarantined non-JSON stdout banner lines collected per stdio session.
 const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
 /// Restart budget: at most 3 starts within a 10-minute sliding window.
-pub const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
-pub const STDIO_RESTART_WINDOW: Duration = Duration::from_secs(600);
+pub(crate) const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
+pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_secs(600);
 
 /// Longest stdout line (one JSON-RPC message) accepted from a stdio server.
-pub const MAX_STDIO_LINE_BYTES: usize = MAX_MCP_HTTP_RESPONSE_BYTES;
+pub(crate) const MAX_STDIO_LINE_BYTES: usize = MAX_MCP_HTTP_RESPONSE_BYTES;
 /// Most stdio servers holding a live session at once.
 const MAX_STDIO_SESSIONS: usize = 64;
 /// How long a closed session's server may take to exit after its stdin closes.
-pub const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// Names each started process, so a late cancel never reaches a replacement process.
 static NEXT_PROCESS_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -63,7 +63,7 @@ static RESTART_BUDGET: LazyLock<Mutex<HashMap<String, VecDeque<Instant>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Checks and records one stdio server start against the `3 starts / 10 min` budget.
-pub fn check_and_record_stdio_start(server_id: &str, now: Instant) -> BistreResult<()> {
+pub(crate) fn check_and_record_stdio_start(server_id: &str, now: Instant) -> BistreResult<()> {
     let mut map = lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget");
     let window = map.entry(server_id.to_owned()).or_default();
     while let Some(&front) = window.front() {
@@ -84,7 +84,7 @@ pub fn check_and_record_stdio_start(server_id: &str, now: Instant) -> BistreResu
 }
 
 /// Clears restart budget state for a server (e.g. after explicit user edit or in unit tests).
-pub fn reset_stdio_restart_budget(server_id: &str) {
+pub(crate) fn reset_stdio_restart_budget(server_id: &str) {
     lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget").remove(server_id);
 }
 
@@ -98,7 +98,7 @@ pub struct McpToolCallOutput {
 
 /// Parses an MCP `tools/call` JSON-RPC `result` object (`content[]`, `isError`), persisting any
 /// base64 `image` / `audio` payloads into `<data_dir>/attachments/` and capping text at `256 KiB`.
-pub fn parse_mcp_call_result(result: &Value, data_dir: Option<&Path>) -> McpToolCallOutput {
+pub(crate) fn parse_mcp_call_result(result: &Value, data_dir: Option<&Path>) -> McpToolCallOutput {
     let is_error = result
         .get("isError")
         .or_else(|| result.get("is_error"))
@@ -577,7 +577,7 @@ pub(crate) fn close_stdio_session(server_id: &str) {
 /// Closes every live stdio session: the server list changed (the user's edit also resets the
 /// restart budgets), or the engine is shutting down. Child pipe reads run on the blocking
 /// pool, so a session left open would also keep the runtime from shutting down.
-pub fn close_all_stdio_sessions() {
+pub(crate) fn close_all_stdio_sessions() {
     let slots: Vec<(String, SessionSlot)> = lock_or_recover(&SESSIONS, "mcp_stdio_sessions")
         .drain()
         .collect();
@@ -661,7 +661,7 @@ async fn session_rpc(
 }
 
 /// Discovers tools from a local `stdio` MCP server, quarantining noisy stdout banners cleanly.
-pub async fn discover_stdio_mcp_server(
+pub(crate) async fn discover_stdio_mcp_server(
     server: &McpServerConfig,
 ) -> BistreResult<McpDiscoveryReport> {
     let mut raw_tools = Vec::new();
@@ -693,7 +693,7 @@ pub async fn discover_stdio_mcp_server(
 
 /// Calls a tool on a local `stdio` MCP server (never resending a crashed call) and parses rich
 /// `content[]` results (`text`, `image`, `audio`, `resource`, `isError`).
-pub async fn call_stdio_mcp_tool(
+pub(crate) async fn call_stdio_mcp_tool(
     server: &McpServerConfig,
     tool_name: &str,
     arguments: &Value,

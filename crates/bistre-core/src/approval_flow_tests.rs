@@ -96,7 +96,7 @@ impl Workspace {
             .await?;
         let thread = self
             .engine
-            .create_thread(None, name.to_owned(), ThreadMode::Code, None, None)
+            .create_thread(None, name.to_owned(), ThreadMode::Act, None, None)
             .await?;
         self.engine
             .update_thread(
@@ -806,7 +806,7 @@ fn scheduled_job(policy: UnattendedPolicy, use_worktree: bool) -> CronJobRecord 
         assistant_id: String::new(),
         schedule_expr: "every 1d".to_owned(),
         prompt: "edit the note".to_owned(),
-        mode: ThreadMode::Code,
+        mode: ThreadMode::Act,
         unattended_policy: policy,
         use_worktree,
         enabled: true,

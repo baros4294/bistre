@@ -213,32 +213,6 @@ impl StorageHandle {
         Ok(conn)
     }
 
-    /// Reads multiple `kv_meta` keys on a single short-lived read-only connection,
-    /// avoiding repeated SQLite open/PRAGMA overhead during bootstrap and step preparation.
-    pub fn get_kv_meta_batch(
-        &self,
-        keys: &[&str],
-    ) -> BistreResult<std::collections::HashMap<String, String>> {
-        let mut out = std::collections::HashMap::with_capacity(keys.len());
-        if keys.is_empty() {
-            return Ok(out);
-        }
-        let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare("SELECT value FROM kv_meta WHERE key = ?1")
-            .map_err(map_sqlite_err)?;
-        for &key in keys {
-            if let Some(val) = stmt
-                .query_row(params![key], |row| row.get::<_, String>(0))
-                .optional()
-                .map_err(map_sqlite_err)?
-            {
-                out.insert(key.to_owned(), val);
-            }
-        }
-        Ok(out)
-    }
-
     /// Returns live WAL and count diagnostics.
     pub fn health(&self) -> BistreResult<StorageHealth> {
         let conn = self.open_reader()?;

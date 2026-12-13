@@ -28,7 +28,7 @@ use tokio::sync::{broadcast, oneshot};
     reason = "Independent batch results the run loop reads one by one."
 )]
 #[derive(Debug)]
-pub struct ToolBatchOutcome {
+pub(crate) struct ToolBatchOutcome {
     pub last_node_id: String,
     pub any_succeeded: bool,
     pub all_failed: bool,

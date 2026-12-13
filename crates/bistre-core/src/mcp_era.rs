@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::mcp::{MCP_PROTOCOL_2026, McpServerConfig};
 
 /// How long the stdio probe waits for `server/discover`; silence means a legacy server.
-pub const MCP_DISCOVER_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const MCP_DISCOVER_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// JSON-RPC error codes the MCP spec reserves for itself. One in a probe answer
 /// (`UnsupportedProtocolVersion` is `-32022`) identifies a modern server.
@@ -28,7 +28,7 @@ const MAX_HTTP_ERAS: usize = 64;
 
 /// The `_meta` every modern request carries.
 #[must_use]
-pub fn modern_meta() -> Value {
+pub(crate) fn modern_meta() -> Value {
     let tasks = crate::mcp_tasks::TASKS_EXTENSION;
     json!({
         "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_2026,
@@ -39,7 +39,7 @@ pub fn modern_meta() -> Value {
 
 /// `params` with the modern `_meta` added; a non-object `params` becomes `{ "_meta": .. }`.
 #[must_use]
-pub fn with_modern_meta(params: Value) -> Value {
+pub(crate) fn with_modern_meta(params: Value) -> Value {
     let mut map = match params {
         Value::Object(map) => map,
         _ => serde_json::Map::new(),
@@ -50,7 +50,7 @@ pub fn with_modern_meta(params: Value) -> Value {
 
 /// Which handshake a server needs, decided once per server process (stdio) or origin (HTTP).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProbeVerdict {
+pub(crate) enum ProbeVerdict {
     /// `2026-07-28`: no handshake, `_meta` on every request.
     Modern,
     /// `2025-11-25`: `initialize` first.
@@ -69,7 +69,7 @@ fn rpc_error_code(err: &BistreError) -> Option<i64> {
 ///   speak our version; the error is surfaced, never answered with `initialize`.
 /// - Any other JSON-RPC error, a probe timeout, or an HTTP `4xx`: legacy.
 /// - Anything else (a crash, a `5xx`, a blocked destination) is the error it is.
-pub fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVerdict> {
+pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVerdict> {
     let err = match answer {
         Ok(resp) => {
             let supported = resp
@@ -117,10 +117,10 @@ pub fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVerdict> 
 
 /// Most `tools/list` pages read from one server; a server that still offers a `nextCursor`
 /// after this many keeps its remaining tools unlisted (logged).
-pub const MAX_TOOL_LIST_PAGES: u64 = 20;
+pub(crate) const MAX_TOOL_LIST_PAGES: u64 = 20;
 
 /// The `tools/list` params for the page after `cursor` (the first page has none).
-pub fn tools_list_params(cursor: Option<&str>) -> Value {
+pub(crate) fn tools_list_params(cursor: Option<&str>) -> Value {
     cursor.map_or_else(
         || serde_json::json!({}),
         |c| serde_json::json!({ "cursor": c }),
@@ -147,7 +147,7 @@ impl ListCache {
 /// Adds one `tools/list` page's tools to `tools` and its cache fields to `cache`, and returns
 /// the next page's cursor: a non-empty `nextCursor` that differs from `cursor` (a repeated
 /// cursor ends the walk).
-pub fn take_tools_page(
+pub(crate) fn take_tools_page(
     page: &Value,
     cursor: Option<&str>,
     tools: &mut Vec<Value>,
@@ -167,7 +167,7 @@ pub fn take_tools_page(
 /// interim multi-round-trip result `input_required`; Bistre answers no server requests, so
 /// it fails closed instead of reading as a finished tool result. A result without
 /// `resultType` (earlier revisions) is complete.
-pub fn complete_result(resp: &Value) -> BistreResult<&Value> {
+pub(crate) fn complete_result(resp: &Value) -> BistreResult<&Value> {
     let result = resp.get("result").ok_or_else(|| {
         BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_no_result")
     })?;
@@ -200,19 +200,19 @@ static HTTP_ERAS: LazyLock<Mutex<HashMap<String, HttpEra>>> =
 
 /// The cache key: an edited URL is a new origin and is probed again.
 #[must_use]
-pub fn http_era_key(server: &McpServerConfig) -> String {
+pub(crate) fn http_era_key(server: &McpServerConfig) -> String {
     json!([server.id, server.url.trim()]).to_string()
 }
 
 #[must_use]
-pub fn cached_http_era(key: &str) -> Option<HttpEra> {
+pub(crate) fn cached_http_era(key: &str) -> Option<HttpEra> {
     lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
         .get(key)
         .cloned()
 }
 
 /// Remembers `era` for `key`; a full cache is cleared first (every entry can be re-probed).
-pub fn remember_http_era(key: &str, era: HttpEra) {
+pub(crate) fn remember_http_era(key: &str, era: HttpEra) {
     let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
     if map.len() >= MAX_HTTP_ERAS && !map.contains_key(key) {
         map.clear();
@@ -221,13 +221,13 @@ pub fn remember_http_era(key: &str, era: HttpEra) {
 }
 
 /// Forgets one server's era after a failed call, so the next call probes again.
-pub fn forget_http_era(key: &str) {
+pub(crate) fn forget_http_era(key: &str) {
     lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key);
 }
 
 /// Forgets the eras of servers whose key is not in `kept` (removed, or with an edited URL) and
 /// returns them, so their legacy sessions can be closed; `None` forgets every era.
-pub fn forget_http_eras_except<S: std::hash::BuildHasher>(
+pub(crate) fn forget_http_eras_except<S: std::hash::BuildHasher>(
     kept: Option<&std::collections::HashSet<String, S>>,
 ) -> Vec<(String, HttpEra)> {
     let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");

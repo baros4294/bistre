@@ -23,7 +23,8 @@ use crate::replay_policy::{
     made_before_compaction, parse_turn_wire_meta, safe_reasoning_blocks_for_target,
 };
 use crate::tool_call_ids::ToolIdPlan;
-pub use crate::wire_history_gemini::{
+#[cfg(test)]
+pub(crate) use crate::wire_history_gemini::{
     build_gemini_generate_contents_with_ctx, build_gemini_interactions_input_with_ctx,
 };
 
@@ -45,7 +46,7 @@ pub(crate) fn latest_assistant_index(history: &[NodeRecord]) -> Option<usize> {
 /// Maximum number of most-recent image-bearing turns whose binary image payloads are replayed
 /// in full; older image turns are evicted to compact text placeholders so long multimodal chats
 /// stay within context budgets.
-pub const MAX_REPLAYED_IMAGE_TURNS: usize = 8;
+pub(crate) const MAX_REPLAYED_IMAGE_TURNS: usize = 8;
 
 /// Splits `atts` into attachments to serialize normally and compact placeholder notes for
 /// image attachments on older turns evicted by [`crate::compaction::plan_image_retention`].
@@ -160,7 +161,8 @@ pub(crate) fn user_text_with_summary_prefix(node: &NodeRecord) -> String {
 /// Builds `OpenAI` Responses API (`v1/responses`) `input` items with native `input_image`,
 /// `input_file` (inline base64 or Files API `file_id`), verified `reasoning` (`encrypted_content`)
 /// items, `function_call`, and rich-media `function_call_output`.
-pub fn build_openai_responses_input_with_ctx(
+#[cfg(test)]
+pub(crate) fn build_openai_responses_input_with_ctx(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     replay_ctx: Option<&ReplayContext>,
@@ -170,7 +172,8 @@ pub fn build_openai_responses_input_with_ctx(
 }
 
 /// Builds `OpenAI` Responses API (`v1/responses`) `input` items with optional remote `file_id` refs.
-pub fn build_openai_responses_input_with_refs<S: std::hash::BuildHasher>(
+#[cfg(test)]
+pub(crate) fn build_openai_responses_input_with_refs<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     remote_refs: &HashMap<String, String, S>,
@@ -413,7 +416,8 @@ fn encode_openai_tool_output(data_dir: Option<&Path>, text: &str, res: &StoredTo
 
 /// Builds Anthropic Messages API (`messages`) with native `image`, native PDF `document`,
 /// verified byte-exact `thinking`/`redacted_thinking` blocks, `tool_use`, and rich-media `tool_result`.
-pub fn build_anthropic_messages_with_ctx(
+#[cfg(test)]
+pub(crate) fn build_anthropic_messages_with_ctx(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     replay_ctx: Option<&ReplayContext>,
@@ -448,7 +452,8 @@ fn anthropic_user_message<S: std::hash::BuildHasher>(
 }
 
 /// Builds Anthropic Messages API (`messages`) with optional Files API `file_id` references.
-pub fn build_anthropic_messages_with_refs<S: std::hash::BuildHasher>(
+#[cfg(test)]
+pub(crate) fn build_anthropic_messages_with_refs<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     remote_refs: &HashMap<String, String, S>,
@@ -722,7 +727,8 @@ fn encode_anthropic_tool_content(
 
 /// Builds Custom `OpenAI`-Compatible `/chat/completions` messages with `image_url`, extracted
 /// text/Office documents, `tool_calls`, and `role: "tool"` responses.
-pub fn build_openai_compat_messages_with_ctx(
+#[cfg(test)]
+pub(crate) fn build_openai_compat_messages_with_ctx(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     replay_ctx: Option<&ReplayContext>,

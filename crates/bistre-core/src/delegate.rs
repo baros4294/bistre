@@ -29,7 +29,7 @@ use crate::subagents::cap_subagent_summary;
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
-pub const MAX_HELPERS: usize = 3;
+pub(crate) const MAX_HELPERS: usize = 3;
 /// Most model requests one helper sends.
 const MAX_HELPER_STEPS: u32 = 8;
 /// The only tools a helper may call.
@@ -50,7 +50,7 @@ pub(crate) struct HelperContext<'a> {
 }
 
 /// The `agent_delegate` schema, offered only when the user turned the tool on.
-pub fn schema() -> Value {
+pub(crate) fn schema() -> Value {
     json!({
         "name": "agent_delegate",
         "description": format!(
@@ -308,7 +308,7 @@ fn start_helper_run_record(
         thread_id: thread_id.to_owned(),
         parent_run_id: Some(parent_run_id.to_owned()),
         root_node_id: None,
-        mode: ThreadMode::Chat,
+        mode: ThreadMode::Act,
         max_steps: MAX_HELPER_STEPS,
         unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
         worktree_path: None,

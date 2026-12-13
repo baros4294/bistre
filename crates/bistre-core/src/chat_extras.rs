@@ -376,7 +376,7 @@ mod tests {
             "image/png".to_owned(),
             b"png",
         )?;
-        let t = src.create_thread(None, "Trip", ThreadMode::Chat, None, None)?;
+        let t = src.create_thread(None, "Trip", ThreadMode::Act, None, None)?;
         src.append_node(
             t.id,
             None,
@@ -425,7 +425,7 @@ mod tests {
             format!("{GREETING_KEY_PREFIX}{}", assistant.id),
             "Hello there".to_owned(),
         )?;
-        let chat = s.create_thread(None, "c", ThreadMode::Chat, None, Some(&assistant.id))?;
+        let chat = s.create_thread(None, "c", ThreadMode::Act, None, Some(&assistant.id))?;
         let opened = open_with_greeting(&s, chat)?;
         let nodes = s.list_nodes(&opened.id)?;
         assert_eq!(nodes.len(), 1);

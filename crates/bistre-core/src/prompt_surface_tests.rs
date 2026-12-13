@@ -162,10 +162,10 @@ fn default_and_minimal_shell_static_prefixes_stay_within_token_budgets()
     let std_cat = crate::agent_tools::resolve_active_tool_catalog(
         &storage,
         None,
-        bistre_protocol::ThreadMode::Code,
+        bistre_protocol::ThreadMode::Act,
     )?;
     let std_prompt = crate::harness_prompt::build_harness_prompt(
-        bistre_protocol::ThreadMode::Code,
+        bistre_protocol::ThreadMode::Act,
         &std_cat.workspace_roots,
         crate::process_util::ShellKind::Pwsh,
     );

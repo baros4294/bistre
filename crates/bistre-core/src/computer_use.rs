@@ -29,24 +29,24 @@ use crate::events::emit;
 use crate::tools::ToolExecutionOutput;
 
 /// Maximum characters accepted by the `type` action.
-pub const MAX_TYPE_CHARS: usize = 4_000;
+pub(crate) const MAX_TYPE_CHARS: usize = 4_000;
 /// Maximum byte length accepted by the `key` chord action.
-pub const MAX_KEY_LEN: usize = 64;
+pub(crate) const MAX_KEY_LEN: usize = 64;
 /// Maximum coordinate value accepted on either axis.
-pub const MAX_COORD: i64 = 16_384;
+pub(crate) const MAX_COORD: i64 = 16_384;
 /// Maximum absolute scroll delta accepted on either axis.
-pub const MAX_SCROLL_DELTA: i64 = 10_000;
+pub(crate) const MAX_SCROLL_DELTA: i64 = 10_000;
 /// Maximum concurrent in-flight host-action requests.
 const MAX_PENDING_HOST_ACTIONS: usize = 16;
 /// Maximum time to wait for the native host bridge to finish one action.
 const HOST_ACTION_TIMEOUT: Duration = Duration::from_secs(60);
 /// Maximum base64 screenshot bytes kept transiently for the next turn (`2 MiB`).
-pub const MAX_TRANSIENT_SCREENSHOT_B64_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_TRANSIENT_SCREENSHOT_B64_BYTES: usize = 2 * 1024 * 1024;
 
 /// Strictly validated `computer_use` action parsed from tool arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
-pub enum ComputerUseAction {
+pub(crate) enum ComputerUseAction {
     Screenshot,
     Click {
         x: i64,
@@ -104,7 +104,7 @@ fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
 }
 
 /// Parses and validates untrusted JSON tool arguments into a [`ComputerUseAction`].
-pub fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
+pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
     let action = args
         .get("action")
         .and_then(Value::as_str)
@@ -185,7 +185,7 @@ pub fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
 
 /// Returns `true` only when `kv_meta["settings.ui_prefs"]` explicitly enables `computerUseEnabled`.
 /// Fails closed (`false`) on missing or unreadable preferences.
-pub fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
+pub(crate) fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
     match storage.get_kv_meta("settings.ui_prefs") {
         Ok(Some(raw)) if !raw.trim().is_empty() => match serde_json::from_str::<Value>(&raw) {
             Ok(v) => v
@@ -209,7 +209,7 @@ pub fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
 }
 
 /// Canonical JSON schema for `computer_use` (adapts wording for Android Phone use).
-pub fn computer_use_schema(is_android: bool) -> Value {
+pub(crate) fn computer_use_schema(is_android: bool) -> Value {
     let description = if is_android {
         "Phone use: inspect or interact with the Android screen via Accessibility (screenshot, click, double_click, right_click, move, type, key including back/home/recents/notifications, scroll). Every call requires explicit user approval."
     } else {
@@ -239,7 +239,7 @@ pub fn computer_use_schema(is_android: bool) -> Value {
 
 /// Result returned by the native platform host bridge over FFI (`respond_host_action`).
 #[derive(Debug, Clone)]
-pub struct HostActionResponse {
+pub(crate) struct HostActionResponse {
     pub ok: bool,
     pub output_text: String,
     /// Optional transient PNG screenshot (base64, never stored to SQLite or disk).
@@ -248,31 +248,31 @@ pub struct HostActionResponse {
 
 /// Coordinates pending host-bridge requests and ephemeral per-run screenshots.
 #[derive(Debug, Default)]
-pub struct HostActionBroker {
+pub(crate) struct HostActionBroker {
     pending: Mutex<HashMap<String, oneshot::Sender<HostActionResponse>>>,
     transient_screenshots: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl HostActionBroker {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Delivers the native host response for `request_id`. Returns `false` if no waiter exists.
-    pub fn deliver(&self, request_id: &str, response: HostActionResponse) -> bool {
+    pub(crate) fn deliver(&self, request_id: &str, response: HostActionResponse) -> bool {
         let tx = lock_or_recover(&self.pending, "host_actions").remove(request_id);
         tx.is_some_and(|sender| sender.send(response).is_ok())
     }
 
     /// Consumes any transient screenshots queued for `run_id` so they appear only on the next turn.
-    pub fn take_transient_screenshots(&self, run_id: &str) -> Vec<String> {
+    pub(crate) fn take_transient_screenshots(&self, run_id: &str) -> Vec<String> {
         lock_or_recover(&self.transient_screenshots, "transient_screenshots")
             .remove(run_id)
             .unwrap_or_default()
     }
 
     /// Drops any transient screenshots left behind when `run_id` finishes or cancels.
-    pub fn clear_run(&self, run_id: &str) {
+    pub(crate) fn clear_run(&self, run_id: &str) {
         lock_or_recover(&self.transient_screenshots, "transient_screenshots").remove(run_id);
     }
 
@@ -355,7 +355,7 @@ impl HostActionBroker {
         clippy::too_many_arguments,
         reason = "Explicit run context and command bounds keep Android Termux shell dispatch testable."
     )]
-    pub async fn execute_termux_shell(
+    pub(crate) async fn execute_termux_shell(
         &self,
         events_tx: &broadcast::Sender<EngineEvent>,
         cancel_flag: &Arc<AtomicBool>,
@@ -411,7 +411,7 @@ impl HostActionBroker {
 
     /// Emits `EngineEvent::HostActionRequested` and waits for the native host result, racing
     /// run cancellation and `HOST_ACTION_TIMEOUT`.
-    pub async fn execute(
+    pub(crate) async fn execute(
         &self,
         events_tx: &broadcast::Sender<EngineEvent>,
         cancel_flag: &Arc<AtomicBool>,

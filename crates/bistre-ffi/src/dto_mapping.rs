@@ -146,6 +146,7 @@ pub(crate) fn map_settings(s: AppSettings) -> FfiAppSettings {
         pricing_auto_refresh: s.pricing_auto_refresh,
         user_display_name: s.user_display_name,
         auto_compact_at_percent: s.auto_compact_at_percent,
+        persistent_mode: s.persistent_mode,
     }
 }
 
@@ -219,6 +220,20 @@ pub(crate) fn map_thread(t: ThreadSummary) -> FfiThreadSummary {
 }
 
 pub(crate) fn map_node(n: NodeRecord) -> FfiNodeRecord {
+    let parsed_meta = n
+        .provider_meta_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+    let interrupted = parsed_meta
+        .as_ref()
+        .and_then(|v| v.get("interrupted"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let truncated = parsed_meta
+        .as_ref()
+        .and_then(|v| v.get("truncated"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     let attachments =
         bistre_core::attachments::parse_node_attachments(n.provider_meta_json.as_deref())
             .into_iter()
@@ -241,6 +256,8 @@ pub(crate) fn map_node(n: NodeRecord) -> FfiNodeRecord {
         ),
         created_at_ms: n.created_at_ms,
         attachments,
+        interrupted,
+        truncated,
     }
 }
 
@@ -671,7 +688,7 @@ mod tests {
             thread_id: "t1".to_owned(),
             parent_run_id: Some("parent-1".to_owned()),
             root_node_id: None,
-            mode: ThreadMode::Chat,
+            mode: ThreadMode::Act,
             status: RunStatus::WaitingForTasks,
             step_index: 2,
             max_steps: 8,

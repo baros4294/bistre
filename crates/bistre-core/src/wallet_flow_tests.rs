@@ -46,7 +46,7 @@ pub(crate) async fn paid_chat(
         )
         .await?;
     let thread = engine
-        .create_thread(None, "paid".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "paid".to_owned(), ThreadMode::Act, None, None)
         .await?;
     engine
         .update_thread(

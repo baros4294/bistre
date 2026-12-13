@@ -59,7 +59,7 @@ pub(crate) async fn local_chat(
         )
         .await?;
     let thread = engine
-        .create_thread(None, "t".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "t".to_owned(), ThreadMode::Act, None, None)
         .await?;
     engine
         .update_thread(
@@ -440,7 +440,7 @@ async fn anthropic_chat(
         )
         .await?;
     let thread = engine
-        .create_thread(None, "t".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "t".to_owned(), ThreadMode::Act, None, None)
         .await?;
     engine
         .update_thread(
@@ -534,7 +534,7 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
             thread_id: thread_id.clone(),
             parent_run_id: None,
             root_node_id: Some(user_node.id.clone()),
-            mode: ThreadMode::Chat,
+            mode: ThreadMode::Act,
             max_steps,
             unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
             worktree_path: None,
@@ -561,6 +561,7 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
         bistre_protocol::GenerationParams::default(),
         false,
         run.max_steps,
+        None,
     )
     .await;
     assert!(!cancelled);
@@ -631,7 +632,7 @@ async fn a_due_scheduled_job_starts_a_run_with_its_prompt() -> TestResult {
         assistant_id: String::new(),
         schedule_expr: "every 1d".to_owned(),
         prompt: "Summarize my open tasks".to_owned(),
-        mode: ThreadMode::Chat,
+        mode: ThreadMode::Act,
         unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
         use_worktree: false,
         enabled: true,
@@ -686,7 +687,7 @@ async fn the_default_model_setting_wins_over_the_last_pick() -> TestResult {
         .await?;
     let thread = chat
         .engine
-        .create_thread(None, "new".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "new".to_owned(), ThreadMode::Act, None, None)
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
@@ -839,4 +840,165 @@ async fn provider_advanced_fetch_models_uses_auth_mode_and_custom_dialect() -> T
     assert_eq!(seen[0].header("x-api-key"), None);
     assert!(seen[0].header("anthropic-version").is_some());
     Ok(())
+}
+
+fn thinking_only_eof(thought: &str) -> Scripted {
+    let chunk = serde_json::json!({
+        "choices": [{ "delta": { "reasoning_content": thought } }]
+    });
+    Scripted::sse(format!("data: {chunk}\n\n"))
+}
+
+fn node_meta_flag(node: &bistre_protocol::NodeRecord, key: &str) -> bool {
+    node.provider_meta_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| v.get(key).and_then(serde_json::Value::as_bool))
+        .unwrap_or(false)
+}
+
+#[tokio::test]
+async fn thinking_only_eof_auto_continues_steps_down_effort_and_stitches_reply() -> TestResult {
+    let server = MockServer::start(vec![
+        thinking_only_eof("Analyzing the first phase."),
+        thinking_only_eof("Still checking details."),
+        chat_reply("Final complete answer."),
+    ])
+    .await?;
+    let chat = local_chat(&server).await?;
+    chat.engine
+        .set_kv_meta(
+            format!("provider.adv:{}", chat.provider_id),
+            serde_json::json!({ "defaultThinkingEffort": "high" }).to_string(),
+        )
+        .await?;
+    let mut rx = chat.engine.subscribe_events();
+    chat.engine
+        .send_and_stream_reply(chat.thread_id.clone(), None, "Solve this".to_owned())
+        .await?;
+    let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 3, "expected 1 initial + 2 auto-continuations");
+    assert!(
+        diags
+            .iter()
+            .any(|(k, _)| *k == DiagnosticKey::ProviderAutoContinuing),
+        "expected ProviderAutoContinuing diagnostic: {diags:?}"
+    );
+    let body0 = seen[0].body_json()?;
+    let body2 = seen[2].body_json()?;
+    assert_eq!(body0["reasoning_effort"], "high");
+    assert_eq!(body2["reasoning_effort"], "medium");
+    let nodes = chat.engine.list_nodes(chat.thread_id.clone()).await?;
+    let assistant = nodes
+        .iter()
+        .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
+        .ok_or("missing assistant node")?;
+    assert_eq!(assistant.content, "Final complete answer.");
+    assert!(!node_meta_flag(assistant, "interrupted"));
+    assert!(!node_meta_flag(assistant, "truncated"));
+    let runs = chat
+        .engine
+        .list_agent_runs(Some(chat.thread_id.clone()), false, 5)
+        .await?;
+    assert_eq!(
+        runs.first().map(|r| r.status),
+        Some(bistre_protocol::RunStatus::Completed)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn incomplete_turn_when_persistent_off_marks_incomplete_and_continue_turn_resumes()
+-> TestResult {
+    let server = MockServer::start(vec![
+        thinking_only_eof("Working through step 1 carefully."),
+        chat_reply("Resumed cleanly from thought tail."),
+    ])
+    .await?;
+    let chat = local_chat(&server).await?;
+    let mut settings = chat.engine.load_settings().await?;
+    settings.persistent_mode = false;
+    chat.engine.save_settings(settings).await?;
+
+    let mut rx = chat.engine.subscribe_events();
+    chat.engine
+        .send_and_stream_reply(chat.thread_id.clone(), None, "Explain".to_owned())
+        .await?;
+    diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
+
+    let runs_after_first = chat
+        .engine
+        .list_agent_runs(Some(chat.thread_id.clone()), false, 5)
+        .await?;
+    assert_eq!(
+        runs_after_first.first().map(|r| r.status),
+        Some(bistre_protocol::RunStatus::Incomplete)
+    );
+    let nodes_before = chat.engine.list_nodes(chat.thread_id.clone()).await?;
+    let user_count_before = nodes_before
+        .iter()
+        .filter(|n| n.role == bistre_protocol::NodeRole::User)
+        .count();
+    let incomplete_node = nodes_before
+        .iter()
+        .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
+        .ok_or("missing incomplete assistant node")?;
+    assert!(node_meta_flag(incomplete_node, "interrupted"));
+    assert_eq!(incomplete_node.content, "");
+
+    chat.engine
+        .continue_turn(chat.thread_id.clone(), incomplete_node.id.clone())
+        .await?;
+    diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
+
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 2);
+    let second_wire = String::from_utf8_lossy(&seen[1].body);
+    assert!(
+        second_wire.contains("Working through step 1 carefully."),
+        "continue_turn must pass prior thought tail: {second_wire}"
+    );
+    let nodes_after = chat.engine.list_nodes(chat.thread_id.clone()).await?;
+    let user_count_after = nodes_after
+        .iter()
+        .filter(|n| n.role == bistre_protocol::NodeRole::User)
+        .count();
+    assert_eq!(
+        user_count_before, user_count_after,
+        "continue_turn must not append a duplicate user node"
+    );
+    let final_node = nodes_after
+        .iter()
+        .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
+        .ok_or("missing final assistant node")?;
+    assert_eq!(final_node.content, "Resumed cleanly from thought tail.");
+    assert!(!node_meta_flag(final_node, "interrupted"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn persistent_mode_single_turn_qa_incurs_zero_extra_llm_calls() -> TestResult {
+    let server = MockServer::start(vec![chat_reply("4")]).await?;
+    let chat = local_chat(&server).await?;
+    assert!(chat.engine.load_settings().await?.persistent_mode);
+    let mut rx = chat.engine.subscribe_events();
+    chat.engine
+        .send_and_stream_reply(chat.thread_id.clone(), None, "2+2?".to_owned())
+        .await?;
+    diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn thread_mode_parses_universal_act_and_plan_with_legacy_aliases() {
+    assert_eq!(ThreadMode::parse("act"), ThreadMode::Act);
+    assert_eq!(ThreadMode::parse("chat"), ThreadMode::Act);
+    assert_eq!(ThreadMode::parse("code"), ThreadMode::Act);
+    assert_eq!(ThreadMode::parse("build"), ThreadMode::Act);
+    assert_eq!(ThreadMode::parse("plan"), ThreadMode::Plan);
+    assert_eq!(ThreadMode::Act.as_str(), "act");
+    assert_eq!(ThreadMode::Plan.as_str(), "plan");
 }

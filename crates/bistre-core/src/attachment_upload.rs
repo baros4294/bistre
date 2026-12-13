@@ -39,7 +39,7 @@ pub async fn gemini_upload_file(
 /// Uploads a Gemini attachment via the Files API. When `store_server_state` is `false`, skips
 /// the 40-hour remote URI cache and returns the file resource `name` (`files/<id>`) so the
 /// caller deletes it right after the request finishes (Spec 02 privacy contract).
-pub async fn gemini_upload_file_with_store(
+pub(crate) async fn gemini_upload_file_with_store(
     client: &reqwest::Client,
     base: &str,
     api_key: &str,

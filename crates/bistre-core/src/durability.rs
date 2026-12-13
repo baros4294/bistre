@@ -10,7 +10,7 @@ use crate::events::emit_logged;
 
 /// Whether a tool call is safe to re-run automatically if the host crashed mid-call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolReplaySafety {
+pub(crate) enum ToolReplaySafety {
     /// Pure or read-only observation (`read`, `grep`, `glob`, `diff`, `skill_load`,
     /// `mcp_schema`, `history_search`, `history_open`): safe to replay without duplicating side effects.
     ReplaySafe,
@@ -21,7 +21,7 @@ pub enum ToolReplaySafety {
 
 /// Classifies whether `tool_name` may be safely replayed after an unexpected process crash.
 #[must_use]
-pub fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
+pub(crate) fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
     match tool_name {
         "read" | "grep" | "glob" | "diff" | "skill_load" | "mcp_schema" | "history_search"
         | "history_open" => ToolReplaySafety::ReplaySafe,
@@ -31,7 +31,7 @@ pub fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
 
 /// Summary of a boot-time recovery scan.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RecoveryReport {
+pub(crate) struct RecoveryReport {
     /// Runs a restart left unfinished, now failed with `diag.run.interrupted`.
     pub interrupted_run_ids: Vec<String>,
     /// Non-idempotent tool steps that were in flight, marked `interrupted` so they never re-run.
@@ -47,7 +47,7 @@ const MAX_RECOVERY_PAGES: usize = 64;
 /// a paid request without the user. So every in-flight non-idempotent tool step is marked
 /// `interrupted` (never replayed) and every unfinished run fails with `diag.run.interrupted`;
 /// the chat offers Try again.
-pub fn recover_interrupted_runs(
+pub(crate) fn recover_interrupted_runs(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) -> BistreResult<RecoveryReport> {
@@ -111,7 +111,7 @@ mod tests {
             thread_id,
             parent_run_id: None,
             root_node_id: None,
-            mode: ThreadMode::Chat,
+            mode: ThreadMode::Act,
             max_steps: 24,
             unattended_policy,
             worktree_path: None,
@@ -158,7 +158,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("durable.sqlite"))?;
-        let thread = storage.create_thread(None, "durable", ThreadMode::Chat, None, None)?;
+        let thread = storage.create_thread(None, "durable", ThreadMode::Act, None, None)?;
         let mid_tool = make_run(
             &storage,
             thread.id.clone(),
@@ -227,7 +227,7 @@ mod tests {
         let db_path = dir.path().join("compact_resume.sqlite");
         let thread_id = {
             let storage = StorageHandle::open(db_path.clone())?;
-            let thread = storage.create_thread(None, "compact", ThreadMode::Chat, None, None)?;
+            let thread = storage.create_thread(None, "compact", ThreadMode::Act, None, None)?;
             let u1 = storage.append_node(
                 thread.id.clone(),
                 None,

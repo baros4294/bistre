@@ -116,7 +116,7 @@ fn export_assistants(storage: &StorageHandle) -> BistreResult<Vec<ExportedAssist
 }
 
 /// Exports every non-provider user setting as a portable v2 JSON bundle (zero secrets or provider rows).
-pub fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
+pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
     let mut settings = storage.load_settings()?;
     // Provider selection belongs to provider setup; keep portable fields clean.
     settings.active_provider_id.clear();
@@ -181,7 +181,7 @@ pub fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
 
 /// Imports either a v2 settings bundle or legacy v1 flat `AppSettings` JSON with strict field
 /// validation and fail-closed safety-loosening checks.
-pub fn import_settings_json(
+pub(crate) fn import_settings_json(
     storage: &StorageHandle,
     raw_json: &str,
     allow_loosening: bool,
@@ -440,7 +440,10 @@ fn import_workspace_and_library(
 
 /// Resets all non-provider user settings and installed app skills back to defaults while
 /// preserving chat history and configured provider profiles/keys.
-pub fn reset_user_settings(storage: &StorageHandle, data_dir: &Path) -> BistreResult<AppSettings> {
+pub(crate) fn reset_user_settings(
+    storage: &StorageHandle,
+    data_dir: &Path,
+) -> BistreResult<AppSettings> {
     let reset = storage.reset_user_settings_tables()?;
     crate::skill_install::clear_all_app_skills(data_dir)?;
     Ok(reset)
@@ -610,7 +613,7 @@ mod tests {
             "Coder",
             "Rust helper",
             "Write concise Rust.",
-            ThreadMode::Code,
+            ThreadMode::Act,
             "CD",
         )?;
         src.set_kv_meta(
@@ -732,7 +735,7 @@ mod tests {
                     name: "Loose".to_owned(),
                     role_subtitle: String::new(),
                     system_prompt: String::new(),
-                    default_mode: ThreadMode::Chat,
+                    default_mode: ThreadMode::Act,
                     badge_code: "LO".to_owned(),
                     icon_slug: String::new(),
                     default_provider_id: String::new(),

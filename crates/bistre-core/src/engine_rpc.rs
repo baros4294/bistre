@@ -33,7 +33,7 @@ use crate::ipc_client::{
 
 /// How long a call may wait for the daemon's reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RpcWait {
+pub(crate) enum RpcWait {
     /// A quick read or write: [`IPC_REPLY_TIMEOUT`].
     Reply,
     /// Long work in the daemon (a run, a download, a tool call): [`IPC_WORK_REPLY_TIMEOUT`].
@@ -50,7 +50,7 @@ impl RpcWait {
 }
 
 /// The method name that opens the event stream instead of answering once.
-pub const SUBSCRIBE_EVENTS: &str = "subscribe_events";
+pub(crate) const SUBSCRIBE_EVENTS: &str = "subscribe_events";
 
 /// The methods written by hand on both sides, because their bytes travel as base64.
 const BYTE_METHODS: [&str; 2] = ["synthesize_speech", "verify_data_pack"];
@@ -169,6 +169,10 @@ macro_rules! with_engine_rpc_table {
                 thread_id: String,
                 user_node_id: String,
                 guidance: String,
+            ) -> String;
+            Work fn continue_turn(
+                thread_id: String,
+                assistant_node_id: String,
             ) -> String;
             Work fn draft_next_message(thread_id: String, note: String) -> String;
             Reply fn list_chat_files(thread_id: String) -> Vec<crate::chat_files::ChatFile>;
@@ -326,7 +330,8 @@ pub(crate) use with_engine_rpc_table;
 macro_rules! rpc_method_names {
     ($($wait:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         /// Every method name the daemon answers once (the event stream is [`SUBSCRIBE_EVENTS`]).
-        pub const ENGINE_RPC_METHODS: &[&str] =
+        #[cfg(test)]
+        pub(crate) const ENGINE_RPC_METHODS: &[&str] =
             &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1]];
     };
 }
@@ -356,7 +361,7 @@ macro_rules! rpc_dispatch {
     ($($wait:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         /// Answers one call by name with the engine's own method. An unknown name is refused
         /// (`unknown_rpc_method`); arguments that do not parse are refused (`rpc_params`).
-        pub async fn dispatch_engine_rpc(
+        pub(crate) async fn dispatch_engine_rpc(
             engine: &dyn EngineClient,
             method: &str,
             params: serde_json::Value,
@@ -401,7 +406,7 @@ macro_rules! rpc_dispatch {
 with_engine_rpc_table!(rpc_dispatch);
 
 /// Runs a daemon restart for `LocalIpcEngine` when its connection is lost.
-pub type DaemonRelauncher = Arc<dyn Fn() -> BistreResult<()> + Send + Sync>;
+pub(crate) type DaemonRelauncher = Arc<dyn Fn() -> BistreResult<()> + Send + Sync>;
 
 type FailoverSlot = Arc<
     tokio::sync::RwLock<
@@ -796,9 +801,9 @@ async fn subscribe(endpoint: &str, after: Option<u64>) -> BistreResult<DaemonStr
 }
 
 /// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before the app stops trying.
-pub const MAX_RELAUNCHES: usize = 3;
+pub(crate) const MAX_RELAUNCHES: usize = 3;
 /// The window [`MAX_RELAUNCHES`] counts over.
-pub const RELAUNCH_WINDOW: Duration = Duration::from_mins(10);
+pub(crate) const RELAUNCH_WINDOW: Duration = Duration::from_mins(10);
 /// Reconnect attempts after the stream drops (backoff 100 ms doubling to 2 s).
 const RECONNECT_ATTEMPTS: u32 = 6;
 

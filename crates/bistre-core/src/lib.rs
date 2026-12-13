@@ -6,112 +6,113 @@
 //! - Stores API keys strictly in node-local `SecretVault` (Windows DPAPI / OS vault), never plaintext SQLite.
 //! - Streams real responses over pure `rustls` + `reqwest 0.13` across Big 3 + Custom dialects (Spec 02).
 
-pub mod agent;
-pub mod agent_approvals;
-pub mod agent_context;
-pub mod agent_tools;
-pub mod approval;
+pub(crate) mod agent;
+pub(crate) mod agent_approvals;
+pub(crate) mod agent_context;
+pub(crate) mod agent_tools;
+pub(crate) mod approval;
 pub(crate) mod assistant_tools;
-pub mod attachment_upload;
+pub(crate) mod attachment_upload;
 pub mod attachments;
 pub(crate) mod bg_tasks;
 pub(crate) mod capability_cache;
 mod chat_extras;
-pub mod chat_files;
-pub mod compaction;
-pub mod computer_use;
-pub mod context_breakdown;
-pub mod context_exclusion;
+pub(crate) mod chat_files;
+pub(crate) mod compaction;
+pub(crate) mod computer_use;
+pub(crate) mod context_breakdown;
+pub(crate) mod context_exclusion;
 pub(crate) mod context_prune;
+pub(crate) mod continuation;
 pub mod credentials;
 pub mod cron;
-pub mod custom_headers;
+pub(crate) mod custom_headers;
 pub mod daemon_launch;
 pub mod daemon_serve;
 mod data_wipe;
-pub mod delegate;
+pub(crate) mod delegate;
 pub mod desktop_helpers;
 pub(crate) mod diag_log;
-pub mod durability;
-pub mod effort_levels;
+pub(crate) mod durability;
+pub(crate) mod effort_levels;
 mod engine_grounding;
-pub mod error_policy;
+pub(crate) mod error_policy;
 mod events;
-pub mod finish;
-pub mod fs_tools;
+pub(crate) mod finish;
+pub(crate) mod fs_tools;
 pub mod goal;
-pub mod grounding;
+pub(crate) mod grounding;
 pub(crate) mod harness_prompt;
-pub mod history_limit;
-pub mod history_recall;
+pub(crate) mod history_limit;
+pub(crate) mod history_recall;
 pub mod hooks;
-pub mod http_clients;
-pub mod import_policy;
+pub(crate) mod http_clients;
+pub(crate) mod import_policy;
 pub mod ipc_client;
-pub mod live_voice;
+pub(crate) mod live_voice;
 pub(crate) mod long_decode;
 pub mod mcp;
-pub mod mcp_era;
+pub(crate) mod mcp_era;
 mod mcp_listen;
 mod mcp_refresh;
-pub mod mcp_registry;
-pub mod mcp_stdio;
-pub mod mcp_tasks;
+pub(crate) mod mcp_registry;
+pub(crate) mod mcp_stdio;
+pub(crate) mod mcp_tasks;
 pub(crate) mod media_fallback;
 mod media_gen;
 mod media_jobs;
 pub(crate) mod media_pick;
 pub(crate) mod media_wire;
-pub mod mime_sniff;
+pub(crate) mod mime_sniff;
 pub mod net;
 mod off_worker;
-pub mod office_text;
-pub mod ota;
-pub mod ota_install;
+pub(crate) mod office_text;
+pub(crate) mod ota;
+pub(crate) mod ota_install;
 pub mod ota_manifest;
 mod paid_tools;
 pub mod power;
 pub mod process_util;
-pub mod projects;
-pub mod provider_backoff;
+pub(crate) mod projects;
+pub(crate) mod provider_backoff;
 mod provider_heal;
-pub mod provider_prefs;
-pub mod providers;
-pub mod raw_exchange;
+pub(crate) mod provider_prefs;
+pub(crate) mod providers;
+pub(crate) mod raw_exchange;
 pub(crate) mod reactive_wakeup;
 pub(crate) mod reasoning_details;
-pub mod registry;
+pub(crate) mod registry;
 mod registry_parse;
 pub mod replay_policy;
-pub mod request_body;
+pub(crate) mod request_body;
 mod run_commit;
-pub mod settings_bundle;
+pub(crate) mod settings_bundle;
 mod shell_progress;
-pub mod skill_install;
+pub(crate) mod skill_install;
 pub mod skills;
-pub mod sse;
-pub mod ssrf;
-pub mod storage_files;
-pub mod subagents;
-pub mod tokenizer;
-pub mod tool_batch;
-pub mod tool_call_ids;
+pub(crate) mod sse;
+pub(crate) mod ssrf;
+pub(crate) mod storage_files;
+pub(crate) mod subagents;
+pub(crate) mod tokenizer;
+pub(crate) mod tool_batch;
+pub(crate) mod tool_call_ids;
 mod tool_spill;
-pub mod tools;
+pub(crate) mod tools;
 pub(crate) mod tps_metrics;
 pub mod utility;
 mod utility_chat;
-pub mod utility_tools;
+pub(crate) mod utility_tools;
 pub mod vault_key;
-pub mod voice;
-pub mod wallet;
+pub(crate) mod voice;
+pub(crate) mod wallet;
 pub(crate) mod web_search;
 pub(crate) mod web_search_parse;
-pub mod web_tools;
-pub mod wire_history;
+pub(crate) mod web_tools;
+pub(crate) mod wire_history;
 mod wire_history_gemini;
-pub mod wire_parse;
-pub mod wire_stream;
+pub(crate) mod wire_parse;
+pub(crate) mod wire_stream;
 mod wire_stream_gemini;
 
 #[cfg(test)]
@@ -122,7 +123,7 @@ mod engine_client;
 mod engine_extras;
 mod engine_impl;
 mod engine_impl_agent;
-pub mod engine_rpc;
+pub(crate) mod engine_rpc;
 mod engine_runs;
 #[cfg(test)]
 mod gemini_signature_tests;
@@ -157,8 +158,8 @@ use bistre_protocol::{
     AttachmentInput, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
     DraftRecord, EngineEvent, GenerationParams, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
     NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, ReasoningEffort, RunStatus, RunStepKind, RunStepRecord,
-    SearchHit, SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk,
+    ProviderPatch, ProviderProfile, ReasoningEffort, RunStepKind, RunStepRecord, SearchHit,
+    SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk,
     SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
     WorkspaceCheckpointRecord,
 };
@@ -415,7 +416,13 @@ impl InProcessEngine {
     /// Returns the number of active runs plus enabled scheduled jobs (active-scoped daemon lifecycle check).
     pub fn active_work_count(&self) -> u32 {
         let running = self.active_runs.load(Ordering::SeqCst);
-        let enabled_crons = self.storage.count_enabled_cron_jobs().unwrap_or(0);
+        let enabled_crons = match self.storage.count_enabled_cron_jobs() {
+            Ok(n) => n,
+            Err(err) => {
+                tracing::warn!(key = err.key.as_key(), "failed to count enabled cron jobs");
+                0
+            }
+        };
         running.saturating_add(enabled_crons)
     }
 
@@ -471,10 +478,17 @@ impl InProcessEngine {
     }
 
     fn hydrate_provider(&self, mut profile: ProviderProfile) -> ProviderProfile {
-        let has_key = self
-            .vault
-            .contains(&Self::vault_key(&profile.id))
-            .unwrap_or(false);
+        let has_key = match self.vault.contains(&Self::vault_key(&profile.id)) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    provider_id = %profile.id,
+                    "vault contains lookup failed"
+                );
+                false
+            }
+        };
         profile.has_api_key = has_key;
         if !has_key {
             profile.key_hint.clear();
@@ -747,6 +761,37 @@ impl InProcessEngine {
         stateless_default: bool,
         origin: agent::RunApprovalPolicy,
     ) -> BistreResult<String> {
+        self.spawn_live_stream_with_seed(
+            thread,
+            parent_user_node_id,
+            provider,
+            api_key,
+            model,
+            system_prompt,
+            gen_params,
+            stateless_default,
+            origin,
+            None,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit immutable launch context passed into spawned Tokio streaming task."
+    )]
+    fn spawn_live_stream_with_seed(
+        &self,
+        thread: &ThreadSummary,
+        parent_user_node_id: String,
+        provider: ProviderProfile,
+        api_key: KeyRing,
+        model: String,
+        system_prompt: String,
+        gen_params: GenerationParams,
+        stateless_default: bool,
+        origin: agent::RunApprovalPolicy,
+        continuation_seed: Option<continuation::ContinuationSeed>,
+    ) -> BistreResult<String> {
         let durable_run = self.storage.create_agent_run(CreateAgentRunParams {
             thread_id: thread.id.clone(),
             parent_run_id: None,
@@ -822,6 +867,7 @@ impl InProcessEngine {
                 gen_params,
                 stateless_default,
                 max_steps,
+                continuation_seed,
             )
             .await;
             lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);

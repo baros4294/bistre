@@ -624,7 +624,7 @@ mod tests {
             "agent.workspace_root".to_owned(),
             ws.to_string_lossy().into_owned(),
         )?;
-        let thread = storage.create_thread(None, "t", ThreadMode::Code, None, None)?;
+        let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
         let user = storage.append_node(
             thread.id.clone(),
             None,
@@ -638,7 +638,7 @@ mod tests {
         assert!(tools > 0, "a bound workspace exposes the file tools");
         assert_eq!(
             tools,
-            crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Code)?
+            crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?
                 .schema_tokens(None)
         );
         assert_eq!(b.reserve_tokens, 0, "no window known, nothing reserved");

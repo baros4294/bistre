@@ -12,11 +12,11 @@ use uuid::Uuid;
 use crate::skills::{self, SkillIndexEntry};
 
 /// Most files one skill folder may hold.
-pub const MAX_SKILL_FILES: usize = 200;
+pub(crate) const MAX_SKILL_FILES: usize = 200;
 /// Most bytes one skill folder may hold.
-pub const MAX_SKILL_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_SKILL_BYTES: u64 = 8 * 1024 * 1024;
 /// Largest zip (a file or a GitHub download) read for a skill.
-pub const MAX_SKILL_ZIP_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_SKILL_ZIP_BYTES: usize = 32 * 1024 * 1024;
 /// Longest skill folder name, in characters.
 const MAX_SKILL_NAME_CHARS: usize = 64;
 /// Longest description a saved reply gets, in characters.
@@ -38,7 +38,7 @@ fn io_err(detail: &str) -> impl Fn(std::io::Error) -> BistreError + '_ {
 }
 
 /// `<data dir>/skills`.
-pub fn skills_dir(data_dir: &Path) -> PathBuf {
+pub(crate) fn skills_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("skills")
 }
 
@@ -66,7 +66,7 @@ pub(crate) fn has_app_skills(storage: &StorageHandle) -> bool {
 }
 
 /// Bistre's installed skills, sorted by name.
-pub fn list(data_dir: &Path) -> Vec<SkillIndexEntry> {
+pub(crate) fn list(data_dir: &Path) -> Vec<SkillIndexEntry> {
     skills::discover_skills_in(&skills_dir(data_dir))
 }
 
@@ -362,7 +362,7 @@ fn read_zip(bytes: &[u8], subdir: Option<&Path>) -> BistreResult<SkillFiles> {
 }
 
 /// Installs the skill at `source`: a folder with `SKILL.md`, a `SKILL.md` file, or a zip.
-pub fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<SkillIndexEntry> {
+pub(crate) fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<SkillIndexEntry> {
     let meta = std::fs::metadata(source).map_err(io_err("skill_source_read"))?;
     let fallback = source
         .file_stem()
@@ -444,7 +444,7 @@ pub(crate) fn github_archive(url: &str) -> BistreResult<(String, PathBuf)> {
 }
 
 /// Downloads and installs the skill a GitHub link points at (through `PublicWebTransport`).
-pub async fn install_from_github(
+pub(crate) async fn install_from_github(
     web: &crate::ssrf::PublicWebTransport,
     data_dir: PathBuf,
     url: &str,
@@ -472,7 +472,7 @@ pub async fn install_from_github(
 
 /// Saves `body` as a new skill named `name` (a free numbered name when it is taken), its
 /// description the first line of `body`.
-pub fn save_text_as_skill(
+pub(crate) fn save_text_as_skill(
     data_dir: &Path,
     name: &str,
     body: &str,
@@ -501,7 +501,7 @@ pub fn save_text_as_skill(
 }
 
 /// Removes the installed skill whose `SKILL.md` is at `skill_path` (inside Bistre's folder).
-pub fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
+pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
     let root = std::fs::canonicalize(skills_dir(data_dir)).map_err(io_err("skills_dir"))?;
     let file = std::fs::canonicalize(skill_path).map_err(io_err("skill_not_found"))?;
     let folder = file

@@ -25,7 +25,7 @@ const USER_AGENT: &str = concat!("Bistre/", env!("CARGO_PKG_VERSION"));
 
 /// Builds the shared provider client. The socket read timeout equals the 300 s first-token
 /// budget; the tighter 90 s idle budget between chunks is enforced by the stream loop.
-pub fn provider_client() -> BistreResult<reqwest::Client> {
+pub(crate) fn provider_client() -> BistreResult<reqwest::Client> {
     provider_client_builder()
         .build()
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "http_client_init"))
@@ -55,12 +55,12 @@ fn provider_client_builder() -> reqwest::ClientBuilder {
 }
 
 /// Most redirects an OTA feed or artifact request follows.
-pub const MAX_OTA_REDIRECTS: usize = 6;
+pub(crate) const MAX_OTA_REDIRECTS: usize = 6;
 
 /// Builds the OTA client: no credentials ever ride on it, so it may follow GitHub's release
 /// redirects, but only [`MAX_OTA_REDIRECTS`] of them and only to `https` (a loopback `http`
 /// host is allowed for local feeds, decided by `net::is_loopback_url`).
-pub fn ota_client() -> BistreResult<reqwest::Client> {
+pub(crate) fn ota_client() -> BistreResult<reqwest::Client> {
     ensure_tls_provider();
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
@@ -86,7 +86,10 @@ pub fn ota_client() -> BistreResult<reqwest::Client> {
 }
 
 /// Builds a loopback-only client: no proxy, redirects refused, `timeout` per request.
-pub fn loopback_client(connect: Duration, timeout: Duration) -> BistreResult<reqwest::Client> {
+pub(crate) fn loopback_client(
+    connect: Duration,
+    timeout: Duration,
+) -> BistreResult<reqwest::Client> {
     ensure_tls_provider();
     reqwest::Client::builder()
         .no_proxy()
@@ -110,7 +113,7 @@ fn public_builder(resolver: Arc<dyn reqwest::dns::Resolve>) -> reqwest::ClientBu
 }
 
 /// Builds the public-web client: 30 s per read and 60 s per request.
-pub fn public_web_client(
+pub(crate) fn public_web_client(
     resolver: Arc<dyn reqwest::dns::Resolve>,
 ) -> Result<reqwest::Client, reqwest::Error> {
     public_builder(resolver)
@@ -121,7 +124,7 @@ pub fn public_web_client(
 
 /// Builds the public-web client for streams that may stay silent: no read timeout, so each
 /// request sets its own total timeout.
-pub fn public_stream_client(
+pub(crate) fn public_stream_client(
     resolver: Arc<dyn reqwest::dns::Resolve>,
 ) -> Result<reqwest::Client, reqwest::Error> {
     public_builder(resolver).build()

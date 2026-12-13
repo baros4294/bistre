@@ -1,6 +1,7 @@
 //! Integration-style unit tests for `InProcessEngine` (split out of `lib.rs`).
 
 use super::*;
+use bistre_protocol::RunStatus;
 use std::time::Duration;
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -51,7 +52,7 @@ async fn unconfigured_provider_returns_diagnostic_and_local_sse_streams_real_htt
         .create_thread(
             None,
             "Test chat".to_owned(),
-            ThreadMode::Chat,
+            ThreadMode::Act,
             Some("general".to_owned()),
             None,
         )
@@ -176,7 +177,7 @@ async fn wallet_shield_enforces_daily_cap_and_unlimited_bypasses_and_ota_checks_
             .is_ok()
     );
     let thread = engine
-        .create_thread(None, "Budget test".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "Budget test".to_owned(), ThreadMode::Act, None, None)
         .await?;
 
     let mut settings = engine.load_settings().await?;
@@ -267,7 +268,7 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
         .create_thread(
             None,
             "Overnight run".to_owned(),
-            ThreadMode::Code,
+            ThreadMode::Act,
             None,
             None,
         )
@@ -277,7 +278,7 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
         thread_id: thread.id.clone(),
         parent_run_id: None,
         root_node_id: None,
-        mode: ThreadMode::Code,
+        mode: ThreadMode::Act,
         max_steps: 20,
         unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
         worktree_path: None,
@@ -286,7 +287,7 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
         thread_id: thread.id.clone(),
         parent_run_id: None,
         root_node_id: None,
-        mode: ThreadMode::Code,
+        mode: ThreadMode::Act,
         max_steps: 20,
         unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
         worktree_path: None,
@@ -441,7 +442,7 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
         .create_thread(
             None,
             "Steering Test".to_owned(),
-            ThreadMode::Chat,
+            ThreadMode::Act,
             None,
             None,
         )
@@ -530,7 +531,7 @@ async fn tool_approval_permits_bind_arguments_and_trust_preset_off_hides_tools()
     let mut settings = engine.load_settings().await?;
     settings.trust_preset = bistre_protocol::TrustPreset::Off;
     engine.save_settings(settings).await?;
-    let cat = agent_tools::resolve_active_tool_catalog(&engine.storage(), None, ThreadMode::Code)?;
+    let cat = agent_tools::resolve_active_tool_catalog(&engine.storage(), None, ThreadMode::Act)?;
     assert_eq!(cat.canonical_schemas.len(), 0);
     engine.shutdown().await
 }
@@ -578,7 +579,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
     settings.active_model_id = "local-model".to_owned();
     engine.save_settings(settings).await?;
     let thread = engine
-        .create_thread(None, "Goal".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "Goal".to_owned(), ThreadMode::Act, None, None)
         .await?;
     engine
         .set_thread_goal(thread.id.clone(), "Port the parser".to_owned())

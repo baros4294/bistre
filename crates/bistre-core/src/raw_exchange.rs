@@ -10,9 +10,9 @@ use bistre_protocol::lock_or_recover;
 use serde::{Deserialize, Serialize};
 
 /// Requests kept; the oldest is dropped first.
-pub const MAX_RAW_EXCHANGES: usize = 16;
+pub(crate) const MAX_RAW_EXCHANGES: usize = 16;
 /// Bytes kept of each request body and each response, in UTF-8.
-pub const MAX_RAW_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_RAW_BYTES: usize = 256 * 1024;
 
 /// One request as it was built and the bytes its response streamed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,7 +101,7 @@ pub(crate) fn append_response(request_id: &str, bytes: &[u8]) {
 
 /// The kept record of `request_id`, if it is still among the latest [`MAX_RAW_EXCHANGES`].
 #[must_use]
-pub fn get(request_id: &str) -> Option<RawExchange> {
+pub(crate) fn get(request_id: &str) -> Option<RawExchange> {
     LOG.get(request_id)
 }
 

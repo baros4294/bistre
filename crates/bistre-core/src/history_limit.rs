@@ -6,7 +6,7 @@ use bistre_protocol::{NodeRecord, NodeRole};
 use bistre_storage::StorageHandle;
 
 /// The setting's key; its value is the message count, `0` or absent for every message.
-pub const KEY: &str = "settings.history_message_limit";
+pub(crate) const KEY: &str = "settings.history_message_limit";
 
 /// The limit set, `None` for every message. An unreadable or malformed value sends every
 /// message (logged): the setting only saves tokens.

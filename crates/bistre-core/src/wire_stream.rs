@@ -24,7 +24,7 @@ use crate::tools::{heal_and_dedup_tool_calls, sanitize_tool_call_id};
     reason = "Independent stream lifecycle and usage presence flags."
 )]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct StreamOutcome {
+pub(crate) struct StreamOutcome {
     pub full_text: String,
     pub thinking_text: String,
     pub thinking_duration_ms: i64,

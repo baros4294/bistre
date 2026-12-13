@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 /// Maximum replayed tool-call ID length.
-pub const MAX_TOOL_CALL_ID_LEN: usize = 64;
+pub(crate) const MAX_TOOL_CALL_ID_LEN: usize = 64;
 
 /// The ids a history's tool calls and results are sent with. A result pairs with the latest
 /// earlier call of its id that is still open; a call or result left unpaired (a deleted or
@@ -17,7 +17,7 @@ pub const MAX_TOOL_CALL_ID_LEN: usize = 64;
 /// link to it; any other pair (a reused `call_0` from a provider that sends no ids, or an id
 /// stored before sanitizing) gets one new deterministic id for both call and result.
 #[derive(Debug, Default)]
-pub struct ToolIdPlan {
+pub(crate) struct ToolIdPlan {
     /// `(assistant node index, stored call id)` -> wire id.
     calls: HashMap<(usize, String), String>,
     /// Tool node index -> wire id.
@@ -26,7 +26,7 @@ pub struct ToolIdPlan {
 
 impl ToolIdPlan {
     #[must_use]
-    pub fn new(history: &[NodeRecord]) -> Self {
+    pub(crate) fn new(history: &[NodeRecord]) -> Self {
         let mut open: HashMap<String, usize> = HashMap::new();
         let mut pairs: Vec<(usize, String, usize)> = Vec::new();
         for (idx, node) in history.iter().enumerate() {
@@ -72,7 +72,7 @@ impl ToolIdPlan {
     /// The wire id of the call `call_id` stored on assistant node `node_idx`; `None` when it
     /// has no result and is not sent.
     #[must_use]
-    pub fn call(&self, node_idx: usize, call_id: &str) -> Option<&str> {
+    pub(crate) fn call(&self, node_idx: usize, call_id: &str) -> Option<&str> {
         self.calls
             .get(&(node_idx, call_id.to_owned()))
             .map(String::as_str)
@@ -80,7 +80,7 @@ impl ToolIdPlan {
 
     /// The wire id of the result on tool node `node_idx`; `None` when it answers no call.
     #[must_use]
-    pub fn result(&self, node_idx: usize) -> Option<&str> {
+    pub(crate) fn result(&self, node_idx: usize) -> Option<&str> {
         self.results.get(&node_idx).map(String::as_str)
     }
 }
@@ -95,7 +95,7 @@ fn is_wire_safe(id: &str) -> bool {
 
 /// `ReplayToolCallIds`: restricts IDs to `[A-Za-z0-9_-]{1,64}` and makes them unique, so a
 /// provider never rejects replayed history over a foreign or duplicated call ID.
-pub fn sanitize_tool_call_id<S: std::hash::BuildHasher>(
+pub(crate) fn sanitize_tool_call_id<S: std::hash::BuildHasher>(
     raw: &str,
     seen: &mut HashSet<String, S>,
     ordinal: usize,
@@ -123,7 +123,7 @@ pub fn sanitize_tool_call_id<S: std::hash::BuildHasher>(
 
 /// Unsloth-inspired self-healing tool-call parser: recovers XML-leaked `<tool_call>{...}</tool_call>`
 /// calls emitted as plain text by local/open models and deduplicates identical invocations.
-pub fn heal_and_dedup_tool_calls(
+pub(crate) fn heal_and_dedup_tool_calls(
     native_calls: Vec<ParsedToolCall>,
     assistant_text: &str,
 ) -> (Vec<ParsedToolCall>, String) {

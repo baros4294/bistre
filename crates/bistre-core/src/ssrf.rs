@@ -19,11 +19,11 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{Method, StatusCode, Url};
 
 /// Maximum manually followed redirects.
-pub const MAX_REDIRECT_HOPS: usize = 6;
+pub(crate) const MAX_REDIRECT_HOPS: usize = 6;
 
 /// A fetched public page (body truncated at the caller's cap).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublicFetch {
+pub(crate) struct PublicFetch {
     pub final_url: String,
     pub status: u16,
     pub content_type: String,
@@ -33,7 +33,7 @@ pub struct PublicFetch {
 
 /// Hardened transport for model-directed web traffic.
 #[derive(Debug, Clone)]
-pub struct PublicWebTransport {
+pub(crate) struct PublicWebTransport {
     client: Result<reqwest::Client, BistreError>,
     /// The same rules without a read timeout, for streams that may stay silent (MCP listen).
     stream_client: Result<reqwest::Client, BistreError>,
@@ -51,7 +51,7 @@ fn blocked(detail: &str) -> BistreError {
 
 impl PublicWebTransport {
     /// Builds the hardened client; on failure the transport is permanently fail-closed.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let client = crate::http_clients::public_web_client(Arc::new(PublicOnlyDnsResolver))
             .map_err(|_| blocked("public_transport_init_failed"));
         let stream_client =
@@ -68,7 +68,7 @@ impl PublicWebTransport {
     }
 
     /// `GET` with manual redirect validation and a streamed `max_bytes` body cap.
-    pub async fn get(&self, url: &str, max_bytes: usize) -> BistreResult<PublicFetch> {
+    pub(crate) async fn get(&self, url: &str, max_bytes: usize) -> BistreResult<PublicFetch> {
         self.get_with_headers(url, &reqwest::header::HeaderMap::new(), max_bytes)
             .await
     }
@@ -76,7 +76,7 @@ impl PublicWebTransport {
     /// `GET` with explicit request headers, manual redirect validation, and a streamed
     /// `max_bytes` body cap. Cross-host redirects drop auth headers (`Authorization`,
     /// `API-Key`, `X-Api-Key`, `X-Subscription-Token`).
-    pub async fn get_with_headers(
+    pub(crate) async fn get_with_headers(
         &self,
         url: &str,
         headers: &reqwest::header::HeaderMap,
@@ -119,7 +119,7 @@ impl PublicWebTransport {
     }
 
     /// Sends a JSON request (e.g. remote MCP) with redirects disabled and a streamed body cap.
-    pub async fn send_json(
+    pub(crate) async fn send_json(
         &self,
         method: Method,
         url: &str,
@@ -151,7 +151,7 @@ impl PublicWebTransport {
 impl PublicWebTransport {
     /// `POST`s JSON and returns the response before its body is read, redirects refused and
     /// the whole exchange limited to `max_open`; the caller bounds what it reads.
-    pub async fn open_json_stream(
+    pub(crate) async fn open_json_stream(
         &self,
         url: &str,
         headers: reqwest::header::HeaderMap,
@@ -214,7 +214,7 @@ async fn read_capped(
 }
 
 /// Parses and validates a URL for public egress (scheme, credentials, host, literal IPs).
-pub fn validate_public_url(raw: &str) -> BistreResult<Url> {
+pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
     let url = Url::parse(raw.trim()).map_err(|_| blocked("invalid_url"))?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err(blocked("scheme"));
@@ -240,7 +240,7 @@ pub fn validate_public_url(raw: &str) -> BistreResult<Url> {
 }
 
 /// Returns `true` only for globally routable unicast addresses.
-pub fn is_public_ip(ip: IpAddr) -> bool {
+pub(crate) fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_public_v4(v4),
         IpAddr::V6(v6) => is_public_v6(v6),

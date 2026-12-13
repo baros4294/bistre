@@ -4,7 +4,7 @@
 //! filesystem access so probing an imported path never leaks SMB credentials.
 
 /// Returns `true` for Windows UNC / device network paths in either or mixed slash styles.
-pub fn is_windows_unc_path(raw: &str) -> bool {
+pub(crate) fn is_windows_unc_path(raw: &str) -> bool {
     let normalized = raw.trim().replace('\\', "/").to_ascii_lowercase();
     if normalized.starts_with("//?/unc/") || normalized.starts_with("//./unc/") {
         return true;

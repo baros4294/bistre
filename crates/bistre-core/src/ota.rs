@@ -19,12 +19,12 @@ use bistre_crypto::{Sha256Stream, verify_minisign_bytes};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, UpdateCheckResult};
 
 /// Hard cap on a staged OTA payload.
-pub const MAX_OTA_PAYLOAD_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_OTA_PAYLOAD_BYTES: u64 = 256 * 1024 * 1024;
 /// Hard cap on a manifest or signature document.
 const MAX_OTA_MANIFEST_BYTES: usize = 1024 * 1024;
 
 /// Public Ed25519 Minisign verification key for official Bistre releases (key id `84A60109283936B3`).
-pub const OFFICIAL_RELEASE_PUBKEY_B64: &str =
+pub(crate) const OFFICIAL_RELEASE_PUBKEY_B64: &str =
     "RWSzNjkoCQGmhPhmWgUEVRju0AEHELP3evLMpoKRKRvhlpCZAL43T2Yb";
 
 /// A manifest whose minisign signature verified against the release key.
@@ -32,7 +32,7 @@ pub const OFFICIAL_RELEASE_PUBKEY_B64: &str =
 /// Only [`check_for_updates`] constructs it (private fields, no `Deserialize`), so staging can
 /// never act on a URL or digest that did not come from a signed manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerifiedManifest {
+pub(crate) struct VerifiedManifest {
     latest_version: String,
     track: String,
     ownership_mode: String,
@@ -43,7 +43,7 @@ pub struct VerifiedManifest {
 
 impl VerifiedManifest {
     /// The version this signed manifest offers.
-    pub fn latest_version(&self) -> &str {
+    pub(crate) fn latest_version(&self) -> &str {
         &self.latest_version
     }
 }
@@ -51,7 +51,7 @@ impl VerifiedManifest {
 /// Detects whether the current executable is owned by an external package manager (Spec 10).
 /// Bistre's own `.deb` and `.rpm` (in `/opt/bistre`) update themselves through the system's
 /// password prompt; a Flatpak, a Snap, or another package under `/usr` or `/opt` does not.
-pub fn detect_ownership_mode() -> &'static str {
+pub(crate) fn detect_ownership_mode() -> &'static str {
     if std::env::var_os("FLATPAK_ID").is_some_and(|v| !v.is_empty()) {
         return "flatpak";
     }
@@ -89,7 +89,7 @@ fn resolve_release_key(release_key: Option<&str>) -> BistreResult<&str> {
 }
 
 /// Default official GitHub Releases OTA manifest URL.
-pub const DEFAULT_OTA_FEED_URL: &str =
+pub(crate) const DEFAULT_OTA_FEED_URL: &str =
     "https://github.com/baros4294/bistre/releases/latest/download/manifest.json";
 
 /// Normalizes user-supplied update feed strings into a canonical HTTPS `manifest.json` URL.
@@ -99,7 +99,7 @@ pub const DEFAULT_OTA_FEED_URL: &str =
 /// - `owner/repo` shorthand (e.g. `baros4294/bistre`)
 /// - GitHub repo or releases URL (`https://github.com/owner/repo`, `.../releases`, `.../releases/latest`)
 /// - direct HTTPS (or loopback HTTP for tests) manifest URL
-pub fn normalize_ota_feed_url(raw: &str) -> String {
+pub(crate) fn normalize_ota_feed_url(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return DEFAULT_OTA_FEED_URL.to_owned();
@@ -152,7 +152,7 @@ pub fn normalize_ota_feed_url(raw: &str) -> String {
 /// Receipt written atomically to `<data_dir>/ota_staging/staged.json` once a payload passes
 /// SHA-256 verification, consumed by `ota_install::install_staged_update`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StagedUpdateReceipt {
+pub(crate) struct StagedUpdateReceipt {
     pub version: String,
     pub payload_path: String,
     pub sha256: String,
@@ -160,7 +160,8 @@ pub struct StagedUpdateReceipt {
 }
 
 /// Performs a zero-telemetry check against `feed_url` on the `stable` channel.
-pub async fn check_for_updates(
+#[cfg(test)]
+pub(crate) async fn check_for_updates(
     http: &reqwest::Client,
     feed_url: &str,
     current_version: &str,
@@ -183,7 +184,7 @@ pub async fn check_for_updates(
 /// Performs a zero-telemetry check against `feed_url` (static JSON manifest + mandatory `.minisig`),
 /// applying `channel` (`"stable"` filters out prereleases; `"beta"` accepts them). `target` is
 /// this install's package kind (`OtaTarget::current`); `None` is `diag.ota.no_asset_for_platform`.
-pub async fn check_for_updates_on_channel(
+pub(crate) async fn check_for_updates_on_channel(
     http: &reqwest::Client,
     feed_url: &str,
     current_version: &str,
@@ -261,7 +262,8 @@ pub async fn check_for_updates_on_channel(
 
 /// Downloads and verifies an OTA payload offline via SHA-256 before staging into `<data_dir>/ota_staging/`.
 /// Never overwrites active running binaries and defers Track-B staging when `active_runs > 0`.
-pub async fn stage_update_artifact(
+#[cfg(test)]
+pub(crate) async fn stage_update_artifact(
     http: &reqwest::Client,
     data_dir: &Path,
     check: &VerifiedManifest,
@@ -274,7 +276,7 @@ pub async fn stage_update_artifact(
 
 /// Progress sample emitted while staging an OTA update payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpdateProgress {
+pub(crate) struct UpdateProgress {
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
     pub phase: &'static str,
@@ -282,7 +284,8 @@ pub struct UpdateProgress {
 
 /// [`stage_update_artifact`] with explicit opt-in for reinstalling the exact running version.
 /// Older versions (downgrades) are always refused.
-pub async fn stage_update_artifact_with_mode(
+#[cfg(test)]
+pub(crate) async fn stage_update_artifact_with_mode(
     http: &reqwest::Client,
     data_dir: &Path,
     check: &VerifiedManifest,
@@ -310,7 +313,7 @@ const OTA_PROGRESS_MIN_INTERVAL: std::time::Duration = std::time::Duration::from
     clippy::too_many_lines,
     reason = "Linear OTA download, progress emission, digest verification, and receipt commit."
 )]
-pub async fn stage_update_artifact_with_progress<F>(
+pub(crate) async fn stage_update_artifact_with_progress<F>(
     http: &reqwest::Client,
     data_dir: &Path,
     check: &VerifiedManifest,
@@ -569,7 +572,7 @@ fn require_secure_url<'a>(raw: &'a str, detail: &'static str) -> BistreResult<&'
 }
 
 /// Accepts `<64 hex>` or GitHub's `sha256:<64 hex>` digest form; returns lowercase hex.
-pub fn normalize_sha256(raw: &str) -> Option<String> {
+pub(crate) fn normalize_sha256(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let hex_part = trimmed
         .strip_prefix("sha256:")
@@ -669,18 +672,22 @@ fn parse_semver(raw: &str) -> SemVer {
 }
 
 /// `SemVer` 2.0 precedence check guarding against downgrade attacks (prereleases included).
-pub fn is_semver_newer(candidate: &str, current: &str) -> bool {
+pub(crate) fn is_semver_newer(candidate: &str, current: &str) -> bool {
     parse_semver(candidate) > parse_semver(current)
 }
 
 /// Returns `true` when `version` carries a `SemVer` prerelease suffix (e.g. `0.2.0-beta.1`).
-pub fn is_prerelease(version: &str) -> bool {
+pub(crate) fn is_prerelease(version: &str) -> bool {
     !parse_semver(version).pre.is_empty()
 }
 
 /// Channel-aware update availability check: `"stable"` ignores prereleases while `"beta"` accepts
 /// them, always enforcing strict `SemVer` 2.0 monotonicity.
-pub fn is_update_available_for_channel(candidate: &str, current: &str, channel: &str) -> bool {
+pub(crate) fn is_update_available_for_channel(
+    candidate: &str,
+    current: &str,
+    channel: &str,
+) -> bool {
     if channel.eq_ignore_ascii_case("stable") && is_prerelease(candidate) {
         return false;
     }

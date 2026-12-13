@@ -15,14 +15,14 @@ use reqwest::header::HeaderMap;
 use serde_json::Value;
 
 /// Maximum resends after HTTP 400 heals for one request.
-pub const MAX_HTTP_400_HEALS: usize = 6;
+pub(crate) const MAX_HTTP_400_HEALS: usize = 6;
 /// Bytes of an error body scanned for hints and markers.
-pub const MAX_ERROR_BODY_SCAN_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_ERROR_BODY_SCAN_BYTES: usize = 64 * 1024;
 const MIN_HINT_MS: u64 = 1_000;
 
 /// Typed failure kinds driving retry decisions and jump-to-fix UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FailureKind {
+pub(crate) enum FailureKind {
     Auth,
     RateLimited,
     QuotaExhausted,
@@ -33,7 +33,7 @@ pub enum FailureKind {
 }
 
 impl FailureKind {
-    pub const fn diagnostic(self) -> DiagnosticKey {
+    pub(crate) const fn diagnostic(self) -> DiagnosticKey {
         match self {
             Self::Auth => DiagnosticKey::ProviderAuthFailed,
             Self::RateLimited => DiagnosticKey::ProviderRateLimited,
@@ -92,7 +92,7 @@ fn scan(body: &str) -> String {
 }
 
 /// Classifies an HTTP failure from status + (bounded) body text.
-pub fn classify_http_failure(status: u16, body: &str) -> FailureKind {
+pub(crate) fn classify_http_failure(status: u16, body: &str) -> FailureKind {
     let lower = scan(body);
     let has = |markers: &[&str]| markers.iter().any(|m| lower.contains(m));
     if has(&QUOTA_MARKERS) || status == 402 {
@@ -114,7 +114,7 @@ pub fn classify_http_failure(status: u16, body: &str) -> FailureKind {
 
 /// Builds the typed error, encoding the status, transient marker, and any retry hint in the detail
 /// code (`http_429;retry_after_ms=30000` or `http_400;transient`) so the run loop schedules backoff.
-pub fn failure_error(
+pub(crate) fn failure_error(
     kind: FailureKind,
     status: u16,
     retry_after_ms: Option<u64>,
@@ -137,7 +137,7 @@ pub fn failure_error(
 }
 
 /// Extracts `retry_after_ms=N` from a failure detail code.
-pub fn retry_after_from_detail(detail: Option<&str>) -> Option<u64> {
+pub(crate) fn retry_after_from_detail(detail: Option<&str>) -> Option<u64> {
     detail?
         .split(';')
         .find_map(|part| part.strip_prefix("retry_after_ms="))
@@ -145,7 +145,7 @@ pub fn retry_after_from_detail(detail: Option<&str>) -> Option<u64> {
 }
 
 /// Parses the server retry hint (milliseconds, clamped `1 s ..= 300 s`).
-pub fn parse_retry_hint(headers: &HeaderMap, body: &str, now: SystemTime) -> Option<u64> {
+pub(crate) fn parse_retry_hint(headers: &HeaderMap, body: &str, now: SystemTime) -> Option<u64> {
     let header = |name: &str| {
         headers
             .get(name)
@@ -164,7 +164,7 @@ pub fn parse_retry_hint(headers: &HeaderMap, body: &str, now: SystemTime) -> Opt
 }
 
 /// `Retry-After`: delta-seconds or an RFC 7231 IMF-fixdate.
-pub fn parse_retry_after_value(value: &str, now: SystemTime) -> Option<u64> {
+pub(crate) fn parse_retry_after_value(value: &str, now: SystemTime) -> Option<u64> {
     if let Ok(secs) = value.parse::<u64>() {
         return Some(secs.saturating_mul(1000));
     }
@@ -174,7 +174,7 @@ pub fn parse_retry_after_value(value: &str, now: SystemTime) -> Option<u64> {
 }
 
 /// Parses `Sun, 06 Nov 1994 08:49:37 GMT` into Unix seconds.
-pub fn parse_imf_fixdate(value: &str) -> Option<u64> {
+pub(crate) fn parse_imf_fixdate(value: &str) -> Option<u64> {
     let parts: Vec<&str> = value.split_whitespace().collect();
     if parts.len() != 6 || parts[5] != "GMT" || !parts[0].ends_with(',') {
         return None;
@@ -218,7 +218,7 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 }
 
 /// Finds `"retryDelay": "12.5s"` (Gemini `google.rpc.RetryInfo`) in the bounded body.
-pub fn parse_gemini_retry_delay(body: &str) -> Option<u64> {
+pub(crate) fn parse_gemini_retry_delay(body: &str) -> Option<u64> {
     let lower = scan(body);
     let idx = lower.find("\"retrydelay\"")?;
     let rest = &lower[idx + "\"retrydelay\"".len()..];
@@ -233,13 +233,13 @@ pub fn parse_gemini_retry_delay(body: &str) -> Option<u64> {
 }
 
 /// Mid-stream retry is only safe when nothing was shown to the user (no double output).
-pub fn may_retry_stream(full_text: &str, tool_calls_emitted: usize) -> bool {
+pub(crate) fn may_retry_stream(full_text: &str, tool_calls_emitted: usize) -> bool {
     full_text.is_empty() && tool_calls_emitted == 0
 }
 
 /// Ordered HTTP 400 heal steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Http400Heal {
+pub(crate) enum Http400Heal {
     ConvertGeminiTurnsToSteps,
     ConvertGeminiStepsToTurns,
     StripOpaqueThoughtSignatures,
@@ -265,7 +265,7 @@ pub enum Http400Heal {
 
 /// Non-degrading compatibility heals safe to try on terse/unrecognized HTTP 400/422 errors
 /// without silently stripping reasoning, prompt caching, signatures, or built-in tools.
-pub const SAFE_COMPAT_LADDER: [Http400Heal; 5] = [
+pub(crate) const SAFE_COMPAT_LADDER: [Http400Heal; 5] = [
     Http400Heal::StripContextManagement,
     Http400Heal::StripAnthropicThinkingDisplay,
     Http400Heal::GeminiThinkingLevelToBudget,
@@ -275,7 +275,7 @@ pub const SAFE_COMPAT_LADDER: [Http400Heal; 5] = [
 
 impl Http400Heal {
     /// Stable detail code reported with `DiagnosticKey::ProviderRequestHealed`.
-    pub const fn code(self) -> &'static str {
+    pub(crate) const fn code(self) -> &'static str {
         match self {
             Self::ConvertGeminiTurnsToSteps => "heal_gemini_step_list",
             Self::ConvertGeminiStepsToTurns => "heal_gemini_turn_list",
@@ -304,7 +304,7 @@ impl Http400Heal {
     /// True when changing this field affects user-visible behavior or cost (worth an amber
     /// notice in the UI); false for pure wire-format normalizations logged quietly to Turn details.
     #[must_use]
-    pub const fn is_user_visible(self) -> bool {
+    pub(crate) const fn is_user_visible(self) -> bool {
         !matches!(
             self,
             Self::ConvertGeminiTurnsToSteps
@@ -325,7 +325,7 @@ impl Http400Heal {
         clippy::too_many_lines,
         reason = "Ordered 14-step wire-dialect heal dispatch kept linear for auditability."
     )]
-    pub fn apply(self, body: &mut Value) -> bool {
+    pub(crate) fn apply(self, body: &mut Value) -> bool {
         let Some(obj) = body.as_object_mut() else {
             return false;
         };
@@ -663,7 +663,7 @@ fn strip_prompt_cache_controls(obj: &mut serde_json::Map<String, Value>) -> bool
 
 /// Replaces unsupported `input_file` parts in `OpenAI` Responses `input` with extracted file
 /// text when available, falling back to a readable notice otherwise.
-pub fn fallback_input_files_with_extracted<S: std::hash::BuildHasher>(
+pub(crate) fn fallback_input_files_with_extracted<S: std::hash::BuildHasher>(
     body: &mut Value,
     extracted_by_key: &std::collections::HashMap<String, String, S>,
 ) -> bool {
@@ -734,7 +734,7 @@ fn fallback_input_files_to_text(obj: &mut serde_json::Map<String, Value>) -> boo
 ///   silently downgraded or stripped so the provider's error surfaces directly to the user.
 /// - Terse/unrecognized 400s only step through [`SAFE_COMPAT_LADDER`], never silently degrading
 ///   reasoning, caching, or attachments.
-pub fn apply_next_heal_for_dialect(
+pub(crate) fn apply_next_heal_for_dialect(
     dialect: bistre_protocol::ProviderDialect,
     body: &mut Value,
     cursor: &mut usize,
@@ -883,7 +883,7 @@ fn is_effort_value_rejection(lower: &str) -> bool {
 /// Whether a 400 says the model does not take reasoning at all (as opposed to a stale
 /// signature, `thinking.display`, `adaptive`, `disabled` syntax, or explicit effort rejection).
 #[must_use]
-pub fn says_reasoning_unsupported(error_body: &str) -> bool {
+pub(crate) fn says_reasoning_unsupported(error_body: &str) -> bool {
     let lower = scan(error_body);
     let about_reasoning = [
         "reasoning",
@@ -917,7 +917,7 @@ pub fn says_reasoning_unsupported(error_body: &str) -> bool {
 /// the endpoint or model does not support Interactions (`404`/`405`/`501`, or a `400`/`422`
 /// reporting that Interactions or the endpoint is unsupported).
 #[must_use]
-pub fn should_fallback_gemini_to_generate_content(status: u16, error_body: &str) -> bool {
+pub(crate) fn should_fallback_gemini_to_generate_content(status: u16, error_body: &str) -> bool {
     if matches!(status, 404 | 405 | 501) {
         return true;
     }

@@ -185,7 +185,7 @@ mod tests {
         };
         assert!(!offer(
             &mut cat,
-            ThreadMode::Code,
+            ThreadMode::Act,
             20_000,
             Some(100_000),
             false
@@ -194,7 +194,7 @@ mod tests {
 
         assert!(offer(
             &mut cat,
-            ThreadMode::Code,
+            ThreadMode::Act,
             30_000,
             Some(100_000),
             false
@@ -207,7 +207,7 @@ mod tests {
     fn fold_creates_reversible_hierarchical_summary() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("cp.sqlite"))?;
-        let thread = storage.create_thread(None, "t", ThreadMode::Code, None, None)?;
+        let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
         let mut parent = None;
         for i in 0..8 {
             let u = storage.append_node(

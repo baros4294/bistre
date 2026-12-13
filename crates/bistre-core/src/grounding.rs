@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// At most this many sources are kept per reply.
-pub const MAX_SOURCES_PER_TURN: usize = 64;
+pub(crate) const MAX_SOURCES_PER_TURN: usize = 64;
 /// Format version of the stored `{"grounding": {"v": .., "sources": [..]}}` metadata.
-pub const GROUNDING_META_VERSION: u64 = 1;
+pub(crate) const GROUNDING_META_VERSION: u64 = 1;
 const MAX_TITLE_CHARS: usize = 300;
 const MAX_CITED_CHARS: usize = 500;
 const MAX_URL_BYTES: usize = 2048;
@@ -162,7 +162,7 @@ impl GroundingCollector {
 }
 
 /// Extracts structured web sources from built-in `web_fetch` and `web_search` tool executions.
-pub fn extract_sources_from_tool_call(
+pub(crate) fn extract_sources_from_tool_call(
     tool_name: &str,
     args_json: &str,
     output_text: &str,
@@ -228,7 +228,7 @@ pub fn extract_sources_from_tool_call(
 }
 
 /// Extracts markdown `[label](https://...)` links from a reply when web tools ran.
-pub fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
+pub(crate) fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
     let Ok(re) = regex::Regex::new(r"\[([^\]]{1,200})\]\((https?://[^\s\)]{1,2048})\)") else {
         return Vec::new();
     };
@@ -247,7 +247,7 @@ pub fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
 }
 
 /// Deduplicates and merges `extra` sources into `base`, preserving richer `title`/`cited_text`.
-pub fn merge_sources(base: &mut Vec<GroundingSource>, extra: Vec<GroundingSource>) {
+pub(crate) fn merge_sources(base: &mut Vec<GroundingSource>, extra: Vec<GroundingSource>) {
     let mut seen: HashSet<String> = base.iter().map(|s| s.url.clone()).collect();
     for src in extra {
         if seen.contains(&src.url) {
@@ -271,7 +271,7 @@ pub fn merge_sources(base: &mut Vec<GroundingSource>, extra: Vec<GroundingSource
 
 /// Binds each source lacking `cited_text` to the best matching non-blank line in `reply_text`
 /// (`Line N: <excerpt>`) by URL, host, or title-word match so Studio Sources shows context.
-pub fn bind_sources_to_reply_lines(sources: &mut [GroundingSource], reply_text: &str) {
+pub(crate) fn bind_sources_to_reply_lines(sources: &mut [GroundingSource], reply_text: &str) {
     let lines: Vec<(usize, &str)> = reply_text
         .lines()
         .map(str::trim)
@@ -331,7 +331,7 @@ pub(crate) fn grounding_meta(sources: &[GroundingSource]) -> Value {
 }
 
 /// Reads the sources stored with a node; another format version reads as none.
-pub fn parse_grounding_meta(provider_meta_json: Option<&str>) -> Vec<GroundingSource> {
+pub(crate) fn parse_grounding_meta(provider_meta_json: Option<&str>) -> Vec<GroundingSource> {
     let Some(raw) = provider_meta_json else {
         return Vec::new();
     };

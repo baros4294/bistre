@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 /// The provider's tools billed per call that a request sends.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct PaidTools {
+pub(crate) struct PaidTools {
     /// Anthropic `web_search`, `OpenAI` Responses `web_search`, or Gemini `google_search`.
     pub search: bool,
     /// `OpenAI` Responses `code_interpreter`.
@@ -19,7 +19,7 @@ pub struct PaidTools {
 impl PaidTools {
     /// Whether any paid provider tool is active on this request.
     #[must_use]
-    pub const fn any(self) -> bool {
+    pub(crate) const fn any(self) -> bool {
         self.search || self.code
     }
 }

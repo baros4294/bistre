@@ -125,6 +125,9 @@ pub enum DiagnosticKey {
     ProviderQuotaExhausted,
     #[serde(rename = "diag.provider.stream_interrupted")]
     ProviderStreamInterrupted,
+    /// Persistent mode is automatically continuing an interrupted or incomplete reply.
+    #[serde(rename = "diag.provider.auto_continuing")]
+    ProviderAutoContinuing,
     #[serde(rename = "diag.provider.context_overflow")]
     ProviderContextOverflow,
     #[serde(rename = "diag.provider.request_healed")]
@@ -247,6 +250,7 @@ impl DiagnosticKey {
             Self::ProviderRateLimited => "diag.provider.rate_limited",
             Self::ProviderQuotaExhausted => "diag.provider.quota_exhausted",
             Self::ProviderStreamInterrupted => "diag.provider.stream_interrupted",
+            Self::ProviderAutoContinuing => "diag.provider.auto_continuing",
             Self::ProviderContextOverflow => "diag.provider.context_overflow",
             Self::ProviderRequestHealed => "diag.provider.request_healed",
             Self::ToolStaleRead => "diag.tool.stale_read",
@@ -322,29 +326,27 @@ impl From<DiagnosticKey> for BistreError {
 /// Canonical result alias for Bistre pure-Rust APIs.
 pub type BistreResult<T> = Result<T, BistreError>;
 
-/// Conversation interaction mode for a thread.
+/// Universal conversation interaction mode for a thread: `Act` (full replies and tool
+/// execution) or `Plan` (read-only analysis, research, and planning).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadMode {
-    Chat,
+    Act,
     Plan,
-    Code,
 }
 
 impl ThreadMode {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Chat => "chat",
+            Self::Act => "act",
             Self::Plan => "plan",
-            Self::Code => "code",
         }
     }
 
     pub fn parse(raw: &str) -> Self {
         match raw {
             "plan" => Self::Plan,
-            "code" | "build" => Self::Code,
-            _ => Self::Chat,
+            _ => Self::Act,
         }
     }
 }

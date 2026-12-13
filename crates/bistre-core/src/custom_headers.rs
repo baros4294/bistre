@@ -12,11 +12,11 @@ use serde_json::{Map, Value};
 use crate::credentials::sanitize_header_value;
 
 /// Most custom headers one provider may send.
-pub const MAX_CUSTOM_HEADERS: usize = 32;
+pub(crate) const MAX_CUSTOM_HEADERS: usize = 32;
 /// Longest custom header value, in bytes.
-pub const MAX_CUSTOM_HEADER_VALUE: usize = 4096;
+pub(crate) const MAX_CUSTOM_HEADER_VALUE: usize = 4096;
 /// Longest custom body (`body_json`), in bytes.
-pub const MAX_CUSTOM_BODY: usize = 64 * 1024;
+pub(crate) const MAX_CUSTOM_BODY: usize = 64 * 1024;
 
 /// Headers Bistre sets itself, that carry credentials, or that control the connection.
 const RESERVED: [&str; 17] = [
@@ -41,17 +41,17 @@ const RESERVED: [&str; 17] = [
 
 /// One validated custom header.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CustomHeader {
+pub(crate) struct CustomHeader {
     name: HeaderName,
     value: HeaderValue,
 }
 
 impl CustomHeader {
-    pub const fn name(&self) -> &HeaderName {
+    pub(crate) const fn name(&self) -> &HeaderName {
         &self.name
     }
 
-    pub const fn value(&self) -> &HeaderValue {
+    pub(crate) const fn value(&self) -> &HeaderValue {
         &self.value
     }
 }
@@ -67,7 +67,7 @@ fn is_token_char(b: u8) -> bool {
 
 /// Parses the `headers_json` text: an empty string is no headers; anything else must be a
 /// JSON object of string names to string values that all pass validation.
-pub fn parse_custom_headers(raw: &str) -> BistreResult<Vec<CustomHeader>> {
+pub(crate) fn parse_custom_headers(raw: &str) -> BistreResult<Vec<CustomHeader>> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(Vec::new());
@@ -114,7 +114,7 @@ pub fn parse_custom_headers(raw: &str) -> BistreResult<Vec<CustomHeader>> {
 }
 
 /// Parses the `body_json` text: empty means no extra fields; otherwise a JSON object.
-pub fn parse_custom_body(raw: &str) -> BistreResult<Option<Map<String, Value>>> {
+pub(crate) fn parse_custom_body(raw: &str) -> BistreResult<Option<Map<String, Value>>> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(None);
@@ -136,7 +136,7 @@ pub fn parse_custom_body(raw: &str) -> BistreResult<Option<Map<String, Value>>> 
 }
 
 /// `scheme://host[:port]` of a base URL; `None` when it does not parse.
-pub fn origin_of(base_url: &str) -> Option<String> {
+pub(crate) fn origin_of(base_url: &str) -> Option<String> {
     let url = reqwest::Url::parse(base_url.trim()).ok()?;
     let host = url.host_str()?;
     Some(match url.port_or_known_default() {

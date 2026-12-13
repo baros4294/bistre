@@ -97,7 +97,8 @@ pub(crate) fn wire(
 }
 
 /// Dialect-specific streaming request (credential-free).
-pub fn build_stream_request(
+#[cfg(test)]
+pub(crate) fn build_stream_request(
     dialect: ProviderDialect,
     base: &str,
     model: &str,
@@ -137,7 +138,7 @@ fn is_official_openai_base(base: &str) -> bool {
     clippy::needless_pass_by_value,
     reason = "Explicit immutable parameters keep wire serialization pure and preserve the public signature."
 )]
-pub fn build_stream_request_full<S: std::hash::BuildHasher>(
+pub(crate) fn build_stream_request_full<S: std::hash::BuildHasher>(
     dialect: ProviderDialect,
     base: &str,
     model: &str,

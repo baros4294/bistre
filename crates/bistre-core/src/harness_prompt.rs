@@ -43,7 +43,9 @@ pub(crate) fn build_harness_prompt(
         "- Telemetry: tool batches end with `[meter: turn | ctx | tokens | cost | elapsed]`; large outputs spill to `blob:<name>` readable via `read`.\n",
     );
     if mode == ThreadMode::Plan {
-        out.push_str("- Plan mode: read-only inspection; write tools are disabled.\n");
+        out.push_str(
+            "- Plan mode: read-only analysis, research, and planning; write tools are disabled.\n",
+        );
     }
     out.trim_end().to_owned()
 }
@@ -62,10 +64,10 @@ mod tests {
     #[test]
     fn harness_prompt_is_purely_descriptive_and_under_token_budget() {
         let roots = vec![PathBuf::from("C:/work/repo")];
-        let prompt = build_harness_prompt(ThreadMode::Code, &roots, ShellKind::Pwsh);
+        let prompt = build_harness_prompt(ThreadMode::Act, &roots, ShellKind::Pwsh);
         assert!(prompt.contains(std::env::consts::OS), "{prompt}");
         assert!(prompt.contains("Shell: pwsh"), "{prompt}");
-        assert!(prompt.contains("Mode: code"), "{prompt}");
+        assert!(prompt.contains("Mode: act"), "{prompt}");
         assert!(prompt.contains("C:/work/repo"), "{prompt}");
         assert!(!prompt.contains("todo_write"), "{prompt}");
         assert!(!prompt.contains("instead of `shell`"), "{prompt}");
@@ -83,14 +85,14 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("harness.sqlite"))?;
-        let thread = storage.create_thread(None, "code", ThreadMode::Code, None, None)?;
+        let thread = storage.create_thread(None, "code", ThreadMode::Act, None, None)?;
 
         let mut settings = storage.load_settings()?;
         settings.trust_preset = TrustPreset::Strict;
         storage.save_settings(settings)?;
 
         let mut no_ws_prompt = "User prompt.".to_owned();
-        append_agent_prompt_context(&storage, &thread.id, ThreadMode::Code, &mut no_ws_prompt);
+        append_agent_prompt_context(&storage, &thread.id, ThreadMode::Act, &mut no_ws_prompt);
         assert_eq!(no_ws_prompt, "User prompt.");
 
         storage.set_kv_meta(
@@ -99,14 +101,14 @@ mod tests {
         )?;
 
         let mut code_prompt = "User prompt.".to_owned();
-        append_agent_prompt_context(&storage, &thread.id, ThreadMode::Code, &mut code_prompt);
+        append_agent_prompt_context(&storage, &thread.id, ThreadMode::Act, &mut code_prompt);
         assert!(code_prompt.contains("[Runtime]"), "{code_prompt}");
 
         let mut off_settings = storage.load_settings()?;
         off_settings.trust_preset = TrustPreset::Off;
         storage.save_settings(off_settings)?;
         let mut off_prompt = "User prompt.".to_owned();
-        append_agent_prompt_context(&storage, &thread.id, ThreadMode::Code, &mut off_prompt);
+        append_agent_prompt_context(&storage, &thread.id, ThreadMode::Act, &mut off_prompt);
         assert!(!off_prompt.contains("[Runtime]"), "{off_prompt}");
         Ok(())
     }

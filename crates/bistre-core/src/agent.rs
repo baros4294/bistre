@@ -15,7 +15,7 @@ use tokio::sync::broadcast;
 
 /// Outcome of reconciling an interrupted durable run after wake, reconnect, or cold launch.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RecoveryAction {
+pub(crate) enum RecoveryAction {
     /// Safe to resume execution automatically (LLM call, Tier-0 read, or verified Tier-1 edit).
     AutoResume { run_id: String, thread_id: String },
     /// Blocked by Wallet Shield daily spending ceiling (Wallet Shield unconditionally overrides recovery).
@@ -31,13 +31,13 @@ pub enum RecoveryAction {
 }
 
 /// Maximum total seconds to wait across 429/5xx rate-limit backoffs before stopping a run.
-pub const RETRY_WATCHDOG_MAX_WAIT_SECS: u32 = 1800;
+pub(crate) const RETRY_WATCHDOG_MAX_WAIT_SECS: u32 = 1800;
 
 /// Computes jittered exponential backoff (in milliseconds) honoring `Retry-After` within the
 /// `RETRY_WATCHDOG_MAX_WAIT_SECS` budget. `None` means give up: the budget is spent, or
 /// the provider asked for longer than what is left (an early retry hits the same limit).
 /// `jitter_seed` differs per run, so runs that failed together do not retry together.
-pub fn compute_backoff_wait_ms(
+pub(crate) fn compute_backoff_wait_ms(
     attempt: u32,
     retry_after_header_secs: Option<u64>,
     elapsed_wait_secs: u64,
@@ -69,7 +69,7 @@ pub fn compute_backoff_wait_ms(
 }
 
 /// A stable per-run jitter seed (FNV-1a of the run id).
-pub fn jitter_seed(run_id: &str) -> u64 {
+pub(crate) fn jitter_seed(run_id: &str) -> u64 {
     run_id.bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3)
     })
@@ -79,7 +79,7 @@ pub fn jitter_seed(run_id: &str) -> u64 {
 /// `PauseAndNotify`, so it waits for the user; a scheduled run follows its job's policy.
 /// `SandboxWorktreeAuto` runs the call only when `contained_in_sandbox` (the run works in its
 /// own worktree and the tool's effects stay inside it); any other call waits.
-pub const fn unattended_approval(
+pub(crate) const fn unattended_approval(
     policy: UnattendedPolicy,
     contained_in_sandbox: bool,
 ) -> UnattendedApproval {
@@ -98,7 +98,7 @@ pub const fn unattended_approval(
 
 /// [`unattended_approval`]'s answer for one tool call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnattendedApproval {
+pub(crate) enum UnattendedApproval {
     /// Wait in the chat for the user's decision.
     Wait,
     /// Refuse the call and let the run go on.
@@ -110,19 +110,19 @@ pub enum UnattendedApproval {
 /// A run's approval policy and worktree, read once from its run record. An unreadable or
 /// missing record, or a worktree folder that is gone, waits for the user (fail closed).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunApprovalPolicy {
+pub(crate) struct RunApprovalPolicy {
     pub policy: UnattendedPolicy,
     pub sandbox: Option<std::path::PathBuf>,
 }
 
 impl RunApprovalPolicy {
     /// Waits for the user on every call that needs approval, with no worktree.
-    pub const INTERACTIVE: Self = Self {
+    pub(crate) const INTERACTIVE: Self = Self {
         policy: UnattendedPolicy::PauseAndNotify,
         sandbox: None,
     };
 
-    pub fn load(storage: &StorageHandle, run_id: &str) -> Self {
+    pub(crate) fn load(storage: &StorageHandle, run_id: &str) -> Self {
         let run = match storage.get_agent_run(run_id) {
             Ok(Some(run)) => run,
             Ok(None) => {
@@ -152,7 +152,7 @@ impl RunApprovalPolicy {
 
     /// The decision for `tool_name`. Only the workspace file and shell tools work in the
     /// worktree; MCP, web, paid tools, and computer use act outside it, so they wait.
-    pub fn decide(&self, tool_name: &str) -> UnattendedApproval {
+    pub(crate) fn decide(&self, tool_name: &str) -> UnattendedApproval {
         unattended_approval(
             self.policy,
             self.sandbox.is_some() && crate::tools::works_in_workspace(tool_name),
@@ -162,7 +162,7 @@ impl RunApprovalPolicy {
 
 /// Handles a live `SystemPowerEvent` by flushing active runs cleanly on suspend/timeout
 /// or reconciling recoverable runs immediately upon resume / network restoration.
-pub fn handle_power_event(
+pub(crate) fn handle_power_event(
     storage: &StorageHandle,
     settings: &AppSettings,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -232,7 +232,7 @@ fn reconcile_paused_runs(
 /// 2. Any in-flight Tier-2 side-effecting tool transitions to `RunStatus::IndeterminateHalt`
 ///    and emits `DiagnosticKey::RunIndeterminateHalt` so paid/destructive actions NEVER double-run.
 /// 3. Tier-0 reads, verified Tier-1 edits, and stateless LLM calls resume safely.
-pub fn reconcile_interrupted_runs(
+pub(crate) fn reconcile_interrupted_runs(
     storage: &StorageHandle,
     settings: &AppSettings,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -346,7 +346,7 @@ fn reconcile_runs_filtered(
 }
 
 /// Resolves an `INDETERMINATE_HALT` run after explicit user reconciliation (`confirm_completed` or `retry`).
-pub fn resolve_indeterminate_run(
+pub(crate) fn resolve_indeterminate_run(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     run_id: String,

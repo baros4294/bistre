@@ -22,10 +22,10 @@ use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDi
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use crate::tool_call_ids::{
-    MAX_TOOL_CALL_ID_LEN, heal_and_dedup_tool_calls, sanitize_tool_call_id,
-};
-pub use crate::web_tools::{tool_web_fetch, tool_web_search_with_endpoint};
+#[cfg(test)]
+pub(crate) use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
+pub(crate) use crate::tool_call_ids::{heal_and_dedup_tool_calls, sanitize_tool_call_id};
+pub(crate) use crate::web_tools::tool_web_fetch;
 
 pub(crate) const MAX_READ_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 32 * 1024;
@@ -39,20 +39,20 @@ const MAX_WALK_ENTRIES: usize = 50_000;
 const MAX_READ_LEDGER_ENTRIES: usize = 512;
 
 /// Footer appended whenever a read is cut short, so models never rewrite a file from a partial view.
-pub const TRUNCATED_READ_FOOTER: &str = "[truncated read: never rewrite or overwrite this whole file from this view; read the remaining lines first]";
+pub(crate) const TRUNCATED_READ_FOOTER: &str = "[truncated read: never rewrite or overwrite this whole file from this view; read the remaining lines first]";
 
 /// Run-scoped record of what each scope (thread/run) last read, keyed by workspace path.
 ///
 /// An edit is rejected with `ToolStaleRead` when the file changed on disk after this scope read
 /// it (another process, formatter, or the user edited it in between).
 #[derive(Debug, Default)]
-pub struct ReadLedger {
+pub(crate) struct ReadLedger {
     entries: Mutex<VecDeque<(String, String, String)>>,
 }
 
 impl ReadLedger {
     /// Records the digest a scope observed for `rel_path` (bounded, oldest evicted).
-    pub fn record(&self, scope: &str, rel_path: &str, digest: &str) {
+    pub(crate) fn record(&self, scope: &str, rel_path: &str, digest: &str) {
         let mut entries = lock_or_recover(&self.entries, "read_ledger");
         let key = normalize_rel(rel_path);
         entries.retain(|(s, p, _)| !(s == scope && *p == key));
@@ -63,7 +63,7 @@ impl ReadLedger {
     }
 
     /// `Err(ToolStaleRead)` when this scope read `rel_path` and the file has changed since.
-    pub fn check_fresh(
+    pub(crate) fn check_fresh(
         &self,
         scope: &str,
         rel_path: &str,
@@ -84,7 +84,7 @@ impl ReadLedger {
     }
 
     /// Whether this scope has read `rel_path` (a whole-file overwrite requires it).
-    pub fn has_read(&self, scope: &str, rel_path: &str) -> bool {
+    pub(crate) fn has_read(&self, scope: &str, rel_path: &str) -> bool {
         let key = normalize_rel(rel_path);
         lock_or_recover(&self.entries, "read_ledger")
             .iter()
@@ -92,7 +92,7 @@ impl ReadLedger {
     }
 
     /// Removes cached read fingerprints for `rel_path` across scopes (e.g., after checkpoint rewind).
-    pub fn invalidate_path(&self, rel_path: &str) {
+    pub(crate) fn invalidate_path(&self, rel_path: &str) {
         let key = normalize_rel(rel_path);
         lock_or_recover(&self.entries, "read_ledger").retain(|(_, p, _)| *p != key);
     }
@@ -107,7 +107,7 @@ fn normalize_rel(rel_path: &str) -> String {
 }
 
 /// Full `blake3` digest of a workspace file (capability-scoped).
-pub fn file_digest(workspace_root: &Path, rel_path: &str) -> BistreResult<String> {
+pub(crate) fn file_digest(workspace_root: &Path, rel_path: &str) -> BistreResult<String> {
     if is_forbidden_secret_path(rel_path) {
         return Err(BistreError::with_detail(
             DiagnosticKey::ToolTierBlocked,
@@ -124,7 +124,7 @@ pub fn file_digest(workspace_root: &Path, rel_path: &str) -> BistreResult<String
 
 /// 1-based line of the closest match for the first non-empty line of `target`
 /// (whitespace-insensitive), used as a near-miss hint when an edit target is not found.
-pub fn near_miss_line(haystack: &str, target: &str) -> Option<usize> {
+pub(crate) fn near_miss_line(haystack: &str, target: &str) -> Option<usize> {
     let needle: String = target
         .lines()
         .find(|l| !l.trim().is_empty())?
@@ -145,7 +145,7 @@ pub fn near_miss_line(haystack: &str, target: &str) -> Option<usize> {
 
 /// Structured tool invocation parsed from native provider deltas or healed from leaked XML/JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ParsedToolCall {
+pub(crate) struct ParsedToolCall {
     pub id: String,
     pub name: String,
     pub arguments: Value,
@@ -169,7 +169,7 @@ pub struct ToolExecutionOutput {
 }
 
 /// Statically + dynamically classifies a tool call into Risk Tiers 0..=3 (Spec 06).
-pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
+pub(crate) fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
     if tool_name != "skill_load"
         && ["path", "file_path", "from", "to"]
             .iter()
@@ -216,7 +216,7 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
 /// Whether `tool_name` works on the workspace folder it is given, so a worktree copy takes
 /// its changes: the file tools are confined to the folder handle, and the shell starts in
 /// the folder (a command can still reach outside it; Sandbox auto accepts that).
-pub fn works_in_workspace(tool_name: &str) -> bool {
+pub(crate) fn works_in_workspace(tool_name: &str) -> bool {
     matches!(
         tool_name,
         "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" | "shell"
@@ -224,7 +224,7 @@ pub fn works_in_workspace(tool_name: &str) -> bool {
 }
 
 /// Returns `true` when a relative path attempts symlink/parent traversal or targets OS secrets (Tier 3).
-pub fn is_forbidden_secret_path(raw: &str) -> bool {
+pub(crate) fn is_forbidden_secret_path(raw: &str) -> bool {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return false;
@@ -259,18 +259,18 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
 }
 
 /// Computes an 8-character lowercase `blake3` hex anchor hash for a line slice.
-pub fn line_range_blake3(slice: &str) -> String {
+pub(crate) fn line_range_blake3(slice: &str) -> String {
     let hex = blake3::hash(slice.as_bytes()).to_hex();
     hex.as_str()[..8].to_owned()
 }
 
 /// Computes the full lowercase `blake3` hex digest for arbitrary bytes.
-pub fn bytes_blake3(bytes: &[u8]) -> String {
+pub(crate) fn bytes_blake3(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().as_str().to_owned()
 }
 
 /// Deterministically sorted JSON tool schemas (alphabetical by name) for LLM prompt-cache stability.
-pub fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
+pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
     let mut tools = vec![
         json!({
             "name": "glob",
@@ -415,7 +415,8 @@ fn push_line(out: &mut String, line: std::fmt::Arguments<'_>) {
 
 /// Capability-scoped line-ranged UTF-8 reader (`LINE: content`), directory lister,
 /// and bounded workspace image reader (when `data_dir` is supplied).
-pub fn tool_read(
+#[cfg(test)]
+pub(crate) fn tool_read(
     workspace_root: &Path,
     rel_path: &str,
     start_line: Option<usize>,
@@ -426,7 +427,7 @@ pub fn tool_read(
 
 /// Same as [`tool_read`], also ingesting workspace images (PNG, JPEG, WebP, GIF) into
 /// `data_dir/attachments/` as content-addressed [`bistre_protocol::StoredAttachment`]s.
-pub fn tool_read_with_media(
+pub(crate) fn tool_read_with_media(
     workspace_root: &Path,
     rel_path: &str,
     start_line: Option<usize>,
@@ -565,11 +566,12 @@ fn build_image_read_output(
 }
 
 /// Capability-scoped hash-anchored workspace file edit with pre-image SQLite checkpoint & unified diff.
+#[cfg(test)]
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit immutable parameters for capability-scoped edit, hash check, and checkpoint persistence."
 )]
-pub fn tool_edit(
+pub(crate) fn tool_edit(
     storage: &StorageHandle,
     workspace_root: &Path,
     thread_id: &str,
@@ -711,7 +713,7 @@ pub(crate) fn apply_replacement_with_mode(
 
 /// Restores a workspace file from a saved `workspace_checkpoints` pre-image snapshot (1-click Rewind).
 /// Refuses to silently clobber edits made after the tool wrote (`current_digest != cp.after_blake3`).
-pub fn tool_rewind_checkpoint(
+pub(crate) fn tool_rewind_checkpoint(
     storage: &StorageHandle,
     workspace_root: &Path,
     checkpoint_id: &str,
@@ -811,7 +813,7 @@ pub(crate) fn atomic_write_in_dir(dir: &Dir, rel_path: &str, bytes: &[u8]) -> Bi
 }
 
 /// Zero-fork in-process ripgrep search across workspace files honoring `.gitignore`.
-pub fn tool_grep(
+pub(crate) fn tool_grep(
     workspace_root: &Path,
     pattern: &str,
     subpath: Option<&str>,
@@ -913,7 +915,7 @@ pub fn tool_grep(
 }
 
 /// Zero-fork in-process workspace glob matcher honoring `.gitignore`.
-pub fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecutionOutput> {
+pub(crate) fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let matcher = Glob::new(pattern)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_glob"))?
@@ -975,7 +977,7 @@ pub fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecu
 }
 
 /// Computes a pure-Rust unified diff via `imara-diff 0.2`.
-pub fn compute_unified_diff(before: &str, after: &str) -> String {
+pub(crate) fn compute_unified_diff(before: &str, after: &str) -> String {
     let input = InternedInput::new(before, after);
     let mut diff = Diff::compute(Algorithm::Histogram, &input);
     diff.postprocess_lines(&input);
@@ -984,7 +986,7 @@ pub fn compute_unified_diff(before: &str, after: &str) -> String {
         .to_string()
 }
 
-pub use crate::shell_progress::tool_shell_with_progress;
+pub(crate) use crate::shell_progress::tool_shell_with_progress;
 
 #[cfg(test)]
 #[expect(

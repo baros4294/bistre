@@ -38,6 +38,7 @@ pub(crate) async fn execute_durable_stream_loop(
     gen_params: GenerationParams,
     stateless_default: bool,
     max_steps: u32,
+    mut continuation_seed: Option<crate::continuation::ContinuationSeed>,
 ) -> (String, bool) {
     let mut step_index: u32 = 0;
     let mut run_step_seq: u32 = 0;
@@ -58,6 +59,11 @@ pub(crate) async fn execute_durable_stream_loop(
     let mut overflow_compacted = false;
     let mut consecutive_tool_failures: u32 = 0;
     let mut reactive_wakeups: u32 = 0;
+    let persistent_mode = crate::goal::is_persistent_mode(storage, thread_id);
+    let mut auto_continue_count: u32 = 0;
+    let mut consecutive_thinking_only: u32 = 0;
+    let mut accumulated_res: Option<providers::StreamOutcome> = None;
+    let mut incomplete_reason: Option<crate::continuation::IncompleteReason> = None;
     let is_local = crate::net::is_loopback_url(&provider.base_url);
     // A Custom provider speaks the API format chosen in its Advanced settings.
     let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
@@ -128,6 +134,36 @@ pub(crate) async fn execute_durable_stream_loop(
             }
         };
         let mut history = history;
+        let mut step_gen_params = gen_params.clone();
+        if let Some(ref acc) = accumulated_res {
+            let reason = incomplete_reason
+                .unwrap_or(crate::continuation::IncompleteReason::StreamInterrupted);
+            crate::continuation::append_recovery_turns(
+                &mut history,
+                thread_id,
+                &acc.full_text,
+                &acc.thinking_text,
+                reason,
+            );
+            if consecutive_thinking_only >= 2
+                && let Some(stepped) = crate::continuation::step_down_reasoning_effort(
+                    step_gen_params.reasoning_effort.as_str(),
+                )
+            {
+                step_gen_params.reasoning_effort = bistre_protocol::ReasoningEffort::parse(stepped);
+            }
+        } else if let Some(seed) = continuation_seed.take() {
+            crate::continuation::append_recovery_turns(
+                &mut history,
+                thread_id,
+                &seed.partial_text,
+                &seed.thinking_text,
+                seed.reason,
+            );
+            if seed.reason == crate::continuation::IncompleteReason::ThinkingOnlyStop {
+                consecutive_thinking_only = 1;
+            }
+        }
         crate::media_wire::carry_generated_media(&mut history, reads);
         crate::turn_context::apply_media_fallbacks(
             storage,
@@ -344,7 +380,11 @@ pub(crate) async fn execute_durable_stream_loop(
             model,
             utc_now_unix_ms(),
         );
-        let request_id = format!("{run_id}:llm:{step_index}");
+        let request_id = if auto_continue_count == 0 {
+            format!("{run_id}:llm:{step_index}")
+        } else {
+            format!("{run_id}:llm:{step_index}:c{auto_continue_count}")
+        };
         let transient_shots = services.host_actions.take_transient_screenshots(run_id);
         let stream_opts = providers::StreamRequestOptions {
             replay_ctx: Some(&replay_ctx),
@@ -421,7 +461,7 @@ pub(crate) async fn execute_durable_stream_loop(
                 model,
                 &effective_system_prompt,
                 &history,
-                gen_params.clone(),
+                step_gen_params,
                 Some(&services.data_dir),
                 &stream_opts,
                 cancel_flag,
@@ -497,37 +537,6 @@ pub(crate) async fn execute_durable_stream_loop(
                     .resolve_rates(model, services.pricing.snapshot().lookup(&scope, model));
                 let cost = providers::estimate_cost_micros(provider, rates, &res.usage);
                 res.usage.estimated_cost_micros = cost.unwrap_or(MoneyMicros::ZERO);
-                if res.interrupted {
-                    abnormal_stop = true;
-                    let ev = EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::ProviderStreamInterrupted,
-                        detail_code: Some("eof_without_finish".to_owned()),
-                    };
-                    emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-                }
-                // How the reply ended is never a silent "complete".
-                let finish_notice = match res.finish {
-                    Some(crate::finish::FinishKind::Length) => {
-                        abnormal_stop = true;
-                        Some(DiagnosticKey::ProviderReplyTruncated)
-                    }
-                    Some(crate::finish::FinishKind::Refusal) => {
-                        abnormal_stop = true;
-                        Some(DiagnosticKey::ProviderReplyRefused)
-                    }
-                    Some(crate::finish::FinishKind::PauseTurn) => {
-                        paused_turn = true;
-                        None
-                    }
-                    _ => None,
-                };
-                if let Some(key) = finish_notice {
-                    let ev = EngineEvent::DiagnosticRaised {
-                        key,
-                        detail_code: None,
-                    };
-                    emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-                }
                 cancelled = res.cancelled;
                 total_cost = total_cost.saturating_add(res.usage.estimated_cost_micros);
                 any_cost_known |= cost.is_some();
@@ -577,10 +586,99 @@ pub(crate) async fn execute_durable_stream_loop(
                 } else {
                     "settled".to_owned()
                 };
-                if !res.full_text.trim().is_empty()
+                // Settle this HTTP request's Wallet Shield reservation before any continuation POST.
+                if has_billed_usage
+                    || !res.full_text.trim().is_empty()
                     || !res.thinking_text.trim().is_empty()
                     || !res.tool_calls.is_empty()
                     || !res.media.is_empty()
+                {
+                    crate::run_commit::settle_chat_spend(
+                        storage,
+                        events_tx,
+                        reservation.take(),
+                        thread_id,
+                        &provider.id,
+                        model,
+                        &request_id,
+                        &res.usage,
+                        &settle_status,
+                    );
+                }
+                let mut combined = match accumulated_res.take() {
+                    Some(mut acc) => {
+                        crate::continuation::stitch_outcome(&mut acc, res);
+                        acc
+                    }
+                    None => res,
+                };
+                pending_tool_calls.clone_from(&combined.tool_calls);
+                let step_incomplete = crate::continuation::classify_incomplete(&combined);
+                if let Some(reason) = step_incomplete
+                    && persistent_mode
+                    && !combined.cancelled
+                    && auto_continue_count < crate::continuation::MAX_AUTO_CONTINUATIONS
+                {
+                    auto_continue_count = auto_continue_count.saturating_add(1);
+                    if reason == crate::continuation::IncompleteReason::ThinkingOnlyStop {
+                        consecutive_thinking_only = consecutive_thinking_only.saturating_add(1);
+                    } else {
+                        consecutive_thinking_only = 0;
+                    }
+                    incomplete_reason = Some(reason);
+                    emit_logged(
+                        storage,
+                        events_tx,
+                        Some(thread_id.to_owned()),
+                        EngineEvent::DiagnosticRaised {
+                            key: DiagnosticKey::ProviderAutoContinuing,
+                            detail_code: Some(format!(
+                                "{auto_continue_count}/{}",
+                                crate::continuation::MAX_AUTO_CONTINUATIONS
+                            )),
+                        },
+                    );
+                    accumulated_res = Some(combined);
+                    continue;
+                }
+                auto_continue_count = 0;
+                consecutive_thinking_only = 0;
+                incomplete_reason = step_incomplete;
+                if let Some(reason) = step_incomplete {
+                    abnormal_stop = true;
+                    emit_logged(
+                        storage,
+                        events_tx,
+                        Some(thread_id.to_owned()),
+                        EngineEvent::DiagnosticRaised {
+                            key: reason.diagnostic_key(),
+                            detail_code: reason.detail_code().map(ToOwned::to_owned),
+                        },
+                    );
+                } else {
+                    match combined.finish {
+                        Some(crate::finish::FinishKind::Refusal) => {
+                            abnormal_stop = true;
+                            emit_logged(
+                                storage,
+                                events_tx,
+                                Some(thread_id.to_owned()),
+                                EngineEvent::DiagnosticRaised {
+                                    key: DiagnosticKey::ProviderReplyRefused,
+                                    detail_code: None,
+                                },
+                            );
+                        }
+                        Some(crate::finish::FinishKind::PauseTurn) => {
+                            paused_turn = true;
+                        }
+                        _ => {}
+                    }
+                }
+                if !combined.full_text.trim().is_empty()
+                    || !combined.thinking_text.trim().is_empty()
+                    || !combined.tool_calls.is_empty()
+                    || !combined.media.is_empty()
                 {
                     let origin = crate::replay_policy::TurnOriginMeta {
                         dialect: provider.dialect,
@@ -605,23 +703,8 @@ pub(crate) async fn execute_durable_stream_loop(
                             elapsed_ms,
                             cost_known: cost.is_some(),
                         },
-                        &mut res,
+                        &mut combined,
                         &mut failed_key,
-                    );
-                }
-                // Always settle Wallet Shield whenever the provider processed tokens (even on
-                // cancel, empty-text response, or local node-write failure).
-                if has_billed_usage || committed_assistant_id.is_some() {
-                    crate::run_commit::settle_chat_spend(
-                        storage,
-                        events_tx,
-                        reservation.take(),
-                        thread_id,
-                        &provider.id,
-                        model,
-                        &request_id,
-                        &res.usage,
-                        &settle_status,
                     );
                 }
             }
@@ -677,6 +760,65 @@ pub(crate) async fn execute_durable_stream_loop(
                         break;
                     }
                 }
+            }
+            Err(err) if accumulated_res.is_some() => {
+                // An auto-continuation attempt failed after we already captured partial output or
+                // thoughts: preserve and commit the partial turn immediately so nothing is lost
+                // and the user can tap Continue.
+                drop(reservation);
+                if let Some(ref st) = step_rec {
+                    note_write(
+                        "run_step_complete",
+                        storage.complete_run_step(
+                            st.id.clone(),
+                            "incomplete".to_owned(),
+                            serde_json::json!({ "error": err.key.as_key() }).to_string(),
+                            elapsed_ms,
+                        ),
+                    );
+                }
+                if let Some(mut partial) = accumulated_res.take() {
+                    let reason = incomplete_reason
+                        .or_else(|| crate::continuation::classify_incomplete(&partial))
+                        .unwrap_or(crate::continuation::IncompleteReason::StreamInterrupted);
+                    incomplete_reason = Some(reason);
+                    emit_logged(
+                        storage,
+                        events_tx,
+                        Some(thread_id.to_owned()),
+                        EngineEvent::DiagnosticRaised {
+                            key: reason.diagnostic_key(),
+                            detail_code: reason.detail_code().map(ToOwned::to_owned),
+                        },
+                    );
+                    let origin = crate::replay_policy::TurnOriginMeta {
+                        dialect: provider.dialect,
+                        provider_id: provider.id.clone(),
+                        model_id: model.to_owned(),
+                        system_hash: replay_ctx.system_hash.clone(),
+                        tools_hash: replay_ctx.tools_hash.clone(),
+                    };
+                    drop(crate::run_commit::commit_assistant_reply(
+                        &crate::run_commit::AssistantCommitArgs {
+                            storage,
+                            services,
+                            events_tx,
+                            thread_id,
+                            run_id,
+                            parent_id: &current_parent_id,
+                            provider,
+                            model,
+                            request_id: &request_id,
+                            origin,
+                            store_enabled,
+                            elapsed_ms,
+                            cost_known: any_cost_known,
+                        },
+                        &mut partial,
+                        &mut failed_key,
+                    ));
+                }
+                break;
             }
             Err(err) if is_auto_retryable(&err) && !cancel_flag.load(Ordering::SeqCst) => {
                 // Never hold Wallet Shield budget locked across a multi-minute backoff sleep.
@@ -881,6 +1023,7 @@ pub(crate) async fn execute_durable_stream_loop(
             &mut reactive_wakeups,
             goal_offered,
             abnormal_stop,
+            persistent_mode,
         )
         .await;
         if wait_cancelled {
@@ -903,6 +1046,43 @@ pub(crate) async fn execute_durable_stream_loop(
         }
     }
 
+    // Preserve any accumulated partial text/thinking if a continuation hop exited via error/cancel.
+    if let Some(mut partial) = accumulated_res.take()
+        && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
+    {
+        partial.interrupted = true;
+        let origin = crate::replay_policy::TurnOriginMeta {
+            dialect: provider.dialect,
+            provider_id: provider.id.clone(),
+            model_id: model.to_owned(),
+            system_hash: String::new(),
+            tools_hash: String::new(),
+        };
+        let mut commit_fail = None;
+        let _saved = crate::run_commit::commit_assistant_reply(
+            &crate::run_commit::AssistantCommitArgs {
+                storage,
+                services,
+                events_tx,
+                thread_id,
+                run_id,
+                parent_id: &current_parent_id,
+                provider,
+                model,
+                request_id: &format!("{run_id}:llm:{step_index}:partial"),
+                origin,
+                store_enabled: false,
+                elapsed_ms: i64::try_from(run_started.elapsed().as_millis()).unwrap_or(i64::MAX),
+                cost_known: any_cost_known,
+            },
+            &mut partial,
+            &mut commit_fail,
+        );
+        if failed_key.is_none() {
+            failed_key = commit_fail;
+        }
+    }
+
     services.host_actions.clear_run(run_id);
     if !cancelled {
         crate::agent_approvals::run_end_hooks_for_thread(
@@ -914,8 +1094,16 @@ pub(crate) async fn execute_durable_stream_loop(
         )
         .await;
     }
+    let disposition =
+        crate::continuation::RunDisposition::classify(cancelled, failed_key, incomplete_reason);
     finish_run(
-        storage, events_tx, thread_id, run_id, cancelled, failed_key, step_index, total_cost,
+        storage,
+        events_tx,
+        thread_id,
+        run_id,
+        &disposition,
+        step_index,
+        total_cost,
     );
     (current_stream_node_id, cancelled)
 }

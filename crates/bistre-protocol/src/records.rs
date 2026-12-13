@@ -369,6 +369,7 @@ pub enum RunStatus {
     SleepPaused,
     IndeterminateHalt,
     Completed,
+    Incomplete,
     Failed,
     Cancelled,
 }
@@ -383,6 +384,7 @@ impl RunStatus {
             Self::SleepPaused => "sleep_paused",
             Self::IndeterminateHalt => "indeterminate_halt",
             Self::Completed => "completed",
+            Self::Incomplete => "incomplete",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
         }
@@ -397,6 +399,7 @@ impl RunStatus {
             "sleep_paused" => Self::SleepPaused,
             "indeterminate_halt" => Self::IndeterminateHalt,
             "completed" => Self::Completed,
+            "incomplete" => Self::Incomplete,
             "cancelled" => Self::Cancelled,
             _ => Self::Failed,
         }
@@ -664,10 +667,6 @@ impl BackgroundTaskStatus {
             "interrupted" => Self::Interrupted,
             _ => Self::Failed,
         }
-    }
-
-    pub const fn is_active(self) -> bool {
-        matches!(self, Self::Running)
     }
 }
 

@@ -18,13 +18,13 @@ use crate::tools::{
 };
 
 /// Checkpoint digest for "no file was here": rewinding such a checkpoint removes the file.
-pub const ABSENT_FILE_DIGEST: &str = "absent";
+pub(crate) const ABSENT_FILE_DIGEST: &str = "absent";
 const MAX_LIST_ENTRIES: usize = 500;
 const MAX_WRITE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_MULTI_EDITS: usize = 32;
 
 /// Tool names this module runs.
-pub const FS_TOOL_NAMES: [&str; 5] = [
+pub(crate) const FS_TOOL_NAMES: [&str; 5] = [
     "fs_delete",
     "fs_list",
     "fs_move",
@@ -34,7 +34,7 @@ pub const FS_TOOL_NAMES: [&str; 5] = [
 
 /// Exposes `write` when writes are enabled (replaces `fs_write` in the hot catalog while keeping
 /// `fs_write`, `fs_multi_edit`, `fs_list`, `fs_move`, and `fs_delete` dispatch handlers).
-pub fn schemas(include_write_tools: bool) -> Vec<Value> {
+pub(crate) fn schemas(include_write_tools: bool) -> Vec<Value> {
     if !include_write_tools {
         return Vec::new();
     }
@@ -551,7 +551,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let storage = StorageHandle::open(tmp.path().join("db.sqlite3"))?;
         let thread =
-            storage.create_thread(None, "Files", bistre_protocol::ThreadMode::Code, None, None)?;
+            storage.create_thread(None, "Files", bistre_protocol::ThreadMode::Act, None, None)?;
         let ws = tmp.path().join("ws");
         std::fs::create_dir_all(ws.join("src"))?;
         std::fs::write(ws.join("src/a.txt"), "one\ntwo\nthree\n")?;

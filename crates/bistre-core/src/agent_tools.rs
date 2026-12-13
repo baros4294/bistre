@@ -14,9 +14,8 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-pub use crate::agent_approvals::{
-    ApprovalKey, ApprovalMemory, MAX_APPROVAL_MEMORY, PendingApprovalMap, ThreadAutoApprovals,
-    deliver_tool_approval,
+pub(crate) use crate::agent_approvals::{
+    ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
 };
 pub(crate) use crate::agent_approvals::{
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
@@ -25,17 +24,16 @@ use crate::engine_runs::{StreamServices, utc_now_unix_ms};
 use crate::events::emit_logged;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 use crate::replay_policy::{StoredToolCall, StoredToolResult};
-pub use crate::tool_batch::ToolBatchOutcome;
 pub(crate) use crate::tool_batch::execute_tool_batch;
 use crate::tools::{ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch};
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
-pub const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
+pub(crate) const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
 
 /// Maximum direct MCP tool schemas exposed before deferring the rest behind `mcp_schema`.
-pub const MAX_DIRECT_MCP_TOOLS: usize = 2;
+pub(crate) const MAX_DIRECT_MCP_TOOLS: usize = 2;
 /// Consecutive tool failures that trip the loop safety breaker.
-pub const MAX_CONSECUTIVE_TOOL_FAILURES: u32 = 4;
+pub(crate) const MAX_CONSECUTIVE_TOOL_FAILURES: u32 = 4;
 
 /// Per-tool user permission policy stored in `kv_meta["agent.tool_permissions"]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -378,7 +376,7 @@ fn apply_assistant_overrides(
 
 /// Builds the active tool catalog for a run step from settings, workspace binding,
 /// `agent.tool_permissions`, and enabled MCP servers (with automatic `mcp_schema` deferral past 6).
-pub fn resolve_active_tool_catalog(
+pub(crate) fn resolve_active_tool_catalog(
     storage: &StorageHandle,
     thread_id: Option<&str>,
     thread_mode: ThreadMode,
@@ -976,7 +974,7 @@ pub(crate) fn commit_tool_result_node(
     }
 }
 
-pub use crate::agent_approvals::invalidate_broker_on_policy_change;
+pub(crate) use crate::agent_approvals::invalidate_broker_on_policy_change;
 
 #[cfg(test)]
 #[path = "agent_tools_tests.rs"]

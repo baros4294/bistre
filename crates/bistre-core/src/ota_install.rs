@@ -54,7 +54,7 @@ fn applies(receipt: &StagedUpdateReceipt, running: &str) -> bool {
 }
 
 /// The staged update that still installs over `running`, if any.
-pub fn pending_staged_update(
+pub(crate) fn pending_staged_update(
     data_dir: &Path,
     running: &str,
 ) -> BistreResult<Option<StagedUpdateReceipt>> {
@@ -70,7 +70,7 @@ pub fn pending_staged_update(
 
 /// Removes staged files that will never install: everything when no receipt applies to
 /// `running` (an update that installed, or one handed over earlier).
-pub fn clear_finished_updates(data_dir: &Path, running: &str) -> BistreResult<()> {
+pub(crate) fn clear_finished_updates(data_dir: &Path, running: &str) -> BistreResult<()> {
     let dir = staging_dir(data_dir);
     if !dir.exists() || pending_staged_update(data_dir, running)?.is_some() {
         return Ok(());
@@ -95,7 +95,7 @@ fn sha256_file(path: &Path) -> BistreResult<String> {
 
 /// Checks the staged payload again and hands it to the platform installer. Blocking file
 /// work: call it off the async workers. Refused while any run is active.
-pub fn install_staged_update(
+pub(crate) fn install_staged_update(
     data_dir: &Path,
     running: &str,
     active_runs: u32,

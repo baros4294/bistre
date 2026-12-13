@@ -397,7 +397,7 @@ impl InProcessEngine {
     }
 
     pub fn list_storage_files(&self) -> BoxFuture<'_, BistreResult<Vec<StorageFileEntry>>> {
-        Box::pin(async move { self.list_storage_files_inner() })
+        Box::pin(async move { Ok(self.list_storage_files_inner()) })
     }
 
     pub fn delete_storage_file(&self, rel_path: String) -> BoxFuture<'_, BistreResult<bool>> {
@@ -516,6 +516,89 @@ impl InProcessEngine {
                 gen_params,
                 settings.provider_stateless_default,
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
+            )
+        })
+    }
+
+    /// Continues an incomplete or interrupted assistant reply directly without adding a user bubble.
+    /// Carries forward partial text or bounded planning notes when the prior turn stopped after thinking.
+    pub fn continue_turn(
+        &self,
+        thread_id: String,
+        assistant_node_id: String,
+    ) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async move {
+            let settings = self.storage.load_settings()?;
+            let thread = self
+                .storage
+                .get_thread(&thread_id)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let assistant = self
+                .storage
+                .list_assistants()?
+                .into_iter()
+                .find(|a| a.id == thread.assistant_id);
+            let (provider, api_key, model, gen_params) =
+                self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
+            self.enforce_wallet_shield(&settings, &provider)?;
+
+            let nodes = self.storage.list_nodes(&thread_id)?;
+            let target = nodes
+                .into_iter()
+                .find(|n| n.id == assistant_node_id && n.role == NodeRole::Assistant)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let meta = target
+                .provider_meta_json
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+            let thinking_text = meta
+                .as_ref()
+                .and_then(|v| v.get("thinking_text"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let truncated = meta
+                .as_ref()
+                .and_then(|v| v.get("truncated"))
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            let reason = if target.content.trim().is_empty() && !thinking_text.trim().is_empty() {
+                crate::continuation::IncompleteReason::ThinkingOnlyStop
+            } else if truncated {
+                crate::continuation::IncompleteReason::LengthTruncated
+            } else {
+                crate::continuation::IncompleteReason::StreamInterrupted
+            };
+            let parent_id = if target.content.trim().is_empty() {
+                target.parent_id.unwrap_or(assistant_node_id)
+            } else {
+                assistant_node_id
+            };
+            let system_prompt = thread
+                .system_prompt_override
+                .clone()
+                .unwrap_or_else(|| assistant.map_or_default(|a| a.system_prompt));
+            let system_prompt = crate::engine_runs::with_user_name(
+                system_prompt,
+                &settings.user_display_name,
+                thread.mode,
+            );
+            self.stop_previous_run(&thread_id).await;
+            self.spawn_live_stream_with_seed(
+                &thread,
+                parent_id,
+                provider,
+                api_key,
+                model,
+                system_prompt,
+                gen_params,
+                settings.provider_stateless_default,
+                crate::agent::RunApprovalPolicy::INTERACTIVE,
+                Some(crate::continuation::ContinuationSeed {
+                    partial_text: target.content,
+                    thinking_text,
+                    reason,
+                }),
             )
         })
     }

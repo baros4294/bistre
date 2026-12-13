@@ -175,6 +175,10 @@ pub struct AppSettings {
     /// keeps it within the range `compaction` allows.
     #[serde(default = "default_auto_compact_at_percent")]
     pub auto_compact_at_percent: u8,
+    /// Persistent mode (default on): automatically continues interrupted or incomplete replies
+    /// within bounded attempts and verifies multi-step tool/goal work before finishing.
+    #[serde(default = "default_true")]
+    pub persistent_mode: bool,
 }
 
 pub(crate) const fn default_auto_compact_at_percent() -> u8 {
@@ -229,6 +233,7 @@ impl Default for AppSettings {
             pricing_auto_refresh: true,
             user_display_name: String::new(),
             auto_compact_at_percent: default_auto_compact_at_percent(),
+            persistent_mode: true,
         }
     }
 }

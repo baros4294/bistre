@@ -22,12 +22,12 @@ fn oversized_step_output_spills_to_overflow_blob_and_hydrates_lazily() {
 fn spilled_step_output_round_trips_through_v8_schema() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("v8.sqlite"))?;
-    let thread = storage.create_thread(None, "Spill", ThreadMode::Code, None, None)?;
+    let thread = storage.create_thread(None, "Spill", ThreadMode::Act, None, None)?;
     let run = storage.create_agent_run(CreateAgentRunParams {
         thread_id: thread.id,
         parent_run_id: None,
         root_node_id: None,
-        mode: ThreadMode::Code,
+        mode: ThreadMode::Act,
         max_steps: 4,
         unattended_policy: UnattendedPolicy::PauseAndNotify,
         worktree_path: None,

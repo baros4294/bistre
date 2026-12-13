@@ -68,7 +68,7 @@ pub(crate) async fn forward_shell_progress(
 
 /// Runs a bounded workspace shell command (no console window, whole-tree kill on timeout),
 /// sending output pieces to `progress` while the command runs.
-pub async fn tool_shell_with_progress(
+pub(crate) async fn tool_shell_with_progress(
     workspace_root: &std::path::Path,
     command_str: &str,
     timeout_secs: u64,
