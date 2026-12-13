@@ -1,18 +1,19 @@
 # Session State (Bistre)
 
-Updated: 2026-12-13
-Branch: `feat/v2.4.0-persistent-mode-mobile-guard`
+Updated: 2026-12-14
+Branch: `main`
 
 ## Current Milestone
-Preparing release `v2.4.0`:
-- Phase 0A (Starter-kit merge): Done (`AGENTS.md`, `docs/STACK.md`, `DESIGN.md`, `docs/DESIGN_TOKENS.md`, `CLAUDE.md`, `.cursor/rules/ui-design.mdc`, `skills/*`, `scripts/agent-check.sh`, `.githooks/pre-commit`).
-- Phase 0B (Structural Ponytail guards & AST lint): Done (`bistre_forbid_bare_tap_gesture`, `quality_gates.dart`, `dead_code_audit.dart` strict Dart/Rust/L10n scan, retired 1,000-LOC / 10,000-char caps).
-- Phase 0C (Lean CI & dead-code pruning): Done (deleted `version-bump.yml`, rewrote `ci.yml`, deduplicated `release.yml`, narrowed 58 `bistre-core` modules to `pub(crate)`, deleted dead Rust/Dart widgets, icons, and L10n keys).
-- Phases 1-2 (Universal `Act | Plan` modes & Persistent Mode): Done (`continuation.rs`, `RunDisposition`, `RunStatus::Incomplete`, bounded auto-continuation, `continue_turn`, `GoalStatus::Stopped`, 4 wire tests; 534/534 Rust tests pass).
-- Phase 3 (Borderless activity timeline, Markdown peek, unified duration formatter): Done (`formatDuration` rolling `s -> m -> h -> d`, live Markdown peek + zero-`saveLayer` top fade, single streaming header, ICU-pluralized summary + `N actions`, bottom `Collapse`).
-- Phase 4 (Mobile ergonomics & `QuillInput` placeholder fix): Done (`kPhoneBreakpoint = 720`, `AnchoredPopoverRegistry`, bezel-scoped gestures using `onHorizontalDragDown`, phone composer/header/message layout, `QuillInput` eager `_wasEmpty` init).
-- Phase 5 (UI Polish, 2-Step Mobile Settings Nav, OTA Deduplication & `wallet_local_first` Removal): Done (removed `wallet_local_first` across Rust/FFI/Flutter/L10n/specs + added Privacy heading; deduplicated OTA top banner/toast/installing label and unified download+reinstall progress bar; fixed `QuillInput` multi-line placeholder wrapping, `BistreDropdown.preferAbove`, centered API key eye icon, single-line stored key row, 2-step phone master-detail nav for Providers/Assistants/Projects, 1-row tinted phone composer tray, Thinking levels checkmark chips, MCP segmented transport + uniform actions, labeled Scheduled tasks, Bistre's skills layout, localized Title-Case syntax themes, quiet `BistreStatusNote` OK states, balanced `BistreActionBar` grids, and ICU pluralization).
+Releasing Bistre `v2.5.0` from master handoff Waves W0–W7:
+- W0 (`24a042b`): External brand scrub across 21 files + `THIRD_PARTY_NOTICES.md`.
+- W1 (`6ee64f8`): Unified tokens (`BistreBreakpoints`, `BistreRadius`), shared UI primitives, dead-code pruning, `TermuxBridge`/`CrashRecorder`/`bistre-crypto` hardening.
+- W2 (`e91c75b`): Child-env scrubbing, 42-entry `BLOCKED_OPEN_EXTENSIONS` parity, `grant_scope`/symlink/vault hardening, `catch_unwind`, raw-radius/breakpoint AST lint.
+- W3 (`5db6e5d`): OKLCH/APCA/CVD palette solver + High Contrast, 120 Hz streaming Markdown fast paths, EN/VI/AR `FuzzySearchIndex`.
+- W4 (`228816d`): 4-profile haptics, A11y/RTL fixes, 6-form Arabic CLDR plurals, Android/Windows/Linux OS parity.
+- W5 (`e387b53`): Salience compaction, frozen-prefix KV-cache fixes, Schema v15 `agent_run_chunks` + `StreamingWalCheckpointer`, 24/8/2 MiB `UnifiedMobileCacheManager` & `AdaptiveThreadWindowLoader`.
+- W6 (`c623ce3`): `tokio::sync::watch` cancellation (zero busy polling), `reqwest` gzip/brotli + HTTP/2 keepalive, Android AOT profiles (`profileinstaller:1.4.0`), Dart/Kotlin leak fixes, `TickerMode` background pause.
+- W7 (`683b227`): Selective CI planner (`ci_planner.py`), layered rust-cache policies, Linux AppStream metadata, SSRF proptest.
 
 ## Next Actions
-1. Bump version to `2.4.0` (`just bump 2.4.0`) and update `changelog.md`.
-2. Commit in clean Conventional Commits layers when requested by the user.
+1. Run full local verification (`just check-all`, `just dead-code --strict`, `just ui-gallery`).
+2. Commit `v2.5.0` release prep, push `main`, and verify GitHub CI -> `release-tag.yml` -> GitHub Release `v2.5.0`.

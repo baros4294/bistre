@@ -2,6 +2,30 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.5.0
+
+### Evolved UI/UX engines: perceptual OKLCH/APCA/CVD color solver, incremental streaming Markdown, and EN/VI/AR fuzzy search
+
+- Added a perceptual OKLCH + APCA (SA98G) + 4-observer Machado CVD palette solver (`bistre_perceptual_color.dart`, `bistre_palette_solver.dart`) integrated into `BistreThemeData` and `BistreApp` with system High Contrast (`MediaQuery.maybeHighContrastOf`) support, deriving `codeBg`, `defaultSyntaxThemeId` (`slate_dark` on Dark Slate), and CVD-safe status colors across all 9 presets.
+- Added 120 Hz streaming frame scheduling (`streaming_frame_scheduler.dart`) and O(1) incremental Markdown streaming fast paths (`markdown_streaming_fast_paths.dart`) covering paragraphs, GFM tables, tight lists, multi-paragraph blockquotes, and open math blocks with structural block reconciliation.
+- Upgraded `fuzzy_search.dart` (`fuzzy_search_scoring.dart`) with a prefiltered `FuzzySearchIndex<T>` supporting English, Vietnamese diacritic folding, Arabic normalization/stems, 1-edit Damerau-Levenshtein typo tolerance, and DP acronym matching.
+
+### UI craft, accessibility, RTL/i18n completeness, haptics, and native OS parity
+
+- Unified shared design tokens (`BistreBreakpoints`, `BistreRadius`, `BistreInteractive`, `BistreModalDialog`, `BistreMasterDetailPane`, `BistreAnchoredPopover`, `formatters.dart`), introduced a 4-profile tactile haptics vocabulary (`bistre_haptics.dart`), and added the `bistre_forbid_raw_radii_and_breakpoints` AST lint rule.
+- Hardened accessibility and desktop/mobile UX: fixed `_RenderTapTargetExpander.semanticBounds`, `BistreSwitch` 48 dp hit targets, `BistreSlider` semantic increment/decrement actions, `InkText` bold-text adaptation, `ContextMenuRegion` Escape/focus restoration, middle-click and context menu on `ChatTabStrip`, `ScrollEdgeFade` on horizontal code cards, all 4 RTL chevron double-flips, provider recovery CTAs, run/thinking timer preservation across thread switches, auto-scroll lock, grouped assistant turn reveals, and sticky non-nested tool diff scrolling.
+- Completed 6-form CLDR Arabic plurals across all 21 keys, tightened Vietnamese and English `max_chars` overflows, added `shell.tabs.close_others` and `GB` file-size formatting, localized Android Accessibility and foreground service strings, upgraded Windows Win32 DWM High Contrast/Win10 fallback and `420x480` minimum bounds, and added Linux GTK window bounds/title/theme/focus handlers plus `packaging/linux/dev.bistre.bistre_app.metainfo.xml`.
+
+### Agent harness, KV-cache preservation, Schema v15 WAL chunking, and 24 MiB cache/pager
+
+- Added salience-aware tool output compaction and Tier-2 extractive summaries (`compaction_salience.rs`), froze `effective_system_prompt` per run (`engine_runs.rs`), restricted read-dedup scans to the frozen quantum prefix (`compaction.rs`), quantized image retention eviction, cleared truncated tool calls on interrupted streams with a consecutive identical tool-batch loop breaker, sanitized terminal ANSI/CR progress with `4 MiB` head+tail caps (`shell_progress.rs`), sorted skills before capping (`skills.rs`), hoisted `web_tools.rs` regexes to `LazyLock`, and isolated helper cache replay (`delegate.rs`).
+- Added Expand-Contract Schema v15 (`agent_run_chunks` `WITHOUT ROWID`, `wal_maintenance.rs`) with `StreamingWalCheckpointer` group-commit staging and CRLF normalization for O(1) streaming WAL checkpoints, plus `UnifiedMobileCacheManager` (`24 / 8 / 2 MiB` pressure budgets) and `AdaptiveThreadWindowLoader` wired into `main.dart` and `FolioController`.
+
+### Security hardening, zero-polling runtime, HTTP compression, Android AOT profiles, and selective CI
+
+- Scrubbed child-process secret env vars (`SCRUBBED_ENV_VARS`), synchronized the 42-entry `BLOCKED_OPEN_EXTENSIONS` list across Rust, Dart, and Windows, hardened `grant_scope` against shell interpreters/metacharacters, protected `bistre_vault*` and symlinks in storage/workspace file tools, added `catch_unwind` at FFI/Win32 boundaries, migrated third-party notices to `THIRD_PARTY_NOTICES.md`, and added RFC1918/link-local/IPv4-mapped-IPv6 SSRF property tests.
+- Eliminated 50 ms busy polling in `until_cancelled` and `stalled_across_resume` using `tokio::sync::watch`, killed orphaned thread background tasks on `stop_previous_run`, dropped unused `reqwest` `"charset"` while enabling `"gzip"` and `"brotli"` with HTTP/2 keepalive, offloaded `subagents.rs` filesystem checks, capped `SseFramer` buffer retention, eliminated `Vec<char>` allocations in fallback search, added proportional retry jitter and `5 ms` daemon startup polling, paused background animations with `TickerMode`, fixed Dart/Kotlin lifecycle leaks, added Android `baseline-prof.txt`/`startup-prof.txt` + `androidx.profileinstaller:1.4.0` + `en`/`vi`/`ar` resource filtering, and integrated `tools/bistre_guard/scripts/ci_planner.py` into `.github/workflows/ci.yml`.
+
 ## v2.4.0
 
 ### Default Persistent Mode, universal Act / Plan modes, and one-tap Continue
