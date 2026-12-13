@@ -545,13 +545,4 @@ extension FolioStudioActions on FolioController {
 
   /// Text Draft my reply wrote for the composer to add; a new epoch per draft.
   ({int epoch, String text})? get draftInsert => _draftInsert;
-
-  /// Drafts the user's next message and hands it to the composer.
-  Future<void> draftReplyIntoComposer() async {
-    final threadId = _activeThread?.id;
-    final text = await draftNextMessage('');
-    if (text == null || text.isEmpty || _activeThread?.id != threadId) return;
-    _draftInsert = (epoch: (_draftInsert?.epoch ?? 0) + 1, text: text);
-    _notify();
-  }
 }

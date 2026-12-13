@@ -108,7 +108,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       fade: false,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       child: SizedBox(
-        width: BistreSpacing.inspectorWidth,
+        width: (MediaQuery.sizeOf(context).width - 32.0).clamp(
+          240.0,
+          BistreSpacing.inspectorWidth,
+        ),
         child: ColoredBox(
           color: theme.bgSurface,
           child: Column(
@@ -752,9 +755,10 @@ class _OverrideTileState extends State<_OverrideTile> {
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
+        child: PressableArea(
+          label: widget.label,
+          borderRadius: BorderRadius.circular(7),
+          onPressed: widget.onTap,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: widget.selected

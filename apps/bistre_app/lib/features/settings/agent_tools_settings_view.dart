@@ -191,6 +191,23 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
       controller: _scrollCtrl,
       padding: settingsPagePadding(context, top: 22, bottom: 32),
       children: [
+        // 0. Persistent Mode default
+        BistreSettingsSection(
+          title: l10n.t(L10nKey.chatPersistentMode),
+          children: [
+            BistreSettingRow(
+              label: l10n.t(L10nKey.settingsAgentPersistentMode),
+              description: l10n.t(L10nKey.settingsAgentPersistentModeHint),
+              trailing: BistreSwitch(
+                value: ctrl.settings.persistentMode,
+                semanticsLabel: l10n.t(L10nKey.settingsAgentPersistentMode),
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onChanged: (v) => unawaited(ctrl.setDefaultPersistentMode(v)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: BistreSpacing.s16),
         // 1. Workspace Folders (native OS folder picker + Git branch indicator)
         BistreSettingsSection(
           title: l10n.t(L10nKey.settingsAgentWorkspaceDir),

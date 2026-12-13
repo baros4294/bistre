@@ -359,10 +359,10 @@ class _CommandPaletteState extends State<CommandPalette> {
                                             child: PressFeedback(
                                               pressScale: kRowPressScale,
                                               hoverScale: 1,
-                                              child: GestureDetector(
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTap: () => _runEntry(entry),
+                                              child: PressableArea(
+                                                label: entry.label,
+                                                onPressed: () =>
+                                                    _runEntry(entry),
                                                 child: DecoratedBox(
                                                   decoration: BoxDecoration(
                                                     color: isSelected

@@ -34,7 +34,9 @@ class ComposerNotice extends StatelessWidget {
         : null;
     final diag = ctrl.lastDiagnosticKey ?? interrupted?.errorKey;
     if (diag == null) return const SizedBox.shrink();
-    final needsContinue = diag == 'diag.provider.reply_truncated';
+    final needsContinue =
+        diag == 'diag.provider.reply_truncated' ||
+        diag == 'diag.provider.stream_interrupted';
     final isHealNotice = diag == 'diag.provider.request_healed';
     final providerReason = ctrl.lastDiagnosticReason;
     final fix = _fixFor(diag, interrupted != null, ctrl, l10n);
@@ -153,10 +155,20 @@ class ComposerNotice extends StatelessWidget {
         L10nKey.chatFixReviewHooks,
         () => ctrl.openSettings(SettingsTab.agent),
       ),
-      'diag.provider.reply_truncated' => button(L10nKey.chatFixContinue, () {
-        ctrl.clearDiagnostic();
-        unawaited(ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)));
-      }),
+      'diag.provider.reply_truncated' || 'diag.provider.stream_interrupted' =>
+        button(L10nKey.chatActionContinue, () {
+          ctrl.clearDiagnostic();
+          final lastAssistant = ctrl.visibleBranchNodes.reversed
+              .where((n) => n.role == 'assistant')
+              .firstOrNull;
+          if (lastAssistant != null) {
+            unawaited(ctrl.continueTurn(lastAssistant));
+          } else {
+            unawaited(
+              ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
+            );
+          }
+        }),
       'diag.wallet.price_unknown' => button(
         L10nKey.chatFixAllowUnpricedOnce,
         () => unawaited(ctrl.allowUnpricedOnceAndRetry()),

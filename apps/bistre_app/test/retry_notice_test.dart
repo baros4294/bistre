@@ -16,10 +16,11 @@ void main() {
   ) async {
     final shell = await ShellHarness.pump(tester);
     final threadId = shell.controller.activeThread!.id;
-    String notice(int seconds, int attempt) => shell.t(
-      L10nKey.chatBackoffNoticeAttempt,
-      <String, Object?>{'seconds': seconds, 'attempt': attempt},
-    );
+    String notice(int seconds, int attempt) =>
+        shell.t(L10nKey.chatBackoffNoticeAttempt, <String, Object?>{
+          'duration': shell.l10n.formatDuration(seconds * 1000),
+          'attempt': attempt,
+        });
 
     shell.gateway
       ..emit(RunStartedEvent(threadId: threadId, nodeId: 'live'))

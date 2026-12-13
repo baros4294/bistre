@@ -395,8 +395,17 @@ void main() {
       expect(ctrl.progress, 0.0);
       expect(ctrl.isOpen, isFalse);
 
-      // 1. Live 1:1 partial drag peeks sidebar without snapping early, and mid-drag reversal cancels.
-      final gesture = await tester.startGesture(const Offset(60, 400));
+      // 0. Mid-pane drags outside the 36 dp start-edge bezel do not steal horizontal scroll.
+      final midGesture = await tester.startGesture(const Offset(120, 400));
+      await midGesture.moveBy(const Offset(100, 0));
+      await tester.pump();
+      expect(ctrl.progress, closeTo(0.0, 0.001));
+      await midGesture.up();
+      await tester.pump();
+
+      // 1. Live 1:1 partial drag from the start-edge bezel peeks sidebar without snapping early,
+      //    and mid-drag reversal cancels.
+      final gesture = await tester.startGesture(const Offset(20, 400));
       await gesture.moveBy(const Offset(100, 0));
       await tester.pump();
       expect(ctrl.progress, closeTo(100.0 / 308.0, 0.05));
@@ -414,12 +423,8 @@ void main() {
       expect(ctrl.progress, closeTo(0.0, 0.001));
       expect(ctrl.isOpen, isFalse);
 
-      // 2. Fast fling opens smoothly; tapping peeked chat sliver closes.
-      await tester.fling(
-        find.byKey(const ValueKey<String>('chat-pane')),
-        const Offset(140, 0),
-        900,
-      );
+      // 2. Fast fling from the start-edge bezel opens smoothly; tapping peeked chat sliver closes.
+      await tester.flingFrom(const Offset(20, 400), const Offset(140, 0), 900);
       await tester.pumpAndSettle();
       expect(ctrl.isOpen, isTrue);
       expect(ctrl.progress, closeTo(1.0, 0.001));
@@ -429,9 +434,9 @@ void main() {
       expect(ctrl.isOpen, isFalse);
       expect(ctrl.progress, closeTo(0.0, 0.001));
 
-      // 3. RTL mirrors drag direction and translates chat pane to negative dx.
+      // 3. RTL mirrors drag direction from the right start-edge bezel and translates chat pane to negative dx.
       await pumpHost(direction: TextDirection.rtl);
-      final rtlDrag = await tester.startGesture(const Offset(330, 400));
+      final rtlDrag = await tester.startGesture(const Offset(370, 400));
       await rtlDrag.moveBy(const Offset(-170, 0));
       await tester.pump();
       expect(ctrl.progress, greaterThan(0.5));

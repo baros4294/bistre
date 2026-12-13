@@ -9,6 +9,7 @@ import 'package:bistre_app/design/hover_hint.dart';
 import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/design/press_feedback.dart';
 import 'package:bistre_app/design/smooth_scroll.dart';
+import 'package:bistre_app/features/chat/activity_timeline_helpers.dart';
 import 'package:bistre_app/features/chat/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/content_direction.dart';
 import 'package:bistre_app/features/chat/context_gauge_ring.dart';
@@ -16,6 +17,7 @@ import 'package:bistre_app/features/chat/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/thinking_control.dart';
 import 'package:bistre_app/features/chat/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/turn_timeline.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/features/shell/live_turn_notifier.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -212,39 +214,28 @@ void main() {
     },
   );
 
-  test('consecutive completed read/search steps fold into one quiet row', () {
-    ToolActivityEntry e(
-      String id,
-      String tool, {
-      String status = 'completed',
-    }) => ToolActivityEntry(
-      id: id,
-      toolName: tool,
-      summary: '$tool $id',
-      status: status,
+  test('consequence header summarizes exploration actions cleanly', () {
+    final l10n = loadDiskCatalogs();
+    ToolTimelineStep step(String id, String tool) => ToolTimelineStep(
+      entry: ToolActivityEntry(
+        id: id,
+        toolName: tool,
+        summary: '$tool $id',
+        status: 'completed',
+      ),
     );
-    final folded = foldReadOnlySteps(<ToolActivityEntry>[
-      e('1', 'read'),
-      e('2', 'grep'),
-      e('3', 'glob'),
-      e('4', 'edit'),
-      e('5', 'read'),
-      e('6', 'read', status: 'running'),
-    ], joinSummaries: (p) => p.join(' · '));
-    expect(folded.map((x) => x.id), <String>['1', '4', '5', '6']);
-    expect(folded.first.summary, 'read 1 · grep 2 · glob 3');
-
-    // Thinking between two reads folds with them; thinking before the edit stays with it.
-    final across = foldReadOnlySteps(<ToolActivityEntry>[
-      e('t0', kThinkingRow),
-      e('1', 'read'),
-      e('t1', kThinkingRow),
-      e('2', 'grep'),
-      e('t2', kThinkingRow),
-      e('3', 'edit'),
-    ], joinSummaries: (p) => p.join(' · '));
-    expect(across.map((x) => x.id), <String>['t0', '1', 't2', '3']);
-    expect(across[1].summary, 'read 1 · grep 2');
+    final summary = consequenceHeaderLabel(
+      l10n: l10n,
+      steps: <TurnTimelineStep>[
+        step('1', 'read'),
+        step('2', 'read'),
+        step('3', 'grep'),
+        step('4', 'web_search'),
+      ],
+      isStreaming: false,
+      totalDurationMs: 0,
+    );
+    expect(summary, 'Explored 2 files, 1 search, 1 web search');
   });
 
   test(

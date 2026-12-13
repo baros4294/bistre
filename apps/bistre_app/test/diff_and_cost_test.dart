@@ -2,6 +2,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/bistre_theme.dart';
 import 'package:bistre_app/features/chat/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/turn_timeline.dart';
+import 'package:bistre_app/features/chat/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -57,21 +59,25 @@ void main() {
         l10n,
         SizedBox(
           width: width - 40,
-          child: const ToolTimelineView(
-            entries: <ToolActivityEntry>[
-              ToolActivityEntry(
-                id: 'e1',
-                toolName: 'edit',
-                summary: 'edit lib.rs',
-                status: 'completed',
-                diffText: diff,
+          child: UnifiedThinkingToolDrawer(
+            autoCollapse: false,
+            onCopyCode: (_) {},
+            steps: const <TurnTimelineStep>[
+              ToolTimelineStep(
+                entry: ToolActivityEntry(
+                  id: 'e1',
+                  toolName: 'edit',
+                  summary: 'edit lib.rs',
+                  status: 'completed',
+                  diffText: diff,
+                ),
               ),
             ],
           ),
         ),
       ),
     );
-    await tester.tap(find.textContaining('edit lib.rs'));
+    await tester.tap(find.textContaining('lib.rs').last);
     await tester.pumpAndSettle(); // the details disclosure grows open
   }
 

@@ -1,6 +1,79 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/l10n_keys.g.dart';
+
+/// The quick entry shortcut until the user changes or turns it off. It takes the keys from
+/// every app, so it uses three modifiers: Ctrl+Alt alone is AltGr on many layouts, and
+/// Alt+Space opens the Windows window menu.
+const String kDefaultQuickEntryShortcut = 'Ctrl+Alt+Shift+B';
+
+/// Canonical keyboard shortcut action identifiers and default combos.
+class ShortcutActionSpec {
+  const ShortcutActionSpec({
+    required this.id,
+    required this.labelKey,
+    required this.defaultCombo,
+  });
+
+  final String id;
+  final L10nKey labelKey;
+  final String defaultCombo;
+
+  static const List<ShortcutActionSpec> defaults = <ShortcutActionSpec>[
+    ShortcutActionSpec(
+      id: 'palette',
+      labelKey: L10nKey.shortcutPalette,
+      defaultCombo: 'Ctrl+K',
+    ),
+    ShortcutActionSpec(
+      id: 'new_chat',
+      labelKey: L10nKey.shortcutNewFolio,
+      defaultCombo: 'Ctrl+N',
+    ),
+    ShortcutActionSpec(
+      id: 'sidebar',
+      labelKey: L10nKey.shortcutSidebar,
+      defaultCombo: 'Ctrl+B',
+    ),
+    ShortcutActionSpec(
+      id: 'settings',
+      labelKey: L10nKey.shortcutSettings,
+      defaultCombo: 'Ctrl+,',
+    ),
+    ShortcutActionSpec(
+      id: 'search',
+      labelKey: L10nKey.shortcutSearch,
+      defaultCombo: 'Ctrl+Shift+F',
+    ),
+    ShortcutActionSpec(
+      id: 'theme',
+      labelKey: L10nKey.shortcutTheme,
+      defaultCombo: 'Ctrl+Shift+L',
+    ),
+    ShortcutActionSpec(
+      id: 'layout',
+      labelKey: L10nKey.shortcutLayout,
+      defaultCombo: 'Ctrl+Shift+M',
+    ),
+    ShortcutActionSpec(
+      id: 'shortcuts',
+      labelKey: L10nKey.shortcutShortcuts,
+      defaultCombo: 'Ctrl+/',
+    ),
+    ShortcutActionSpec(
+      id: 'jump_prompt',
+      labelKey: L10nKey.shortcutJumpPrompt,
+      defaultCombo: 'Ctrl+Alt+G',
+    ),
+    ShortcutActionSpec(
+      id: 'stop_reply',
+      labelKey: L10nKey.shortcutStopReply,
+      defaultCombo: 'Ctrl+.',
+    ),
+  ];
+}
+
 /// Why a recorded key press cannot become a shortcut.
 enum ShortcutRefusal {
   /// Without Ctrl, Alt or Meta the key would stop typing its character.

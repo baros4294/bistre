@@ -99,8 +99,44 @@ class LiveAgentPeekInfo {
   final String? activeToolName;
 }
 
+/// O(1) backward tail scan extracting at most [maxLines] non-empty trailing lines within the
+/// last [maxChars] characters of [source], preserving Markdown structure for live peek rendering.
+String _scanMarkdownTail(
+  String source, {
+  int maxLines = 6,
+  int maxChars = 600,
+}) {
+  final end = source.length;
+  var cursor = end;
+  while (cursor > 0 && source.codeUnitAt(cursor - 1) <= 32) {
+    cursor--;
+  }
+  if (cursor == 0) return '';
+  final floor = cursor > maxChars ? cursor - maxChars : 0;
+  var start = cursor;
+  var newlines = 0;
+  for (var i = cursor - 1; i >= floor; i--) {
+    if (source.codeUnitAt(i) == 10) {
+      newlines++;
+      if (newlines >= maxLines) {
+        start = i + 1;
+        break;
+      }
+    }
+    start = i;
+  }
+  if (start > floor && start > 0) {
+    // Advance past a cut mid-line when we hit the char floor before maxLines.
+    final nl = source.indexOf('\n', start);
+    if (nl >= 0 && nl < cursor && cursor - nl > 40) {
+      start = nl + 1;
+    }
+  }
+  return source.substring(start, cursor).trim();
+}
+
 /// Extracts the single latest meaningful activity (running/awaiting tool or latest thinking
-/// excerpt) for the collapsed live peek card (`minHeight: 72`).
+/// Markdown excerpt) for the collapsed live peek container.
 LiveAgentPeekInfo extractLatestAgentPeek({
   required List<TurnTimelineStep> steps,
   required String liveThinking,
@@ -113,25 +149,23 @@ LiveAgentPeekInfo extractLatestAgentPeek({
             step.entry.status == 'running')) {
       return LiveAgentPeekInfo(
         headline: step.entry.summary,
-        preview: clipText(step.entry.outputText.trim(), 180),
+        preview: _scanMarkdownTail(
+          step.entry.outputText,
+          maxLines: 5,
+          maxChars: 420,
+        ),
         isToolActive: true,
         activeToolName: step.entry.toolName,
       );
     }
   }
-  final cleanLive = liveThinking.trim();
-  if (cleanLive.isNotEmpty) {
-    final lines = cleanLive
-        .split('\n')
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .toList(growable: false);
-    final tail = lines.length <= 3
-        ? lines.join('\n')
-        : lines.sublist(lines.length - 3).join('\n');
+  if (liveThinking.trim().isNotEmpty) {
+    final tail = _scanMarkdownTail(liveThinking);
+    final lastNl = tail.lastIndexOf('\n');
+    final lastLine = (lastNl >= 0 ? tail.substring(lastNl + 1) : tail).trim();
     return LiveAgentPeekInfo(
-      headline: clipText(lines.last, 96),
-      preview: clipText(tail, 240),
+      headline: clipText(lastLine, 96),
+      preview: tail,
       isToolActive: false,
     );
   }
@@ -141,14 +175,22 @@ LiveAgentPeekInfo extractLatestAgentPeek({
       case ToolTimelineStep(:final entry):
         return LiveAgentPeekInfo(
           headline: entry.summary,
-          preview: clipText(entry.outputText.trim(), 160),
+          preview: _scanMarkdownTail(
+            entry.outputText,
+            maxLines: 5,
+            maxChars: 420,
+          ),
           isToolActive: false,
           activeToolName: entry.toolName,
         );
       case ThoughtTimelineStep(:final text):
+        final tail = _scanMarkdownTail(text);
+        final firstNl = tail.indexOf('\n');
+        final firstLine = (firstNl >= 0 ? tail.substring(0, firstNl) : tail)
+            .trim();
         return LiveAgentPeekInfo(
-          headline: clipText(text.split('\n').first.trim(), 96),
-          preview: clipText(text.trim(), 220),
+          headline: clipText(firstLine, 96),
+          preview: tail,
           isToolActive: false,
         );
     }

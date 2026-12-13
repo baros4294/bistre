@@ -6,6 +6,7 @@ class _ChatActionState {
 
   Set<String> excluded = const <String>{};
   EngineThreadGoal? goal;
+  bool? threadPersistentOverride;
 
   /// The side question asked last, its answer (null while it is answered), and whether it
   /// is still being answered.
@@ -70,7 +71,31 @@ extension FolioChatActions on FolioController {
   AndroidTermuxStatus get androidTermuxStatus => _chatState.androidTermuxStatus;
   AndroidAccessibilityStatus get androidAccessibilityStatus =>
       _chatState.androidAccessibilityStatus;
-  String get currentDraftText => _pendingDraft?.text ?? _restoredDraft;
+
+  /// Effective Persistent Mode for the active chat (per-chat override or global setting).
+  bool get isPersistentMode =>
+      _chatState.threadPersistentOverride ?? _settings.persistentMode;
+
+  /// Toggles Persistent Mode for the open chat (`kv_meta['thread_persistent:<id>']`).
+  Future<void> setThreadPersistentMode(bool enabled) async {
+    final threadId = _activeThread?.id;
+    if (threadId == null) return;
+    _chatState.threadPersistentOverride = enabled;
+    _notify();
+    try {
+      await _gateway.setKvMeta(
+        'thread_persistent:$threadId',
+        enabled ? '1' : '0',
+      );
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  /// Saves the global default Persistent Mode setting for new chats.
+  Future<void> setDefaultPersistentMode(bool enabled) async {
+    await updateSettings(_settings.copyWith(persistentMode: enabled));
+  }
 
   static const String _kAndroidKeepReadyKvKey =
       'android.keep_ready_in_background';
@@ -185,12 +210,22 @@ extension FolioChatActions on FolioController {
     final threadId = _activeThread?.id;
     if (threadId == null) return;
     try {
-      final excluded = await _gateway.listExcludedNodes(threadId);
-      final goal = await _gateway.getThreadGoal(threadId);
+      final (excluded, goal, persistentRaw) = await (
+        _gateway.listExcludedNodes(threadId),
+        _gateway.getThreadGoal(threadId),
+        _gateway.getKvMeta('thread_persistent:$threadId'),
+      ).wait;
       if (_disposed || _activeThread?.id != threadId) return;
+      final trimmed = persistentRaw?.trim();
+      final persistentOverride = switch (trimmed) {
+        '1' || 'true' => true,
+        '0' || 'false' => false,
+        _ => null,
+      };
       _chatState
         ..excluded = excluded.toSet()
-        ..goal = goal;
+        ..goal = goal
+        ..threadPersistentOverride = persistentOverride;
       _notify();
     } catch (e) {
       _noteNonFatal('chat_action_state', e);
@@ -258,7 +293,6 @@ extension FolioChatActions on FolioController {
         question: q,
       );
       if (_activeThread?.id == threadId) _chatState.sideAnswer = answer;
-      _walletSpendMicros = await _gateway.getWalletSpendMicros();
     } catch (e) {
       _lastDiagnosticKey = FolioController.extractDiagnosticKey(e);
       _chatState.sideQuestion = '';
@@ -285,7 +319,6 @@ extension FolioChatActions on FolioController {
       final fresh = await _gateway.summarizeIntoNewChat(active.id);
       _threads = _withoutPendingDeletes(await _gateway.listThreads());
       await _activateThread(fresh);
-      _walletSpendMicros = await _gateway.getWalletSpendMicros();
       showToast(L10nKey.toastResumedFromSummary, tone: ToastTone.ok);
       _notify();
     } catch (e) {
@@ -294,13 +327,18 @@ extension FolioChatActions on FolioController {
   }
 
   /// `/goal`: sets a new goal for the open chat; blank [objective] clears it.
-  Future<void> setThreadGoal(String objective) async {
+  /// When [maxChecks] is supplied, prefixes `--checks N ` so Rust stores the check cap cleanly.
+  Future<void> setThreadGoal(String objective, {int? maxChecks}) async {
     final threadId = _activeThread?.id;
     if (threadId == null) return;
+    final clean = objective.trim();
+    final encoded = (clean.isNotEmpty && maxChecks != null)
+        ? '--checks ${maxChecks.clamp(1, 10)} $clean'
+        : clean;
     try {
       final goal = await _gateway.setThreadGoal(
         threadId: threadId,
-        objective: objective,
+        objective: encoded,
       );
       if (_activeThread?.id != threadId) return;
       _chatState.goal = goal;

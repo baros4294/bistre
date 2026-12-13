@@ -823,9 +823,10 @@ class _AssistantListTileState extends State<_AssistantListTile> {
         child: PressFeedback(
           pressScale: kRowPressScale,
           hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
+          child: PressableArea(
+            label: a.name,
+            borderRadius: BorderRadius.circular(10),
+            onPressed: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: widget.selected
@@ -916,9 +917,9 @@ class _ProviderBindingOptionState extends State<_ProviderBindingOption> {
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
+        child: PressableArea(
+          label: widget.label,
+          onPressed: widget.onTap,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: widget.selected || _hovered ? theme.hoverTint : null,

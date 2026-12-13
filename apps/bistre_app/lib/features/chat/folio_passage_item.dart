@@ -35,6 +35,7 @@ class _PassageItem extends StatefulWidget {
     required this.onToggleContextPin,
     required this.onEditResend,
     required this.onRegenerate,
+    this.onContinue,
     required this.onDelete,
     required this.onBranchDelta,
     this.isPinnedReply = false,
@@ -109,6 +110,7 @@ class _PassageItem extends StatefulWidget {
   /// Saves the edited text as a new version of this reply.
   final Future<bool> Function(String edited)? onEditReply;
   final VoidCallback? onRegenerate;
+  final VoidCallback? onContinue;
   final VoidCallback? onDelete;
   final ValueChanged<int>? onBranchDelta;
 
@@ -235,7 +237,7 @@ class _PassageItemState extends State<_PassageItem>
                   l10n,
                   isAssistant,
                 )
-              else
+              else if (!isAssistant || widget.node.content.trim().isNotEmpty)
                 _collapsedIfLong(
                   MarkdownFolioView(
                     onSaveCode: (code, language) =>
@@ -247,6 +249,40 @@ class _PassageItemState extends State<_PassageItem>
                   ),
                   l10n,
                   isAssistant,
+                ),
+              if (isAssistant && widget.node.isIncomplete)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 8),
+                  child: Row(
+                    children: [
+                      BistreIcon(
+                        BistreUiIcon.info,
+                        size: 13,
+                        color: theme.statusWarn,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: InkText(
+                          l10n.t(
+                            widget.node.truncated
+                                ? L10nKey.chatTruncatedReply
+                                : L10nKey.chatIncompleteReply,
+                          ),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkSecondary,
+                        ),
+                      ),
+                      if (widget.onContinue != null) ...[
+                        const SizedBox(width: 8),
+                        EngravedButton(
+                          label: l10n.t(L10nKey.chatActionContinue),
+                          primary: true,
+                          compact: true,
+                          onPressed: widget.onContinue,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               // The files sent with this message, each opening its preview. A reply's
               // own pictures and media always show: they are the reply.
@@ -333,11 +369,13 @@ class _PassageItemState extends State<_PassageItem>
           )
         : readBody;
 
+    final phone = isPhoneWidth(context);
+    final headerActions = phone ? const SizedBox.shrink() : actionBar;
     final Widget inner;
     if (widget.layoutMode == FolioLayoutMode.bubbles) {
       if (isAssistant) {
-        // DESIGN §1.1: the bubble holds only the message; who spoke and the actions
-        // sit above it.
+        // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
+        // and on phone action controls move below so long model names never clip.
         inner = Padding(
           padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
           child: Column(
@@ -350,17 +388,31 @@ class _PassageItemState extends State<_PassageItem>
                   speaker,
                   true,
                   usage,
-                  actionBar,
+                  headerActions,
                 ),
               ),
               const SizedBox(height: 6),
               FolioSurface(
                 tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
+                padding: phone
+                    ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
+                    : const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
                 borderRadius: 14,
                 boxShadow: theme.cardShadow,
                 child: contentBody,
               ),
+              if (phone)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    top: 4,
+                    start: 4,
+                    end: 4,
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: actionBar,
+                  ),
+                ),
             ],
           ),
         );
@@ -368,48 +420,65 @@ class _PassageItemState extends State<_PassageItem>
         inner = Align(
           alignment: AlignmentDirectional.centerEnd,
           child: Padding(
-            padding: const EdgeInsetsDirectional.only(
+            padding: EdgeInsetsDirectional.only(
               top: 6,
               bottom: 6,
-              start: 48,
+              start: phone ? 28 : 48,
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
-              // The header above is as wide as the bubble, so the name lines up with it.
-              child: IntrinsicWidth(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  IntrinsicWidth(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 4,
+                          ),
+                          child: _buildSpeakerHeader(
+                            theme,
+                            speaker,
+                            false,
+                            null,
+                            headerActions,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        FolioSurface(
+                          padding: phone
+                              ? const EdgeInsetsDirectional.fromSTEB(
+                                  12,
+                                  9,
+                                  12,
+                                  9,
+                                )
+                              : const EdgeInsetsDirectional.fromSTEB(
+                                  15,
+                                  10,
+                                  15,
+                                  10,
+                                ),
+                          customBorderRadius:
+                              const BorderRadiusDirectional.only(
+                                topStart: Radius.circular(16),
+                                topEnd: Radius.circular(4),
+                                bottomStart: Radius.circular(16),
+                                bottomEnd: Radius.circular(16),
+                              ),
+                          child: contentBody,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (phone)
                     Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 4,
-                      ),
-                      child: _buildSpeakerHeader(
-                        theme,
-                        speaker,
-                        false,
-                        null,
-                        actionBar,
-                      ),
+                      padding: const EdgeInsetsDirectional.only(top: 4, end: 2),
+                      child: actionBar,
                     ),
-                    const SizedBox(height: 4),
-                    FolioSurface(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        15,
-                        10,
-                        15,
-                        10,
-                      ),
-                      customBorderRadius: const BorderRadiusDirectional.only(
-                        topStart: Radius.circular(16),
-                        topEnd: Radius.circular(4),
-                        bottomStart: Radius.circular(16),
-                        bottomEnd: Radius.circular(16),
-                      ),
-                      child: contentBody,
-                    ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),
@@ -429,13 +498,20 @@ class _PassageItemState extends State<_PassageItem>
             borderRadius: BorderRadius.circular(12),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 14, 14),
+            padding: phone
+                ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
+                : const EdgeInsetsDirectional.fromSTEB(16, 12, 14, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildSpeakerHeader(theme, speaker, false, null, actionBar),
+                _buildSpeakerHeader(theme, speaker, false, null, headerActions),
                 const SizedBox(height: 6),
                 contentBody,
+                if (phone)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 6),
+                    child: actionBar,
+                  ),
               ],
             ),
           ),
@@ -450,9 +526,14 @@ class _PassageItemState extends State<_PassageItem>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSpeakerHeader(theme, speaker, true, usage, actionBar),
+            _buildSpeakerHeader(theme, speaker, true, usage, headerActions),
             const SizedBox(height: 10),
             contentBody,
+            if (phone)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 6),
+                child: actionBar,
+              ),
             if (widget.showBottomDivider) ...[
               const SizedBox(height: BistreSpacing.s24),
               const FolioDivider(),

@@ -217,14 +217,35 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     );
   }
 
-  void _onDragStart(DragStartDetails _) {
+  static const double _openEdgeBezelPx = 36.0;
+  bool _dragAllowed = false;
+
+  void _onDragDown(DragDownDetails details, double hostWidth, bool rtl) {
+    if (!widget.gestureEnabled) {
+      _dragAllowed = false;
+      return;
+    }
+    if (_anim.value > 0.0) {
+      // Already open or partially open: allow closing swipe anywhere.
+      _dragAllowed = true;
+      return;
+    }
+    // Closed: require touch-down inside the start-edge bezel (checked before drag slop)
+    // so horizontal scroll inside code blocks/tables is never stolen by the sidebar drawer.
+    final fromStart = rtl
+        ? hostWidth - details.localPosition.dx
+        : details.localPosition.dx;
+    _dragAllowed = fromStart <= _openEdgeBezelPx;
+  }
+
+  void _onDragStart(DragStartDetails details) {
     if (!widget.gestureEnabled) return;
     _dragging = false;
     _unfocusedForDrag = false;
   }
 
   void _onDragUpdate(DragUpdateDetails details, double drawerWidth, bool rtl) {
-    if (!widget.gestureEnabled || drawerWidth <= 0) return;
+    if (!widget.gestureEnabled || !_dragAllowed || drawerWidth <= 0) return;
     final rawDelta = details.primaryDelta ?? 0.0;
     final signedDelta = rtl ? -rawDelta : rawDelta;
     if (!_dragging) {
@@ -282,6 +303,9 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
         );
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
+          onHorizontalDragDown: widget.gestureEnabled
+              ? (d) => _onDragDown(d, constraints.maxWidth, rtl)
+              : null,
           onHorizontalDragStart: widget.gestureEnabled ? _onDragStart : null,
           onHorizontalDragUpdate: widget.gestureEnabled
               ? (d) => _onDragUpdate(d, drawerWidth, rtl)

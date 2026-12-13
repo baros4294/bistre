@@ -119,6 +119,10 @@ abstract interface class BistreEngineGateway {
     String? parentId,
     required String userContent,
   });
+  Future<String> continueTurn({
+    required String threadId,
+    required String assistantNodeId,
+  });
   Future<EngineNode> sendAndStreamReplyWithAttachments({
     required String threadId,
     String? parentId,

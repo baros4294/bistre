@@ -294,7 +294,7 @@ void main() {
 
       const msg = ToastMessage(
         L10nKey.toastProviderConnectionOk,
-        args: <String, Object?>{'seconds': '0.3', 'count': 12},
+        args: <String, Object?>{'durationMs': 300, 'count': 12},
         tone: ToastTone.ok,
       );
       expect(msg.tone, ToastTone.ok);

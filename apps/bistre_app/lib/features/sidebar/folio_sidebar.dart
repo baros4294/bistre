@@ -349,7 +349,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
               unawaited(ctrl.selectAssistant(assistant.id));
               widget.onSelectThreadComplete();
             },
-            onEdit: () => ctrl.openAssistantEditor(assistant.id),
+            onEdit: () {
+              widget.onCloseSidebar?.call();
+              ctrl.openAssistantEditor(assistant.id);
+            },
             onDelete: canDelete
                 ? () => unawaited(ctrl.deleteAssistant(assistant.id))
                 : null,
@@ -363,7 +366,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
             size: 13,
             color: theme.accentBrass,
           ),
-          onPressed: ctrl.openAssistantEditor,
+          onPressed: () {
+            widget.onCloseSidebar?.call();
+            ctrl.openAssistantEditor();
+          },
         ),
       ],
     );
@@ -453,8 +459,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 // A pinned reply opens at that exact message.
                 child: PressableArea(
                   label: plainPreview(node.content),
-                  onPressed: () =>
-                      unawaited(ctrl.revealNode(node.threadId, node.id)),
+                  onPressed: () {
+                    widget.onCloseSidebar?.call();
+                    unawaited(ctrl.revealNode(node.threadId, node.id));
+                  },
                   child: FolioSurface(
                     tone: FolioTone.canvas,
                     padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
@@ -613,7 +621,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
                     size: 12,
                     dimension: 24,
                     semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
-                    onPressed: () => ctrl.openProjectEditor(''),
+                    onPressed: () {
+                      widget.onCloseSidebar?.call();
+                      ctrl.openProjectEditor('');
+                    },
                   ),
                 ],
               ),
@@ -631,7 +642,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
                   unawaited(ctrl.createChatInProject(project.id));
                   widget.onSelectThreadComplete();
                 },
-                onEdit: () => ctrl.openProjectEditor(project.id),
+                onEdit: () {
+                  widget.onCloseSidebar?.call();
+                  ctrl.openProjectEditor(project.id);
+                },
               ),
             _ChatListThread(:final thread, :final inProject) => Padding(
               padding: EdgeInsetsDirectional.only(start: inProject ? 14 : 0),
@@ -745,7 +759,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
               icon: BistreUiIcon.settings,
               label: l10n.t(L10nKey.sidebarSettings),
               selected: ctrl.settingsOpen,
-              onTap: ctrl.openSettings,
+              onTap: () {
+                widget.onCloseSidebar?.call();
+                ctrl.openSettings();
+              },
             ),
           ),
           if (widget.onCloseSidebar != null) ...[

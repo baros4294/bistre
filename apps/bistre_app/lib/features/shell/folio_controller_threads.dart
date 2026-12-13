@@ -11,8 +11,15 @@ extension FolioThreadActions on FolioController {
     final tid = _activeThread?.id;
     if (tid == null) return;
     draftSavedState.value = false;
-    _pendingDraft = (threadId: tid, text: text);
     _draftDebounce?.cancel();
+    if (text.isEmpty) {
+      // Clear persisted drafts immediately on send/clear so reopening or closing
+      // within the debounce window never resurrects a sent message.
+      _pendingDraft = null;
+      unawaited(_persistDraftNow(tid, ''));
+      return;
+    }
+    _pendingDraft = (threadId: tid, text: text);
     _draftDebounce = Timer(
       const Duration(milliseconds: 220),
       () => unawaited(flushPendingDraft()),
@@ -196,7 +203,6 @@ extension FolioThreadActions on FolioController {
       }
       _threads = _withoutPendingDeletes(await _gateway.listThreads());
       if (_activeThread?.id == updated.id) _activeThread = updated;
-      _walletSpendMicros = await _gateway.getWalletSpendMicros();
       _walletDailySpendMicros = await _gateway.getWalletDailySpendMicros();
     } catch (e) {
       if (!quiet) {
@@ -237,7 +243,6 @@ extension FolioThreadActions on FolioController {
           }
         }
       }
-      _walletSpendMicros = await _gateway.getWalletSpendMicros();
       _walletDailySpendMicros = await _gateway.getWalletDailySpendMicros();
       showToast(L10nKey.toastTranslated);
       _notify();
@@ -358,6 +363,24 @@ extension FolioThreadActions on FolioController {
     }
   }
 
+  /// Resumes an interrupted or length-truncated assistant turn without adding a user message.
+  Future<void> continueTurn(EngineNode assistantNode) async {
+    final tid = _activeThread?.id;
+    if (tid == null || isStreaming) return;
+    _startingRuns.add(tid);
+    _lastDiagnosticKey = null;
+    _notify();
+    try {
+      await _gateway.continueTurn(
+        threadId: tid,
+        assistantNodeId: assistantNode.id,
+      );
+    } catch (e) {
+      _startingRuns.remove(tid);
+      _fail(e);
+    }
+  }
+
   /// Generates a fresh reply branch directly from a user message (useful after a failed send).
   Future<void> regenerateFromUserNode(EngineNode userNode) async {
     final tid = _activeThread?.id;
@@ -446,7 +469,7 @@ extension FolioThreadActions on FolioController {
 
   List<EngineCheckpoint> get checkpoints => _checkpoints;
 
-  String get activeThreadMode => _activeThread?.mode ?? 'chat';
+  String get activeThreadMode => _activeThread?.mode ?? 'act';
 
   Future<void> _loadAgentWorkspaceConfig() async {
     try {
@@ -839,11 +862,12 @@ extension FolioThreadActions on FolioController {
 
   Future<void> setActiveThreadMode(String mode) async {
     final active = _activeThread;
-    if (active == null || active.mode == mode) return;
+    final normalized = mode == 'plan' ? 'plan' : 'act';
+    if (active == null || active.mode == normalized) return;
     try {
       final updated = await _gateway.updateThread(
         threadId: active.id,
-        mode: mode,
+        mode: normalized,
       );
       _threads = _withoutPendingDeletes(await _gateway.listThreads());
       // The mode belongs to the chat it was set on; another chat may be open by now.

@@ -295,7 +295,6 @@ extension FolioSessionActions on FolioController {
       final active = _activeThread?.id == threadId;
       final (
         threads,
-        spend,
         dailySpend,
         health,
         stats,
@@ -305,7 +304,6 @@ extension FolioSessionActions on FolioController {
         _,
       ) = await (
         _gateway.listThreads(),
-        _gateway.getWalletSpendMicros(),
         _gateway.getWalletDailySpendMicros(),
         _gateway.getHealth(),
         _gateway.getStorageStats(),
@@ -322,7 +320,6 @@ extension FolioSessionActions on FolioController {
         final refreshed = _threads.where((t) => t.id == activeId).firstOrNull;
         if (refreshed != null) _activeThread = refreshed;
       }
-      _walletSpendMicros = spend;
       _walletDailySpendMicros = dailySpend;
       _health = health;
       _storageStats = stats;
@@ -514,7 +511,7 @@ extension FolioSessionActions on FolioController {
           : _defaultThreadTitle;
       final created = await _gateway.createThread(
         resolvedTitle,
-        'chat',
+        'act',
         topic: 'general',
         assistantId: resolvedAssistantId,
         projectId: projectId,

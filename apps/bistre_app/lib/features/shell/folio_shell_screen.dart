@@ -12,6 +12,7 @@ import '../../design/bistre_theme.dart';
 import '../../design/hover_hint.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/interactive_sidebar_host.dart';
+import '../../design/popover_placement.dart';
 import '../../design/press_feedback.dart';
 import '../../design/sidebar_slide_reveal.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -181,6 +182,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final ctrl = widget.controller;
     if (ctrl.bootState != BootState.ready) {
       unawaited(SystemNavigator.pop());
+      return;
+    }
+    if (AnchoredPopoverRegistry.dismissTop()) {
+      _lastRootBackAt = null;
       return;
     }
     if (ctrl.settingsOpen) {
@@ -367,7 +372,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 autofocus: true,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final isWide = constraints.maxWidth >= 740;
+                    final isWide = constraints.maxWidth >= kPhoneBreakpoint;
                     final canDockInspector = constraints.maxWidth >= 960;
                     _isWideViewport = isWide;
 
@@ -398,10 +403,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       onDismiss: ctrl.dismissCrashReport,
                     );
 
+                    final keyboardOpen =
+                        MediaQuery.viewInsetsOf(context).bottom > 0;
                     final centerEmpty =
                         ctrl.visibleBranchNodes.isEmpty &&
                         !ctrl.isStreaming &&
                         ctrl.searchQuery.isEmpty &&
+                        !keyboardOpen &&
                         constraints.maxHeight >= 520;
                     final splitDocked = canDockInspector && ctrl.splitViewOpen;
                     final workspace = SidebarDockSlideFollower(
@@ -659,7 +667,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                                   ),
                                   message: l10n.t(
                                     toast.key,
-                                    toast.args ?? const <String, Object?>{},
+                                    _resolveToastArgs(toast.args, l10n),
                                   ),
                                   dotColor: switch (toast.tone) {
                                     ToastTone.ok => theme.statusOk,
@@ -686,6 +694,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         },
       ),
     );
+  }
+
+  Map<String, Object?> _resolveToastArgs(
+    Map<String, Object?>? raw,
+    BistreLocalizationController l10n,
+  ) {
+    if (raw == null || raw.isEmpty) return const <String, Object?>{};
+    final durationMs = raw['durationMs'];
+    if (durationMs is! int) return raw;
+    return <String, Object?>{
+      ...raw,
+      'duration': l10n.formatDuration(durationMs, subSecondDecimals: true),
+    };
   }
 
   Widget _buildHeader(

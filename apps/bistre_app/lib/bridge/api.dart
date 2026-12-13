@@ -416,6 +416,7 @@ class FfiAppSettings {
   final bool pricingAutoRefresh;
   final String userDisplayName;
   final int autoCompactAtPercent;
+  final bool persistentMode;
 
   const FfiAppSettings({
     required this.theme,
@@ -455,6 +456,7 @@ class FfiAppSettings {
     required this.pricingAutoRefresh,
     required this.userDisplayName,
     required this.autoCompactAtPercent,
+    required this.persistentMode,
   });
 
   @override
@@ -495,7 +497,8 @@ class FfiAppSettings {
       codeWrapMode.hashCode ^
       pricingAutoRefresh.hashCode ^
       userDisplayName.hashCode ^
-      autoCompactAtPercent.hashCode;
+      autoCompactAtPercent.hashCode ^
+      persistentMode.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -538,7 +541,8 @@ class FfiAppSettings {
           codeWrapMode == other.codeWrapMode &&
           pricingAutoRefresh == other.pricingAutoRefresh &&
           userDisplayName == other.userDisplayName &&
-          autoCompactAtPercent == other.autoCompactAtPercent;
+          autoCompactAtPercent == other.autoCompactAtPercent &&
+          persistentMode == other.persistentMode;
 }
 
 /// Thin FFI DTO mirror of `AssistantRecord`.
@@ -792,6 +796,12 @@ class FfiNodeRecord {
   /// Files sent with this message, parsed once in core from its metadata.
   final List<FfiNodeAttachment> attachments;
 
+  /// True when the reply stream ended early (`eof_without_finish` or thinking-only cutoff).
+  final bool interrupted;
+
+  /// True when the reply stopped at the model's output length limit (`FinishKind::Length`).
+  final bool truncated;
+
   const FfiNodeRecord({
     required this.id,
     required this.threadId,
@@ -801,6 +811,8 @@ class FfiNodeRecord {
     this.providerMetaJson,
     required this.createdAtMs,
     required this.attachments,
+    required this.interrupted,
+    required this.truncated,
   });
 
   @override
@@ -812,7 +824,9 @@ class FfiNodeRecord {
       content.hashCode ^
       providerMetaJson.hashCode ^
       createdAtMs.hashCode ^
-      attachments.hashCode;
+      attachments.hashCode ^
+      interrupted.hashCode ^
+      truncated.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -826,7 +840,9 @@ class FfiNodeRecord {
           content == other.content &&
           providerMetaJson == other.providerMetaJson &&
           createdAtMs == other.createdAtMs &&
-          attachments == other.attachments;
+          attachments == other.attachments &&
+          interrupted == other.interrupted &&
+          truncated == other.truncated;
 }
 
 /// Thin FFI DTO mirror of `PowerGuardStatus`.

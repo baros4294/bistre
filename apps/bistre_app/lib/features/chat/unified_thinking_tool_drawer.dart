@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart' show EngineNodeAttachment;
+import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
@@ -40,6 +41,8 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
     this.renderMath = true,
     this.foldCodeBlocks = false,
     this.reduceMotionOverride = false,
+    this.liveStatusWidget,
+    this.peekFadeColor,
     required this.onCopyCode,
     this.onQuoteThinking,
     this.onApproveOnce,
@@ -61,6 +64,8 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final bool renderMath;
   final bool foldCodeBlocks;
   final bool reduceMotionOverride;
+  final Widget? liveStatusWidget;
+  final Color? peekFadeColor;
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onQuoteThinking;
   final ValueChanged<String>? onApproveOnce;
@@ -139,7 +144,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final effectiveOpen = _expanded || _hasPendingApproval;
-    final hasTools = all.any((s) => s is ToolTimelineStep);
+    final toolCount = all.whereType<ToolTimelineStep>().length;
+    final hasTools = toolCount > 0;
     final images = _toolImages(all);
 
     final headerLabel = consequenceHeaderLabel(
@@ -148,9 +154,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       isStreaming: widget.isStreaming,
       l10n: l10n,
     );
-    final durLabel = hasTools && widget.totalDurationMs >= 100
-        ? _formatDuration(widget.totalDurationMs, l10n)
-        : '';
+    final trailingParts = <String>[
+      if (!effectiveOpen && toolCount >= 2)
+        l10n.t(L10nKey.chatActivityActionsCount, <String, Object?>{
+          'count': toolCount,
+        }),
+      if (hasTools && widget.totalDurationMs >= 100)
+        l10n.formatDuration(widget.totalDurationMs, subSecondDecimals: true),
+    ];
+    final durLabel = l10n.joinMeta(trailingParts);
 
     final peek = widget.isStreaming && !effectiveOpen
         ? extractLatestAgentPeek(
@@ -232,92 +244,93 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     required bool open,
   }) {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: DefaultSelectionStyle.merge(
-        mouseCursor: MouseCursor.defer,
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: Semantics(
-            button: true,
-            toggled: open,
-            label: label,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() {
-                _userToggled = true;
-                _expanded = !open;
-              }),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    AnimatedRotation(
-                      turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
-                      duration: BistreMotion.overlayDuration(
-                        context,
-                        reduceMotionOverride: widget.reduceMotionOverride,
-                      ),
-                      child: BistreIcon(
-                        isRtl
-                            ? BistreUiIcon.chevronStart
-                            : BistreUiIcon.chevronEnd,
-                        size: 12,
-                        color: theme.inkMuted,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    if (widget.isStreaming)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 6),
-                        child: SizedBox.square(
-                          dimension: 6,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: _hasPendingApproval
-                                  ? theme.accentWax
-                                  : theme.accentBrass,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                      ),
-                    Flexible(
-                      child: InkText(
-                        label,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkSecondary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (durationLabel.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      InkText(
-                        durationLabel,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                    ],
-                    if (widget.hasSignature) ...[
-                      const SizedBox(width: 6),
-                      BistreIcon(
-                        BistreUiIcon.shield,
-                        size: 11,
-                        color: theme.inkMuted,
-                      ),
-                      const SizedBox(width: 3),
-                      InkText(
-                        l10n.t(L10nKey.chatPeekSignatureVerified),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                    ],
-                  ],
+    void toggle() => setState(() {
+      _userToggled = true;
+      _expanded = !open;
+    });
+    return _ActivityRowTap(
+      semanticsLabel: label,
+      toggled: open,
+      onPressed: toggle,
+      child: PressFeedback(
+        pressScale: kRowPressScale,
+        hoverScale: 1,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              AnimatedRotation(
+                turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
+                duration: BistreMotion.overlayDuration(
+                  context,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                ),
+                child: BistreIcon(
+                  isRtl ? BistreUiIcon.chevronStart : BistreUiIcon.chevronEnd,
+                  size: 12,
+                  color: theme.inkMuted,
                 ),
               ),
-            ),
+              const SizedBox(width: 6),
+              if (widget.isStreaming)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: SizedBox.square(
+                    dimension: 6,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: _hasPendingApproval
+                            ? theme.accentWax
+                            : theme.accentBrass,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ),
+              Flexible(
+                flex: 2,
+                child: InkText(
+                  label,
+                  role: InkTextRole.captionMeta,
+                  color: theme.inkSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (widget.isStreaming && widget.liveStatusWidget != null) ...[
+                const SizedBox(width: 8),
+                Flexible(child: widget.liveStatusWidget!),
+              ] else if (durationLabel.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: InkText(
+                    durationLabel,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+              if (widget.hasSignature) ...[
+                const SizedBox(width: 6),
+                BistreIcon(
+                  BistreUiIcon.shield,
+                  size: 11,
+                  color: theme.inkMuted,
+                ),
+                const SizedBox(width: 3),
+                Flexible(
+                  child: InkText(
+                    l10n.t(L10nKey.chatPeekSignatureVerified),
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -332,6 +345,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final headline = peek.activeToolName != null
         ? humanToolName(peek.activeToolName!, l10n)
         : peek.headline;
+    final bodyMarkdown = peek.preview.isNotEmpty
+        ? peek.preview
+        : (!peek.isToolActive ? headline : '');
+    final fadeBase = widget.peekFadeColor ?? theme.bgCanvas;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 0, 4),
       child: DecoratedBox(
@@ -350,28 +367,44 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (peek.isToolActive && headline.isNotEmpty)
-                InkText(
-                  headline,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(bottom: 4),
+                  child: InkText(
+                    headline,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkPrimary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              if (peek.preview.isNotEmpty)
-                InkText(
-                  peek.preview,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                )
-              else if (!peek.isToolActive && headline.isNotEmpty)
-                InkText(
-                  headline,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+              if (bodyMarkdown.isNotEmpty)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 128),
+                  child: ClipRect(
+                    child: Stack(
+                      children: [
+                        SingleChildScrollView(
+                          reverse: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          child: MarkdownFolioView(
+                            markdown: bodyMarkdown,
+                            onCopyCode: widget.onCopyCode,
+                            renderMath: widget.renderMath,
+                            foldCodeBlocks: true,
+                            compact: true,
+                            isStreaming: true,
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              painter: _TopPeekFadePainter(fadeBase),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -390,6 +423,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         .map((t) => t.text.trim())
         .where((t) => t.isNotEmpty)
         .join('\n\n');
+    final railInset = isPhoneWidth(context) ? 8.0 : 12.0;
+    final showBottomCollapse = merged.length > 600;
     return DecoratedBox(
       decoration: BoxDecoration(
         border: BorderDirectional(
@@ -397,7 +432,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 12),
+        padding: EdgeInsetsDirectional.only(start: railInset),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -407,16 +442,34 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               renderMath: widget.renderMath,
               foldCodeBlocks: widget.foldCodeBlocks,
               compact: true,
+              isStreaming: widget.isStreaming,
             ),
-            if (widget.onQuoteThinking != null)
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: BistreIconButton(
-                  icon: BistreUiIcon.reply,
-                  size: 12,
-                  dimension: 26,
-                  semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                  onPressed: () => widget.onQuoteThinking!(merged),
+            if (widget.onQuoteThinking != null || showBottomCollapse)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (showBottomCollapse)
+                      EngravedButton(
+                        label: l10n.t(L10nKey.chatCollapse),
+                        compact: true,
+                        onPressed: () => setState(() {
+                          _userToggled = true;
+                          _expanded = false;
+                        }),
+                      ),
+                    if (widget.onQuoteThinking != null) ...[
+                      if (showBottomCollapse) const SizedBox(width: 6),
+                      BistreIconButton(
+                        icon: BistreUiIcon.reply,
+                        size: 12,
+                        dimension: 26,
+                        semanticsLabel: l10n.t(L10nKey.chatActionReply),
+                        onPressed: () => widget.onQuoteThinking!(merged),
+                      ),
+                    ],
+                  ],
                 ),
               ),
           ],
@@ -570,6 +623,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       i++;
     }
 
+    final railInset = isPhoneWidth(context) ? 8.0 : 12.0;
     return DecoratedBox(
       decoration: BoxDecoration(
         border: BorderDirectional(
@@ -577,7 +631,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 12),
+        padding: EdgeInsetsDirectional.only(start: railInset),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -586,19 +640,54 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               if (k > 0) const SizedBox(height: 6),
               rows[k],
             ],
+            if (rows.length > 4 && !_hasPendingApproval)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 6),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: EngravedButton(
+                    label: l10n.t(L10nKey.chatCollapse),
+                    compact: true,
+                    onPressed: () => setState(() {
+                      _userToggled = true;
+                      _expanded = false;
+                    }),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
+}
 
-  static String _formatDuration(int ms, BistreLocalizationController l10n) {
-    final secs = (ms / 1000.0).toStringAsFixed(ms < 10000 ? 1 : 0);
-    return l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{'value': secs});
+/// Zero-`saveLayer` top gradient fade over the live Markdown peek viewport.
+class _TopPeekFadePainter extends CustomPainter {
+  const _TopPeekFadePainter(this.baseColor);
+
+  final Color baseColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fadeHeight = size.height < 28 ? size.height * 0.4 : 24.0;
+    final rect = Rect.fromLTWH(0, 0, size.width, fadeHeight);
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[baseColor, baseColor.withValues(alpha: 0)],
+      ).createShader(rect);
+    canvas.drawRect(rect, paint);
   }
+
+  @override
+  bool shouldRepaint(_TopPeekFadePainter oldDelegate) =>
+      oldDelegate.baseColor != baseColor;
 }
 
 /// Clickable strip of images returned by tool calls (e.g. `read` on a workspace image).
+@visibleForTesting
 class ToolResultImages extends StatelessWidget {
   const ToolResultImages({
     super.key,

@@ -83,7 +83,7 @@ class FakeEngineGateway
       name: 'Default',
       roleSubtitle: '',
       systemPrompt: '',
-      defaultMode: 'chat',
+      defaultMode: 'act',
       badgeCode: 'DF',
       isBuiltin: true,
       createdAtMs: 1,
@@ -162,7 +162,7 @@ class FakeEngineGateway
       id: 'thread-${_threads.length + 1}',
       workspaceId: 'ws-default',
       title: title,
-      mode: 'chat',
+      mode: 'act',
       createdAtMs: updatedAtMs,
       updatedAtMs: updatedAtMs,
     );
@@ -177,6 +177,8 @@ class FakeEngineGateway
     required String role,
     required String content,
     Map<String, Object?>? meta,
+    bool interrupted = false,
+    bool truncated = false,
   }) {
     final n = EngineNode(
       id: 'node-${_nodes.length + 1}',
@@ -186,6 +188,8 @@ class FakeEngineGateway
       content: content,
       createdAtMs: ++_clock,
       providerMetaJson: meta == null ? null : jsonEncode(meta),
+      interrupted: interrupted,
+      truncated: truncated,
     );
     _nodes.add(n);
     return n;
@@ -589,6 +593,26 @@ class FakeEngineGateway
     // its own (now empty) text.
     _emitSimulatedAssistantReply(threadId, userNode.id);
     return userNode;
+  }
+
+  @override
+  Future<String> continueTurn({
+    required String threadId,
+    required String assistantNodeId,
+  }) async {
+    await _record('continueTurn', <String, Object?>{
+      'threadId': threadId,
+      'assistantNodeId': assistantNodeId,
+    });
+    if (!_providers.any((p) => p.isReady)) {
+      throw StateError('diag.provider.not_configured');
+    }
+    final existing = _nodes.firstWhere(
+      (n) => n.id == assistantNodeId,
+      orElse: () => _nodes.last,
+    );
+    _emitSimulatedAssistantReply(threadId, existing.parentId ?? existing.id);
+    return assistantNodeId;
   }
 
   @override

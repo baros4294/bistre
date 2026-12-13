@@ -5,6 +5,13 @@ import 'bistre_theme.dart';
 /// Width of the single bold start-edge accent bar.
 const double kRubricMarkWidth = 3;
 
+/// Single canonical phone/narrow-window breakpoint across shell, feed, composer, and settings.
+const double kPhoneBreakpoint = 720.0;
+
+/// Whether [context]'s window width is narrower than [kPhoneBreakpoint].
+bool isPhoneWidth(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < kPhoneBreakpoint;
+
 /// Maximum growth of fixed-width columns at large text scales (`docs/design/design.md` §7).
 const double kMaxTextScaledWidthFactor = 1.6;
 

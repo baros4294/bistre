@@ -145,7 +145,7 @@ void main() {
       );
       expect(await cursorAt(find.text('Result Row')), SystemMouseCursors.click);
       expect(
-        await cursorAt(find.textContaining('Search web')),
+        await cursorAt(find.textContaining('Explored 1 web search')),
         SystemMouseCursors.click,
       );
       // Regular message prose still shows the text I-beam cursor.

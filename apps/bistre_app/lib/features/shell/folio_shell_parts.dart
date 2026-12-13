@@ -418,6 +418,7 @@ class _HeaderTitleRow extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final thread = active;
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
+    final phone = isPhoneWidth(context);
     return Row(
       children: [
         InlineTitleEditor(
@@ -432,23 +433,26 @@ class _HeaderTitleRow extends StatelessWidget {
             }
           },
           displayBuilder: (context, startEditing) => Flexible(
-            child: _HeaderPressable(
-              semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
-              cursor: SystemMouseCursors.text,
-              onPressed: thread != null ? startEditing : null,
-              child: OwnDirection(
-                text: thread?.title ?? '',
-                child: InkText(
-                  thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
-                  role: InkTextRole.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+            child: TapTargetExpander(
+              minSize: minTapTarget,
+              child: _HeaderPressable(
+                semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+                cursor: SystemMouseCursors.text,
+                onPressed: thread != null ? startEditing : null,
+                child: OwnDirection(
+                  text: thread?.title ?? '',
+                  child: InkText(
+                    thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
+                    role: InkTextRole.titleMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ),
           ),
         ),
-        if (thread != null && hasMessages) ...[
+        if (!phone && thread != null && hasMessages) ...[
           const SizedBox(width: 2),
           BistreIconButton(
             icon: BistreUiIcon.refresh,
@@ -464,7 +468,7 @@ class _HeaderTitleRow extends StatelessWidget {
                 : () => unawaited(controller.regenerateThreadTitle(thread.id)),
           ),
         ],
-        if (thread != null && (thread.isPinned || hasMessages)) ...[
+        if (!phone && thread != null && (thread.isPinned || hasMessages)) ...[
           const SizedBox(width: 2),
           BistreIconButton(
             icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,

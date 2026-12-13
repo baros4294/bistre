@@ -209,12 +209,12 @@ class _BackoffNoticeState extends State<_BackoffNotice> {
                   InkText(
                     widget.attempt == null
                         ? l10n.t(L10nKey.chatBackoffNotice, <String, Object?>{
-                            'seconds': seconds,
+                            'duration': l10n.formatDuration(seconds * 1000),
                           })
                         : l10n.t(
                             L10nKey.chatBackoffNoticeAttempt,
                             <String, Object?>{
-                              'seconds': seconds,
+                              'duration': l10n.formatDuration(seconds * 1000),
                               'attempt': widget.attempt,
                             },
                           ),
@@ -253,8 +253,8 @@ extension _ComposerCommands on _FolioComposerState {
     switch (token) {
       case '/plan':
         unawaited(ctrl.setActiveThreadMode('plan'));
-      case '/build':
-        unawaited(ctrl.setActiveThreadMode('code'));
+      case '/act' || '/build':
+        unawaited(ctrl.setActiveThreadMode('act'));
       case '/compact':
         unawaited(ctrl.compactActiveThread());
       case '/tree':
@@ -271,8 +271,15 @@ extension _ComposerCommands on _FolioComposerState {
           selection: TextSelection.collapsed(offset: typed.length),
         );
       case '/continue':
-        final l10n = BistreLocalizations.of(context);
-        unawaited(ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)));
+        final lastAssistant = ctrl.visibleBranchNodes.reversed
+            .where((n) => n.role == 'assistant')
+            .firstOrNull;
+        if (lastAssistant != null) {
+          unawaited(ctrl.continueTurn(lastAssistant));
+        } else {
+          final l10n = BistreLocalizations.of(context);
+          unawaited(ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)));
+        }
       case '/summarize':
         unawaited(ctrl.summarizeIntoNewChat());
       default:
@@ -306,6 +313,17 @@ extension _ComposerCommands on _FolioComposerState {
   /// Returns whether [text] was one.
   Future<bool> _runArgumentCommand(String text) async {
     final ctrl = widget.controller;
+    final trimmed = text.trim();
+    if (trimmed == '/build' || trimmed == '/act') {
+      _clearSentText(text);
+      await ctrl.setActiveThreadMode('act');
+      return true;
+    }
+    if (trimmed == '/plan') {
+      _clearSentText(text);
+      await ctrl.setActiveThreadMode('plan');
+      return true;
+    }
     final match = RegExp(
       r'^\s*/(compact|goal|btw|guide|draft)(?:\s+(\S[\s\S]*?))?\s*$',
     ).firstMatch(text);
@@ -384,8 +402,8 @@ extension _ComposerTriggerItems on _FolioComposerState {
           icon: BistreUiIcon.document,
         ),
         ComposerTriggerItem(
-          token: '/build',
-          label: '/build',
+          token: '/act',
+          label: '/act',
           description: l10n.t(L10nKey.composerSlashBuildDesc),
           icon: BistreUiIcon.code,
         ),

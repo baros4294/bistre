@@ -15,9 +15,17 @@ import 'activity_timeline_helpers.dart';
 /// phase (`Thinking`, `Running <tool>`, `Writing`, `Waiting for approval`), and live word
 /// count, updated cleanly on vsync (once per whole second, zero parent rebuilds).
 class InlineLiveRunStatus extends StatefulWidget {
-  const InlineLiveRunStatus({super.key, required this.controller});
+  const InlineLiveRunStatus({
+    super.key,
+    required this.controller,
+    this.compactMetaOnly = false,
+  });
 
   final FolioController controller;
+
+  /// When embedded inside `UnifiedThinkingToolDrawer`'s trigger row, omits the leading dot and
+  /// redundant `"Thinking"` prefix so the drawer trigger shows `Thinking · 44 words · 7s` once.
+  final bool compactMetaOnly;
 
   @override
   State<InlineLiveRunStatus> createState() => _InlineLiveRunStatusState();
@@ -86,14 +94,12 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 turn?.runStartedAtMs ??
                 turn?.thinkingStartedAtMs ??
                 DateTime.now().millisecondsSinceEpoch;
-            final elapsedSec =
-                ((DateTime.now().millisecondsSinceEpoch - startedMs) / 1000)
-                    .clamp(0, 86400)
-                    .floor();
-            final elapsedStr = l10n.t(
-              L10nKey.usageUnitSeconds,
-              <String, Object?>{'value': '$elapsedSec'},
-            );
+            final elapsedMs =
+                (DateTime.now().millisecondsSinceEpoch - startedMs).clamp(
+                  0,
+                  864000000,
+                );
+            final elapsedStr = l10n.formatDuration(elapsedMs);
 
             final activeTools = ctrl.toolActivities;
             final awaiting = activeTools
@@ -138,13 +144,27 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 elapsedStr,
               ];
               final meta = l10n.joinMeta(parts);
-              message = l10n.t(
-                hasAnswer
-                    ? L10nKey.chatStatusWritingLive
-                    : L10nKey.chatStatusThinkingLive,
-                <String, Object?>{'meta': meta},
-              );
+              if (widget.compactMetaOnly && !hasAnswer) {
+                message = meta;
+              } else {
+                message = l10n.t(
+                  hasAnswer
+                      ? L10nKey.chatStatusWritingLive
+                      : L10nKey.chatStatusThinkingLive,
+                  <String, Object?>{'meta': meta},
+                );
+              }
               dotColor = theme.accentBrass;
+            }
+
+            if (widget.compactMetaOnly) {
+              return InkText(
+                message,
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              );
             }
 
             return Row(

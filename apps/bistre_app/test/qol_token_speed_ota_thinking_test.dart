@@ -9,8 +9,9 @@ import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/design/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/math_folio_view.dart';
-import 'package:bistre_app/features/chat/reasoning_block.dart';
 import 'package:bistre_app/features/chat/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/turn_timeline.dart';
+import 'package:bistre_app/features/chat/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -189,10 +190,10 @@ void main() {
   );
 
   testWidgets(
-    'ReasoningBlock and ToolTimelineView render Markdown, backslash LaTeX, links, and copy feedback',
+    'UnifiedThinkingToolDrawer renders Markdown, backslash LaTeX, links, and quote callback',
     (tester) async {
       await tester.runAsync(MathFontGate.ensureLoaded);
-      String? copiedThinking;
+      String? quotedThinking;
       String? openedLink;
 
       const sampleThinking = '''
@@ -213,27 +214,44 @@ E = mc^2
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ReasoningBlock(
-                  thinkingText: sampleThinking,
-                  durationMs: 2400,
+                UnifiedThinkingToolDrawer(
+                  steps: const <TurnTimelineStep>[
+                    ThoughtTimelineStep(
+                      id: 'th-1',
+                      index: 1,
+                      text: sampleThinking,
+                      durationMs: 2400,
+                    ),
+                  ],
+                  totalDurationMs: 2400,
                   autoCollapse: false,
-                  onCopyThinking: (t) => copiedThinking = t,
+                  onCopyCode: (_) {},
+                  onQuoteThinking: (t) => quotedThinking = t,
                 ),
                 MarkdownFolioView(
                   markdown: 'Open [Site](https://example.org/guide) and [No](javascript:void(0)).',
                   onCopyCode: (_) {},
                   onOpenLink: (url) => openedLink = url,
                 ),
-                const ToolTimelineView(
-                  entries: <ToolActivityEntry>[
-                    ToolActivityEntry(
+                UnifiedThinkingToolDrawer(
+                  steps: const <TurnTimelineStep>[
+                    ThoughtTimelineStep(
                       id: 'think-1',
-                      toolName: kThinkingRow,
-                      summary: 'Plan',
-                      status: 'completed',
-                      outputText: r'Using \(\gamma + \delta\)',
+                      index: 1,
+                      text: r'Using \(\gamma + \delta\)',
+                      durationMs: 1200,
+                    ),
+                    ToolTimelineStep(
+                      entry: ToolActivityEntry(
+                        id: 'tool-1',
+                        toolName: 'read',
+                        summary: 'read Cargo.toml',
+                        status: 'completed',
+                      ),
                     ),
                   ],
+                  autoCollapse: false,
+                  onCopyCode: (_) {},
                 ),
               ],
             ),
@@ -242,7 +260,7 @@ E = mc^2
       );
       await tester.pumpAndSettle();
 
-      // ReasoningBlock uses MarkdownFolioView(compact: true) and renders math + divider.
+      // UnifiedThinkingToolDrawer uses MarkdownFolioView(compact: true) and renders math + divider.
       expect(
         find.byWidgetPredicate((w) => w is MarkdownFolioView && w.compact),
         findsAtLeastNWidgets(1),
@@ -256,25 +274,16 @@ E = mc^2
           .join('\n');
       expect(plainTexts, contains('α + β'));
       expect(plainTexts, contains('[bad](javascript:alert(1))'));
+      expect(plainTexts, contains('γ + δ'));
 
-      // Copy thinking button flips to check icon and invokes callback.
-      final copyThinkingBtn = find.byWidgetPredicate(
-        (w) =>
-            w is BistreIconButton &&
-            w.icon == BistreUiIcon.copy &&
-            w.semanticsLabel == 'Copy thinking',
+      // Quote thinking button invokes callback.
+      final quoteBtn = find.byWidgetPredicate(
+        (w) => w is BistreIconButton && w.icon == BistreUiIcon.reply,
       );
-      expect(copyThinkingBtn, findsOneWidget);
-      await tester.tap(copyThinkingBtn);
+      expect(quoteBtn, findsAtLeastNWidgets(1));
+      await tester.tap(quoteBtn.first);
       await tester.pump();
-      expect(copiedThinking, isNotNull);
-      expect(
-        find.byWidgetPredicate(
-          (w) => w is BistreIconButton && w.icon == BistreUiIcon.check,
-        ),
-        findsOneWidget,
-      );
-      await tester.pump(const Duration(milliseconds: 1500));
+      expect(quotedThinking, isNotNull);
 
       // Safe https link recognizer triggers onOpenLink; javascript: link stays inert.
       final linkRichText = tester
@@ -290,15 +299,6 @@ E = mc^2
       expect(safeSpan.recognizer, isA<TapGestureRecognizer>());
       (safeSpan.recognizer! as TapGestureRecognizer).onTap?.call();
       expect(openedLink, 'https://example.org/guide');
-
-      // Expand ToolTimelineView kThinkingRow and verify compact Markdown renders.
-      await tester.tap(find.text('Plan').last);
-      await tester.pumpAndSettle();
-      final afterExpand = tester
-          .widgetList<Text>(find.byType(Text))
-          .map((t) => t.textSpan?.toPlainText() ?? t.data ?? '')
-          .join('\n');
-      expect(afterExpand, contains('γ + δ'));
     },
   );
 

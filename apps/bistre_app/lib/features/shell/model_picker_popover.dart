@@ -177,7 +177,13 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         _providerFilter.isNotEmpty ||
         _vendorFilter.isNotEmpty;
 
-    final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final mq = MediaQuery.of(context);
+    final isPhone = mq.size.width < 720;
+    final usableHeight =
+        (mq.size.height - mq.viewInsets.bottom - mq.padding.top - 96).clamp(
+          180.0,
+          520.0,
+        );
     return Stack(
       children: [
         Positioned.fill(
@@ -200,7 +206,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             fade: false,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: popoverW),
+              constraints: BoxConstraints(
+                maxWidth: popoverW,
+                maxHeight: usableHeight,
+              ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: FolioSurface(
@@ -401,28 +410,31 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                           ),
                         )
                       else
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 280),
-                          child: SmoothScrollable(
-                            builder: (_, scroll) => ListView.separated(
-                              controller: scroll,
-                              shrinkWrap: true,
-                              padding: EdgeInsetsDirectional.zero,
-                              itemCount: filtered.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 4),
-                              itemBuilder: (context, i) {
-                                final opt = filtered[i];
-                                final selected =
-                                    opt.provider.id == activeProvId &&
-                                    opt.modelId == activeModelId;
-                                return _ModelOptionRow(
-                                  option: opt,
-                                  selected: selected,
-                                  showProviderBadge: providerCounts.length > 1,
-                                  onSelect: () => _selectOption(opt),
-                                );
-                              },
+                        Flexible(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 280),
+                            child: SmoothScrollable(
+                              builder: (_, scroll) => ListView.separated(
+                                controller: scroll,
+                                shrinkWrap: true,
+                                padding: EdgeInsetsDirectional.zero,
+                                itemCount: filtered.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 4),
+                                itemBuilder: (context, i) {
+                                  final opt = filtered[i];
+                                  final selected =
+                                      opt.provider.id == activeProvId &&
+                                      opt.modelId == activeModelId;
+                                  return _ModelOptionRow(
+                                    option: opt,
+                                    selected: selected,
+                                    showProviderBadge:
+                                        providerCounts.length > 1,
+                                    onSelect: () => _selectOption(opt),
+                                  );
+                                },
+                              ),
                             ),
                           ),
                         ),

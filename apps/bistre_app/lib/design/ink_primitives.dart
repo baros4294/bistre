@@ -491,7 +491,7 @@ class _QuillInputState extends State<QuillInput>
     state: this,
   );
   bool _focused = false;
-  late bool _wasEmpty = widget.controller.text.isEmpty;
+  bool _wasEmpty = true;
 
   @override
   GlobalKey<EditableTextState> get editableTextKey => _editableTextKey;
@@ -505,6 +505,7 @@ class _QuillInputState extends State<QuillInput>
   @override
   void initState() {
     super.initState();
+    _wasEmpty = widget.controller.text.isEmpty;
     widget.focusNode.addListener(_onFocusChange);
     widget.controller.addListener(_onControllerChange);
   }
@@ -519,8 +520,8 @@ class _QuillInputState extends State<QuillInput>
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChange);
       widget.controller.addListener(_onControllerChange);
-      _wasEmpty = widget.controller.text.isEmpty;
     }
+    _wasEmpty = widget.controller.text.isEmpty;
   }
 
   @override
@@ -569,6 +570,7 @@ class _QuillInputState extends State<QuillInput>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final isEmpty = widget.controller.text.isEmpty;
+    _wasEmpty = isEmpty;
 
     final isMultiline = !widget.obscureText && widget.minLines > 1;
     // A one-line field always submits on Enter (`submitOnEnter` only shapes the

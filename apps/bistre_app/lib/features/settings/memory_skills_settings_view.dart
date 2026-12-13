@@ -392,9 +392,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       PressFeedback(
                         pressScale: kRowPressScale,
                         hoverScale: 1,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => unawaited(_toggleSkill(sk)),
+                        child: PressableArea(
+                          label: sk.name,
+                          onPressed: () => unawaited(_toggleSkill(sk)),
                           child: Row(
                             children: [
                               Expanded(

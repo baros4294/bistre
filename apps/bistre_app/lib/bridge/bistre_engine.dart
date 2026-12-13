@@ -18,14 +18,12 @@ import 'frb_generated.dart';
 
 export 'engine_models.dart';
 
-part 'bistre_engine_chat.dart';
 part 'bistre_engine_gateway.dart';
-part 'bistre_engine_library.dart';
 part 'bistre_engine_mapping.dart';
 
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets.
 class FrbBistreEngineGateway
-    with _FrbUtilityAndVoiceMixin, _FrbChatActionsMixin, _FrbLibraryMixin
+    with _FrbUtilityAndVoiceMixin
     implements BistreEngineGateway {
   /// [externalLibrary] overrides the default loader (tests that run outside a
   /// bundled app, where the native library is not on the loader path).
@@ -290,6 +288,12 @@ class FrbBistreEngineGateway
       userContent: userContent,
     ),
   );
+
+  @override
+  Future<String> continueTurn({
+    required String threadId,
+    required String assistantNodeId,
+  }) => frb.continueTurn(threadId: threadId, assistantNodeId: assistantNodeId);
 
   @override
   Future<String> regenerateReply({
@@ -839,8 +843,198 @@ class FrbBistreEngineGateway
   }
 
   @override
+  Future<List<String>> setNodeExcluded({
+    required String threadId,
+    required String nodeId,
+    required bool excluded,
+  }) => frb.setNodeExcluded(
+    threadId: threadId,
+    nodeId: nodeId,
+    excluded: excluded,
+  );
+
+  @override
+  Future<List<String>> listExcludedNodes(String threadId) =>
+      frb.listExcludedNodes(threadId: threadId);
+
+  @override
+  Future<EngineNode> editReply({
+    required String threadId,
+    required String nodeId,
+    required String content,
+  }) async => _mapNode(
+    await frb.editReply(threadId: threadId, nodeId: nodeId, content: content),
+  );
+
+  @override
+  Future<String> askSideQuestion({
+    required String threadId,
+    required String question,
+  }) => frb.askSideQuestion(threadId: threadId, question: question);
+
+  @override
+  Future<EngineThread> summarizeIntoNewChat(String threadId) async =>
+      _mapThread(await frb.summarizeIntoNewChat(threadId: threadId));
+
+  @override
+  Future<EngineThreadGoal?> getThreadGoal(String threadId) async =>
+      _mapGoal(await frb.getThreadGoal(threadId: threadId));
+
+  @override
+  Future<EngineThreadGoal?> setThreadGoal({
+    required String threadId,
+    required String objective,
+  }) async => _mapGoal(
+    await frb.setThreadGoal(threadId: threadId, objective: objective),
+  );
+
+  @override
+  Future<EngineRawExchange?> rawExchange(String requestId) async {
+    final raw = await frb.rawExchange(requestId: requestId);
+    if (raw == null) return null;
+    return EngineRawExchange(
+      url: raw.url,
+      requestBody: raw.requestBody,
+      response: raw.response,
+      truncated: raw.truncated,
+    );
+  }
+
+  @override
+  Future<String> getDiagnosticLog() => frb.getDiagnosticLog();
+
+  @override
+  Future<void> clearDiagnosticLog() => frb.clearDiagnosticLog();
+
+  @override
+  Future<List<EngineChatFile>> listChatFiles(String threadId) async => [
+    for (final f in await frb.listChatFiles(threadId: threadId))
+      EngineChatFile(
+        nodeId: f.nodeId,
+        fromUser: f.fromUser,
+        name: f.name,
+        mimeType: f.mimeType,
+        sizeBytes: f.sizeBytes.toInt(),
+        blobRelPath: f.blobRelPath,
+        createdAtMs: f.createdAtMs,
+      ),
+  ];
+
+  @override
+  Future<List<EngineSkillIndex>> listAppSkills() async => [
+    for (final s in await frb.listAppSkills()) _mapSkill(s),
+  ];
+
+  @override
+  Future<EngineSkillIndex> installSkill(String source) async =>
+      _mapSkill(await frb.installSkill(source: source));
+
+  @override
+  Future<EngineSkillIndex> saveReplyAsSkill({
+    required String threadId,
+    required String nodeId,
+  }) async =>
+      _mapSkill(await frb.saveReplyAsSkill(threadId: threadId, nodeId: nodeId));
+
+  @override
+  Future<void> removeAppSkill(String skillPath) =>
+      frb.removeAppSkill(skillPath: skillPath);
+
+  @override
+  Future<String> draftNextMessage({
+    required String threadId,
+    required String note,
+  }) => frb.draftNextMessage(threadId: threadId, note: note);
+
+  @override
+  Future<List<EngineProject>> listProjects() async => [
+    for (final p in await frb.listProjects()) _mapProject(p),
+  ];
+
+  @override
+  Future<EngineProject> saveProject(EngineProject project) async => _mapProject(
+    await frb.saveProject(
+      project: frb.FfiProject(
+        id: project.id,
+        name: project.name,
+        folderPath: project.folderPath,
+        instructions: project.instructions,
+        createdAtMs: project.createdAtMs,
+      ),
+    ),
+  );
+
+  @override
+  Future<void> deleteProject(String projectId) =>
+      frb.deleteProject(projectId: projectId);
+
+  @override
+  Future<void> moveThreadToProject(String threadId, String? projectId) =>
+      frb.moveThreadToProject(threadId: threadId, projectId: projectId);
+
+  @override
+  Future<String> regenerateReplyGuided({
+    required String threadId,
+    required String userNodeId,
+    required String guidance,
+  }) => frb.regenerateReplyGuided(
+    threadId: threadId,
+    userNodeId: userNodeId,
+    guidance: guidance,
+  );
+
+  @override
+  Future<int> exportChatsZip(String destPath) =>
+      frb.exportChatsZip(destPath: destPath);
+
+  @override
+  Future<int> importChatsZip(String srcPath) =>
+      frb.importChatsZip(srcPath: srcPath);
+
+  @override
+  Future<void> setMcpToken({required String serverId, required String token}) =>
+      frb.setMcpToken(serverId: serverId, token: token);
+
+  @override
+  Future<bool> hasMcpToken(String serverId) =>
+      frb.hasMcpToken(serverId: serverId);
+
+  @override
+  Future<void> requestDataWipe() => frb.requestDataWipe();
+
+  @override
+  Future<bool> cancelDataWipe() => frb.cancelDataWipe();
+
+  @override
+  Future<bool> dataWipePending() => frb.dataWipePending();
+
+  @override
   Stream<BistreEvent> subscribeEvents() => frb.subscribeEvents().map(_mapEvent);
 
   @override
   Future<void> shutdown() => frb.shutdownRuntime();
 }
+
+EngineThreadGoal? _mapGoal(frb.FfiThreadGoal? g) => g == null
+    ? null
+    : EngineThreadGoal(
+        objective: g.objective,
+        completed: g.completed,
+        summary: g.summary,
+        verification: g.verification,
+        status: g.status,
+        checkCount: g.checkCount,
+        maxChecks: g.maxChecks,
+        updatedAtMs: g.updatedAtMs,
+      );
+
+EngineProject _mapProject(frb.FfiProject p) => EngineProject(
+  id: p.id,
+  name: p.name,
+  folderPath: p.folderPath,
+  instructions: p.instructions,
+  createdAtMs: p.createdAtMs,
+);
+
+EngineSkillIndex _mapSkill(frb.FfiSkill s) =>
+    EngineSkillIndex(name: s.name, description: s.description, path: s.path);

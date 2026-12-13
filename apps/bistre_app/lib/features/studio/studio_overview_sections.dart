@@ -1,22 +1,20 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/press_feedback.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/folio_controller.dart';
 
 /// Section header with title and compact count badge for Studio Overview groups.
-class StudioSectionHeader extends StatelessWidget {
-  const StudioSectionHeader({
-    super.key,
-    required this.title,
-    required this.count,
-  });
+class _StudioSectionHeader extends StatelessWidget {
+  const _StudioSectionHeader({required this.title, required this.count});
 
   final String title;
   final int count;
@@ -50,16 +48,18 @@ class StudioSectionHeader extends StatelessWidget {
   }
 }
 
-/// First-class `/goal` card shown in Studio Overview (strictly separate from `todo_write`).
+/// First-class `/goal` card shown in Studio Overview with inline objective and check-cap editing.
 class StudioGoalSection extends StatefulWidget {
   const StudioGoalSection({
     super.key,
     required this.goal,
     required this.onClear,
+    this.onSave,
   });
 
   final EngineThreadGoal goal;
   final VoidCallback onClear;
+  final void Function(String objective, int maxChecks)? onSave;
 
   @override
   State<StudioGoalSection> createState() => _StudioGoalSectionState();
@@ -67,6 +67,33 @@ class StudioGoalSection extends StatefulWidget {
 
 class _StudioGoalSectionState extends State<StudioGoalSection> {
   bool _expanded = false;
+  bool _editing = false;
+  late int _editMaxChecks = widget.goal.maxChecks.clamp(1, 10);
+  final TextEditingController _objCtrl = TextEditingController();
+  final FocusNode _objFocus = FocusNode();
+
+  @override
+  void dispose() {
+    _objCtrl.dispose();
+    _objFocus.dispose();
+    super.dispose();
+  }
+
+  void _startEdit() {
+    _objCtrl.text = widget.goal.objective;
+    _editMaxChecks = widget.goal.maxChecks.clamp(1, 10);
+    setState(() => _editing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _objFocus.requestFocus();
+    });
+  }
+
+  void _commitEdit() {
+    final text = _objCtrl.text.trim();
+    if (text.isEmpty) return;
+    widget.onSave?.call(text, _editMaxChecks);
+    setState(() => _editing = false);
+  }
 
   static L10nKey _statusKey(String status) => switch (status) {
     'checking' => L10nKey.studioGoalStatusVerifying,
@@ -93,7 +120,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StudioSectionHeader(
+        _StudioSectionHeader(
           title: l10n.t(L10nKey.studioSectionGoals),
           count: 1,
         ),
@@ -104,38 +131,145 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  BistreIcon(
-                    g.completed ? BistreUiIcon.check : BistreUiIcon.think,
-                    size: 13,
-                    color: g.completed ? theme.statusOk : theme.accentBrass,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: hasDetails
-                          ? () => setState(() => _expanded = !_expanded)
+              if (_editing) ...[
+                QuillInput(
+                  controller: _objCtrl,
+                  focusNode: _objFocus,
+                  placeholder: l10n.t(L10nKey.studioSectionGoals),
+                  minLines: 2,
+                  maxLines: 4,
+                  onSubmitted: _commitEdit,
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    InkText(
+                      l10n.t(L10nKey.studioGoalMaxChecks),
+                      role: InkTextRole.captionMeta,
+                      color: theme.inkSecondary,
+                    ),
+                    const SizedBox(width: 6),
+                    BistreIconButton(
+                      icon: BistreUiIcon.chevronStart,
+                      size: 12,
+                      dimension: 24,
+                      semanticsLabel: l10n.t(L10nKey.studioGoalMaxChecks),
+                      onPressed: _editMaxChecks > 1
+                          ? () => setState(() => _editMaxChecks--)
                           : null,
+                    ),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 6,
+                      ),
                       child: InkText(
-                        g.objective,
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                        maxLines: _expanded ? 6 : 2,
-                        overflow: TextOverflow.ellipsis,
+                        '$_editMaxChecks',
+                        role: InkTextRole.labelStrong,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  BistreIconButton(
-                    icon: BistreUiIcon.close,
-                    size: 12,
-                    dimension: 24,
-                    semanticsLabel: l10n.t(L10nKey.composerGoalClear),
-                    onPressed: widget.onClear,
-                  ),
-                ],
-              ),
+                    BistreIconButton(
+                      icon: BistreUiIcon.chevronEnd,
+                      size: 12,
+                      dimension: 24,
+                      semanticsLabel: l10n.t(L10nKey.studioGoalMaxChecks),
+                      onPressed: _editMaxChecks < 10
+                          ? () => setState(() => _editMaxChecks++)
+                          : null,
+                    ),
+                    const Spacer(),
+                    EngravedButton(
+                      label: l10n.t(L10nKey.threadCancel),
+                      compact: true,
+                      onPressed: () => setState(() => _editing = false),
+                    ),
+                    const SizedBox(width: 6),
+                    EngravedButton(
+                      label: l10n.t(L10nKey.threadSave),
+                      primary: true,
+                      compact: true,
+                      onPressed: _commitEdit,
+                    ),
+                  ],
+                ),
+              ] else
+                Row(
+                  children: [
+                    BistreIcon(
+                      g.completed ? BistreUiIcon.check : BistreUiIcon.think,
+                      size: 13,
+                      color: g.completed ? theme.statusOk : theme.accentBrass,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: hasDetails
+                          ? TapTargetExpander(
+                              minSize: minTapTarget,
+                              child: Semantics(
+                                button: true,
+                                toggled: _expanded,
+                                label: g.objective,
+                                child: FocusableActionDetector(
+                                  mouseCursor: SystemMouseCursors.click,
+                                  shortcuts: const <ShortcutActivator, Intent>{
+                                    SingleActivator(LogicalKeyboardKey.enter):
+                                        ActivateIntent(),
+                                    SingleActivator(LogicalKeyboardKey.space):
+                                        ActivateIntent(),
+                                  },
+                                  actions: <Type, Action<Intent>>{
+                                    ActivateIntent:
+                                        CallbackAction<ActivateIntent>(
+                                          onInvoke: (_) {
+                                            setState(
+                                              () => _expanded = !_expanded,
+                                            );
+                                            return null;
+                                          },
+                                        ),
+                                  },
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () =>
+                                        setState(() => _expanded = !_expanded),
+                                    child: InkText(
+                                      g.objective,
+                                      role: InkTextRole.bodyCompact,
+                                      color: theme.inkPrimary,
+                                      maxLines: _expanded ? 6 : 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : InkText(
+                              g.objective,
+                              role: InkTextRole.bodyCompact,
+                              color: theme.inkPrimary,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                    ),
+                    if (widget.onSave != null) ...[
+                      const SizedBox(width: 2),
+                      BistreIconButton(
+                        icon: BistreUiIcon.edit,
+                        size: 12,
+                        dimension: 24,
+                        semanticsLabel: l10n.t(L10nKey.studioGoalEditObjective),
+                        onPressed: _startEdit,
+                      ),
+                    ],
+                    const SizedBox(width: 2),
+                    BistreIconButton(
+                      icon: BistreUiIcon.close,
+                      size: 12,
+                      dimension: 24,
+                      semanticsLabel: l10n.t(L10nKey.composerGoalClear),
+                      onPressed: widget.onClear,
+                    ),
+                  ],
+                ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
@@ -231,7 +365,7 @@ class _StudioBackgroundTasksSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StudioSectionHeader(
+        _StudioSectionHeader(
           title: l10n.t(L10nKey.studioSectionBgTasks),
           count: tasks.length,
         ),
@@ -280,8 +414,9 @@ class _StudioBackgroundTasksSectionState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          GestureDetector(
-            onTap: () => setState(() {
+          PressableArea(
+            label: title,
+            onPressed: () => setState(() {
               if (!_expandedIds.remove(task.id)) _expandedIds.add(task.id);
             }),
             child: Row(
@@ -392,7 +527,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StudioSectionHeader(
+        _StudioSectionHeader(
           title: l10n.t(L10nKey.studioSectionSubagents),
           count: subs.length,
         ),
@@ -429,57 +564,60 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
       FolioController.formatMicrosUsd(run.costMicros, showSubCent: true),
     ]);
 
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            BistreIcon(
+              BistreUiIcon.server,
+              size: 12,
+              color: run.isActive ? theme.accentBrass : theme.inkMuted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: InkText(
+                title,
+                role: InkTextRole.bodyCompact,
+                color: theme.inkPrimary,
+                maxLines: expanded ? 3 : 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 6),
+            WaxSealBadge(
+              label: l10n.t(_statusKey(run.status)),
+              status: badgeStatus,
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        if (expanded && run.partialTextBuffer.trim().isNotEmpty) ...[
+          const SizedBox(height: 6),
+          InkText(
+            run.partialTextBuffer.trim(),
+            role: InkTextRole.captionMeta,
+            color: theme.inkSecondary,
+            maxLines: 6,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    );
+
     return FolioSurface(
       tone: FolioTone.elevated,
       padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
-      child: GestureDetector(
-        onTap: run.partialTextBuffer.trim().isNotEmpty
-            ? () => setState(() {
+      child: run.partialTextBuffer.trim().isNotEmpty
+          ? PressableArea(
+              label: title,
+              onPressed: () => setState(() {
                 if (!_expandedIds.remove(run.id)) _expandedIds.add(run.id);
-              })
-            : null,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                BistreIcon(
-                  BistreUiIcon.server,
-                  size: 12,
-                  color: run.isActive ? theme.accentBrass : theme.inkMuted,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: InkText(
-                    title,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                    maxLines: expanded ? 3 : 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                WaxSealBadge(
-                  label: l10n.t(_statusKey(run.status)),
-                  status: badgeStatus,
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
-            if (expanded && run.partialTextBuffer.trim().isNotEmpty) ...[
-              const SizedBox(height: 6),
-              InkText(
-                run.partialTextBuffer.trim(),
-                role: InkTextRole.captionMeta,
-                color: theme.inkSecondary,
-                maxLines: 6,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ],
-        ),
-      ),
+              }),
+              child: body,
+            )
+          : body,
     );
   }
 }

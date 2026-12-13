@@ -483,11 +483,12 @@ class FolioToastBanner extends StatelessWidget {
     final hasAction = actionLabel != null && onAction != null;
     final hasDismiss = onDismiss != null;
     final safe = bistreDirectionalSafePadding(context, bottom: false);
+    final phone = MediaQuery.sizeOf(context).width < 720.0;
     return Align(
       alignment: AlignmentDirectional.topCenter,
       child: Padding(
         padding: EdgeInsetsDirectional.only(
-          top: safe.top + BistreSpacing.s12,
+          top: safe.top + (phone ? 56.0 : BistreSpacing.s12),
           start: safe.start + BistreSpacing.s16,
           end: safe.end + BistreSpacing.s16,
         ),

@@ -706,7 +706,7 @@ extension FolioCatalogActions on FolioController {
         name: name.trim(),
         roleSubtitle: roleSubtitle.trim(),
         systemPrompt: systemPrompt.trim(),
-        defaultMode: 'chat',
+        defaultMode: 'act',
         badgeCode: '',
       );
       if (iconSlug.isNotEmpty ||

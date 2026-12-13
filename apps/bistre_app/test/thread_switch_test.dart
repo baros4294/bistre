@@ -100,7 +100,7 @@ void main() {
     (tester) async {
       final (shell, a, b) = await _twoChats(tester, ShellLayout.desktop);
       shell.gateway.gate('updateThread');
-      final changing = shell.controller.setActiveThreadMode('code');
+      final changing = shell.controller.setActiveThreadMode('plan');
       await tester.pump();
       await shell.controller.selectThread(b.id);
       await tester.pump();
@@ -113,11 +113,11 @@ void main() {
         b.id,
         reason: 'the header stays on B',
       );
-      expect(shell.controller.activeThread?.mode, 'chat');
+      expect(shell.controller.activeThread?.mode, 'act');
       final stored = (await shell.gateway.listThreads()).firstWhere(
         (t) => t.id == a.id,
       );
-      expect(stored.mode, 'code');
+      expect(stored.mode, 'plan');
     },
   );
 }

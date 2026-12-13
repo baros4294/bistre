@@ -123,7 +123,7 @@ extension FolioBootActions on FolioController {
       if (_threads.isEmpty || freshAtLaunch) {
         final created = await _gateway.createThread(
           _defaultThreadTitle,
-          'chat',
+          'act',
           topic: 'general',
           assistantId: _assistants.isEmpty
               ? 'default_assistant'
@@ -155,8 +155,7 @@ extension FolioBootActions on FolioController {
   /// KV prefs, custom fonts) after first paint, notifying only if anything visible changed.
   Future<void> _hydratePostBootMetadata() async {
     try {
-      final (spend, dailySpend, stats, runs, power, bgTasks) = await (
-        _gateway.getWalletSpendMicros(),
+      final (dailySpend, stats, runs, power, bgTasks) = await (
         _gateway.getWalletDailySpendMicros(),
         _gateway.getStorageStats(),
         _gateway.listAgentRuns(limit: 30),
@@ -165,11 +164,9 @@ extension FolioBootActions on FolioController {
       ).wait;
       if (_disposed) return;
       final changed =
-          spend != _walletSpendMicros ||
           dailySpend != _walletDailySpendMicros ||
           runs.isNotEmpty ||
           bgTasks.isNotEmpty;
-      _walletSpendMicros = spend;
       _walletDailySpendMicros = dailySpend;
       _storageStats = stats;
       _agentRuns = runs;
