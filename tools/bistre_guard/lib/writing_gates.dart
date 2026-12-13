@@ -1,22 +1,38 @@
 import 'dart:io';
 
-/// Prose and naming gates for the writing rules in `AGENTS.md` section 4: no em dashes,
-/// filler words, or emoji anywhere; Markdown carries structure only; names are lowercase.
+/// Structural document budgets, factual writing hygiene (no slop words or chrome emoji),
+/// and filename conventions. Pure cosmetic Markdown styling checks and the 10,000-char
+/// character counter were retired in favor of structural line/invariant limits.
 
-/// Hard cap on `AGENTS.md` and `tasks.md` (characters).
-const int maxDocChars = 10000;
+/// Maximum lines allowed in root `AGENTS.md` (lean invariant router).
+const int maxAgentsLines = 70;
 
-/// Files held to [maxDocChars].
-const List<String> docBudgetFiles = <String>['AGENTS.md', 'tasks.md'];
+/// Maximum numbered invariants in `AGENTS.md`.
+const int maxAgentsInvariants = 10;
 
-/// Names tools look up exactly; every other file or folder name is lowercase.
+/// Maximum lines allowed in `state/SESSION_STATE.md`.
+const int maxSessionStateLines = 65;
+
+/// Names tools or starter-kit conventions look up exactly; other names are lowercase.
 const Set<String> toolRequiredNames = <String>{
-  'AGENTS.md', 'README.md', 'LICENSE', 'CONTRIBUTING.md', 'SECURITY.md', //
+  'AGENTS.md',
+  'CLAUDE.md',
+  'DESIGN.md',
+  'STACK.md',
+  'DESIGN_TOKENS.md',
+  'SESSION_STATE.md',
+  'README.md',
+  'LICENSE',
+  'CONTRIBUTING.md',
+  'SECURITY.md',
   'CODE_OF_CONDUCT.md',
   'SKILL.md',
   'PULL_REQUEST_TEMPLATE.md',
   'ISSUE_TEMPLATE',
-  'Cargo.toml', 'Cargo.lock', 'CMakeLists.txt', 'AndroidManifest.xml',
+  'Cargo.toml',
+  'Cargo.lock',
+  'CMakeLists.txt',
+  'AndroidManifest.xml',
 };
 
 /// This file and its test name the banned words and characters, so they are not scanned.
@@ -24,8 +40,6 @@ const Set<String> _selfFiles = <String>{
   'tools/bistre_guard/lib/writing_gates.dart',
   'tools/bistre_guard/test/writing_gates_test.dart',
 };
-
-final String _emDash = String.fromCharCode(0x2014);
 
 /// Marketing and filler words that say nothing a plain word would not.
 final RegExp slopWords = RegExp(
@@ -49,7 +63,6 @@ const Set<String> _binaryExts = <String>{
 
 bool _isProse(String rel) {
   if (_selfFiles.contains(rel)) return false;
-  // Recorded provider streams and lockfiles are data, not writing.
   if (rel.contains('/fixtures/') || rel.endsWith('.lock')) return false;
   if (rel.endsWith('verification-metadata.xml')) return false;
   final dot = rel.lastIndexOf('.');
@@ -57,7 +70,7 @@ bool _isProse(String rel) {
   return !_binaryExts.contains(ext);
 }
 
-/// Em dashes, filler words, emoji, and Markdown headings deeper than `###`.
+/// Filler/slop words and emoji in source and docs.
 void checkProse(Directory root, List<String> files, List<String> errors) {
   for (final rel in files) {
     if (!_isProse(rel)) continue;
@@ -68,16 +81,10 @@ void checkProse(Directory root, List<String> files, List<String> errors) {
       // Not UTF-8 text (a binary without a known extension): nothing to read.
       continue;
     }
-    final markdown = rel.endsWith('.md');
     final lines = text.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       final at = '$rel:${i + 1}';
-      if (line.contains(_emDash) || line.contains('&mdash;')) {
-        errors.add(
-          '[writing] $at has an em dash; use a comma, colon, or period.',
-        );
-      }
       final slop = slopWords.firstMatch(line);
       if (slop != null) {
         errors.add(
@@ -87,79 +94,6 @@ void checkProse(Directory root, List<String> files, List<String> errors) {
       if (line.runes.any(_isEmoji)) {
         errors.add('[writing] $at has an emoji; use words.');
       }
-      if (markdown && line.startsWith('####')) {
-        errors.add(
-          '[writing] $at nests a heading deeper than ###; flatten it.',
-        );
-      }
-    }
-    if (markdown) _checkMarkdown(rel, lines, errors);
-  }
-}
-
-/// An inline code span (`x`), removed before prose checks so code keeps its symbols.
-final RegExp _codeSpan = RegExp(r'`[^`]*`');
-
-/// Markdown that styles words: bold and italics. Structure (headings, bullets) is fine.
-final RegExp _emphasis = RegExp(
-  r'\*\*[^*\s][^*]*\*\*|__[^_\s][^_]*__|(^|[\s(])\*[^*\s][^*]*\*(?=[\s.,;:)]|$)'
-  r'|(^|[\s(])_[^_\s][^_]*_(?=[\s.,;:)]|$)',
-);
-
-/// A code span that holds only a number, unit, or comparison: plain text, never code.
-final RegExp _numberSpan = RegExp(
-  r'^`[<>=~ ]*\d[\d.,_]*\s?(%|x|ms|s|h|min|KiB|MiB|GiB|KB|MB|GB|dp|px|bps|chars|lines)?`$',
-);
-
-/// Rule words shouted in capitals; the sentence carries the force in lowercase.
-final RegExp _capsEmphasis = RegExp(
-  r'\b(MUST|NEVER|ALWAYS|SHALL|SHOULD|ONLY|NOT|IMPORTANT|CRITICAL|REQUIRED)\b',
-);
-
-/// Prose punctuation the writing rules ban: exclamation marks and ellipses.
-final RegExp _shout = RegExp(r'!(\s|$)|\.\.\.|…');
-
-/// Markdown structure only: no bold, italics, horizontal rules, code spans around plain
-/// numbers, capitalised rule words, exclamation marks, or ellipses outside code. YAML front
-/// matter is skipped.
-void _checkMarkdown(String rel, List<String> lines, List<String> errors) {
-  var inFence = false;
-  var inFrontMatter = lines.isNotEmpty && lines.first.trim() == '---';
-  for (var i = 0; i < lines.length; i++) {
-    final line = lines[i];
-    final at = '$rel:${i + 1}';
-    if (inFrontMatter) {
-      if (i > 0 && line.trim() == '---') inFrontMatter = false;
-      continue;
-    }
-    if (line.trimLeft().startsWith('```')) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-    if (RegExp(r'^\s*([-*_])(\s*\1){2,}\s*$').hasMatch(line)) {
-      errors.add('[writing] $at has a horizontal rule; use a heading.');
-    }
-    if (_codeSpan
-        .allMatches(line)
-        .any((m) => _numberSpan.hasMatch(m.group(0)!))) {
-      errors.add(
-        '[writing] $at puts a plain number in backticks; write it as text.',
-      );
-    }
-    final prose = line.replaceAll(_codeSpan, '``');
-    if (_emphasis.hasMatch(prose)) {
-      errors.add('[writing] $at uses bold or italics; let the words carry it.');
-    }
-    if (_capsEmphasis.hasMatch(prose)) {
-      errors.add(
-        '[writing] $at shouts a rule word in capitals; write it in lowercase.',
-      );
-    }
-    if (_shout.hasMatch(prose.replaceAll(RegExp(r'!\['), '['))) {
-      errors.add(
-        '[writing] $at has an exclamation mark or ellipsis; state it plainly.',
-      );
     }
   }
 }
@@ -183,19 +117,42 @@ void checkFileNames(Directory root, List<String> files, List<String> errors) {
   }
 }
 
-/// `AGENTS.md` and `tasks.md` stay under [maxDocChars]; `tasks.md` lists open work only.
+/// Structural doc budgets: `AGENTS.md` <= [maxAgentsLines] lines and <= [maxAgentsInvariants]
+/// numbered invariants, `state/SESSION_STATE.md` <= [maxSessionStateLines] lines, and
+/// `tasks.md` holds open work only.
 void checkDocBudgets(Directory root, List<String> files, List<String> errors) {
-  for (final rel in docBudgetFiles) {
-    final f = File('${root.path}/$rel');
-    if (!f.existsSync()) continue;
-    final text = f.readAsStringSync();
-    final chars = text.runes.length;
-    if (chars > maxDocChars) {
-      errors.add('[doc-budget] $rel has $chars characters (> $maxDocChars).');
+  final agents = File('${root.path}/AGENTS.md');
+  if (agents.existsSync()) {
+    final lines = agents.readAsStringSync().trimRight().split('\n');
+    if (lines.length > maxAgentsLines) {
+      errors.add(
+        '[doc-budget] AGENTS.md has ${lines.length} lines (> $maxAgentsLines); move stack details to docs/STACK.md.',
+      );
     }
-    if (rel != 'tasks.md') continue;
+    final numbered = lines
+        .where((l) => RegExp(r'^\d+\.\s+').hasMatch(l))
+        .length;
+    if (numbered > maxAgentsInvariants) {
+      errors.add(
+        '[doc-budget] AGENTS.md lists $numbered numbered invariants (> $maxAgentsInvariants).',
+      );
+    }
+  }
+
+  final sessionState = File('${root.path}/state/SESSION_STATE.md');
+  if (sessionState.existsSync()) {
+    final lines = sessionState.readAsStringSync().trimRight().split('\n');
+    if (lines.length > maxSessionStateLines) {
+      errors.add(
+        '[doc-budget] state/SESSION_STATE.md has ${lines.length} lines (> $maxSessionStateLines); compact working memory.',
+      );
+    }
+  }
+
+  final tasks = File('${root.path}/tasks.md');
+  if (tasks.existsSync()) {
     final finished = RegExp(r'^\s*-\s+(\[(v|g)\]|done:)');
-    final lines = text.split('\n');
+    final lines = tasks.readAsStringSync().split('\n');
     for (var i = 0; i < lines.length; i++) {
       if (finished.hasMatch(lines[i])) {
         errors.add(

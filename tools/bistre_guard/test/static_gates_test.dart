@@ -136,35 +136,26 @@ void main() {
     },
   );
 
-  test('line cap rejects oversized files and skips generated bindings', () {
-    final (root, rels) = _repo(<String, Object>{
-      'crates/a/src/big.rs': 'x\n' * (maxSourceLines + 1),
-      'crates/a/src/frb_generated.rs': 'x\n' * (maxSourceLines + 10),
-      'apps/bistre_app/lib/bridge/api/story.dart':
-          'x\n' * (maxSourceLines + 10),
-      'apps/bistre_app/lib/small.dart': 'x\n',
+  test('encoding gate rejects CRLF in LF-required source and doc files', () {
+    final errors = _run(checkEncodingHygiene, <String, Object>{
+      'docs/crlf.md': 'line1\r\nline2\r\n',
+      'crates/a/src/lib.rs': 'fn a() {}\r\n',
+      'docs/lf.md': 'line1\nline2\n',
     });
-    final errors = <String>[];
-    checkSourceLineCap(root, rels, errors);
-    expect(errors, hasLength(1));
-    expect(errors.single, contains('big.rs has ${maxSourceLines + 1} lines'));
+    final joined = errors.join('\n');
+    expect(joined, contains('docs/crlf.md uses CRLF'));
+    expect(joined, contains('lib.rs uses CRLF'));
+    expect(errors, hasLength(2), reason: joined);
   });
 
-  test('error silencing is rejected in Rust and Dart', () {
+  test('error silencing is rejected in Rust', () {
     final errors = _run(checkErrorSilencing, <String, Object>{
       'crates/a/src/lib.rs': 'fn f() {\n    let _ = g();\n    _ = h();\n    // let _ = in a comment is fine\n    let _guard = h();\n}\n',
-      'apps/bistre_app/lib/a.dart': 'void f(Future<void> p) {\n  try {\n    g();\n  } catch (_) {\n    // ignored\n  }\n  try {\n    g();\n  } on Object {\n    // broad ignored\n  }\n  try {\n    g();\n  } on FormatException {}\n  try {\n    g();\n  } on FormatException {\n    // documented narrow fallback\n  }\n  p.catchError((_) {});\n  try {\n    g();\n  } catch (e) {\n    log(e);\n  }\n}\n',
-      'apps/bistre_app/lib/bridge/frb_generated.dart':
-          'void f() { try { g(); } catch (_) {} }\n',
     });
     final joined = errors.join('\n');
     expect(joined, contains('lib.rs:2 discards a value'));
     expect(joined, contains('lib.rs:3 discards a value'));
-    expect(joined, contains('a.dart:4 has an empty catch'));
-    expect(joined, contains('a.dart:9 has an empty catch'));
-    expect(joined, contains('a.dart:14 has an empty uncommented `on` clause'));
-    expect(joined, contains('a.dart:20 has an empty catchError callback'));
-    expect(errors, hasLength(6), reason: joined);
+    expect(errors, hasLength(2), reason: joined);
   });
 
   test(

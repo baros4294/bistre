@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:bistre_lints/src/forbid_bare_tap_gesture.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
@@ -17,6 +18,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> nonDirectionalGeometry = <AstNode>[];
   final List<AstNode> emptyCatches = <AstNode>[];
   final List<AstNode> designTimers = <AstNode>[];
+  final List<AstNode> bareTaps = <AstNode>[];
 
   @override
   void visitCatchClause(CatchClause node) {
@@ -51,6 +53,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       }
       if (ForbidRawColorsRule.isRawColorCall(name)) {
         rawColors.add(node);
+      }
+      if (ForbidBareTapGestureRule.isViolation(name, node.argumentList, node)) {
+        bareTaps.add(node);
       }
       if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
         name,
@@ -97,6 +102,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     }
     if (ForbidRawColorsRule.isRawColorCall(typeName)) {
       rawColors.add(node);
+    }
+    if (ForbidBareTapGestureRule.isViolation(
+      typeName,
+      node.argumentList,
+      node,
+    )) {
+      bareTaps.add(node);
     }
     if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
       typeName,
@@ -348,5 +360,22 @@ void bad(Future<void> f, dynamic l10n) {
     expect(collector.rawColors, hasLength(2));
     expect(collector.designTimers, hasLength(1));
     expect(collector.emptyCatches, hasLength(4));
+  });
+
+  test('forbids bare GestureDetector taps while allowing FocusableActionDetector and backdrops', () {
+    const source = '''
+Widget bad() => GestureDetector(onTap: () {}, child: SizedBox());
+Widget goodFocus() => FocusableActionDetector(
+  child: GestureDetector(onTap: () {}, child: SizedBox()),
+);
+Widget goodBackdrop() => Positioned.fill(
+  child: GestureDetector(onTap: () {}, child: SizedBox()),
+);
+Widget goodDrag() => GestureDetector(onHorizontalDragUpdate: (_) {}, child: SizedBox());
+''';
+    final unit = parseString(content: source).unit;
+    final collector = _TestAstCollector();
+    unit.accept(collector);
+    expect(collector.bareTaps, hasLength(1));
   });
 }

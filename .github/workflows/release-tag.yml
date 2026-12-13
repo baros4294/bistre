@@ -1,8 +1,8 @@
 name: Release tag
 
 # Zero-checkout: once CI passed on a main commit whose version has no tag yet, tags that commit
-# `v<version>` and starts the release on the tag. Version bump raises the version in every
-# owner pull request, so each such merge ships; Dependabot merges keep it and ship nothing.
+# `v<version>` and starts the release on the tag. Raise the version with `just bump` when a PR
+# should ship a release; Dependabot and maintenance merges keep the version and ship nothing.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; reads Cargo.toml of a CI-tested main SHA through the API
     workflows: ["CI"]

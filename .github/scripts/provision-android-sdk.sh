@@ -4,7 +4,29 @@
 # ANDROID_NDK_HOME to later steps. Shared by ci.yml and release.yml so the two cannot drift.
 set -euo pipefail
 
-# `--build-tools-only` installs just build-tools (zipalign/apksigner) for the release signing job.
+# `--prepare-cache`: create writable SDK subdirectories before actions/cache/restore.
+# `--build-tools-only`: install only build-tools (zipalign/apksigner) for release signing.
+if [ "${1:-}" = "--prepare-cache" ]; then
+  : "${ANDROID_COMPILE_SDK:?}" "${ANDROID_BUILD_TOOLS:?}" "${ANDROID_NDK_VERSION:?}"
+  sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+  sudo mkdir -p \
+    "${sdk_root}/platforms/android-${ANDROID_COMPILE_SDK}" \
+    "${sdk_root}/build-tools/${ANDROID_BUILD_TOOLS}" \
+    "${sdk_root}/ndk/${ANDROID_NDK_VERSION}" \
+    "${sdk_root}/cmake/3.22.1" \
+    "${sdk_root}/licenses"
+  sudo chown "$(id -u):$(id -g)" \
+    "${sdk_root}" "${sdk_root}/platforms" "${sdk_root}/build-tools" \
+    "${sdk_root}/ndk" "${sdk_root}/cmake"
+  sudo chown -R "$(id -u):$(id -g)" \
+    "${sdk_root}/platforms/android-${ANDROID_COMPILE_SDK}" \
+    "${sdk_root}/build-tools/${ANDROID_BUILD_TOOLS}" \
+    "${sdk_root}/ndk/${ANDROID_NDK_VERSION}" \
+    "${sdk_root}/cmake/3.22.1" \
+    "${sdk_root}/licenses"
+  exit 0
+fi
+
 build_tools_only=false
 if [ "${1:-}" = "--build-tools-only" ]; then build_tools_only=true; fi
 : "${ANDROID_BUILD_TOOLS:?}" "${GITHUB_ENV:?}"

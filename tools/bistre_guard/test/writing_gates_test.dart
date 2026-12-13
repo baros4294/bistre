@@ -21,80 +21,21 @@ List<String> _run(
 }
 
 void main() {
-  final dash = String.fromCharCode(0x2014);
-
-  test('em dashes are rejected in every text file', () {
-    final errors = _run(checkProse, <String, String>{
-      'docs/a.md': 'One clause${dash}another.\n',
-      'crates/a/src/lib.rs': '// fine - a hyphen\nlet x = "a${dash}b";\n',
-      'l10n/catalog/en.bistre-l10n.json': '{"m": "x &mdash; y"}\n',
-      'apps/bistre_app/assets/fonts/inter-regular.ttf': dash,
-      'docs/ok.md': 'Plain words, a colon: and a comma.\n',
-    });
-    final joined = errors.join('\n');
-    expect(joined, contains('docs/a.md:1 has an em dash'));
-    expect(joined, contains('lib.rs:2 has an em dash'));
-    expect(joined, contains('en.bistre-l10n.json:1 has an em dash'));
-    expect(errors, hasLength(3), reason: joined);
-  });
-
-  test('stock filler words are rejected, fixtures are data', () {
+  test('stock filler words and emoji are rejected, fixtures are data', () {
     final errors = _run(checkProse, <String, String>{
       'docs/a.md': 'Switches models Seamlessly.\n',
       'apps/bistre_app/lib/a.dart':
           '/// A robust parser.\nfinal leverageRatio = 1;\n',
       'crates/bistre-core/fixtures/sse/a.sse': 'data: seamless\n',
+      'README.md': 'Fast ${String.fromCharCode(0x1F680)}\n',
       'docs/ok.md': 'Switches models without a restart.\n',
     });
     final joined = errors.join('\n');
     expect(joined, contains('docs/a.md:1 uses "Seamlessly"'));
     expect(joined, contains('a.dart:1 uses "robust"'));
-    expect(errors, hasLength(2), reason: joined);
-  });
-
-  test('markdown stays light: no deep headings, no emoji', () {
-    final errors = _run(checkProse, <String, String>{
-      'docs/a.md': '# A\n## B\n### C\n#### D\n',
-      'README.md': 'Fast ${String.fromCharCode(0x1F680)}\n',
-    });
-    final joined = errors.join('\n');
-    expect(joined, contains('docs/a.md:4 nests a heading deeper than ###'));
     expect(joined, contains('README.md:1 has an emoji'));
-    expect(errors, hasLength(2), reason: joined);
+    expect(errors, hasLength(3), reason: joined);
   });
-
-  test(
-    'markdown carries structure only: no emphasis, rules, or styled numbers',
-    () {
-      final errors = _run(checkProse, <String, String>{
-        'docs/a.md': [
-          '- **Label**: text',
-          'An *italic* word and an _underscored_ one.',
-          '---',
-          'A budget of `<= 400 ms`.',
-          'It works! Then...',
-          'Callers MUST check `NOT NULL` first.',
-          '- Label: `Inter` 400, `Medium` 500, `**/*.rs`, `a_b_c`, `x != y`, `a...b`.',
-          '![logo](a.png) and snake_case_name.',
-          '```',
-          '**bold in a fence** is code!',
-          '```',
-        ].join('\n'),
-        '.agents/skill.md': '---\nname: x\n---\nBody.\n',
-      });
-      final joined = errors.join('\n');
-      expect(joined, contains('docs/a.md:1 uses bold or italics'));
-      expect(joined, contains('docs/a.md:2 uses bold or italics'));
-      expect(joined, contains('docs/a.md:3 has a horizontal rule'));
-      expect(joined, contains('docs/a.md:4 puts a plain number in backticks'));
-      expect(
-        joined,
-        contains('docs/a.md:5 has an exclamation mark or ellipsis'),
-      );
-      expect(joined, contains('docs/a.md:6 shouts a rule word'));
-      expect(errors, hasLength(6), reason: joined);
-    },
-  );
 
   test('file and folder names are lowercase unless a tool needs the name', () {
     final errors = _run(checkFileNames, <String, String>{
@@ -103,6 +44,11 @@ void main() {
       'apps/bistre_app/assets/fonts/Inter-Bold.ttf': '',
       'docs/my notes.md': '',
       'AGENTS.md': '',
+      'CLAUDE.md': '',
+      'DESIGN.md': '',
+      'docs/STACK.md': '',
+      'docs/DESIGN_TOKENS.md': '',
+      'state/SESSION_STATE.md': '',
       'README.md': '',
       'crates/a/Cargo.toml': '',
       'apps/bistre_app/windows/CMakeLists.txt': '',
@@ -120,15 +66,37 @@ void main() {
     expect(errors, hasLength(4), reason: joined);
   });
 
-  test('AGENTS.md and tasks.md stay short; tasks.md holds open work only', () {
-    final errors = _run(checkDocBudgets, <String, String>{
-      'AGENTS.md': 'x' * (maxDocChars + 1),
-      'tasks.md': '- [ ] open item\n- [v] finished item\n  - done: old evidence\n- [u] needs a device\n',
-    });
-    final joined = errors.join('\n');
-    expect(joined, contains('AGENTS.md has ${maxDocChars + 1} characters'));
-    expect(joined, contains('tasks.md:2 lists finished work'));
-    expect(joined, contains('tasks.md:3 lists finished work'));
-    expect(errors, hasLength(3), reason: joined);
-  });
+  test(
+    'structural doc budgets cap AGENTS.md, SESSION_STATE.md, and tasks.md',
+    () {
+      final longAgents = List<String>.generate(
+        maxAgentsLines + 2,
+        (i) => '${i + 1}. Rule $i',
+      ).join('\n');
+      final longState = List<String>.generate(
+        maxSessionStateLines + 1,
+        (i) => 'line $i',
+      ).join('\n');
+      final errors = _run(checkDocBudgets, <String, String>{
+        'AGENTS.md': '$longAgents\n',
+        'state/SESSION_STATE.md': '$longState\n',
+        'tasks.md': '- [ ] open item\n- [v] finished item\n  - done: old evidence\n- [u] needs a device\n',
+      });
+      final joined = errors.join('\n');
+      expect(joined, contains('AGENTS.md has ${maxAgentsLines + 2} lines'));
+      expect(
+        joined,
+        contains('AGENTS.md lists ${maxAgentsLines + 2} numbered'),
+      );
+      expect(
+        joined,
+        contains(
+          'state/SESSION_STATE.md has ${maxSessionStateLines + 1} lines',
+        ),
+      );
+      expect(joined, contains('tasks.md:2 lists finished work'));
+      expect(joined, contains('tasks.md:3 lists finished work'));
+      expect(errors, hasLength(5), reason: joined);
+    },
+  );
 }

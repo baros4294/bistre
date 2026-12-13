@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'binary_smoke.dart';
 import 'bistre_guard.dart';
+import 'dead_code_audit.dart';
 import 'ledger.dart';
 import 'storage_qc.dart';
 
@@ -38,7 +39,9 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
 
   // Phase 1: parallel, lock-free static gates and tooling tests.
   final guardClock = Stopwatch()..start();
-  final guardResult = runRepoGuards(repoRoot);
+  final files = workspaceFiles(repoRoot);
+  final guardResult = runRepoGuards(repoRoot, files: files);
+  final deadSymbols = scanDeadPublicSymbols(repoRoot, files: files);
   guardClock.stop();
 
   final parallelTasks = <_CheckTask>[
@@ -95,6 +98,15 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
     }
   } else {
     stdout.writeln('OK   guard (${guardClock.elapsedMilliseconds} ms)');
+  }
+  if (deadSymbols.isNotEmpty) {
+    failed = true;
+    stderr.writeln('FAIL dead-code (${deadSymbols.length} unused symbol(s)):');
+    for (final sym in deadSymbols) {
+      stderr.writeln('  DEAD: ${sym.describe()}');
+    }
+  } else {
+    stdout.writeln('OK   dead-code');
   }
   for (final o in outcomes) {
     if (o.exitCode != 0) {
