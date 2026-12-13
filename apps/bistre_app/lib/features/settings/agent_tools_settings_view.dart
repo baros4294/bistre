@@ -428,182 +428,193 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
           tone: FolioTone.elevated,
           padding: const EdgeInsetsDirectional.all(18),
           boxShadow: theme.cardShadow,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  BistreIcon(
-                    BistreUiIcon.server,
-                    size: 16,
-                    color: theme.accentBrass,
+          child: LayoutBuilder(
+            builder: (context, mcpBox) {
+              final narrowMcp = mcpBox.maxWidth < 460;
+              final secondaryActions = <Widget>[
+                EngravedButton(
+                  label: l10n.t(L10nKey.settingsAgentMcpRegistryOpen),
+                  compact: true,
+                  trailing: BistreIcon(
+                    _registryOpen
+                        ? BistreUiIcon.chevronUp
+                        : BistreUiIcon.chevronDown,
+                    size: 11,
+                    color: _registryOpen
+                        ? theme.accentBrass
+                        : theme.inkSecondary,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: InkText(
-                      l10n.t(L10nKey.settingsAgentMcpTitle),
-                      role: InkTextRole.titleMedium,
+                  onPressed: () =>
+                      setState(() => _registryOpen = !_registryOpen),
+                ),
+                EngravedButton(
+                  label: l10n.t(L10nKey.settingsAgentImportMcpJson),
+                  compact: true,
+                  onPressed: () async {
+                    final picked = await BistreDesktopHost.pickLocalFile(
+                      title: l10n.t(L10nKey.settingsAgentImportMcpJson),
+                      filterLabel: l10n.t(L10nKey.fileFilterJson),
+                      filterSpec: '*.json',
+                    );
+                    if (picked != null && picked.isNotEmpty) {
+                      await ctrl.importMcpJsonFile(picked);
+                    }
+                  },
+                ),
+              ];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      BistreIcon(
+                        BistreUiIcon.server,
+                        size: 16,
+                        color: theme.accentBrass,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: InkText(
+                          l10n.t(L10nKey.settingsAgentMcpTitle),
+                          role: InkTextRole.titleMedium,
+                        ),
+                      ),
+                      if (!narrowMcp) ...[
+                        const SizedBox(width: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: secondaryActions,
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (servers.isNotEmpty) ...[
+                    for (final srv in servers) ...[
+                      McpServerRow(
+                        controller: ctrl,
+                        server: srv,
+                        report: _mcpReports[srv.id],
+                        onDiscover: _discoveringIdBusy
+                            ? null
+                            : () => unawaited(_discoverServer(srv)),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    const SizedBox(height: 6),
+                  ],
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: BistreSegmentedControl<String>(
+                      selected: _mcpTransport,
+                      onSelected: (v) => setState(() => _mcpTransport = v),
+                      options: <BistreSegmentedOption<String>>[
+                        BistreSegmentedOption<String>(
+                          value: 'http',
+                          label: l10n.t(L10nKey.settingsAgentTransportHttp),
+                        ),
+                        BistreSegmentedOption<String>(
+                          value: 'stdio',
+                          label: l10n.t(L10nKey.settingsAgentTransportStdio),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (servers.isNotEmpty) ...[
-                for (final srv in servers) ...[
-                  McpServerRow(
-                    controller: ctrl,
-                    server: srv,
-                    report: _mcpReports[srv.id],
-                    onDiscover: _discoveringIdBusy
-                        ? null
-                        : () => unawaited(_discoverServer(srv)),
+                  if (narrowMcp) ...[
+                    const SizedBox(height: 8),
+                    BistreActionBar(secondary: secondaryActions),
+                  ],
+                  const SizedBox(height: 12),
+                  Builder(
+                    builder: (context) {
+                      final nameField = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkText(
+                            l10n.t(L10nKey.settingsAgentMcpNameLabel),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                          ),
+                          const SizedBox(height: 4),
+                          QuillInput(
+                            controller: _mcpNameCtrl,
+                            focusNode: _mcpNameFocus,
+                            placeholder: l10n.t(
+                              L10nKey.settingsAgentMcpServerPlaceholder,
+                            ),
+                            maxLines: 1,
+                            onSubmitted: () => unawaited(_addMcpServer()),
+                          ),
+                        ],
+                      );
+                      final targetField = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkText(
+                            _mcpTransport == 'http'
+                                ? l10n.t(L10nKey.settingsAgentMcpUrlLabel)
+                                : l10n.t(L10nKey.settingsAgentMcpCmdLabel),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                          ),
+                          const SizedBox(height: 4),
+                          QuillInput(
+                            controller: _mcpUrlCtrl,
+                            focusNode: _mcpUrlFocus,
+                            placeholder: _mcpTransport == 'http'
+                                ? l10n.t(L10nKey.placeholderServerUrl)
+                                : l10n.t(L10nKey.placeholderMcpCommand),
+                            maxLines: 1,
+                            onSubmitted: () => unawaited(_addMcpServer()),
+                          ),
+                        ],
+                      );
+                      if (narrowMcp) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            nameField,
+                            const SizedBox(height: 8),
+                            targetField,
+                          ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(flex: 2, child: nameField),
+                          const SizedBox(width: 8),
+                          Expanded(flex: 3, child: targetField),
+                        ],
+                      );
+                    },
                   ),
-                  const SizedBox(height: 8),
-                ],
-                const SizedBox(height: 6),
-              ],
-              // Wraps below 720 dp so the import button never overflows a phone.
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      InkChip(
-                        label: l10n.t(L10nKey.settingsAgentTransportHttp),
-                        selected: _mcpTransport == 'http',
-                        onSelected: () =>
-                            setState(() => _mcpTransport = 'http'),
-                      ),
-                      InkChip(
-                        label: l10n.t(L10nKey.settingsAgentTransportStdio),
-                        selected: _mcpTransport == 'stdio',
-                        onSelected: () =>
-                            setState(() => _mcpTransport = 'stdio'),
-                      ),
-                    ],
+                  // Under the fields, so a long label at large text never squeezes them.
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: EngravedButton(
+                      label: l10n.t(L10nKey.settingsAgentMcpAdd),
+                      primary: true,
+                      compact: true,
+                      onPressed: () => unawaited(_addMcpServer()),
+                    ),
                   ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      // Lit while the registry search is open.
-                      InkChip(
-                        label: l10n.t(L10nKey.settingsAgentMcpRegistryOpen),
-                        selected: _registryOpen,
-                        onSelected: () =>
-                            setState(() => _registryOpen = !_registryOpen),
-                      ),
-                      EngravedButton(
-                        label: l10n.t(L10nKey.settingsAgentImportMcpJson),
-                        compact: true,
-                        onPressed: () async {
-                          final picked = await BistreDesktopHost.pickLocalFile(
-                            title: l10n.t(L10nKey.settingsAgentImportMcpJson),
-                            filterLabel: l10n.t(L10nKey.fileFilterJson),
-                            filterSpec: '*.json',
-                          );
-                          if (picked != null && picked.isNotEmpty) {
-                            await ctrl.importMcpJsonFile(picked);
-                          }
-                        },
-                      ),
-                    ],
+                  DisclosureReveal(
+                    open: _registryOpen,
+                    child: _registryOpen
+                        ? Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              top: BistreSpacing.s12,
+                            ),
+                            child: McpRegistryBrowser(controller: ctrl),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ],
-              ),
-              const SizedBox(height: 10),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final nameField = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      InkText(
-                        l10n.t(L10nKey.settingsAgentMcpNameLabel),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                      const SizedBox(height: 4),
-                      QuillInput(
-                        controller: _mcpNameCtrl,
-                        focusNode: _mcpNameFocus,
-                        placeholder: l10n.t(
-                          L10nKey.settingsAgentMcpServerPlaceholder,
-                        ),
-                        maxLines: 1,
-                        onSubmitted: () => unawaited(_addMcpServer()),
-                      ),
-                    ],
-                  );
-                  final targetField = Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      InkText(
-                        _mcpTransport == 'http'
-                            ? l10n.t(L10nKey.settingsAgentMcpUrlLabel)
-                            : l10n.t(L10nKey.settingsAgentMcpCmdLabel),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                      const SizedBox(height: 4),
-                      QuillInput(
-                        controller: _mcpUrlCtrl,
-                        focusNode: _mcpUrlFocus,
-                        placeholder: _mcpTransport == 'http'
-                            ? l10n.t(L10nKey.placeholderServerUrl)
-                            : l10n.t(L10nKey.placeholderMcpCommand),
-                        maxLines: 1,
-                        onSubmitted: () => unawaited(_addMcpServer()),
-                      ),
-                    ],
-                  );
-                  if (constraints.maxWidth < 460) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        nameField,
-                        const SizedBox(height: 8),
-                        targetField,
-                      ],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(flex: 2, child: nameField),
-                      const SizedBox(width: 8),
-                      Expanded(flex: 3, child: targetField),
-                    ],
-                  );
-                },
-              ),
-              // Under the fields, so a long label at large text never squeezes them.
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: EngravedButton(
-                  label: l10n.t(L10nKey.settingsAgentMcpAdd),
-                  primary: true,
-                  compact: true,
-                  onPressed: () => unawaited(_addMcpServer()),
-                ),
-              ),
-              DisclosureReveal(
-                open: _registryOpen,
-                child: _registryOpen
-                    ? Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          top: BistreSpacing.s12,
-                        ),
-                        child: McpRegistryBrowser(controller: ctrl),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ],
+              );
+            },
           ),
         ),
         const SizedBox(height: 16),
@@ -717,7 +728,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                     ? Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: ctrl.androidAccessibilityStatus.enabled
-                            ? WaxSealBadge(
+                            ? BistreStatusNote(
                                 label: l10n.t(
                                   L10nKey.settingsAgentPhoneUseEnabled,
                                 ),
@@ -752,7 +763,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
               BistreSettingRow(
                 label: l10n.t(L10nKey.settingsSleepAndroidBattery),
                 trailing: ctrl.powerStatus.androidBatteryUnrestricted
-                    ? WaxSealBadge(
+                    ? BistreStatusNote(
                         label: l10n.t(L10nKey.settingsSleepAndroidBatteryOk),
                       )
                     : EngravedButton(
@@ -830,18 +841,26 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 ),
                 const SizedBox(height: 10),
                 Wrap(
-                  spacing: 8,
+                  spacing: 10,
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    WaxSealBadge(
-                      label: _formatTermuxBadge(l10n, ctrl.androidTermuxStatus),
-                      status:
-                          ctrl.androidTermuxStatus.installed &&
-                              ctrl.androidTermuxStatus.permissionGranted
-                          ? WaxSealStatus.ok
-                          : WaxSealStatus.neutral,
-                    ),
+                    if (ctrl.androidTermuxStatus.installed &&
+                        ctrl.androidTermuxStatus.permissionGranted)
+                      BistreStatusNote(
+                        label: _formatTermuxBadge(
+                          l10n,
+                          ctrl.androidTermuxStatus,
+                        ),
+                      )
+                    else
+                      WaxSealBadge(
+                        label: _formatTermuxBadge(
+                          l10n,
+                          ctrl.androidTermuxStatus,
+                        ),
+                        status: WaxSealStatus.neutral,
+                      ),
                     if (ctrl.androidTermuxStatus.installed &&
                         ctrl.androidTermuxStatus.permissionDeclared &&
                         !ctrl.androidTermuxStatus.permissionGranted)

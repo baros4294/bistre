@@ -205,12 +205,25 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 runSpacing: 6,
                 children: [
                   for (final stop in kThinkingSliderStops)
-                    InkChip(
-                      label: l10n.t(stop.$2),
-                      selected: !ctrl.disabledThinkingLevels.contains(stop.$1),
-                      onSelected: () =>
-                          unawaited(ctrl.toggleDisabledThinkingLevel(stop.$1)),
-                    ),
+                    () {
+                      final enabled = !ctrl.disabledThinkingLevels.contains(
+                        stop.$1,
+                      );
+                      return InkChip(
+                        label: l10n.t(stop.$2),
+                        selected: enabled,
+                        leading: enabled
+                            ? BistreIcon(
+                                BistreUiIcon.check,
+                                size: 12,
+                                color: theme.accentBrass,
+                              )
+                            : null,
+                        onSelected: () => unawaited(
+                          ctrl.toggleDisabledThinkingLevel(stop.$1),
+                        ),
+                      );
+                    }(),
                 ],
               ),
             ),

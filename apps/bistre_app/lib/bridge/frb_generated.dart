@@ -6025,47 +6025,46 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
   FfiAppSettings dco_decode_ffi_app_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 38)
-      throw Exception('unexpected arr length: expect 38 but see ${arr.length}');
+    if (arr.length != 37)
+      throw Exception('unexpected arr length: expect 37 but see ${arr.length}');
     return FfiAppSettings(
       theme: dco_decode_String(arr[0]),
       layoutMode: dco_decode_String(arr[1]),
       locale: dco_decode_String(arr[2]),
       trustPreset: dco_decode_String(arr[3]),
       walletDailyCeilingMicros: dco_decode_opt_box_autoadd_i_64(arr[4]),
-      walletLocalFirst: dco_decode_bool(arr[5]),
-      providerStatelessDefault: dco_decode_bool(arr[6]),
-      fontSizePx: dco_decode_u_32(arr[7]),
-      lineHeightBps: dco_decode_u_32(arr[8]),
-      readingWidthPx: dco_decode_u_32(arr[9]),
-      proseFontFamily: dco_decode_String(arr[10]),
-      proseFontPath: dco_decode_String(arr[11]),
-      monoFontFamily: dco_decode_String(arr[12]),
-      monoFontPath: dco_decode_String(arr[13]),
-      accentPreset: dco_decode_String(arr[14]),
-      customAccentHex: dco_decode_String(arr[15]),
-      sidebarOpen: dco_decode_bool(arr[16]),
-      sendOnEnter: dco_decode_bool(arr[17]),
-      reduceMotionOverride: dco_decode_bool(arr[18]),
-      showTokenMetrics: dco_decode_bool(arr[19]),
-      activeProviderId: dco_decode_String(arr[20]),
-      activeModelId: dco_decode_String(arr[21]),
-      otaFeedUrl: dco_decode_String(arr[22]),
-      otaChannel: dco_decode_String(arr[23]),
-      otaAutoCheck: dco_decode_bool(arr[24]),
-      windowBoundsJson: dco_decode_String(arr[25]),
-      customShortcutsJson: dco_decode_String(arr[26]),
-      keepAwakeWhileRunning: dco_decode_bool(arr[27]),
-      windowsKeepAwakeOnBattery: dco_decode_bool(arr[28]),
-      daemonKeepAliveWhenActive: dco_decode_bool(arr[29]),
-      unattendedPolicy: dco_decode_String(arr[30]),
-      reasoningEffort: dco_decode_String(arr[31]),
-      termuxBridgeEnabled: dco_decode_bool(arr[32]),
-      codeWrapMode: dco_decode_String(arr[33]),
-      pricingAutoRefresh: dco_decode_bool(arr[34]),
-      userDisplayName: dco_decode_String(arr[35]),
-      autoCompactAtPercent: dco_decode_u_8(arr[36]),
-      persistentMode: dco_decode_bool(arr[37]),
+      providerStatelessDefault: dco_decode_bool(arr[5]),
+      fontSizePx: dco_decode_u_32(arr[6]),
+      lineHeightBps: dco_decode_u_32(arr[7]),
+      readingWidthPx: dco_decode_u_32(arr[8]),
+      proseFontFamily: dco_decode_String(arr[9]),
+      proseFontPath: dco_decode_String(arr[10]),
+      monoFontFamily: dco_decode_String(arr[11]),
+      monoFontPath: dco_decode_String(arr[12]),
+      accentPreset: dco_decode_String(arr[13]),
+      customAccentHex: dco_decode_String(arr[14]),
+      sidebarOpen: dco_decode_bool(arr[15]),
+      sendOnEnter: dco_decode_bool(arr[16]),
+      reduceMotionOverride: dco_decode_bool(arr[17]),
+      showTokenMetrics: dco_decode_bool(arr[18]),
+      activeProviderId: dco_decode_String(arr[19]),
+      activeModelId: dco_decode_String(arr[20]),
+      otaFeedUrl: dco_decode_String(arr[21]),
+      otaChannel: dco_decode_String(arr[22]),
+      otaAutoCheck: dco_decode_bool(arr[23]),
+      windowBoundsJson: dco_decode_String(arr[24]),
+      customShortcutsJson: dco_decode_String(arr[25]),
+      keepAwakeWhileRunning: dco_decode_bool(arr[26]),
+      windowsKeepAwakeOnBattery: dco_decode_bool(arr[27]),
+      daemonKeepAliveWhenActive: dco_decode_bool(arr[28]),
+      unattendedPolicy: dco_decode_String(arr[29]),
+      reasoningEffort: dco_decode_String(arr[30]),
+      termuxBridgeEnabled: dco_decode_bool(arr[31]),
+      codeWrapMode: dco_decode_String(arr[32]),
+      pricingAutoRefresh: dco_decode_bool(arr[33]),
+      userDisplayName: dco_decode_String(arr[34]),
+      autoCompactAtPercent: dco_decode_u_8(arr[35]),
+      persistentMode: dco_decode_bool(arr[36]),
     );
   }
 
@@ -7256,7 +7255,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     var var_walletDailyCeilingMicros = sse_decode_opt_box_autoadd_i_64(
       deserializer,
     );
-    var var_walletLocalFirst = sse_decode_bool(deserializer);
     var var_providerStatelessDefault = sse_decode_bool(deserializer);
     var var_fontSizePx = sse_decode_u_32(deserializer);
     var var_lineHeightBps = sse_decode_u_32(deserializer);
@@ -7295,7 +7293,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
       locale: var_locale,
       trustPreset: var_trustPreset,
       walletDailyCeilingMicros: var_walletDailyCeilingMicros,
-      walletLocalFirst: var_walletLocalFirst,
       providerStatelessDefault: var_providerStatelessDefault,
       fontSizePx: var_fontSizePx,
       lineHeightBps: var_lineHeightBps,
@@ -8993,7 +8990,6 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     sse_encode_String(self.locale, serializer);
     sse_encode_String(self.trustPreset, serializer);
     sse_encode_opt_box_autoadd_i_64(self.walletDailyCeilingMicros, serializer);
-    sse_encode_bool(self.walletLocalFirst, serializer);
     sse_encode_bool(self.providerStatelessDefault, serializer);
     sse_encode_u_32(self.fontSizePx, serializer);
     sse_encode_u_32(self.lineHeightBps, serializer);

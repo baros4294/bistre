@@ -943,10 +943,10 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "النواة v{version} · المخطط v{schema} · {threads} محادثات · {nodes} رسائل · النشطة: {runs}",
+      "message": "النواة v{version} · المخطط v{schema} · {threads, plural, one{محادثة واحدة} two{محادثتان} other{{threads} محادثات}} · {nodes, plural, one{رسالة واحدة} two{رسالتان} other{{nodes} رسائل}} · النشطة: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
-      "max_chars": 128,
+      "max_chars": 200,
       "placeholders": {
         "version": {
           "type": "string",
@@ -1883,13 +1883,6 @@
       "max_chars": 44,
       "placeholders": {}
     },
-    "toast.update_staged": {
-      "message": "التحديث جاهز للتثبيت",
-      "context": "Toast after OTA artifact staging",
-      "tone": "calm_editorial",
-      "max_chars": 52,
-      "placeholders": {}
-    },
     "toast.update_stage_failed": {
       "message": "لم يتم تنزيل التحديث.",
       "context": "Toast when downloading an update failed; the Open Updates action shows why",
@@ -2490,7 +2483,7 @@
       "placeholders": {}
     },
     "memory.add_placeholder": {
-      "message": "أضف تفضيلاً أو معلومة لتذكرها...",
+      "message": "معلومة أو تفضيل لتذكره...",
       "context": "Input placeholder for adding a memory item",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -2553,7 +2546,7 @@
       "placeholders": {}
     },
     "automations.prompt_placeholder": {
-      "message": "ماذا يجب أن يفعل المساعد عند تشغيل هذه المهمة؟",
+      "message": "ماذا يجب أن يفعل المساعد؟",
       "context": "Placeholder for scheduled task prompt",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -3301,15 +3294,11 @@
       "placeholders": {}
     },
     "settings.sub.providers": {
-      "message": "{provider} · {count, plural, =0{لا مزودين} one{مزود واحد} two{مزودان} other{{count} مزودين}}",
+      "message": "{count, plural, =0{لا يوجد مزوّدون بعد} one{مزوّد واحد} two{مزوّدان} other{{count} مزوّدين}}",
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {
-        "provider": {
-          "type": "string",
-          "example": "OpenAI"
-        },
         "count": {
           "type": "int",
           "example": "3"
@@ -3355,7 +3344,7 @@
       "placeholders": {}
     },
     "settings.sub.agent": {
-      "message": "أدوات الوكيل والتفكير وإبقاء الجهاز مستيقظًا",
+      "message": "الأدوات وخوادم MCP والجداول والمهارات",
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -4883,7 +4872,7 @@
       "message": "الاتصال سليم ({duration}، {count} نماذج متاحة)",
       "context": "Toast confirming successful provider connection test",
       "tone": "calm_editorial",
-      "max_chars": 96,
+      "max_chars": 128,
       "placeholders": {
         "duration": {
           "type": "string",
@@ -4961,7 +4950,7 @@
       "placeholders": {}
     },
     "provider.key.add_placeholder": {
-      "message": "الصق مفتاح API آخر لإضافته إلى التبديل...",
+      "message": "أضف مفتاح API آخر...",
       "context": "Input placeholder when adding an additional API key to a provider",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -5143,14 +5132,14 @@
       "placeholders": {}
     },
     "settings.storage.export_current_json": {
-      "message": "هذه المحادثة كملف",
+      "message": "المحادثة كملف",
       "context": "Button exporting the current chat as JSON",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.storage.export_current_md": {
-      "message": "هذه المحادثة بصيغة Markdown",
+      "message": "المحادثة كـ Markdown",
       "context": "Button exporting the current chat as Markdown",
       "tone": "concise_action",
       "max_chars": 33,
@@ -5244,7 +5233,7 @@
       "message": "حذف جميع المحادثات ({count})؟",
       "context": "Inline confirmation prompt before clearing all chats in the sidebar",
       "tone": "calm_editorial",
-      "max_chars": 44,
+      "max_chars": 80,
       "placeholders": {
         "count": {
           "type": "int",
@@ -6045,20 +6034,6 @@
       "max_chars": 60,
       "placeholders": {}
     },
-    "settings.budget.local_first": {
-      "message": "تفضيل النماذج المحلية المجانية",
-      "context": "Switch in Safety & Budget to use a local provider for background utility tasks when available.",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.budget.local_first_hint": {
-      "message": "استخدام مزوّد محلي على هذا الجهاز للعناوين والملخصات والترجمة عند توفره.",
-      "context": "Explanation under Prefer free local models.",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.agent.mcp_discover": {
       "message": "تحديث الأدوات",
       "context": "Button on an MCP server row to connect and refresh its tool list.",
@@ -6745,7 +6720,7 @@
       "placeholders": {}
     },
     "skills.link_placeholder": {
-      "message": "رابط مستودع المهارة أو مسار محلي",
+      "message": "رابط GitHub أو مسار محلي",
       "context": "Placeholder of the field for a GitHub link to a skill",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -6759,14 +6734,14 @@
       "placeholders": {}
     },
     "skills.install_folder": {
-      "message": "تثبيت من مجلد",
+      "message": "من مجلد",
       "context": "Button that installs a skill from a folder holding SKILL.md",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
     },
     "skills.install_file": {
-      "message": "تثبيت من ملف",
+      "message": "من ملف",
       "context": "Button that installs a skill from a zip or a SKILL.md file",
       "tone": "concise_action",
       "max_chars": 32,
@@ -7360,7 +7335,7 @@
       "message": "تم إخفاء {count} خطوات سابقة",
       "context": "Tail window truncation note inside unified drawer",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 96,
       "placeholders": {
         "count": {
           "type": "int",
@@ -7438,7 +7413,7 @@
       "message": "{count} كلمة",
       "context": "Live word count segment in status bar",
       "tone": "concise_action",
-      "max_chars": 24,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -7450,7 +7425,7 @@
       "message": "{count} مصادر",
       "context": "Expandable inline sources chip under an assistant reply",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8394,7 +8369,7 @@
       "placeholders": {}
     },
     "settings.agent.web_searxng_placeholder": {
-      "message": "http://127.0.0.1:8080 أو https://...",
+      "message": "https://searx.example.com",
       "context": "Placeholder for SearXNG instance URL",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -8856,7 +8831,7 @@
       "message": "تم تحميل {count} مهارات",
       "context": "Grouped activity row for consecutive skill loads",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 80,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8954,7 +8929,7 @@
       "message": "{count} نتائج",
       "context": "Match count pill on a Grep row",
       "tone": "concise_action",
-      "max_chars": 32,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8978,7 +8953,7 @@
       "message": "{count} نتائج",
       "context": "Result count pill on a Search web row",
       "tone": "concise_action",
-      "max_chars": 32,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -9211,6 +9186,62 @@
       "context": "Label for maximum verification checks in Studio goal section",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.trust.privacy_heading": {
+      "message": "الخصوصية",
+      "context": "Section heading above Private requests in Safety & Budget settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_sepia_warm": {
+      "message": "سيبيا دافئ",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_github_light": {
+      "message": "GitHub فاتح",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_espresso_amber": {
+      "message": "إسبريسو عنبري",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_slate_dark": {
+      "message": "رمادي داكن",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.name_label": {
+      "message": "اسم المهمة",
+      "context": "Field label above the task name input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.schedule_label": {
+      "message": "الجدول",
+      "context": "Field label above the interval or cron input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.prompt_label": {
+      "message": "التعليمات",
+      "context": "Field label above the prompt input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
       "placeholders": {}
     }
   }

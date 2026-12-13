@@ -141,53 +141,66 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   onSubmitted: _commitEdit,
                 ),
                 const SizedBox(height: 6),
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
-                    InkText(
-                      l10n.t(L10nKey.studioGoalMaxChecks),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkText(
+                          l10n.t(L10nKey.studioGoalMaxChecks),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                        BistreIconButton(
+                          icon: BistreUiIcon.chevronStart,
+                          size: 12,
+                          dimension: 24,
+                          semanticsLabel: l10n.t(L10nKey.studioGoalMaxChecks),
+                          onPressed: _editMaxChecks > 1
+                              ? () => setState(() => _editMaxChecks--)
+                              : null,
+                        ),
+                        Padding(
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 6,
+                          ),
+                          child: InkText(
+                            '$_editMaxChecks',
+                            role: InkTextRole.labelStrong,
+                          ),
+                        ),
+                        BistreIconButton(
+                          icon: BistreUiIcon.chevronEnd,
+                          size: 12,
+                          dimension: 24,
+                          semanticsLabel: l10n.t(L10nKey.studioGoalMaxChecks),
+                          onPressed: _editMaxChecks < 10
+                              ? () => setState(() => _editMaxChecks++)
+                              : null,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    BistreIconButton(
-                      icon: BistreUiIcon.chevronStart,
-                      size: 12,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.studioGoalMaxChecks),
-                      onPressed: _editMaxChecks > 1
-                          ? () => setState(() => _editMaxChecks--)
-                          : null,
-                    ),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 6,
-                      ),
-                      child: InkText(
-                        '$_editMaxChecks',
-                        role: InkTextRole.labelStrong,
-                      ),
-                    ),
-                    BistreIconButton(
-                      icon: BistreUiIcon.chevronEnd,
-                      size: 12,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.studioGoalMaxChecks),
-                      onPressed: _editMaxChecks < 10
-                          ? () => setState(() => _editMaxChecks++)
-                          : null,
-                    ),
-                    const Spacer(),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.threadCancel),
-                      compact: true,
-                      onPressed: () => setState(() => _editing = false),
-                    ),
-                    const SizedBox(width: 6),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.threadSave),
-                      primary: true,
-                      compact: true,
-                      onPressed: _commitEdit,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        EngravedButton(
+                          label: l10n.t(L10nKey.threadCancel),
+                          compact: true,
+                          onPressed: () => setState(() => _editing = false),
+                        ),
+                        const SizedBox(width: 6),
+                        EngravedButton(
+                          label: l10n.t(L10nKey.threadSave),
+                          primary: true,
+                          compact: true,
+                          onPressed: _commitEdit,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -546,9 +559,14 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     EngineAgentRun run,
   ) {
     final expanded = _expandedIds.contains(run.id);
+    final modeLabel = switch (run.mode) {
+      'act' || 'chat' || 'code' || 'build' => l10n.t(L10nKey.modeAct),
+      'plan' => l10n.t(L10nKey.modePlan),
+      _ => l10n.t(L10nKey.studioSectionSubagents),
+    };
     final title = run.partialThinkingBuffer.trim().isNotEmpty
         ? run.partialThinkingBuffer.trim()
-        : run.mode;
+        : modeLabel;
     final badgeStatus = switch (run.status) {
       'completed' => WaxSealStatus.ok,
       'failed' || 'indeterminate_halt' => WaxSealStatus.error,

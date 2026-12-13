@@ -69,57 +69,81 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              QuillInput(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final field = QuillInput(
                 controller: _linkCtrl,
                 focusNode: _linkFocus,
                 placeholder: l10n.t(L10nKey.skillsLinkPlaceholder),
+                maxLines: 1,
                 onSubmitted: () => unawaited(_installLink()),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s8,
+              );
+              final installBtn = EngravedButton(
+                label: l10n.t(L10nKey.skillsInstallLink),
+                compact: true,
+                primary: true,
+                onPressed: busy ? null : () => unawaited(_installLink()),
+              );
+              final folderBtn = EngravedButton(
+                label: l10n.t(L10nKey.skillsInstallFolder),
+                compact: true,
+                leading: BistreIcon(
+                  BistreUiIcon.folder,
+                  size: 12,
+                  color: theme.inkSecondary,
+                ),
+                onPressed: busy
+                    ? null
+                    : () => unawaited(
+                        _installFolder(l10n.t(L10nKey.skillsInstallFolder)),
+                      ),
+              );
+              final fileBtn = EngravedButton(
+                label: l10n.t(L10nKey.skillsInstallFile),
+                compact: true,
+                leading: BistreIcon(
+                  BistreUiIcon.paperclip,
+                  size: 12,
+                  color: theme.inkSecondary,
+                ),
+                onPressed: busy
+                    ? null
+                    : () => unawaited(
+                        _installFile(l10n.t(L10nKey.skillsInstallFile)),
+                      ),
+              );
+              if (constraints.maxWidth >= 520) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: field),
+                        const SizedBox(width: BistreSpacing.s8),
+                        installBtn,
+                      ],
+                    ),
+                    const SizedBox(height: BistreSpacing.s8),
+                    Wrap(
+                      spacing: BistreSpacing.s8,
+                      runSpacing: BistreSpacing.s8,
+                      children: [folderBtn, fileBtn],
+                    ),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  EngravedButton(
-                    label: l10n.t(L10nKey.skillsInstallLink),
-                    compact: true,
-                    primary: true,
-                    onPressed: busy ? null : () => unawaited(_installLink()),
-                  ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.skillsInstallFolder),
-                    compact: true,
-                    leading: BistreIcon(
-                      BistreUiIcon.folder,
-                      size: 12,
-                      color: theme.inkSecondary,
-                    ),
-                    onPressed: busy
-                        ? null
-                        : () => unawaited(
-                            _installFolder(l10n.t(L10nKey.skillsInstallFolder)),
-                          ),
-                  ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.skillsInstallFile),
-                    compact: true,
-                    leading: BistreIcon(
-                      BistreUiIcon.paperclip,
-                      size: 12,
-                      color: theme.inkSecondary,
-                    ),
-                    onPressed: busy
-                        ? null
-                        : () => unawaited(
-                            _installFile(l10n.t(L10nKey.skillsInstallFile)),
-                          ),
+                  field,
+                  const SizedBox(height: 10),
+                  BistreActionBar(
+                    primary: installBtn,
+                    secondary: [folderBtn, fileBtn],
                   ),
                 ],
-              ),
-            ],
+              );
+            },
           ),
         ),
         if (ctrl.appSkills.isEmpty)

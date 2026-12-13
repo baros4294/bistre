@@ -3,8 +3,6 @@
 //!
 //! Every background request:
 //! - uses `store: false` (never stored on the provider's server);
-//! - honours `wallet_local_first` when the slot follows the global default and an enabled
-//!   loopback local provider is configured;
 //! - validates custom headers/body and reserves spend through Wallet Shield (fail closed)
 //!   before sending, settling exact micro-USD usage into `wallet_ledger`.
 
@@ -162,15 +160,6 @@ impl InProcessEngine {
                 .cloned()
                 .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderPinnedUnavailable))?;
             (p, slot_model.to_owned())
-        } else if follow_global
-            && settings.wallet_local_first
-            && let Some(local) = profiles.iter().find(|p| {
-                is_usable(p)
-                    && net::is_loopback_url(&p.base_url)
-                    && !p.default_model.trim().is_empty()
-            })
-        {
-            (local.clone(), local.default_model.trim().to_owned())
         } else {
             self.resolve_fallback_utility_target(
                 &settings,

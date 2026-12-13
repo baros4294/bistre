@@ -572,12 +572,13 @@ class _QuillInputState extends State<QuillInput>
     final isEmpty = widget.controller.text.isEmpty;
     _wasEmpty = isEmpty;
 
-    final isMultiline = !widget.obscureText && widget.minLines > 1;
+    final topAlign = !widget.obscureText && widget.minLines > 1;
+    final wrapsPlaceholder = !widget.obscureText && widget.maxLines > 1;
     // A one-line field always submits on Enter (`submitOnEnter` only shapes the
     // multi-line composer, where Enter may also add a line).
     final singleLine = widget.obscureText || widget.maxLines == 1;
     final editorStack = Stack(
-      alignment: isMultiline
+      alignment: topAlign
           ? AlignmentDirectional.topStart
           : AlignmentDirectional.centerStart,
       children: [
@@ -589,7 +590,7 @@ class _QuillInputState extends State<QuillInput>
                 widget.placeholder,
                 role: InkTextRole.bodyCompact,
                 color: theme.inkMuted,
-                maxLines: isMultiline ? widget.maxLines : 1,
+                maxLines: wrapsPlaceholder ? widget.maxLines : 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),

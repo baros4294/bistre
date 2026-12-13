@@ -161,11 +161,12 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
         ),
         onPressed: () => setState(() => _open = !_open),
       ),
+      bottomSpacing: 0,
       bottom: DisclosureReveal(
         open: _open,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: Padding(
-          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
+          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

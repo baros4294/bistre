@@ -308,60 +308,6 @@ pub(crate) async fn default_models_translate_adds_sibling_version_in_target_lang
     Ok(())
 }
 
-/// With "Prefer free local models" on, background utility tasks that follow the global
-/// default pick an enabled loopback local provider instead of a paid cloud provider.
-#[tokio::test]
-pub(crate) async fn wallet_local_first_routes_background_tasks_to_local_provider() -> TestResult {
-    let local_srv = MockServer::start(vec![chat_reply("Local Generated Title")]).await?;
-    let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
-    // Configure a cloud global provider (would fail if contacted) plus an enabled local provider.
-    let cloud = engine
-        .create_provider(
-            "Cloud".to_owned(),
-            ProviderDialect::OpenAi,
-            "https://cloud.invalid/v1".to_owned(),
-            "cloud-m".to_owned(),
-            "openai".to_owned(),
-            String::new(),
-            Some("k".to_owned()),
-        )
-        .await?;
-    let _local = engine
-        .create_provider(
-            "Local".to_owned(),
-            ProviderDialect::CustomOpenAi,
-            format!("{}/v1", local_srv.base()),
-            "local-m".to_owned(),
-            "ollama".to_owned(),
-            String::new(),
-            None,
-        )
-        .await?;
-    let mut settings = engine.load_settings().await?;
-    settings.wallet_local_first = true;
-    settings.active_provider_id = cloud.id;
-    settings.active_model_id = "cloud-m".to_owned();
-    engine.save_settings(settings).await?;
-    let thread = engine
-        .create_thread(None, "New chat".to_owned(), ThreadMode::Act, None, None)
-        .await?;
-    engine
-        .append_node(
-            thread.id.clone(),
-            None,
-            bistre_protocol::NodeRole::User,
-            "Explain local inference".to_owned(),
-            None,
-        )
-        .await?;
-    let updated = engine.generate_thread_title(thread.id).await?;
-    assert_eq!(updated.title, "Local Generated Title");
-    assert_eq!(local_srv.finish().await.len(), 1);
-    Ok(())
-}
-
 /// Title generation turns reasoning off, budgets 1,024 output tokens (so always-thinking models
 /// still emit visible title text), follows the chat's provider/model override when no global
 /// default is set, and errors visibly when the provider returns empty text instead of silently
@@ -407,7 +353,6 @@ pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_and_rej
         )
         .await?;
     let mut settings = engine.load_settings().await?;
-    settings.wallet_local_first = false;
     settings.active_provider_id = p_other.id;
     settings.active_model_id = "other-m".to_owned();
     engine.save_settings(settings).await?;

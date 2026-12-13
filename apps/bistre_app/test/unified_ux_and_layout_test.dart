@@ -333,8 +333,8 @@ void main() {
         find.text(l10n.t(L10nKey.noticeHealDropReasoning)),
         findsOneWidget,
       );
-      expect(find.text('1 Sources'), findsOneWidget);
-      await tester.tap(find.text('1 Sources'));
+      expect(find.text('1 Source'), findsOneWidget);
+      await tester.tap(find.text('1 Source'));
       await tester.pumpAndSettle();
       expect(find.text('Protocol Spec'), findsOneWidget);
       await tester.tap(find.bySemanticsLabel(l10n.t(L10nKey.chatSourceOpen)));

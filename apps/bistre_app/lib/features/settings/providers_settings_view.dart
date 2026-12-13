@@ -44,6 +44,8 @@ class ProvidersSettingsView extends StatefulWidget {
 class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   String? _selectedId;
   bool _creating = false;
+  bool _mobileShowingDetail = false;
+  bool _lastWide = true;
   bool _showKey = false;
   bool _iconPickerOpen = false;
   bool _newIconPickerOpen = false;
@@ -116,6 +118,15 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
         _editingModelId = null;
       });
       return true;
+    }
+    if (!_lastWide && (_mobileShowingDetail || _creating)) {
+      if (widget.controller.providers.isNotEmpty) {
+        setState(() {
+          _creating = false;
+          _mobileShowingDetail = false;
+        });
+        return true;
+      }
     }
     return false;
   }
@@ -226,6 +237,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       _creating = false;
       _confirmDelete = false;
       _subpage = 'import';
+      _mobileShowingDetail = true;
     });
   }
 
@@ -270,6 +282,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   void _openCreateFlow([ProviderPreset? tpl]) {
     setState(() {
       _creating = true;
+      _mobileShowingDetail = true;
       _confirmDelete = false;
       _newNameCtrl.text = tpl?.name ?? '';
       _newDialect = tpl?.dialect ?? 'custom_openai';
@@ -375,27 +388,58 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 680;
-        final listPane = _buildProviderList(theme, l10n, ctrl);
+        _lastWide = wide;
+        final listPane = _buildProviderList(theme, l10n, ctrl, phone: !wide);
         final detailPane = buildRightPane();
 
         final showDefaults = !_creating && _subpage == 'main';
         if (!wide) {
+          final showDetailOnly =
+              ctrl.providers.isEmpty ||
+              _creating ||
+              _subpage != 'main' ||
+              _mobileShowingDetail;
+          if (!showDetailOnly) {
+            return SmoothScrollable(
+              builder: (_, scroll) => ListView(
+                controller: scroll,
+                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+                children: [
+                  listPane,
+                  const SizedBox(height: BistreSpacing.s24),
+                  DefaultModelsSettingsView(controller: ctrl, embedded: true),
+                ],
+              ),
+            );
+          }
+          final showMobileBack =
+              ctrl.providers.isNotEmpty && _subpage == 'main';
           return SmoothScrollable(
             builder: (_, scroll) => ListView(
               controller: scroll,
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               children: [
-                listPane,
-                const SizedBox(height: BistreSpacing.s16),
-                const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s16),
-                detailPane,
-                if (showDefaults) ...[
-                  const SizedBox(height: BistreSpacing.s24),
-                  const FolioDivider(),
-                  const SizedBox(height: BistreSpacing.s24),
-                  DefaultModelsSettingsView(controller: ctrl, embedded: true),
+                if (showMobileBack) ...[
+                  Row(
+                    children: [
+                      EngravedButton(
+                        label: l10n.t(L10nKey.settingsTabProviders),
+                        compact: true,
+                        leading: BistreIcon(
+                          BistreUiIcon.arrowBack,
+                          size: 13,
+                          color: theme.inkPrimary,
+                        ),
+                        onPressed: () => setState(() {
+                          _creating = false;
+                          _mobileShowingDetail = false;
+                        }),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: BistreSpacing.s12),
                 ],
+                detailPane,
               ],
             ),
           );
@@ -469,69 +513,64 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
           borderRadius: 12,
           boxShadow: theme.cardShadow,
-          // The name and address keep the room they need; the actions sit beside them when
-          // they fit and drop below on a narrow screen (never squeezing the name).
-          child: LabelControlLayout(
-            minLabelWidth: 220,
-            stackGap: BistreSpacing.s12,
-            label: Row(
-              children: [
-                LabIcon(
-                  iconSlug: p.iconSlug,
-                  customIconPath: p.customIconPath,
-                  dialect: p.dialect,
-                  providerName: p.name,
-                  size: 24,
-                  framed: true,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          InkText(
-                            p.name,
-                            role: InkTextRole.titleMedium,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          WaxSealBadge(
-                            label: isActiveGlobal
-                                ? l10n.t(L10nKey.providerStatusActive)
-                                : (p.isReady
-                                      ? l10n.t(L10nKey.providerStatusConnected)
-                                      : l10n.t(
-                                          L10nKey.providerStatusNotConnected,
-                                        )),
-                            status: p.isReady
-                                ? WaxSealStatus.ok
-                                : WaxSealStatus.warn,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      InkText(
-                        p.baseUrl,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+          child: LayoutBuilder(
+            builder: (context, cardBox) {
+              final identityHeader = Row(
+                children: [
+                  LabIcon(
+                    iconSlug: p.iconSlug,
+                    customIconPath: p.customIconPath,
+                    dialect: p.dialect,
+                    providerName: p.name,
+                    size: 24,
+                    framed: true,
                   ),
-                ),
-              ],
-            ),
-            control: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            InkText(
+                              p.name,
+                              role: InkTextRole.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            WaxSealBadge(
+                              label: isActiveGlobal
+                                  ? l10n.t(L10nKey.providerStatusActive)
+                                  : (p.isReady
+                                        ? l10n.t(
+                                            L10nKey.providerStatusConnected,
+                                          )
+                                        : l10n.t(
+                                            L10nKey.providerStatusNotConnected,
+                                          )),
+                              status: p.isReady
+                                  ? WaxSealStatus.ok
+                                  : WaxSealStatus.warn,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        InkText(
+                          p.baseUrl,
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final actions = <Widget>[
                 // Local keyless endpoints can be tested without an API key; keyed providers need a key first.
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsProviderTestAction),
@@ -556,8 +595,29 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                       ctrl.setActiveProviderAndModel(p.id, _modelCtrl.text),
                     ),
                   ),
-              ],
-            ),
+              ];
+              if (cardBox.maxWidth < 460) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    identityHeader,
+                    const SizedBox(height: BistreSpacing.s12),
+                    BistreActionBar(secondary: actions, breakpoint: 460),
+                  ],
+                );
+              }
+              return LabelControlLayout(
+                minLabelWidth: 220,
+                stackGap: BistreSpacing.s12,
+                label: identityHeader,
+                control: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
+                ),
+              );
+            },
           ),
         ),
         const SizedBox(height: BistreSpacing.s16),
@@ -584,79 +644,65 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           6,
                           6,
                         ),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          alignment: WrapAlignment.spaceBetween,
+                        child: Row(
                           children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                WaxSealBadge(
-                                  label: i == 0
-                                      ? l10n.t(L10nKey.providerKeyPrimaryBadge)
-                                      : _keyIndexBadge(i + 1),
-                                  status: i == 0
-                                      ? WaxSealStatus.ok
-                                      : WaxSealStatus.neutral,
-                                ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: InkText(
-                                    _revealedKeyIndices.contains(i)
-                                        ? _storedKeys[i]
-                                        : _maskKey(_storedKeys[i]),
-                                    role: InkTextRole.codeBlock,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
+                            WaxSealBadge(
+                              label: i == 0
+                                  ? l10n.t(L10nKey.providerKeyPrimaryBadge)
+                                  : _keyIndexBadge(i + 1),
+                              status: i == 0
+                                  ? WaxSealStatus.ok
+                                  : WaxSealStatus.neutral,
                             ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                BistreIconButton(
-                                  icon: _revealedKeyIndices.contains(i)
-                                      ? BistreUiIcon.eyeOff
-                                      : BistreUiIcon.eye,
-                                  size: 13,
-                                  dimension: 28,
-                                  semanticsLabel:
-                                      _revealedKeyIndices.contains(i)
-                                      ? l10n.t(L10nKey.providerActionHideKey)
-                                      : l10n.t(L10nKey.providerActionShowKey),
-                                  onPressed: () => setState(() {
-                                    if (!_revealedKeyIndices.add(i)) {
-                                      _revealedKeyIndices.remove(i);
-                                    }
-                                  }),
-                                ),
-                                if (i > 0)
-                                  EngravedButton(
-                                    label: l10n.t(
-                                      L10nKey.providerKeyMakePrimary,
-                                    ),
-                                    compact: true,
-                                    onPressed: () async {
-                                      _revealedKeyIndices.clear();
-                                      await ctrl.promoteProviderApiKey(p.id, i);
-                                      await _reloadStoredKeys(p.id);
-                                    },
-                                  ),
-                                BistreIconButton(
-                                  icon: BistreUiIcon.trash,
-                                  size: 13,
-                                  dimension: 28,
-                                  semanticsLabel: l10n.t(L10nKey.threadDelete),
-                                  onPressed: () async {
-                                    _revealedKeyIndices.clear();
-                                    await ctrl.removeProviderApiKeyAt(p.id, i);
-                                    await _reloadStoredKeys(p.id);
-                                  },
-                                ),
-                              ],
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: InkText(
+                                _revealedKeyIndices.contains(i)
+                                    ? _storedKeys[i]
+                                    : _maskKey(_storedKeys[i]),
+                                role: InkTextRole.codeBlock,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            BistreIconButton(
+                              icon: _revealedKeyIndices.contains(i)
+                                  ? BistreUiIcon.eyeOff
+                                  : BistreUiIcon.eye,
+                              size: 13,
+                              dimension: 28,
+                              semanticsLabel: _revealedKeyIndices.contains(i)
+                                  ? l10n.t(L10nKey.providerActionHideKey)
+                                  : l10n.t(L10nKey.providerActionShowKey),
+                              onPressed: () => setState(() {
+                                if (!_revealedKeyIndices.add(i)) {
+                                  _revealedKeyIndices.remove(i);
+                                }
+                              }),
+                            ),
+                            if (i > 0) ...[
+                              const SizedBox(width: 2),
+                              EngravedButton(
+                                label: l10n.t(L10nKey.providerKeyMakePrimary),
+                                compact: true,
+                                onPressed: () async {
+                                  _revealedKeyIndices.clear();
+                                  await ctrl.promoteProviderApiKey(p.id, i);
+                                  await _reloadStoredKeys(p.id);
+                                },
+                              ),
+                            ],
+                            BistreIconButton(
+                              icon: BistreUiIcon.trash,
+                              size: 13,
+                              dimension: 28,
+                              semanticsLabel: l10n.t(L10nKey.threadDelete),
+                              onPressed: () async {
+                                _revealedKeyIndices.clear();
+                                await ctrl.removeProviderApiKeyAt(p.id, i);
+                                await _reloadStoredKeys(p.id);
+                              },
                             ),
                           ],
                         ),
@@ -666,7 +712,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                     const SizedBox(height: 6),
                   ],
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: _showKey
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         child: QuillInput(
@@ -683,12 +731,19 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      BistreIconButton(
-                        icon: _showKey ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                        semanticsLabel: _showKey
-                            ? l10n.t(L10nKey.providerActionHideKey)
-                            : l10n.t(L10nKey.providerActionShowKey),
-                        onPressed: () => setState(() => _showKey = !_showKey),
+                      Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          top: _showKey ? 4 : 0,
+                        ),
+                        child: BistreIconButton(
+                          icon: _showKey
+                              ? BistreUiIcon.eyeOff
+                              : BistreUiIcon.eye,
+                          semanticsLabel: _showKey
+                              ? l10n.t(L10nKey.providerActionHideKey)
+                              : l10n.t(L10nKey.providerActionShowKey),
+                          onPressed: () => setState(() => _showKey = !_showKey),
+                        ),
                       ),
                     ],
                   ),

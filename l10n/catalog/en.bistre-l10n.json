@@ -698,7 +698,7 @@
       "placeholders": {}
     },
     "palette.placeholder": {
-      "message": "Search commands, chats, or assistants...",
+      "message": "Search commands, chats, assistants...",
       "context": "Search input inside Ctrl+K command menu",
       "tone": "calm_editorial",
       "max_chars": 56,
@@ -943,10 +943,10 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "Core v{version} · Schema v{schema} · {threads} chats · {nodes} messages · Active: {runs}",
+      "message": "Core v{version} · Schema v{schema} · {threads, plural, one{1 chat} other{{threads} chats}} · {nodes, plural, one{1 message} other{{nodes} messages}} · Active: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
-      "max_chars": 128,
+      "max_chars": 200,
       "placeholders": {
         "version": {
           "type": "string",
@@ -1883,13 +1883,6 @@
       "max_chars": 44,
       "placeholders": {}
     },
-    "toast.update_staged": {
-      "message": "Update ready to install",
-      "context": "Toast after OTA artifact staging",
-      "tone": "calm_editorial",
-      "max_chars": 52,
-      "placeholders": {}
-    },
     "toast.update_stage_failed": {
       "message": "The update didn't download.",
       "context": "Toast when downloading an update failed; the Open Updates action shows why",
@@ -2490,7 +2483,7 @@
       "placeholders": {}
     },
     "memory.add_placeholder": {
-      "message": "Add a preference or fact to remember...",
+      "message": "Fact or preference to remember...",
       "context": "Input placeholder for adding a memory item",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -2553,7 +2546,7 @@
       "placeholders": {}
     },
     "automations.prompt_placeholder": {
-      "message": "What should the assistant do when this runs?",
+      "message": "What should the assistant do?",
       "context": "Placeholder for scheduled task prompt",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -3301,15 +3294,11 @@
       "placeholders": {}
     },
     "settings.sub.providers": {
-      "message": "{provider} · {count, plural, =0{no providers} one{1 provider} other{{count} providers}}",
+      "message": "{count, plural, =0{No providers yet} one{1 provider} other{{count} providers}}",
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {
-        "provider": {
-          "type": "string",
-          "example": "OpenAI"
-        },
         "count": {
           "type": "int",
           "example": "3"
@@ -3355,7 +3344,7 @@
       "placeholders": {}
     },
     "settings.sub.agent": {
-      "message": "Agent tools, thinking, and staying awake",
+      "message": "Tools, MCP servers, schedules, and skills",
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -4880,10 +4869,10 @@
       }
     },
     "toast.provider.connection_ok": {
-      "message": "Connection OK ({duration}, {count} models reachable)",
+      "message": "Connection OK ({duration}, {count, plural, one{1 model reachable} other{{count} models reachable}})",
       "context": "Toast confirming successful provider connection test",
       "tone": "calm_editorial",
-      "max_chars": 96,
+      "max_chars": 128,
       "placeholders": {
         "duration": {
           "type": "string",
@@ -4961,7 +4950,7 @@
       "placeholders": {}
     },
     "provider.key.add_placeholder": {
-      "message": "Paste another API key to add to rotation...",
+      "message": "Add another API key...",
       "context": "Input placeholder when adding an additional API key to a provider",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -5143,14 +5132,14 @@
       "placeholders": {}
     },
     "settings.storage.export_current_json": {
-      "message": "This chat as a file",
+      "message": "Chat as file",
       "context": "Button exporting the current chat as JSON",
       "tone": "concise_action",
       "max_chars": 25,
       "placeholders": {}
     },
     "settings.storage.export_current_md": {
-      "message": "This chat as Markdown",
+      "message": "Chat as Markdown",
       "context": "Button exporting the current chat as Markdown",
       "tone": "concise_action",
       "max_chars": 27,
@@ -5241,10 +5230,10 @@
       "placeholders": {}
     },
     "sidebar.clear_all_confirm": {
-      "message": "Delete all {count} chats?",
+      "message": "{count, plural, one{Delete 1 chat?} other{Delete all {count} chats?}}",
       "context": "Inline confirmation prompt before clearing all chats in the sidebar",
       "tone": "calm_editorial",
-      "max_chars": 44,
+      "max_chars": 80,
       "placeholders": {
         "count": {
           "type": "int",
@@ -6045,20 +6034,6 @@
       "max_chars": 60,
       "placeholders": {}
     },
-    "settings.budget.local_first": {
-      "message": "Prefer free local models",
-      "context": "Switch in Safety & Budget to use a local provider for background utility tasks when available.",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.budget.local_first_hint": {
-      "message": "Use a local provider on this device for titles, summaries, and translations when available.",
-      "context": "Explanation under Prefer free local models.",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.agent.mcp_discover": {
       "message": "Refresh tools",
       "context": "Button on an MCP server row to connect and refresh its tool list.",
@@ -6745,7 +6720,7 @@
       "placeholders": {}
     },
     "skills.link_placeholder": {
-      "message": "Skill repository URL or local path",
+      "message": "GitHub URL or local path",
       "context": "Placeholder of the field for a GitHub link to a skill",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -6759,14 +6734,14 @@
       "placeholders": {}
     },
     "skills.install_folder": {
-      "message": "Install from folder",
+      "message": "From folder",
       "context": "Button that installs a skill from a folder holding SKILL.md",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
     },
     "skills.install_file": {
-      "message": "Install from file",
+      "message": "From file",
       "context": "Button that installs a skill from a zip or a SKILL.md file",
       "tone": "concise_action",
       "max_chars": 32,
@@ -7357,10 +7332,10 @@
       }
     },
     "chat.peek.hidden_steps": {
-      "message": "{count} earlier steps hidden",
+      "message": "{count, plural, one{1 earlier step hidden} other{{count} earlier steps hidden}}",
       "context": "Tail window truncation note inside unified drawer",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 96,
       "placeholders": {
         "count": {
           "type": "int",
@@ -7435,10 +7410,10 @@
       }
     },
     "chat.status.word_count": {
-      "message": "{count} words",
+      "message": "{count, plural, one{1 word} other{{count} words}}",
       "context": "Live word count segment in status bar",
       "tone": "concise_action",
-      "max_chars": 24,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -7447,10 +7422,10 @@
       }
     },
     "chat.sources.drawer_label": {
-      "message": "{count} Sources",
+      "message": "{count, plural, one{1 Source} other{{count} Sources}}",
       "context": "Expandable inline sources chip under an assistant reply",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8394,7 +8369,7 @@
       "placeholders": {}
     },
     "settings.agent.web_searxng_placeholder": {
-      "message": "http://127.0.0.1:8080 or https://...",
+      "message": "https://searx.example.com",
       "context": "Placeholder for SearXNG instance URL",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -8853,10 +8828,10 @@
       }
     },
     "tool.name.loaded_skills_count": {
-      "message": "Loaded {count} skills",
+      "message": "{count, plural, one{Loaded 1 skill} other{Loaded {count} skills}}",
       "context": "Grouped activity row for consecutive skill loads",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 80,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8951,10 +8926,10 @@
       "placeholders": {}
     },
     "chat.activity.matches_count": {
-      "message": "{count} matches",
+      "message": "{count, plural, one{1 match} other{{count} matches}}",
       "context": "Match count pill on a Grep row",
       "tone": "concise_action",
-      "max_chars": 32,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8975,10 +8950,10 @@
       }
     },
     "chat.activity.results_count": {
-      "message": "{count} results",
+      "message": "{count, plural, one{1 result} other{{count} results}}",
       "context": "Result count pill on a Search web row",
       "tone": "concise_action",
-      "max_chars": 32,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -9211,6 +9186,62 @@
       "context": "Label for maximum verification checks in Studio goal section",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.trust.privacy_heading": {
+      "message": "Privacy",
+      "context": "Section heading above Private requests in Safety & Budget settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_sepia_warm": {
+      "message": "Sepia Warm",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_github_light": {
+      "message": "GitHub Light",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_espresso_amber": {
+      "message": "Espresso Amber",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_slate_dark": {
+      "message": "Slate Dark",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.name_label": {
+      "message": "Task name",
+      "context": "Field label above the task name input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.schedule_label": {
+      "message": "Schedule",
+      "context": "Field label above the interval or cron input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.prompt_label": {
+      "message": "Instructions",
+      "context": "Field label above the prompt input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
       "placeholders": {}
     }
   }

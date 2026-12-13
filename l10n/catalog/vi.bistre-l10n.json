@@ -698,7 +698,7 @@
       "placeholders": {}
     },
     "palette.placeholder": {
-      "message": "Tìm lệnh, đoạn chat hoặc trợ lý...",
+      "message": "Tìm lệnh, chat, trợ lý...",
       "context": "Search input inside Ctrl+K command menu",
       "tone": "calm_editorial",
       "max_chars": 56,
@@ -946,7 +946,7 @@
       "message": "Lõi v{version} · Schema v{schema} · {threads} chat · {nodes} tin nhắn · Đang chạy: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
-      "max_chars": 128,
+      "max_chars": 200,
       "placeholders": {
         "version": {
           "type": "string",
@@ -1883,13 +1883,6 @@
       "max_chars": 44,
       "placeholders": {}
     },
-    "toast.update_staged": {
-      "message": "Bản cập nhật đã sẵn sàng để cài",
-      "context": "Toast after OTA artifact staging",
-      "tone": "calm_editorial",
-      "max_chars": 52,
-      "placeholders": {}
-    },
     "toast.update_stage_failed": {
       "message": "Bản cập nhật chưa tải về được.",
       "context": "Toast when downloading an update failed; the Open Updates action shows why",
@@ -2490,7 +2483,7 @@
       "placeholders": {}
     },
     "memory.add_placeholder": {
-      "message": "Thêm sở thích hoặc thông tin cần ghi nhớ...",
+      "message": "Sở thích hoặc thông tin cần nhớ...",
       "context": "Input placeholder for adding a memory item",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -2553,7 +2546,7 @@
       "placeholders": {}
     },
     "automations.prompt_placeholder": {
-      "message": "Trợ lý cần làm gì khi lịch này chạy?",
+      "message": "Trợ lý cần làm gì?",
       "context": "Placeholder for scheduled task prompt",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -3301,15 +3294,11 @@
       "placeholders": {}
     },
     "settings.sub.providers": {
-      "message": "{provider} · {count, plural, =0{chưa có nhà cung cấp} other{{count} nhà cung cấp}}",
+      "message": "{count, plural, =0{Chưa có nhà cung cấp} other{{count} nhà cung cấp}}",
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {
-        "provider": {
-          "type": "string",
-          "example": "OpenAI"
-        },
         "count": {
           "type": "int",
           "example": "3"
@@ -3355,7 +3344,7 @@
       "placeholders": {}
     },
     "settings.sub.agent": {
-      "message": "Công cụ tác tử, suy nghĩ và giữ máy thức",
+      "message": "Công cụ, máy chủ MCP, lịch chạy và kỹ năng",
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -4883,7 +4872,7 @@
       "message": "Kết nối ổn ({duration}, truy cập được {count} mô hình)",
       "context": "Toast confirming successful provider connection test",
       "tone": "calm_editorial",
-      "max_chars": 96,
+      "max_chars": 128,
       "placeholders": {
         "duration": {
           "type": "string",
@@ -4961,7 +4950,7 @@
       "placeholders": {}
     },
     "provider.key.add_placeholder": {
-      "message": "Dán khóa API khác để thêm vào vòng xoay...",
+      "message": "Thêm khóa API khác...",
       "context": "Input placeholder when adding an additional API key to a provider",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -5143,14 +5132,14 @@
       "placeholders": {}
     },
     "settings.storage.export_current_json": {
-      "message": "Cuộc trò chuyện này (tệp)",
+      "message": "Chat dạng tệp",
       "context": "Button exporting the current chat as JSON",
       "tone": "concise_action",
       "max_chars": 31,
       "placeholders": {}
     },
     "settings.storage.export_current_md": {
-      "message": "Cuộc trò chuyện này (Markdown)",
+      "message": "Chat dạng Markdown",
       "context": "Button exporting the current chat as Markdown",
       "tone": "concise_action",
       "max_chars": 36,
@@ -5244,7 +5233,7 @@
       "message": "Xóa toàn bộ {count} cuộc trò chuyện?",
       "context": "Inline confirmation prompt before clearing all chats in the sidebar",
       "tone": "calm_editorial",
-      "max_chars": 44,
+      "max_chars": 80,
       "placeholders": {
         "count": {
           "type": "int",
@@ -6045,20 +6034,6 @@
       "max_chars": 60,
       "placeholders": {}
     },
-    "settings.budget.local_first": {
-      "message": "Ưu tiên mô hình cục bộ miễn phí",
-      "context": "Switch in Safety & Budget to use a local provider for background utility tasks when available.",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.budget.local_first_hint": {
-      "message": "Dùng nhà cung cấp cục bộ trên máy này cho tiêu đề, tóm tắt và bản dịch khi có sẵn.",
-      "context": "Explanation under Prefer free local models.",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.agent.mcp_discover": {
       "message": "Tải công cụ",
       "context": "Button on an MCP server row to connect and refresh its tool list.",
@@ -6745,7 +6720,7 @@
       "placeholders": {}
     },
     "skills.link_placeholder": {
-      "message": "URL kho kỹ năng hoặc đường dẫn cục bộ",
+      "message": "URL GitHub hoặc đường dẫn cục bộ",
       "context": "Placeholder of the field for a GitHub link to a skill",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -6759,14 +6734,14 @@
       "placeholders": {}
     },
     "skills.install_folder": {
-      "message": "Cài từ thư mục",
+      "message": "Từ thư mục",
       "context": "Button that installs a skill from a folder holding SKILL.md",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
     },
     "skills.install_file": {
-      "message": "Cài từ tệp",
+      "message": "Từ tệp",
       "context": "Button that installs a skill from a zip or a SKILL.md file",
       "tone": "concise_action",
       "max_chars": 32,
@@ -7360,7 +7335,7 @@
       "message": "Đã ẩn {count} bước trước",
       "context": "Tail window truncation note inside unified drawer",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 96,
       "placeholders": {
         "count": {
           "type": "int",
@@ -7438,7 +7413,7 @@
       "message": "{count} từ",
       "context": "Live word count segment in status bar",
       "tone": "concise_action",
-      "max_chars": 24,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -7450,7 +7425,7 @@
       "message": "{count} Nguồn",
       "context": "Expandable inline sources chip under an assistant reply",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8394,7 +8369,7 @@
       "placeholders": {}
     },
     "settings.agent.web_searxng_placeholder": {
-      "message": "http://127.0.0.1:8080 hoặc https://...",
+      "message": "https://searx.example.com",
       "context": "Placeholder for SearXNG instance URL",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -8856,7 +8831,7 @@
       "message": "Đã nạp {count} kỹ năng",
       "context": "Grouped activity row for consecutive skill loads",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 80,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8954,7 +8929,7 @@
       "message": "{count} kết quả",
       "context": "Match count pill on a Grep row",
       "tone": "concise_action",
-      "max_chars": 32,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -8978,7 +8953,7 @@
       "message": "{count} kết quả",
       "context": "Result count pill on a Search web row",
       "tone": "concise_action",
-      "max_chars": 32,
+      "max_chars": 64,
       "placeholders": {
         "count": {
           "type": "int",
@@ -9211,6 +9186,62 @@
       "context": "Label for maximum verification checks in Studio goal section",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.trust.privacy_heading": {
+      "message": "Quyền riêng tư",
+      "context": "Section heading above Private requests in Safety & Budget settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_sepia_warm": {
+      "message": "Nâu ấm",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_github_light": {
+      "message": "GitHub sáng",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_espresso_amber": {
+      "message": "Cà phê hổ phách",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.prefs.syntax_theme_slate_dark": {
+      "message": "Đá phiến tối",
+      "context": "Code syntax highlighting theme option in Appearance settings.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.name_label": {
+      "message": "Tên tác vụ",
+      "context": "Field label above the task name input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.schedule_label": {
+      "message": "Lịch chạy",
+      "context": "Field label above the interval or cron input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "automations.prompt_label": {
+      "message": "Chỉ dẫn",
+      "context": "Field label above the prompt input in Scheduled tasks.",
+      "tone": "calm_editorial",
+      "max_chars": 32,
       "placeholders": {}
     }
   }

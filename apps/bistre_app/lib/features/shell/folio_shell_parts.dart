@@ -302,9 +302,10 @@ class _HeaderPressableState extends State<_HeaderPressable> {
 /// Top OTA banner covering all lifecycle phases: available, downloading (with live progress bar),
 /// verifying, ready to install (one-click Install button), and installing.
 class _UpdateTopBanner extends StatelessWidget {
-  const _UpdateTopBanner({required this.controller});
+  const _UpdateTopBanner({required this.controller, this.suppressed = false});
 
   final FolioController controller;
+  final bool suppressed;
 
   static String progressLabel(
     BistreLocalizationController l10n,
@@ -342,7 +343,7 @@ class _UpdateTopBanner extends StatelessWidget {
       builder: (context, progress, _) {
         final check = ctrl.updateCheck;
         final pending = ctrl.pendingUpdateVersion;
-        final visible = ctrl.showUpdateBanner;
+        final visible = !suppressed && ctrl.showUpdateBanner;
 
         String message = '';
         String? actionLabel;
@@ -353,8 +354,6 @@ class _UpdateTopBanner extends StatelessWidget {
 
         if (ctrl.installingUpdate) {
           message = l10n.t(L10nKey.settingsOtaInstalling);
-          actionLabel = l10n.t(L10nKey.settingsOtaInstalling);
-          actionEnabled = false;
           barProgress = -1;
         } else if (ctrl.stagingUpdate ||
             (progress != null &&

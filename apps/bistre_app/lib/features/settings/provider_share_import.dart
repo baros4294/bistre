@@ -88,35 +88,53 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: QuillInput(
-                      controller: _code,
-                      focusNode: _focus,
-                      placeholder: l10n.t(L10nKey.providerImportPlaceholder),
-                      semanticsLabel: l10n.t(L10nKey.providerImportTitle),
-                      maxLines: 1,
-                      onChanged: (_) {
-                        if (_failed) setState(() => _failed = false);
-                      },
-                      onSubmitted: () => unawaited(_import()),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  EngravedButton(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final input = QuillInput(
+                    controller: _code,
+                    focusNode: _focus,
+                    placeholder: l10n.t(L10nKey.providerImportPlaceholder),
+                    semanticsLabel: l10n.t(L10nKey.providerImportTitle),
+                    maxLines: 1,
+                    onChanged: (_) {
+                      if (_failed) setState(() => _failed = false);
+                    },
+                    onSubmitted: () => unawaited(_import()),
+                  );
+                  final pasteBtn = EngravedButton(
                     label: l10n.t(L10nKey.shellSelectionPaste),
                     compact: true,
                     onPressed: () => unawaited(_pasteFromClipboard()),
-                  ),
-                  const SizedBox(width: 8),
-                  EngravedButton(
+                  );
+                  final importBtn = EngravedButton(
                     label: l10n.t(L10nKey.providerImportAction),
                     primary: true,
                     compact: true,
                     onPressed: () => unawaited(_import()),
-                  ),
-                ],
+                  );
+                  if (constraints.maxWidth < 460) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        input,
+                        const SizedBox(height: BistreSpacing.s8),
+                        BistreActionBar(
+                          primary: importBtn,
+                          secondary: [pasteBtn],
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: input),
+                      const SizedBox(width: 8),
+                      pasteBtn,
+                      const SizedBox(width: 8),
+                      importBtn,
+                    ],
+                  );
+                },
               ),
               if (_failed) ...[
                 const SizedBox(height: 6),

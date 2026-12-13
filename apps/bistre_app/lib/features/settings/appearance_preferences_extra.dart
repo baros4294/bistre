@@ -201,6 +201,7 @@ List<WidgetBuilder> _renderingRowBuilders(
       key: const ValueKey<String>('prefs_syntax_theme_dropdown'),
       semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
       selected: theme.isDark ? p.codeSyntaxThemeDark : p.codeSyntaxThemeLight,
+      preferAbove: true,
       onSelected: (id) => unawaited(
         ctrl.saveUiPrefs(
           theme.isDark
@@ -210,16 +211,22 @@ List<WidgetBuilder> _renderingRowBuilders(
         ),
       ),
       options: <BistreDropdownOption<String>>[
-        for (final id in const <String>[
-          'sepia_warm',
-          'github_light',
-          'espresso_amber',
-          'slate_dark',
-        ])
-          BistreDropdownOption<String>(
-            value: id,
-            label: id.replaceAll('_', ' '),
-          ),
+        BistreDropdownOption<String>(
+          value: 'sepia_warm',
+          label: l10n.t(L10nKey.settingsPrefsSyntaxThemeSepiaWarm),
+        ),
+        BistreDropdownOption<String>(
+          value: 'github_light',
+          label: l10n.t(L10nKey.settingsPrefsSyntaxThemeGithubLight),
+        ),
+        BistreDropdownOption<String>(
+          value: 'espresso_amber',
+          label: l10n.t(L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
+        ),
+        BistreDropdownOption<String>(
+          value: 'slate_dark',
+          label: l10n.t(L10nKey.settingsPrefsSyntaxThemeSlateDark),
+        ),
       ],
     ),
     bottom: Builder(

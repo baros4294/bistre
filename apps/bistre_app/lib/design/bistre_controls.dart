@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'bistre_icons.dart';
 import 'bistre_theme.dart';
 import 'ink_primitives.dart';
 import 'label_control_layout.dart';

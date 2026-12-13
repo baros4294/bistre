@@ -172,9 +172,12 @@ class RenderLabelControlLayout extends RenderBox
         control,
         BoxConstraints(maxWidth: math.max(controlW, maxW - labelNeed - _gap)),
       );
+      final effectiveGap = controlSize.width > 0 ? _gap : 0.0;
       final labelSize = measure(
         label,
-        BoxConstraints(maxWidth: math.max(0, maxW - _gap - controlSize.width)),
+        BoxConstraints(
+          maxWidth: math.max(0, maxW - effectiveGap - controlSize.width),
+        ),
       );
       height = math.max(labelSize.height, controlSize.height);
       if (!dry) {

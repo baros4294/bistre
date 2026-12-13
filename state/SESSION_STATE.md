@@ -11,8 +11,8 @@ Preparing release `v2.4.0`:
 - Phases 1-2 (Universal `Act | Plan` modes & Persistent Mode): Done (`continuation.rs`, `RunDisposition`, `RunStatus::Incomplete`, bounded auto-continuation, `continue_turn`, `GoalStatus::Stopped`, 4 wire tests; 534/534 Rust tests pass).
 - Phase 3 (OpenCode timeline, Markdown peek, unified duration formatter): Done (`formatDuration` rolling `s -> m -> h -> d`, live Markdown peek + zero-`saveLayer` top fade, single streaming header, ICU-pluralized summary + `N actions`, bottom `Collapse`).
 - Phase 4 (Mobile ergonomics & `QuillInput` placeholder fix): Done (`kPhoneBreakpoint = 720`, `AnchoredPopoverRegistry`, bezel-scoped gestures using `onHorizontalDragDown`, phone composer/header/message layout, `QuillInput` eager `_wasEmpty` init).
+- Phase 5 (UI Polish, 2-Step Mobile Settings Nav, OTA Deduplication & `wallet_local_first` Removal): Done (removed `wallet_local_first` across Rust/FFI/Flutter/L10n/specs + added Privacy heading; deduplicated OTA top banner/toast/installing label and unified download+reinstall progress bar; fixed `QuillInput` multi-line placeholder wrapping, `BistreDropdown.preferAbove`, centered API key eye icon, single-line stored key row, 2-step phone master-detail nav for Providers/Assistants/Projects, 1-row tinted phone composer tray, Thinking levels checkmark chips, MCP segmented transport + uniform actions, labeled Scheduled tasks, Bistre's skills layout, localized Title-Case syntax themes, quiet `BistreStatusNote` OK states, balanced `BistreActionBar` grids, and ICU pluralization).
 
 ## Next Actions
 1. Bump version to `2.4.0` (`just bump 2.4.0`) and update `changelog.md`.
-2. Run `just fmt`, `./scripts/agent-check.sh` (full `just check-all` + `just dead-code --strict`), and `just ui-gallery` (visually inspect PNGs).
-3. Commit in clean Conventional Commits layers, open PR, merge via `gh pr merge --rebase` once CI passes, and verify `release-tag.yml` + `release.yml` publish `v2.4.0`.
+2. Commit in clean Conventional Commits layers when requested by the user.

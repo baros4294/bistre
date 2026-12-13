@@ -196,10 +196,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open Settings -> Providers -> Advanced sub-page.
+      // Open Settings -> Providers list -> first provider -> Advanced sub-page.
       ctrl.openSettings();
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.t(L10nKey.settingsTabProviders)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(ctrl.providers.first.name).first);
       await tester.pumpAndSettle();
       final advBtn = find.text(l10n.t(L10nKey.settingsProviderAdvancedTitle));
       await tester.scrollUntilVisible(
@@ -211,21 +213,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ProviderAdvancedSubpage), findsOneWidget);
 
-      // Back 1: Provider Advanced -> Provider main.
+      // Back 1: Provider Advanced -> Provider detail.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(ProviderAdvancedSubpage), findsNothing);
       expect(ctrl.settingsOpen, isTrue);
       expect(exitCalls, 0);
 
-      // Back 2: Providers page -> Settings root card list.
+      // Back 2: Provider detail -> Providers list.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(ctrl.providers.first.name), findsWidgets);
+      expect(ctrl.settingsOpen, isTrue);
+      expect(exitCalls, 0);
+
+      // Back 3: Providers list -> Settings root card list.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text(l10n.t(L10nKey.settingsTabAppearance)), findsOneWidget);
       expect(ctrl.settingsOpen, isTrue);
       expect(exitCalls, 0);
 
-      // Back 3: Settings root -> Chat.
+      // Back 4: Settings root -> Chat.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(ctrl.settingsOpen, isFalse);

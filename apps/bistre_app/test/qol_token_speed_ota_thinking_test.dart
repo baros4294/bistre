@@ -168,14 +168,12 @@ void main() {
         findsOneWidget,
       );
 
-      // Step 4: Staging completes -> top banner AND toast offer Install update directly.
+      // Step 4: Staging completes -> top banner offers one Install update CTA (no duplicate toast).
       gw.stageCompleter!.complete('.bistre-dev/ota_staging/1.3.0/payload.bin');
       await tester.pumpAndSettle();
 
-      expect(
-        find.text(shell.t(L10nKey.settingsOtaInstall)),
-        findsAtLeastNWidgets(2),
-      );
+      expect(find.text(shell.t(L10nKey.settingsOtaInstall)), findsOneWidget);
+      expect(shell.controller.toastKey, isNull);
       expect(
         find.text(
           shell.t(L10nKey.settingsOtaStagedReady, <String, Object?>{

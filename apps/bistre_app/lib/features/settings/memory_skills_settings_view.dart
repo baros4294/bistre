@@ -242,26 +242,50 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final name = QuillInput(
-                    controller: _cronNameCtrl,
-                    focusNode: _cronNameFocus,
-                    placeholder: l10n.t(L10nKey.automationsNamePlaceholder),
-                    maxLines: 1,
-                    onSubmitted: () => unawaited(_addSchedule()),
+                  final narrow = box.maxWidth < 520;
+                  Widget labeled(String text, Widget child) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      InkText(
+                        text,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                      const SizedBox(height: 4),
+                      child,
+                    ],
                   );
-                  final schedule = QuillInput(
-                    controller: _cronExprCtrl,
-                    focusNode: _cronExprFocus,
-                    placeholder: l10n.t(L10nKey.automationsSchedulePlaceholder),
-                    maxLines: 1,
-                    onSubmitted: () => unawaited(_addSchedule()),
+                  final name = labeled(
+                    l10n.t(L10nKey.automationsNameLabel),
+                    QuillInput(
+                      controller: _cronNameCtrl,
+                      focusNode: _cronNameFocus,
+                      placeholder: l10n.t(L10nKey.automationsNamePlaceholder),
+                      maxLines: 1,
+                      onSubmitted: () => unawaited(_addSchedule()),
+                    ),
                   );
-                  final prompt = QuillInput(
-                    controller: _cronPromptCtrl,
-                    focusNode: _cronPromptFocus,
-                    placeholder: l10n.t(L10nKey.automationsPromptPlaceholder),
-                    maxLines: box.maxWidth < 520 ? 3 : 1,
-                    onSubmitted: () => unawaited(_addSchedule()),
+                  final schedule = labeled(
+                    l10n.t(L10nKey.automationsScheduleLabel),
+                    QuillInput(
+                      controller: _cronExprCtrl,
+                      focusNode: _cronExprFocus,
+                      placeholder: l10n.t(
+                        L10nKey.automationsSchedulePlaceholder,
+                      ),
+                      maxLines: 1,
+                      onSubmitted: () => unawaited(_addSchedule()),
+                    ),
+                  );
+                  final prompt = labeled(
+                    l10n.t(L10nKey.automationsPromptLabel),
+                    QuillInput(
+                      controller: _cronPromptCtrl,
+                      focusNode: _cronPromptFocus,
+                      placeholder: l10n.t(L10nKey.automationsPromptPlaceholder),
+                      maxLines: 3,
+                      onSubmitted: () => unawaited(_addSchedule()),
+                    ),
                   );
                   final add = EngravedButton(
                     label: l10n.t(L10nKey.automationsAddAction),
@@ -269,39 +293,30 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                     compact: true,
                     onPressed: () => unawaited(_addSchedule()),
                   );
-                  if (box.maxWidth < 520) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        name,
-                        const SizedBox(height: 8),
-                        schedule,
-                        const SizedBox(height: 8),
-                        prompt,
-                        const SizedBox(height: 10),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: add,
-                        ),
-                      ],
-                    );
-                  }
                   return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(flex: 2, child: name),
-                          const SizedBox(width: 8),
-                          Expanded(flex: 3, child: schedule),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(child: prompt),
-                          const SizedBox(width: 8),
-                          add,
-                        ],
+                      if (narrow) ...[
+                        name,
+                        const SizedBox(height: 10),
+                        schedule,
+                      ] else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 2, child: name),
+                            const SizedBox(width: 10),
+                            Expanded(flex: 3, child: schedule),
+                          ],
+                        ),
+                      const SizedBox(height: 10),
+                      prompt,
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: narrow
+                            ? AlignmentDirectional.centerStart
+                            : AlignmentDirectional.centerEnd,
+                        child: add,
                       ),
                     ],
                   );

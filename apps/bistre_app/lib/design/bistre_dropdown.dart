@@ -37,6 +37,7 @@ class BistreDropdown<T> extends StatefulWidget {
     this.semanticsLabel,
     this.minMenuWidth = 136,
     this.alignStart = false,
+    this.preferAbove = false,
   });
 
   final List<BistreDropdownOption<T>> options;
@@ -48,6 +49,10 @@ class BistreDropdown<T> extends StatefulWidget {
   /// Aligns the menu's start edge with the trigger's start edge when true, else aligns their
   /// trailing edges (ideal for trailing controls in `BistreSettingRow`).
   final bool alignStart;
+
+  /// Opens upward above the trigger whenever there is room, so live previews placed directly
+  /// below the control remain visible while picking.
+  final bool preferAbove;
 
   @override
   State<BistreDropdown<T>> createState() => _BistreDropdownState<T>();
@@ -160,7 +165,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     );
     final spaceAbove = math.max(0.0, topY - PopoverPlacement.margin - 6);
     final estimatedH = (widget.options.length * 40.0 + 16.0).clamp(56.0, 320.0);
-    final openBelow = spaceBelow >= estimatedH || spaceBelow >= spaceAbove;
+    final openBelow = widget.preferAbove
+        ? !(spaceAbove >= estimatedH || spaceAbove >= spaceBelow)
+        : (spaceBelow >= estimatedH || spaceBelow >= spaceAbove);
     final avail = openBelow ? spaceBelow : spaceAbove;
     return (
       openBelow: openBelow,

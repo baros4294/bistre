@@ -94,6 +94,10 @@ void main() {
         final (ctrl, l10n, copied) = await _pump(tester, gateway, size);
         final original = ctrl.providers.first;
         final before = ctrl.providers.length;
+        final isPhone = size.width < 680;
+        if (isPhone) {
+          await _tap(tester, find.text(original.name).first);
+        }
 
         final share = find.text(l10n.t(L10nKey.providerShareConfig));
         await _tap(tester, share);
@@ -112,6 +116,15 @@ void main() {
         await _tap(tester, share);
         expect(_payload(copied.last)['apiKey'], 'sk-test-primary-key');
 
+        if (isPhone) {
+          await _tap(
+            tester,
+            find.widgetWithText(
+              EngravedButton,
+              l10n.t(L10nKey.settingsTabProviders),
+            ),
+          );
+        }
         final addBtn = find.text(l10n.t(L10nKey.providerAddButton));
         await scrollSettingsTo(tester, addBtn);
         await _tap(tester, addBtn.first);

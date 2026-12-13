@@ -114,7 +114,6 @@ pub(crate) fn map_settings(s: AppSettings) -> FfiAppSettings {
         locale: s.locale,
         trust_preset: s.trust_preset.as_str().to_owned(),
         wallet_daily_ceiling_micros: s.wallet_daily_ceiling_micros.map(MoneyMicros::as_micros),
-        wallet_local_first: s.wallet_local_first,
         provider_stateless_default: s.provider_stateless_default,
         font_size_px: s.font_size_px,
         line_height_bps: s.line_height_bps,

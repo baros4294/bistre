@@ -98,8 +98,6 @@ pub struct AppSettings {
     #[serde(default = "default_wallet_ceiling")]
     pub wallet_daily_ceiling_micros: Option<MoneyMicros>,
     #[serde(default = "default_true")]
-    pub wallet_local_first: bool,
-    #[serde(default = "default_true")]
     pub provider_stateless_default: bool,
     #[serde(default = "default_font_size_px")]
     pub font_size_px: u32,
@@ -201,7 +199,6 @@ impl Default for AppSettings {
             locale: default_locale(),
             trust_preset: default_trust_preset(),
             wallet_daily_ceiling_micros: default_wallet_ceiling(),
-            wallet_local_first: true,
             provider_stateless_default: true,
             font_size_px: default_font_size_px(),
             line_height_bps: default_line_height_bps(),

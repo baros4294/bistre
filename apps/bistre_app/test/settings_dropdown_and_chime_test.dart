@@ -307,7 +307,9 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
-          matching: find.text('github light'),
+          matching: find.text(
+            shell.t(L10nKey.settingsPrefsSyntaxThemeGithubLight),
+          ),
         ),
       );
       await tester.pumpAndSettle();

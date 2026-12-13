@@ -59,13 +59,13 @@ mixin _MobileSettings on State<SettingsWorkspace> {
   String _summary(BistreLocalizationController l10n, SettingsTab tab) {
     final ctrl = widget.controller;
     return switch (tab) {
-      SettingsTab.providers => l10n.t(
-        L10nKey.settingsSubProviders,
-        <String, Object?>{
-          'provider': ctrl.activeProvider?.name ?? '',
+      SettingsTab.providers => l10n.joinMeta(<String>[
+        if (ctrl.activeProvider?.name.isNotEmpty ?? false)
+          ctrl.activeProvider!.name,
+        l10n.t(L10nKey.settingsSubProviders, <String, Object?>{
           'count': ctrl.providers.length,
-        },
-      ),
+        }),
+      ]),
       SettingsTab.assistants => l10n.t(
         L10nKey.settingsSubAssistants,
         <String, Object?>{'count': ctrl.assistants.length},
@@ -367,8 +367,14 @@ mixin _MobileSettings on State<SettingsWorkspace> {
         controller: ctrl,
         onRegisterBackHandler: _registerSubpageBack,
       ),
-      SettingsTab.assistants => AssistantsSettingsView(controller: ctrl),
-      SettingsTab.projects => ProjectsSettingsView(controller: ctrl),
+      SettingsTab.assistants => AssistantsSettingsView(
+        controller: ctrl,
+        onRegisterBackHandler: _registerSubpageBack,
+      ),
+      SettingsTab.projects => ProjectsSettingsView(
+        controller: ctrl,
+        onRegisterBackHandler: _registerSubpageBack,
+      ),
       SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
       SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
       SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),

@@ -206,6 +206,58 @@ class _UpdatesStorageSettingsViewState
     await widget.controller.importSettingsFromFile(chosen);
   }
 
+  Widget _buildOtaProgressPanel(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    UpdateDownloadProgress? progress,
+    EngineUpdateCheck? check,
+  ) {
+    final sample =
+        progress ??
+        UpdateDownloadProgress(
+          version: check?.latestVersion ?? ctrl.health?.coreVersion ?? '',
+          downloadedBytes: 0,
+          totalBytes: check?.downloadSizeBytes ?? 0,
+          phase: 'downloading',
+        );
+    final label = sample.isVerifying
+        ? l10n.t(L10nKey.settingsOtaVerifying, <String, Object?>{
+            'version': sample.version,
+          })
+        : sample.totalBytes > 0
+        ? l10n.t(L10nKey.settingsOtaDownloadingProgress, <String, Object?>{
+            'version': sample.version,
+            'percent':
+                '${((sample.downloadedBytes * 100) ~/ sample.totalBytes).clamp(0, 100)}',
+            'downloaded': UpdateDownloadProgress.formatBytes(
+              sample.downloadedBytes,
+            ),
+            'total': UpdateDownloadProgress.formatBytes(sample.totalBytes),
+          })
+        : l10n.t(L10nKey.settingsOtaDownloadingBytes, <String, Object?>{
+            'version': sample.version,
+            'downloaded': UpdateDownloadProgress.formatBytes(
+              sample.downloadedBytes,
+            ),
+          });
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkText(
+          label,
+          role: InkTextRole.captionMeta,
+          color: theme.inkSecondary,
+        ),
+        const SizedBox(height: 6),
+        FolioProgressBar(
+          progress: sample.isVerifying ? -1 : (sample.fraction ?? -1),
+          reduceMotionOverride: ctrl.settings.reduceMotionOverride,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -216,6 +268,40 @@ class _UpdatesStorageSettingsViewState
     final stats = ctrl.storageStats;
     final check = ctrl.updateCheck;
     final installedVersion = health?.coreVersion;
+    final isUpToDate = check != null && !check.updateAvailable;
+    final canReinstall =
+        isUpToDate &&
+        check.latestVersion == check.currentVersion &&
+        ctrl.pendingUpdateVersion == null;
+    final checkIsPrimary =
+        !(check != null && check.updateAvailable) &&
+        ctrl.pendingUpdateVersion == null;
+    final checkButton = EngravedButton(
+      label: ctrl.checkingUpdates
+          ? l10n.t(L10nKey.settingsOtaChecking)
+          : l10n.t(L10nKey.settingsOtaCheckButton),
+      primary: checkIsPrimary,
+      compact: true,
+      leading: BistreIcon(
+        BistreUiIcon.download,
+        size: 13,
+        color: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
+      ),
+      onPressed: ctrl.checkingUpdates
+          ? null
+          : () => unawaited(_saveFeedAndCheck()),
+    );
+    final reinstallButton = canReinstall
+        ? EngravedButton(
+            label: ctrl.stagingUpdate
+                ? l10n.t(L10nKey.settingsOtaStaging)
+                : l10n.t(L10nKey.settingsOtaReinstall),
+            compact: true,
+            onPressed: ctrl.stagingUpdate
+                ? null
+                : () => unawaited(ctrl.reinstallCurrentVersion()),
+          )
+        : null;
 
     return ListView(
       controller: _scrollCtrl,
@@ -231,54 +317,44 @@ class _UpdatesStorageSettingsViewState
               description: installedVersion == null
                   ? null
                   : 'v$installedVersion',
-              trailing: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (check != null && !check.updateAvailable) ...[
-                    WaxSealBadge(
+              trailing: isUpToDate
+                  ? BistreStatusNote(
                       label: l10n.t(
                         L10nKey.settingsOtaUpToDate,
                         <String, Object?>{'version': check.currentVersion},
                       ),
-                    ),
-                    if (check.latestVersion == check.currentVersion &&
-                        ctrl.pendingUpdateVersion == null)
-                      EngravedButton(
-                        label: ctrl.stagingUpdate
-                            ? l10n.t(L10nKey.settingsOtaStaging)
-                            : l10n.t(L10nKey.settingsOtaReinstall),
-                        compact: true,
-                        onPressed: ctrl.stagingUpdate
-                            ? null
-                            : () => unawaited(ctrl.reinstallCurrentVersion()),
-                      ),
-                  ],
-                  // Drop to secondary when Download/Install is shown so one primary CTA leads.
-                  EngravedButton(
-                    label: ctrl.checkingUpdates
-                        ? l10n.t(L10nKey.settingsOtaChecking)
-                        : l10n.t(L10nKey.settingsOtaCheckButton),
-                    primary:
-                        !(check != null && check.updateAvailable) &&
-                        ctrl.pendingUpdateVersion == null,
-                    compact: true,
-                    leading: BistreIcon(
-                      BistreUiIcon.download,
-                      size: 13,
-                      color:
-                          !(check != null && check.updateAvailable) &&
-                              ctrl.pendingUpdateVersion == null
-                          ? theme.onAccentWax
-                          : theme.inkSecondary,
-                    ),
-                    onPressed: ctrl.checkingUpdates
-                        ? null
-                        : () => unawaited(_saveFeedAndCheck()),
-                  ),
-                ],
-              ),
+                    )
+                  : checkButton,
+              bottom: isUpToDate
+                  ? ValueListenableBuilder<UpdateDownloadProgress?>(
+                      valueListenable: ctrl.updateDownloadProgress,
+                      builder: (context, progress, _) {
+                        final activeDownload =
+                            ctrl.stagingUpdate || progress != null;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            BistreActionBar(
+                              primary: checkButton,
+                              secondary: [
+                                if (reinstallButton != null) reinstallButton,
+                              ],
+                            ),
+                            if (activeDownload) ...[
+                              const SizedBox(height: 10),
+                              _buildOtaProgressPanel(
+                                theme,
+                                l10n,
+                                ctrl,
+                                progress,
+                                check,
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    )
+                  : null,
             ),
             if (ctrl.pendingUpdateVersion case final pending?)
               BistreSettingRow(
@@ -301,152 +377,84 @@ class _UpdatesStorageSettingsViewState
                       : () => unawaited(ctrl.installUpdate()),
                 ),
               ),
-            if (check != null && check.updateAvailable)
-              Padding(
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: theme.accentBrass.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            InkText(
-                              l10n.t(
-                                L10nKey.settingsOtaUpdateAvailable,
-                                <String, Object?>{
-                                  'version': check.latestVersion,
-                                },
-                              ),
-                              role: InkTextRole.labelStrong,
-                              color: theme.inkPrimary,
+            if (check != null &&
+                check.updateAvailable &&
+                ctrl.pendingUpdateVersion != check.latestVersion)
+              ColoredBox(
+                color: theme.bgSurface.withValues(alpha: 0.45),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          InkText(
+                            l10n.t(
+                              L10nKey.settingsOtaUpdateAvailable,
+                              <String, Object?>{'version': check.latestVersion},
                             ),
-                            if (check.downloadSizeBytes > 0)
-                              InkText(
-                                UpdateDownloadProgress.formatBytes(
-                                  check.downloadSizeBytes,
-                                ),
-                                role: InkTextRole.captionMeta,
-                                color: theme.inkMuted,
+                            role: InkTextRole.labelStrong,
+                            color: theme.inkPrimary,
+                          ),
+                          if (check.downloadSizeBytes > 0)
+                            InkText(
+                              UpdateDownloadProgress.formatBytes(
+                                check.downloadSizeBytes,
                               ),
-                            if (check.signatureVerified)
-                              WaxSealBadge(
-                                label: l10n.t(
-                                  L10nKey.settingsOtaSignatureVerified,
-                                ),
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                            ),
+                          if (check.signatureVerified)
+                            BistreStatusNote(
+                              label: l10n.t(
+                                L10nKey.settingsOtaSignatureVerified,
                               ),
-                          ],
+                            ),
+                        ],
+                      ),
+                      if (check.releaseNotes.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        InkText(
+                          check.releaseNotes,
+                          role: InkTextRole.bodyCompact,
+                          color: theme.inkSecondary,
                         ),
-                        if (check.releaseNotes.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          InkText(
-                            check.releaseNotes,
-                            role: InkTextRole.bodyCompact,
-                            color: theme.inkSecondary,
-                          ),
-                        ],
-                        if (ctrl.hasAnyActiveRun ||
-                            check.activeRunsBlocking) ...[
-                          const SizedBox(height: 8),
-                          InkText(
-                            l10n.t(L10nKey.settingsOtaActiveRunsNotice),
-                            role: InkTextRole.captionMeta,
-                            color: theme.statusWarn,
-                          ),
-                        ],
-                        if (ctrl.pendingUpdateVersion !=
-                            check.latestVersion) ...[
-                          const SizedBox(height: 10),
-                          ValueListenableBuilder<UpdateDownloadProgress?>(
-                            valueListenable: ctrl.updateDownloadProgress,
-                            builder: (context, progress, _) {
-                              if (!ctrl.stagingUpdate && progress == null) {
-                                return EngravedButton(
-                                  label: l10n.t(
-                                    L10nKey.settingsOtaDownloadStage,
-                                  ),
-                                  primary: true,
-                                  compact: true,
-                                  onPressed: () =>
-                                      unawaited(ctrl.stageAvailableUpdate()),
-                                );
-                              }
-                              final sample =
-                                  progress ??
-                                  UpdateDownloadProgress(
-                                    version: check.latestVersion,
-                                    downloadedBytes: 0,
-                                    totalBytes: check.downloadSizeBytes,
-                                    phase: 'downloading',
-                                  );
-                              final label = sample.isVerifying
-                                  ? l10n.t(
-                                      L10nKey.settingsOtaVerifying,
-                                      <String, Object?>{
-                                        'version': sample.version,
-                                      },
-                                    )
-                                  : sample.totalBytes > 0
-                                  ? l10n.t(
-                                      L10nKey.settingsOtaDownloadingProgress,
-                                      <String, Object?>{
-                                        'version': sample.version,
-                                        'percent':
-                                            '${((sample.downloadedBytes * 100) ~/ sample.totalBytes).clamp(0, 100)}',
-                                        'downloaded':
-                                            UpdateDownloadProgress.formatBytes(
-                                              sample.downloadedBytes,
-                                            ),
-                                        'total':
-                                            UpdateDownloadProgress.formatBytes(
-                                              sample.totalBytes,
-                                            ),
-                                      },
-                                    )
-                                  : l10n.t(
-                                      L10nKey.settingsOtaDownloadingBytes,
-                                      <String, Object?>{
-                                        'version': sample.version,
-                                        'downloaded':
-                                            UpdateDownloadProgress.formatBytes(
-                                              sample.downloadedBytes,
-                                            ),
-                                      },
-                                    );
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  InkText(
-                                    label,
-                                    role: InkTextRole.captionMeta,
-                                    color: theme.inkSecondary,
-                                  ),
-                                  const SizedBox(height: 6),
-                                  FolioProgressBar(
-                                    progress: sample.isVerifying
-                                        ? -1
-                                        : (sample.fraction ?? -1),
-                                    reduceMotionOverride:
-                                        ctrl.settings.reduceMotionOverride,
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        ],
                       ],
-                    ),
+                      if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
+                        const SizedBox(height: 8),
+                        InkText(
+                          l10n.t(L10nKey.settingsOtaActiveRunsNotice),
+                          role: InkTextRole.captionMeta,
+                          color: theme.statusWarn,
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      ValueListenableBuilder<UpdateDownloadProgress?>(
+                        valueListenable: ctrl.updateDownloadProgress,
+                        builder: (context, progress, _) {
+                          if (!ctrl.stagingUpdate && progress == null) {
+                            return EngravedButton(
+                              label: l10n.t(L10nKey.settingsOtaDownloadStage),
+                              primary: true,
+                              compact: true,
+                              onPressed: () =>
+                                  unawaited(ctrl.stageAvailableUpdate()),
+                            );
+                          }
+                          return _buildOtaProgressPanel(
+                            theme,
+                            l10n,
+                            ctrl,
+                            progress,
+                            check,
+                          );
+                        },
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -585,10 +593,9 @@ class _UpdatesStorageSettingsViewState
           children: [
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsStorageChatsDataLabel),
-              bottom: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
+              bottom: BistreActionBar(
+                breakpoint: 520,
+                secondary: [
                   EngravedButton(
                     label: l10n.t(L10nKey.settingsStorageExportCurrentMd),
                     compact: true,
@@ -618,10 +625,9 @@ class _UpdatesStorageSettingsViewState
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsStorageSettingsDataLabel),
-              bottom: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
+              bottom: BistreActionBar(
+                breakpoint: 520,
+                secondary: [
                   EngravedButton(
                     label: l10n.t(L10nKey.settingsStorageExportSettings),
                     compact: true,
@@ -647,28 +653,25 @@ class _UpdatesStorageSettingsViewState
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsStorageDataDir),
               description: stats?.dataDir ?? '',
-              trailing: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (ctrl.isDevEnvironment)
-                    WaxSealBadge(
-                      label: l10n.t(L10nKey.settingsStorageDevBadge),
-                      status: WaxSealStatus.warn,
-                    ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.settingsStorageOpenFolder),
-                    compact: true,
-                    leading: BistreIcon(
-                      BistreUiIcon.folder,
-                      size: 13,
-                      color: theme.accentBrass,
-                    ),
-                    onPressed: () => unawaited(ctrl.openDataFolder()),
-                  ),
-                ],
+              trailing: EngravedButton(
+                label: l10n.t(L10nKey.settingsStorageOpenFolder),
+                compact: true,
+                leading: BistreIcon(
+                  BistreUiIcon.folder,
+                  size: 13,
+                  color: theme.accentBrass,
+                ),
+                onPressed: () => unawaited(ctrl.openDataFolder()),
               ),
+              bottom: ctrl.isDevEnvironment
+                  ? Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: WaxSealBadge(
+                        label: l10n.t(L10nKey.settingsStorageDevBadge),
+                        status: WaxSealStatus.warn,
+                      ),
+                    )
+                  : null,
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsStorageDbSize),
@@ -681,16 +684,16 @@ class _UpdatesStorageSettingsViewState
                       'runs': health.activeRuns,
                     })
                   : null,
-              trailing: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (stats != null)
-                    WaxSealBadge(
-                      label: l10n.fileSize(stats.dbSizeBytes),
-                      status: WaxSealStatus.neutral,
-                    ),
+              trailing: stats != null
+                  ? InkText(
+                      l10n.fileSize(stats.dbSizeBytes),
+                      role: InkTextRole.labelStrong,
+                      color: theme.inkSecondary,
+                    )
+                  : null,
+              bottom: BistreActionBar(
+                breakpoint: 520,
+                secondary: [
                   EngravedButton(
                     label: l10n.t(L10nKey.settingsStorageBackupDb),
                     compact: true,

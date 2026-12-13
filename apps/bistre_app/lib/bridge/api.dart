@@ -384,7 +384,6 @@ class FfiAppSettings {
 
   /// `None` explicitly represents Unlimited spending (no daily cap).
   final PlatformInt64? walletDailyCeilingMicros;
-  final bool walletLocalFirst;
   final bool providerStatelessDefault;
   final int fontSizePx;
   final int lineHeightBps;
@@ -424,7 +423,6 @@ class FfiAppSettings {
     required this.locale,
     required this.trustPreset,
     this.walletDailyCeilingMicros,
-    required this.walletLocalFirst,
     required this.providerStatelessDefault,
     required this.fontSizePx,
     required this.lineHeightBps,
@@ -466,7 +464,6 @@ class FfiAppSettings {
       locale.hashCode ^
       trustPreset.hashCode ^
       walletDailyCeilingMicros.hashCode ^
-      walletLocalFirst.hashCode ^
       providerStatelessDefault.hashCode ^
       fontSizePx.hashCode ^
       lineHeightBps.hashCode ^
@@ -510,7 +507,6 @@ class FfiAppSettings {
           locale == other.locale &&
           trustPreset == other.trustPreset &&
           walletDailyCeilingMicros == other.walletDailyCeilingMicros &&
-          walletLocalFirst == other.walletLocalFirst &&
           providerStatelessDefault == other.providerStatelessDefault &&
           fontSizePx == other.fontSizePx &&
           lineHeightBps == other.lineHeightBps &&

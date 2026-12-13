@@ -246,7 +246,6 @@ class EngineSettings {
     this.locale = 'en',
     this.trustPreset = 'guided_craft',
     this.walletDailyCeilingMicros = 5000000,
-    this.walletLocalFirst = true,
     this.providerStatelessDefault = true,
     this.fontSizePx = 15,
     this.lineHeightBps = 16000,
@@ -288,7 +287,6 @@ class EngineSettings {
 
   /// `null` explicitly represents Unlimited spending (no daily cap).
   final int? walletDailyCeilingMicros;
-  final bool walletLocalFirst;
   final bool providerStatelessDefault;
   final int fontSizePx;
   final int lineHeightBps;
@@ -341,7 +339,6 @@ class EngineSettings {
     String? trustPreset,
     int? walletDailyCeilingMicros,
     bool setWalletUnlimited = false,
-    bool? walletLocalFirst,
     bool? providerStatelessDefault,
     int? fontSizePx,
     int? lineHeightBps,
@@ -383,7 +380,6 @@ class EngineSettings {
       walletDailyCeilingMicros: setWalletUnlimited
           ? null
           : (walletDailyCeilingMicros ?? this.walletDailyCeilingMicros),
-      walletLocalFirst: walletLocalFirst ?? this.walletLocalFirst,
       providerStatelessDefault:
           providerStatelessDefault ?? this.providerStatelessDefault,
       fontSizePx: fontSizePx ?? this.fontSizePx,

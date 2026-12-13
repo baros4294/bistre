@@ -6072,7 +6072,6 @@ impl SseDecode for crate::api::FfiAppSettings {
         let mut var_locale = <String>::sse_decode(deserializer);
         let mut var_trustPreset = <String>::sse_decode(deserializer);
         let mut var_walletDailyCeilingMicros = <Option<i64>>::sse_decode(deserializer);
-        let mut var_walletLocalFirst = <bool>::sse_decode(deserializer);
         let mut var_providerStatelessDefault = <bool>::sse_decode(deserializer);
         let mut var_fontSizePx = <u32>::sse_decode(deserializer);
         let mut var_lineHeightBps = <u32>::sse_decode(deserializer);
@@ -6111,7 +6110,6 @@ impl SseDecode for crate::api::FfiAppSettings {
             locale: var_locale,
             trust_preset: var_trustPreset,
             wallet_daily_ceiling_micros: var_walletDailyCeilingMicros,
-            wallet_local_first: var_walletLocalFirst,
             provider_stateless_default: var_providerStatelessDefault,
             font_size_px: var_fontSizePx,
             line_height_bps: var_lineHeightBps,
@@ -7990,7 +7988,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiAppSettings {
             self.wallet_daily_ceiling_micros
                 .into_into_dart()
                 .into_dart(),
-            self.wallet_local_first.into_into_dart().into_dart(),
             self.provider_stateless_default.into_into_dart().into_dart(),
             self.font_size_px.into_into_dart().into_dart(),
             self.line_height_bps.into_into_dart().into_dart(),
@@ -9077,7 +9074,6 @@ impl SseEncode for crate::api::FfiAppSettings {
         <String>::sse_encode(self.locale, serializer);
         <String>::sse_encode(self.trust_preset, serializer);
         <Option<i64>>::sse_encode(self.wallet_daily_ceiling_micros, serializer);
-        <bool>::sse_encode(self.wallet_local_first, serializer);
         <bool>::sse_encode(self.provider_stateless_default, serializer);
         <u32>::sse_encode(self.font_size_px, serializer);
         <u32>::sse_encode(self.line_height_bps, serializer);

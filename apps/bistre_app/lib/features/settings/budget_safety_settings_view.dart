@@ -364,6 +364,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         const SizedBox(height: BistreSpacing.s24),
 
         BistreSettingsSection(
+          title: l10n.t(L10nKey.settingsTrustPrivacyHeading),
           children: [
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsTrustStateless),
@@ -375,21 +376,6 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 onChanged: (v) => unawaited(
                   ctrl.updateSettings(
                     s.copyWith(providerStatelessDefault: v),
-                    quiet: true,
-                  ),
-                ),
-              ),
-            ),
-            BistreSettingRow(
-              label: l10n.t(L10nKey.settingsBudgetLocalFirst),
-              description: l10n.t(L10nKey.settingsBudgetLocalFirstHint),
-              trailing: BistreSwitch(
-                value: s.walletLocalFirst,
-                semanticsLabel: l10n.t(L10nKey.settingsBudgetLocalFirst),
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (v) => unawaited(
-                  ctrl.updateSettings(
-                    s.copyWith(walletLocalFirst: v),
                     quiet: true,
                   ),
                 ),

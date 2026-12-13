@@ -391,10 +391,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       },
                     );
 
-                    final topBanner = _UpdateTopBanner(controller: ctrl);
+                    final hasCrashBanner = ctrl.pendingCrashReport != null;
+                    final topBanner = _UpdateTopBanner(
+                      controller: ctrl,
+                      suppressed: hasCrashBanner,
+                    );
 
                     final crashBanner = FolioTopBanner(
-                      visible: ctrl.pendingCrashReport != null,
+                      visible: hasCrashBanner,
                       icon: BistreUiIcon.info,
                       message: l10n.t(L10nKey.shellCrashBanner),
                       actionLabel: l10n.t(L10nKey.shellCrashCopy),

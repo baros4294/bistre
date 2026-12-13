@@ -347,6 +347,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                     label: l10n.t(L10nKey.settingsAppearanceFontSize),
                     trailing: Wrap(
                       crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
                       runSpacing: 6,
                       children: [
                         SizedBox(
@@ -365,14 +366,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                             },
                           ),
                         ),
-                        if (s.fontSizePx != 15) ...[
-                          const SizedBox(width: 8),
+                        if (s.fontSizePx != 15)
                           EngravedButton(
                             label: l10n.t(L10nKey.settingsAppearanceFontReset),
                             compact: true,
                             onPressed: () => _commitFontSizePx(15),
                           ),
-                        ],
                       ],
                     ),
                     bottom: BistreSlider(

@@ -142,6 +142,7 @@ class BistreSettingRow extends StatelessWidget {
     this.description,
     this.trailing,
     this.bottom,
+    this.bottomSpacing = BistreSpacing.s12,
     this.forceStacked,
   });
 
@@ -149,6 +150,7 @@ class BistreSettingRow extends StatelessWidget {
   final String? description;
   final Widget? trailing;
   final Widget? bottom;
+  final double bottomSpacing;
 
   /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
   final bool? forceStacked;
@@ -197,11 +199,123 @@ class BistreSettingRow extends StatelessWidget {
             },
           ),
           if (bottom != null) ...[
-            const SizedBox(height: BistreSpacing.s12),
+            if (bottomSpacing > 0) SizedBox(height: bottomSpacing),
             bottom!,
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Quiet inline status note (small checkmark + caption text, no bordered pill) for
+/// normal "already OK" states such as granted permissions or up-to-date status.
+class BistreStatusNote extends StatelessWidget {
+  const BistreStatusNote({
+    super.key,
+    required this.label,
+    this.icon = BistreUiIcon.check,
+    this.color,
+  });
+
+  final String label;
+  final BistreUiIcon icon;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final iconColor = color ?? theme.statusOk;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        BistreIcon(icon, size: 13, color: iconColor),
+        const SizedBox(width: 5),
+        Flexible(
+          child: InkText(
+            label,
+            role: InkTextRole.captionMeta,
+            color: theme.inkSecondary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Responsive action bar for settings cards and form footers.
+///
+/// On desktop (`>= breakpoint` and normal text scale) renders a calm inline row (`Wrap`
+/// with consistent spacing). On narrow phone widths renders a clean full-width primary CTA
+/// above balanced equal-width 2-column rows (or full-width stacked buttons at >= 150% text
+/// scale), eliminating jagged 2-1-1 button wraps.
+class BistreActionBar extends StatelessWidget {
+  const BistreActionBar({
+    super.key,
+    this.primary,
+    this.secondary = const <Widget>[],
+    this.breakpoint = 460,
+    this.spacing = BistreSpacing.s8,
+  });
+
+  final Widget? primary;
+  final List<Widget> secondary;
+  final double breakpoint;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= breakpoint && scale < 1.35;
+        if (wide) {
+          return Wrap(
+            spacing: spacing,
+            runSpacing: spacing,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [if (primary != null) primary!, ...secondary],
+          );
+        }
+        final stackEvery = constraints.maxWidth < 260 || scale >= 1.5;
+        final rows = <Widget>[];
+        if (primary != null) {
+          rows.add(primary!);
+        }
+        if (secondary.isNotEmpty) {
+          if (stackEvery) {
+            rows.addAll(secondary);
+          } else {
+            for (var i = 0; i < secondary.length; i += 2) {
+              if (i + 1 < secondary.length) {
+                rows.add(
+                  Row(
+                    children: [
+                      Expanded(child: secondary[i]),
+                      SizedBox(width: spacing),
+                      Expanded(child: secondary[i + 1]),
+                    ],
+                  ),
+                );
+              } else {
+                rows.add(secondary[i]);
+              }
+            }
+          }
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) SizedBox(height: spacing),
+              rows[i],
+            ],
+          ],
+        );
+      },
     );
   }
 }

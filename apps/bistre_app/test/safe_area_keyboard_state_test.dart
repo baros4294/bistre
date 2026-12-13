@@ -122,8 +122,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open the Providers page from the mobile Settings root list.
+      // Open the Providers page from the mobile Settings root list, then open the first provider.
       await tester.tap(find.text(l10n.t(L10nKey.settingsTabProviders)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(controller.providers.first.name).first);
       await tester.pumpAndSettle();
 
       // Scroll down so the API key input sits well below scroll offset 0.

@@ -888,24 +888,92 @@ class _FolioComposerState extends State<FolioComposer> {
                     if (phone)
                       DisclosureReveal(
                         open: _trayOpen,
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            10,
-                            0,
-                            10,
-                            10,
-                          ),
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              ...leadingFor(false),
-                              if (BistreDesktopHost.canCaptureMic)
-                                liveButton(false),
-                              gaugeFor(false),
-                            ],
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const FolioDivider(),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: theme.bgSurface.withValues(
+                                  alpha: theme.isDark ? 0.45 : 0.50,
+                                ),
+                                borderRadius: const BorderRadius.vertical(
+                                  bottom: Radius.circular(15),
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsetsDirectional.symmetric(
+                                  horizontal: 10,
+                                  vertical: 7,
+                                ),
+                                child: ComposerTrayPillScope(
+                                  child: Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      Wrap(
+                                        spacing: 4,
+                                        runSpacing: 6,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          BistreIconButton(
+                                            icon: BistreUiIcon.paperclip,
+                                            size: 15,
+                                            dimension: 30,
+                                            semanticsLabel: l10n.t(
+                                              L10nKey.composerAttachFile,
+                                            ),
+                                            onPressed: () => unawaited(
+                                              ctrl.pickComposerAttachment(
+                                                title: l10n.t(
+                                                  L10nKey.composerAttachFile,
+                                                ),
+                                                filterLabel: l10n.t(
+                                                  L10nKey.composerAttachFile,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          ComposerFolderButton(
+                                            controller: ctrl,
+                                          ),
+                                          if (BistreDesktopHost.canCaptureMic)
+                                            liveButton(true),
+                                          Padding(
+                                            padding:
+                                                const EdgeInsetsDirectional.symmetric(
+                                                  horizontal: 2,
+                                                ),
+                                            child: SizedBox(
+                                              width: 1,
+                                              height: 16,
+                                              child: ColoredBox(
+                                                color: theme.borderHairline,
+                                              ),
+                                            ),
+                                          ),
+                                          ComposerToolsControl(
+                                            controller: ctrl,
+                                          ),
+                                          ..._modelControls(
+                                            ctrl,
+                                            info,
+                                            compact: true,
+                                          ),
+                                        ],
+                                      ),
+                                      gaugeFor(true),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       )
                     else

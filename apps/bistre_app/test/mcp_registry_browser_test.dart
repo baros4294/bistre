@@ -56,7 +56,7 @@ void main() {
       await tester.pumpAndSettle();
       final l10n = shell.l10n;
       final open = find.widgetWithText(
-        InkChip,
+        EngravedButton,
         l10n.t(L10nKey.settingsAgentMcpRegistryOpen),
       );
       await scrollSettingsTo(tester, open);
@@ -64,8 +64,8 @@ void main() {
       await tester.tap(open);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(tester.widget<InkChip>(open).selected, isTrue);
       final browser = find.byType(McpRegistryBrowser);
+      expect(browser, findsOneWidget);
       expect(
         find.descendant(of: browser, matching: find.text('notes')),
         findsOneWidget,
@@ -110,7 +110,7 @@ void main() {
     shell.controller.openSettings(SettingsTab.agent);
     await tester.pumpAndSettle();
     final open = find.widgetWithText(
-      InkChip,
+      EngravedButton,
       shell.l10n.t(L10nKey.settingsAgentMcpRegistryOpen),
     );
     await scrollSettingsTo(tester, open);

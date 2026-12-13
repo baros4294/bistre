@@ -21,9 +21,14 @@ import 'workspace_hooks_card.dart';
 /// instructions every reply in it reads. The project list sits beside the editor at 680 px
 /// and wider, above it when narrower.
 class ProjectsSettingsView extends StatefulWidget {
-  const ProjectsSettingsView({super.key, required this.controller});
+  const ProjectsSettingsView({
+    super.key,
+    required this.controller,
+    this.onRegisterBackHandler,
+  });
 
   final FolioController controller;
+  final void Function(bool Function()? handler)? onRegisterBackHandler;
 
   @override
   State<ProjectsSettingsView> createState() => _ProjectsSettingsViewState();
@@ -37,6 +42,8 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
 
   /// The project shown; `''` while a new one is being written.
   String _selectedId = '';
+  bool _mobileShowingDetail = false;
+  bool _lastWide = true;
   String _folderPath = '';
   bool _nameRequiredError = false;
   bool _confirmDelete = false;
@@ -51,6 +58,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    widget.onRegisterBackHandler?.call(_handleMobileBack);
     _followRequest();
   }
 
@@ -61,7 +69,22 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
     }
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleMobileBack);
+    }
     _syncFromController();
+  }
+
+  bool _handleMobileBack() {
+    if (!mounted) return false;
+    if (!_lastWide &&
+        _mobileShowingDetail &&
+        widget.controller.projects.isNotEmpty) {
+      setState(() => _mobileShowingDetail = false);
+      return true;
+    }
+    return false;
   }
 
   void _onControllerChanged() {
@@ -104,13 +127,16 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     final shown = target ?? (request == '' ? null : ctrl.projects.firstOrNull);
     if (shown != null) {
       _load(shown);
+      if (request != null) _mobileShowingDetail = true;
     } else {
       _startNew();
+      _mobileShowingDetail = true;
     }
   }
 
   @override
   void dispose() {
+    widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
     _nameCtrl.dispose();
     _instructionsCtrl.dispose();
@@ -190,8 +216,10 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       final next = ctrl.projects.firstOrNull;
       if (next != null) {
         _load(next);
+        _mobileShowingDetail = false;
       } else {
         _startNew();
+        _mobileShowingDetail = true;
       }
     });
   }
@@ -204,18 +232,44 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final list = _buildList(theme, l10n, ctrl);
+        final wide = constraints.maxWidth >= 680;
+        _lastWide = wide;
+        final list = _buildList(theme, l10n, ctrl, phone: !wide);
         final editor = _buildEditor(theme, l10n, ctrl);
-        if (constraints.maxWidth < 680) {
+        if (!wide) {
+          final showDetailOnly = ctrl.projects.isEmpty || _mobileShowingDetail;
+          if (!showDetailOnly) {
+            return SmoothScrollable(
+              builder: (_, scroll) => ListView(
+                controller: scroll,
+                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+                children: [list],
+              ),
+            );
+          }
           return SmoothScrollable(
             builder: (_, scroll) => ListView(
               controller: scroll,
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               children: [
-                list,
-                const SizedBox(height: BistreSpacing.s16),
-                const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s16),
+                if (ctrl.projects.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      EngravedButton(
+                        label: l10n.t(L10nKey.settingsTabProjects),
+                        compact: true,
+                        leading: BistreIcon(
+                          BistreUiIcon.arrowBack,
+                          size: 13,
+                          color: theme.inkPrimary,
+                        ),
+                        onPressed: () =>
+                            setState(() => _mobileShowingDetail = false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: BistreSpacing.s12),
+                ],
                 editor,
               ],
             ),
@@ -253,8 +307,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   Widget _buildList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+    FolioController ctrl, {
+    bool phone = false,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -266,16 +321,37 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             size: 14,
             color: theme.accentBrass,
           ),
-          onPressed: () => setState(_startNew),
+          onPressed: () => setState(() {
+            _startNew();
+            _mobileShowingDetail = true;
+          }),
         ),
-        const SizedBox(height: BistreSpacing.s12),
-        for (final p in ctrl.projects) ...[
-          _ProjectListTile(
-            project: p,
-            selected: p.id == _selectedId,
-            onTap: () => setState(() => _load(p)),
-          ),
-          const SizedBox(height: 4),
+        if (ctrl.projects.isNotEmpty) ...[
+          const SizedBox(height: BistreSpacing.s12),
+          if (phone)
+            BistreSettingsSection(
+              children: [
+                for (final p in ctrl.projects)
+                  _ProjectListTile(
+                    project: p,
+                    selected: false,
+                    cardRow: true,
+                    onTap: () => setState(() {
+                      _load(p);
+                      _mobileShowingDetail = true;
+                    }),
+                  ),
+              ],
+            )
+          else
+            for (final p in ctrl.projects) ...[
+              _ProjectListTile(
+                project: p,
+                selected: p.id == _selectedId,
+                onTap: () => setState(() => _load(p)),
+              ),
+              const SizedBox(height: 4),
+            ],
         ],
       ],
     );
@@ -406,17 +482,15 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
           ),
         ],
         const SizedBox(height: BistreSpacing.s16),
-        Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          children: [
-            EngravedButton(
-              label: creating
-                  ? l10n.t(L10nKey.settingsProjectsCreate)
-                  : l10n.t(L10nKey.settingsAssistantsSaveAction),
-              primary: true,
-              onPressed: () => unawaited(_save()),
-            ),
+        BistreActionBar(
+          primary: EngravedButton(
+            label: creating
+                ? l10n.t(L10nKey.settingsProjectsCreate)
+                : l10n.t(L10nKey.settingsAssistantsSaveAction),
+            primary: true,
+            onPressed: () => unawaited(_save()),
+          ),
+          secondary: [
             if (!creating) ...[
               EngravedButton(
                 label: l10n.t(L10nKey.sidebarProjectNewChat),
@@ -454,11 +528,13 @@ class _ProjectListTile extends StatefulWidget {
     required this.project,
     required this.selected,
     required this.onTap,
+    this.cardRow = false,
   });
 
   final EngineProject project;
   final bool selected;
   final VoidCallback onTap;
+  final bool cardRow;
 
   @override
   State<_ProjectListTile> createState() => _ProjectListTileState();
@@ -503,28 +579,34 @@ class _ProjectListTileState extends State<_ProjectListTile> {
                 constraints: BoxConstraints(minHeight: minTapTarget),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: widget.selected
+                    color: widget.cardRow
+                        ? (_hovered ? theme.hoverTint : null)
+                        : widget.selected
                         ? theme.bgElevated
                         : (_hovered ? theme.hoverTint : null),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: widget.cardRow
+                        ? BorderRadius.zero
+                        : BorderRadius.circular(10),
                     border: _focused
                         ? Border.all(color: theme.accentBrass, width: 1.4)
-                        : (widget.selected
+                        : (!widget.cardRow && widget.selected
                               ? Border.all(color: theme.borderHairline)
                               : null),
-                    boxShadow: widget.selected ? theme.cardShadow : null,
+                    boxShadow: !widget.cardRow && widget.selected
+                        ? theme.cardShadow
+                        : null,
                   ),
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 10,
-                      vertical: 9,
+                    padding: EdgeInsetsDirectional.symmetric(
+                      horizontal: widget.cardRow ? BistreSpacing.s16 : 10,
+                      vertical: widget.cardRow ? 12 : 9,
                     ),
                     child: Row(
                       children: [
                         BistreIcon(
                           BistreUiIcon.folder,
                           size: 15,
-                          color: widget.selected
+                          color: widget.selected || widget.cardRow
                               ? theme.accentBrass
                               : theme.inkSecondary,
                         ),
@@ -532,13 +614,21 @@ class _ProjectListTileState extends State<_ProjectListTile> {
                         Expanded(
                           child: InkText(
                             p.name,
-                            role: widget.selected
+                            role: widget.selected || widget.cardRow
                                 ? InkTextRole.labelStrong
                                 : InkTextRole.bodyCompact,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (widget.cardRow) ...[
+                          const SizedBox(width: 8),
+                          BistreIcon(
+                            BistreUiIcon.chevronEnd,
+                            size: 13,
+                            color: theme.inkMuted,
+                          ),
+                        ],
                       ],
                     ),
                   ),

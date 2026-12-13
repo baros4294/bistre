@@ -6,12 +6,14 @@ class _ProviderListRow extends StatefulWidget {
     required this.selected,
     required this.isActiveGlobal,
     required this.onTap,
+    this.cardRow = false,
   });
 
   final EngineProvider provider;
   final bool selected;
   final bool isActiveGlobal;
   final VoidCallback onTap;
+  final bool cardRow;
 
   @override
   State<_ProviderListRow> createState() => _ProviderListRowState();
@@ -39,19 +41,25 @@ class _ProviderListRowState extends State<_ProviderListRow> {
             onPressed: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: widget.selected
+                color: widget.cardRow
+                    ? (_hovered ? theme.hoverTint : null)
+                    : widget.selected
                     ? theme.bgElevated
                     : (_hovered ? theme.hoverTint : null),
-                borderRadius: BorderRadius.circular(10),
-                border: widget.selected
+                borderRadius: widget.cardRow
+                    ? BorderRadius.zero
+                    : BorderRadius.circular(10),
+                border: !widget.cardRow && widget.selected
                     ? Border.all(color: theme.borderHairline)
                     : null,
-                boxShadow: widget.selected ? theme.cardShadow : null,
+                boxShadow: !widget.cardRow && widget.selected
+                    ? theme.cardShadow
+                    : null,
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 9,
+                padding: EdgeInsetsDirectional.symmetric(
+                  horizontal: widget.cardRow ? BistreSpacing.s16 : 10,
+                  vertical: widget.cardRow ? 12 : 9,
                 ),
                 child: Row(
                   children: [
@@ -69,7 +77,7 @@ class _ProviderListRowState extends State<_ProviderListRow> {
                         children: [
                           InkText(
                             p.name,
-                            role: widget.selected
+                            role: widget.selected || widget.cardRow
                                 ? InkTextRole.labelStrong
                                 : InkTextRole.bodyCompact,
                             color: p.isEnabled
@@ -103,6 +111,14 @@ class _ProviderListRowState extends State<_ProviderListRow> {
                         ),
                       ),
                     ),
+                    if (widget.cardRow) ...[
+                      const SizedBox(width: 8),
+                      BistreIcon(
+                        BistreUiIcon.chevronEnd,
+                        size: 13,
+                        color: theme.inkMuted,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -469,22 +485,20 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
         ),
       Padding(
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.providerActionSaveConfig),
-              primary: true,
-              onPressed: () async {
-                await ctrl.saveProviderConfig(
-                  providerId: p.id,
-                  name: _nameCtrl.text.trim(),
-                  baseUrl: _baseUrlCtrl.text.trim(),
-                  defaultModel: _modelCtrl.text.trim(),
-                );
-              },
-            ),
+        child: BistreActionBar(
+          primary: EngravedButton(
+            label: l10n.t(L10nKey.providerActionSaveConfig),
+            primary: true,
+            onPressed: () async {
+              await ctrl.saveProviderConfig(
+                providerId: p.id,
+                name: _nameCtrl.text.trim(),
+                baseUrl: _baseUrlCtrl.text.trim(),
+                defaultModel: _modelCtrl.text.trim(),
+              );
+            },
+          ),
+          secondary: [
             EngravedButton(
               label: l10n.t(L10nKey.providerShareConfig),
               leading: BistreIcon(
@@ -498,15 +512,6 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
                   includeApiKey: _shareWithKey && p.hasApiKey,
                 ),
               ),
-            ),
-            EngravedButton(
-              label: l10n.t(L10nKey.providerImportShareCode),
-              leading: BistreIcon(
-                BistreUiIcon.download,
-                size: 13,
-                color: theme.inkSecondary,
-              ),
-              onPressed: _openImportFlow,
             ),
             EngravedButton(
               label: _confirmDelete
@@ -527,6 +532,7 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
                   _rebuild(() {
                     _confirmDelete = false;
                     _selectedId = null;
+                    _mobileShowingDetail = false;
                     _syncSelection();
                   });
                 }
@@ -541,99 +547,119 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
   Widget _buildProviderList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+    FolioController ctrl, {
+    bool phone = false,
+  }) {
     final activeId = ctrl.activeProvider?.id;
+    final showSearch = !phone || ctrl.providers.length > 3;
+    final addBtn = EngravedButton(
+      label: l10n.t(L10nKey.providerAddButton),
+      primary: !_creating && ctrl.providers.isEmpty,
+      compact: phone,
+      leading: BistreIcon(
+        BistreUiIcon.plus,
+        size: 14,
+        color: (!_creating && ctrl.providers.isEmpty)
+            ? theme.onAccentWax
+            : theme.accentBrass,
+      ),
+      onPressed: () => _openCreateFlow(kProviderPresets.first),
+    );
+    final importBtn = EngravedButton(
+      label: l10n.t(L10nKey.providerImportShareCode),
+      compact: true,
+      leading: BistreIcon(
+        BistreUiIcon.download,
+        size: 13,
+        color: theme.inkSecondary,
+      ),
+      onPressed: _openImportFlow,
+    );
+    final shown = fuzzyFilter<EngineProvider>(
+      ctrl.providers,
+      showSearch ? _providerSearchCtrl.text : '',
+      (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Only primary when no providers exist and the add form is not already open.
-        EngravedButton(
-          label: l10n.t(L10nKey.providerAddButton),
-          primary: !_creating && ctrl.providers.isEmpty,
-          leading: BistreIcon(
-            BistreUiIcon.plus,
-            size: 14,
-            color: (!_creating && ctrl.providers.isEmpty)
-                ? theme.onAccentWax
-                : theme.accentBrass,
-          ),
-          onPressed: () => _openCreateFlow(kProviderPresets.first),
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        EngravedButton(
-          label: l10n.t(L10nKey.providerImportShareCode),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.download,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed: _openImportFlow,
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        Row(
-          children: [
-            Expanded(
-              child: QuillInput(
-                key: const ValueKey<String>('providers_sidebar_search'),
-                controller: _providerSearchCtrl,
-                focusNode: _providerSearchFocus,
-                placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
-                maxLines: 1,
-                compact: true,
-                submitOnEnter: false,
-                onChanged: (_) => _rebuild(() {}),
-                onSubmitted: () {},
+        if (phone)
+          BistreActionBar(secondary: [addBtn, importBtn])
+        else ...[
+          addBtn,
+          const SizedBox(height: BistreSpacing.s8),
+          importBtn,
+        ],
+        if (showSearch) ...[
+          const SizedBox(height: BistreSpacing.s8),
+          Row(
+            children: [
+              Expanded(
+                child: QuillInput(
+                  key: const ValueKey<String>('providers_sidebar_search'),
+                  controller: _providerSearchCtrl,
+                  focusNode: _providerSearchFocus,
+                  placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
+                  maxLines: 1,
+                  compact: true,
+                  submitOnEnter: false,
+                  onChanged: (_) => _rebuild(() {}),
+                  onSubmitted: () {},
+                ),
               ),
-            ),
-            if (_providerSearchCtrl.text.isNotEmpty) ...[
-              const SizedBox(width: 4),
-              BistreIconButton(
-                icon: BistreUiIcon.close,
-                size: 12,
-                dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                onPressed: () => _rebuild(_providerSearchCtrl.clear),
-              ),
+              if (_providerSearchCtrl.text.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                BistreIconButton(
+                  icon: BistreUiIcon.close,
+                  size: 12,
+                  dimension: 28,
+                  semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                  onPressed: () => _rebuild(_providerSearchCtrl.clear),
+                ),
+              ],
             ],
-          ],
-        ),
+          ),
+        ],
         const SizedBox(height: BistreSpacing.s12),
-        ...(() {
-          final shown = fuzzyFilter<EngineProvider>(
-            ctrl.providers,
-            _providerSearchCtrl.text,
-            (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
-          );
-          if (shown.isEmpty && ctrl.providers.isNotEmpty) {
-            return <Widget>[
-              Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 8,
-                  vertical: 10,
+        if (shown.isEmpty && ctrl.providers.isNotEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 8,
+              vertical: 10,
+            ),
+            child: InkText(
+              l10n.t(L10nKey.commonNoMatches),
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            ),
+          )
+        else if (phone && shown.isNotEmpty)
+          BistreSettingsSection(
+            children: [
+              for (final p in shown)
+                _ProviderListRow(
+                  provider: p,
+                  selected: false,
+                  isActiveGlobal: activeId == p.id && p.isReady,
+                  cardRow: true,
+                  onTap: () => _rebuild(() {
+                    _loadProviderIntoForm(p);
+                    _mobileShowingDetail = true;
+                  }),
                 ),
-                child: InkText(
-                  l10n.t(L10nKey.commonNoMatches),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                ),
-              ),
-            ];
-          }
-          return <Widget>[
-            for (final p in shown) ...[
-              _ProviderListRow(
-                provider: p,
-                selected:
-                    !_creating && _subpage != 'import' && _selectedId == p.id,
-                isActiveGlobal: activeId == p.id && p.isReady,
-                onTap: () => _rebuild(() => _loadProviderIntoForm(p)),
-              ),
-              const SizedBox(height: 4),
             ],
-          ];
-        })(),
+          )
+        else
+          for (final p in shown) ...[
+            _ProviderListRow(
+              provider: p,
+              selected:
+                  !_creating && _subpage != 'import' && _selectedId == p.id,
+              isActiveGlobal: activeId == p.id && p.isReady,
+              onTap: () => _rebuild(() => _loadProviderIntoForm(p)),
+            ),
+            const SizedBox(height: 4),
+          ],
       ],
     );
   }

@@ -369,12 +369,6 @@ extension FolioCatalogActions on FolioController {
       _stagingUpdate = false;
       _updateBannerDismissed = false;
       updateDownloadProgress.value = null;
-      showToast(
-        L10nKey.toastUpdateStaged,
-        actionKey: L10nKey.settingsOtaInstall,
-        onAction: () => unawaited(installUpdate()),
-        duration: const Duration(seconds: 8),
-      );
       _notify();
     } catch (e) {
       // The reason goes to Updates; the banner's download gets a way there.

@@ -134,7 +134,6 @@ pub struct FfiAppSettings {
     pub trust_preset: String,
     /// `None` explicitly represents Unlimited spending (no daily cap).
     pub wallet_daily_ceiling_micros: Option<i64>,
-    pub wallet_local_first: bool,
     pub provider_stateless_default: bool,
     pub font_size_px: u32,
     pub line_height_bps: u32,
@@ -834,7 +833,6 @@ pub async fn save_settings(settings: FfiAppSettings) -> Result<FfiAppSettings, S
             wallet_daily_ceiling_micros: settings
                 .wallet_daily_ceiling_micros
                 .map(MoneyMicros::from_micros),
-            wallet_local_first: settings.wallet_local_first,
             provider_stateless_default: settings.provider_stateless_default,
             font_size_px: settings.font_size_px,
             line_height_bps: settings.line_height_bps,

@@ -130,6 +130,19 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
   }
 }
 
+/// Marks a phone composer tray so descendant [ComposerGhostChip]s render as crisp
+/// elevated tonal pills (`bgElevated` + hairline border) atop the tray surface.
+class ComposerTrayPillScope extends InheritedWidget {
+  const ComposerTrayPillScope({super.key, required super.child});
+
+  static bool isTonal(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ComposerTrayPillScope>() !=
+      null;
+
+  @override
+  bool updateShouldNotify(covariant ComposerTrayPillScope oldWidget) => false;
+}
+
 /// Borderless tonal ghost pill for secondary composer controls (`Tools`, `Thinking`) so the
 /// elevated composer frame carries no redundant nested button borders.
 class ComposerGhostChip extends StatefulWidget {
@@ -160,6 +173,7 @@ class _ComposerGhostChipState extends State<ComposerGhostChip> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final hasText = widget.label.isNotEmpty;
+    final tonal = ComposerTrayPillScope.isTonal(context);
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
@@ -188,19 +202,29 @@ class _ComposerGhostChipState extends State<ComposerGhostChip> {
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onPressed,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 32),
+                  constraints: BoxConstraints(minHeight: tonal ? 30 : 32),
                   child: EaseDecoration(
                     decoration: BoxDecoration(
-                      color: widget.active || _hovered ? theme.hoverTint : null,
+                      color: widget.active || _hovered
+                          ? theme.hoverTint
+                          : tonal
+                          ? theme.bgElevated
+                          : null,
                       borderRadius: BorderRadius.circular(8),
                       border: _focused
                           ? Border.all(color: theme.accentBrass, width: 2)
+                          : tonal
+                          ? Border.all(
+                              color: widget.active
+                                  ? theme.accentBrass.withValues(alpha: 0.45)
+                                  : theme.borderHairline,
+                            )
                           : null,
                     ),
                     child: Padding(
                       padding: EdgeInsetsDirectional.symmetric(
-                        horizontal: hasText ? 9 : 8,
-                        vertical: 5,
+                        horizontal: hasText ? (tonal ? 8 : 9) : 8,
+                        vertical: tonal ? 4 : 5,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,

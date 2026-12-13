@@ -11,7 +11,7 @@ Finder _switch(String label) => find.byWidgetPredicate(
 
 void main() {
   testWidgets(
-    'first reply auto-titles the chat, translate adds a sibling version, and local-first toggles',
+    'first reply auto-titles the chat, translate adds a sibling version, and Privacy section renders',
     (tester) async {
       final shell = await ShellHarness.pump(tester);
       final ctrl = shell.controller;
@@ -37,16 +37,14 @@ void main() {
       expect(branch!.total, 2);
       expect(branch.index, 1);
 
-      // Prefer free local models toggle in Safety & Budget writes walletLocalFirst.
-      expect(ctrl.settings.walletLocalFirst, isTrue);
+      // Safety & Budget groups Private requests under a Privacy section heading.
       ctrl.openSettings(SettingsTab.trust);
       await tester.pumpAndSettle();
-      final localFirst = _switch(shell.t(L10nKey.settingsBudgetLocalFirst));
-      await tester.ensureVisible(localFirst);
-      await tester.pumpAndSettle();
-      await tester.tap(localFirst);
-      await tester.pumpAndSettle();
-      expect(ctrl.settings.walletLocalFirst, isFalse);
+      expect(
+        find.text(shell.t(L10nKey.settingsTrustPrivacyHeading)),
+        findsOneWidget,
+      );
+      expect(_switch(shell.t(L10nKey.settingsTrustStateless)), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 9));
     },

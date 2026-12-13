@@ -21,9 +21,14 @@ import 'prompt_presets_row.dart';
 /// Supports Name, Description, Optional Icon, System Prompt, Default Provider & Model,
 /// and optional Generation Defaults (Temperature, Max Output Tokens, Top-P).
 class AssistantsSettingsView extends StatefulWidget {
-  const AssistantsSettingsView({super.key, required this.controller});
+  const AssistantsSettingsView({
+    super.key,
+    required this.controller,
+    this.onRegisterBackHandler,
+  });
 
   final FolioController controller;
+  final void Function(bool Function()? handler)? onRegisterBackHandler;
 
   @override
   State<AssistantsSettingsView> createState() => _AssistantsSettingsViewState();
@@ -32,6 +37,8 @@ class AssistantsSettingsView extends StatefulWidget {
 class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   String? _selectedId;
   bool _creating = false;
+  bool _mobileShowingDetail = false;
+  bool _lastWide = true;
   bool _iconPickerOpen = false;
   bool _nameRequiredError = false;
 
@@ -60,6 +67,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    widget.onRegisterBackHandler?.call(_handleMobileBack);
     final targetId = widget.controller.editingAssistantId;
     if (targetId != null && targetId.isNotEmpty) {
       final target = widget.controller.assistants
@@ -67,6 +75,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           .firstOrNull;
       if (target != null) {
         _loadAssistant(target);
+        _mobileShowingDetail = true;
         return;
       }
     }
@@ -74,6 +83,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
       _loadAssistant(widget.controller.assistants.first);
     } else {
       _startNew();
+      _mobileShowingDetail = true;
     }
   }
 
@@ -84,6 +94,24 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
     }
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleMobileBack);
+    }
+  }
+
+  bool _handleMobileBack() {
+    if (!mounted) return false;
+    if (!_lastWide &&
+        (_mobileShowingDetail || _creating) &&
+        widget.controller.assistants.isNotEmpty) {
+      setState(() {
+        _creating = false;
+        _mobileShowingDetail = false;
+      });
+      return true;
+    }
+    return false;
   }
 
   void _onControllerChanged() {
@@ -96,6 +124,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
 
   @override
   void dispose() {
+    widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
     _nameCtrl.dispose();
     _subtitleCtrl.dispose();
@@ -261,19 +290,47 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 680;
-        final listPane = _buildList(theme, l10n, ctrl);
+        _lastWide = wide;
+        final listPane = _buildList(theme, l10n, ctrl, phone: !wide);
         final editorPane = _buildEditor(theme, l10n, ctrl);
 
         if (!wide) {
+          final showDetailOnly =
+              ctrl.assistants.isEmpty || _creating || _mobileShowingDetail;
+          if (!showDetailOnly) {
+            return SmoothScrollable(
+              builder: (_, scroll) => ListView(
+                controller: scroll,
+                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+                children: [listPane],
+              ),
+            );
+          }
           return SmoothScrollable(
             builder: (_, scroll) => ListView(
               controller: scroll,
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               children: [
-                listPane,
-                const SizedBox(height: BistreSpacing.s16),
-                const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s16),
+                if (ctrl.assistants.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      EngravedButton(
+                        label: l10n.t(L10nKey.settingsTabAssistants),
+                        compact: true,
+                        leading: BistreIcon(
+                          BistreUiIcon.arrowBack,
+                          size: 13,
+                          color: theme.inkPrimary,
+                        ),
+                        onPressed: () => setState(() {
+                          _creating = false;
+                          _mobileShowingDetail = false;
+                        }),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: BistreSpacing.s12),
+                ],
                 editorPane,
               ],
             ),
@@ -312,30 +369,52 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   Widget _buildList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+    FolioController ctrl, {
+    bool phone = false,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         EngravedButton(
           label: l10n.t(L10nKey.sidebarAddAssistant),
-          primary: _creating,
+          primary: _creating && !phone,
           leading: BistreIcon(
             BistreUiIcon.plus,
             size: 14,
-            color: _creating ? theme.onAccentWax : theme.accentBrass,
+            color: (_creating && !phone)
+                ? theme.onAccentWax
+                : theme.accentBrass,
           ),
-          onPressed: () => setState(_startNew),
+          onPressed: () => setState(() {
+            _startNew();
+            _mobileShowingDetail = true;
+          }),
         ),
         const SizedBox(height: BistreSpacing.s12),
-        for (final a in ctrl.assistants) ...[
-          _AssistantListTile(
-            assistant: a,
-            selected: !_creating && _selectedId == a.id,
-            onTap: () => setState(() => _loadAssistant(a)),
-          ),
-          const SizedBox(height: 4),
-        ],
+        if (phone && ctrl.assistants.isNotEmpty)
+          BistreSettingsSection(
+            children: [
+              for (final a in ctrl.assistants)
+                _AssistantListTile(
+                  assistant: a,
+                  selected: false,
+                  cardRow: true,
+                  onTap: () => setState(() {
+                    _loadAssistant(a);
+                    _mobileShowingDetail = true;
+                  }),
+                ),
+            ],
+          )
+        else
+          for (final a in ctrl.assistants) ...[
+            _AssistantListTile(
+              assistant: a,
+              selected: !_creating && _selectedId == a.id,
+              onTap: () => setState(() => _loadAssistant(a)),
+            ),
+            const SizedBox(height: 4),
+          ],
       ],
     );
   }
@@ -431,21 +510,27 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: EngravedButton(
+                            label: l10n.t(
+                              L10nKey.settingsAssistantsParamsDefault,
+                            ),
+                            compact: true,
+                            onPressed: _iconSlug.isEmpty
+                                ? null
+                                : () => setState(() {
+                                    _iconSlug = '';
+                                    _emojiCtrl.clear();
+                                  }),
+                          ),
+                        ),
+                        const SizedBox(height: BistreSpacing.s8),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            InkChip(
-                              label: l10n.t(
-                                L10nKey.settingsAssistantsParamsDefault,
-                              ),
-                              selected: _iconSlug.isEmpty,
-                              onSelected: () => setState(() {
-                                _iconSlug = '';
-                                _emojiCtrl.clear();
-                              }),
-                            ),
                             for (final preset in AssistantPresetIcon.values)
                               _AssistantIconTile(
                                 semanticsLabel: preset.label,
@@ -653,17 +738,15 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           padding: const EdgeInsetsDirectional.symmetric(
             vertical: BistreSpacing.s8,
           ),
-          child: Wrap(
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
-            children: [
-              EngravedButton(
-                label: _creating
-                    ? l10n.t(L10nKey.settingsAssistantsCreateAction)
-                    : l10n.t(L10nKey.settingsAssistantsSaveAction),
-                primary: true,
-                onPressed: () => unawaited(_save()),
-              ),
+          child: BistreActionBar(
+            primary: EngravedButton(
+              label: _creating
+                  ? l10n.t(L10nKey.settingsAssistantsCreateAction)
+                  : l10n.t(L10nKey.settingsAssistantsSaveAction),
+              primary: true,
+              onPressed: () => unawaited(_save()),
+            ),
+            secondary: [
               if (!_creating && _selectedId != null)
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsAssistantsDuplicate),
@@ -703,7 +786,10 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                   onPressed: () async {
                     final ok = await ctrl.deleteAssistant(_selectedId!);
                     if (ok && mounted && ctrl.assistants.isNotEmpty) {
-                      setState(() => _loadAssistant(ctrl.assistants.first));
+                      setState(() {
+                        _loadAssistant(ctrl.assistants.first);
+                        _mobileShowingDetail = false;
+                      });
                     }
                   },
                 ),
@@ -798,11 +884,13 @@ class _AssistantListTile extends StatefulWidget {
     required this.assistant,
     required this.selected,
     required this.onTap,
+    this.cardRow = false,
   });
 
   final EngineAssistant assistant;
   final bool selected;
   final VoidCallback onTap;
+  final bool cardRow;
 
   @override
   State<_AssistantListTile> createState() => _AssistantListTileState();
@@ -829,26 +917,32 @@ class _AssistantListTileState extends State<_AssistantListTile> {
             onPressed: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: widget.selected
+                color: widget.cardRow
+                    ? (_hovered ? theme.hoverTint : null)
+                    : widget.selected
                     ? theme.bgElevated
                     : (_hovered ? theme.hoverTint : null),
-                borderRadius: BorderRadius.circular(10),
-                border: widget.selected
+                borderRadius: widget.cardRow
+                    ? BorderRadius.zero
+                    : BorderRadius.circular(10),
+                border: !widget.cardRow && widget.selected
                     ? Border.all(color: theme.borderHairline)
                     : null,
-                boxShadow: widget.selected ? theme.cardShadow : null,
+                boxShadow: !widget.cardRow && widget.selected
+                    ? theme.cardShadow
+                    : null,
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 9,
+                padding: EdgeInsetsDirectional.symmetric(
+                  horizontal: widget.cardRow ? BistreSpacing.s16 : 10,
+                  vertical: widget.cardRow ? 12 : 9,
                 ),
                 child: Row(
                   children: [
                     AssistantIcon(
                       iconSlug: a.iconSlug,
                       size: 17,
-                      color: widget.selected
+                      color: widget.selected || widget.cardRow
                           ? theme.accentBrass
                           : theme.inkSecondary,
                     ),
@@ -859,7 +953,7 @@ class _AssistantListTileState extends State<_AssistantListTile> {
                         children: [
                           InkText(
                             a.name,
-                            role: widget.selected
+                            role: widget.selected || widget.cardRow
                                 ? InkTextRole.labelStrong
                                 : InkTextRole.bodyCompact,
                             maxLines: 1,
@@ -876,6 +970,14 @@ class _AssistantListTileState extends State<_AssistantListTile> {
                         ],
                       ),
                     ),
+                    if (widget.cardRow) ...[
+                      const SizedBox(width: 8),
+                      BistreIcon(
+                        BistreUiIcon.chevronEnd,
+                        size: 13,
+                        color: theme.inkMuted,
+                      ),
+                    ],
                   ],
                 ),
               ),
