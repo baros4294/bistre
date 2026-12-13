@@ -143,10 +143,21 @@ class ComposerNotice extends StatelessWidget {
       'diag.provider.pinned_unavailable' ||
       'diag.provider.model_required' ||
       'diag.provider.auth_failed' ||
-      'diag.provider.quota_exhausted' => button(
+      'diag.provider.quota_exhausted' ||
+      'diag.provider.reply_refused' => button(
         L10nKey.settingsTabProviders,
-        ctrl.openSettings,
+        () => ctrl.openSettings(SettingsTab.providers),
       ),
+      'diag.provider.rate_limited' || 'diag.provider.request_failed' => () {
+        final lastUser = ctrl.visibleBranchNodes.reversed
+            .where((n) => n.role == 'user')
+            .firstOrNull;
+        if (lastUser == null) return null;
+        return button(L10nKey.chatActionRegenerate, () {
+          ctrl.clearDiagnostic();
+          unawaited(ctrl.regenerateFromUserNode(lastUser));
+        });
+      }(),
       'diag.provider.context_overflow' => button(L10nKey.chatFixShorten, () {
         ctrl.clearDiagnostic();
         unawaited(ctrl.compactActiveThread());

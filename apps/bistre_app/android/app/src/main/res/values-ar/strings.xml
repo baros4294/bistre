@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_summary">مساعدة الشاشة على الجهاز (اختياري)</string>
+    <string name="accessibility_service_description">يسمح لـ Bistre بقراءة نص الشاشة وتنفيذ النقرات المعتمدة فقط عند استدعاء أداة استخدام الهاتف صراحةً.</string>
+    <string name="agent_channel_name">المساعد في الخلفية</string>
+    <string name="agent_notif_title">مساعد Bistre</string>
+    <string name="agent_notif_running_single">جارٍ العمل على رد…</string>
+    <plurals name="agent_notif_running_multi">
+        <item quantity="zero">لا توجد ردود قيد العمل…</item>
+        <item quantity="one">جارٍ العمل على رد واحد…</item>
+        <item quantity="two">جارٍ العمل على ردين…</item>
+        <item quantity="few">جارٍ العمل على %d ردود…</item>
+        <item quantity="many">جارٍ العمل على %d ردًا…</item>
+        <item quantity="other">جارٍ العمل على %d رد…</item>
+    </plurals>
+    <string name="agent_notif_stop">إيقاف</string>
+</resources>

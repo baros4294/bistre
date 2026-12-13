@@ -262,8 +262,8 @@ Win32Window::MessageHandler(HWND hwnd,
       auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
       UINT dpi = GetDpiForWindow(hwnd);
       double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-      mmi->ptMinTrackSize.x = Scale(720, scale);
-      mmi->ptMinTrackSize.y = Scale(520, scale);
+      mmi->ptMinTrackSize.x = Scale(420, scale);
+      mmi->ptMinTrackSize.y = Scale(480, scale);
       return 0;
     }
 
@@ -290,7 +290,9 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:
-      // Windows resets the frame on an accent change; keep the app's own colours.
+    case WM_SYSCOLORCHANGE:
+    case WM_THEMECHANGED:
+      // Windows resets the frame on an accent/contrast change; re-apply or respect High Contrast.
       if (has_app_theme_) {
         ApplyBistreTheme(app_is_dark_, app_caption_, app_text_, app_border_);
       } else {
@@ -377,11 +379,32 @@ void Win32Window::ApplyBistreTheme(bool is_dark,
     return;
   }
   BOOL dark_val = is_dark ? TRUE : FALSE;
-  DwmSetWindowAttribute(window_handle_, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                        &dark_val, sizeof(dark_val));
+  if (FAILED(DwmSetWindowAttribute(window_handle_,
+                                   DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_val,
+                                   sizeof(dark_val)))) {
+    // Fallback for Windows 10 1903-1909 undocumented attribute ID 19.
+    constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+    DwmSetWindowAttribute(window_handle_, kDwmwaUseImmersiveDarkModeBefore20H1,
+                          &dark_val, sizeof(dark_val));
+  }
   int corner_pref = DWMWCP_ROUND;
   DwmSetWindowAttribute(window_handle_, DWMWA_WINDOW_CORNER_PREFERENCE,
                         &corner_pref, sizeof(corner_pref));
+  HIGHCONTRASTW hc{};
+  hc.cbSize = sizeof(hc);
+  const bool high_contrast =
+      SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) != FALSE &&
+      (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
+  if (high_contrast) {
+    COLORREF def_color = DWMWA_COLOR_DEFAULT;
+    DwmSetWindowAttribute(window_handle_, DWMWA_CAPTION_COLOR, &def_color,
+                          sizeof(def_color));
+    DwmSetWindowAttribute(window_handle_, DWMWA_TEXT_COLOR, &def_color,
+                          sizeof(def_color));
+    DwmSetWindowAttribute(window_handle_, DWMWA_BORDER_COLOR, &def_color,
+                          sizeof(def_color));
+    return;
+  }
   DwmSetWindowAttribute(window_handle_, DWMWA_CAPTION_COLOR, &caption_bgr,
                         sizeof(caption_bgr));
   DwmSetWindowAttribute(window_handle_, DWMWA_TEXT_COLOR, &text_bgr,

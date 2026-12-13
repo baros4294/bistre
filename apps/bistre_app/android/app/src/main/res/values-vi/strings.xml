@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_summary">Hỗ trợ màn hình trên thiết bị (tùy chọn)</string>
+    <string name="accessibility_service_description">Cho phép Bistre đọc nội dung màn hình và thực hiện thao tác được duyệt khi bạn chủ động dùng công cụ điều khiển điện thoại.</string>
+    <string name="agent_channel_name">Trợ lý chạy nền</string>
+    <string name="agent_notif_title">Trợ lý Bistre</string>
+    <string name="agent_notif_running_single">Đang xử lý câu trả lời…</string>
+    <plurals name="agent_notif_running_multi">
+        <item quantity="other">Đang xử lý %d câu trả lời…</item>
+    </plurals>
+    <string name="agent_notif_stop">Dừng</string>
+</resources>

@@ -636,7 +636,7 @@ void FlutterWindow::HandleDesktopHostCall(
       bool maximized = GetBoolArg(*args, "maximized", false);
       pending_maximized_ = maximized;
       tray_hidden_maximized_ = maximized;
-      if (w >= 720 && h >= 520) {
+      if (w >= 420 && h >= 480) {
         tray_placement_.length = sizeof(WINDOWPLACEMENT);
         tray_placement_.rcNormalPosition = {x, y, x + w, y + h};
         tray_placement_.showCmd = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
@@ -654,9 +654,22 @@ void FlutterWindow::HandleDesktopHostCall(
           (cur.rcNormalPosition.bottom - cur.rcNormalPosition.top) == h;
 
       bool changed = false;
-      if (!same_rect && w >= 720 && h >= 520) {
+      if (!same_rect && w >= 420 && h >= 480) {
         RECT candidate = {x, y, x + w, y + h};
-        if (MonitorFromRect(&candidate, MONITOR_DEFAULTTONULL) != nullptr) {
+        HMONITOR mon = MonitorFromRect(&candidate, MONITOR_DEFAULTTONEAREST);
+        if (mon != nullptr) {
+          MONITORINFO mi{};
+          mi.cbSize = sizeof(mi);
+          if (GetMonitorInfoW(mon, &mi) != FALSE) {
+            const int work_w = mi.rcWork.right - mi.rcWork.left;
+            const int work_h = mi.rcWork.bottom - mi.rcWork.top;
+            if (w > work_w) w = work_w;
+            if (h > work_h) h = work_h;
+            if (x < mi.rcWork.left) x = mi.rcWork.left;
+            if (y < mi.rcWork.top) y = mi.rcWork.top;
+            if (x + w > mi.rcWork.right) x = mi.rcWork.right - w;
+            if (y + h > mi.rcWork.bottom) y = mi.rcWork.bottom - h;
+          }
           SetWindowPos(hwnd, nullptr, x, y, w, h,
                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
           changed = true;

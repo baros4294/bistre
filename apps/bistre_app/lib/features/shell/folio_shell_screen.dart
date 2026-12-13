@@ -69,6 +69,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   bool Function()? _settingsBackHandler;
   DateTime? _lastRootBackAt;
   bool _isWideViewport = true;
+  bool _wasInspectorDocked = false;
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final Map<Type, Action<Intent>> _shellActions;
@@ -275,6 +276,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   void _handleEscape() {
     final ctrl = widget.controller;
+    if (ctrl.settingsOpen && (_settingsBackHandler?.call() ?? false)) {
+      return;
+    }
     if (ctrl.previewingAttachment != null ||
         ctrl.inspectingTurnNode != null ||
         ctrl.pinnedPanelOpen ||
@@ -373,8 +377,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final isWide = constraints.maxWidth >= kPhoneBreakpoint;
-                    final canDockInspector =
-                        constraints.maxWidth >= BistreBreakpoints.inspectorDock;
+                    const halfBand = BistreBreakpoints.dockHysteresis / 2;
+                    final canDockInspector = _wasInspectorDocked
+                        ? constraints.maxWidth >=
+                              BistreBreakpoints.inspectorDock - halfBand
+                        : constraints.maxWidth >=
+                              BistreBreakpoints.inspectorDock + halfBand;
+                    _wasInspectorDocked = canDockInspector;
                     _isWideViewport = isWide;
 
                     final messageFeed = FolioMessageFeed(

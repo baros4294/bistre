@@ -147,7 +147,11 @@ extension FolioRunState on FolioController {
     if (threadId == _activeThread?.id) {
       liveTurn.start(threadId, nodeId);
     } else {
-      _backgroundTurns[threadId] = LiveTurn(threadId: threadId, nodeId: nodeId);
+      _backgroundTurns[threadId] = LiveTurn(
+        threadId: threadId,
+        nodeId: nodeId,
+        runStartedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
     }
   }
 
@@ -326,8 +330,12 @@ extension FolioRunState on FolioController {
     }
     final stored = _backgroundTurns.remove(nextThreadId);
     liveTurn
-      ..start(nextThreadId, nodeId)
-      ..seed(text: stored?.text ?? '', thinking: stored?.thinking ?? '');
+      ..start(nextThreadId, nodeId, runStartedAtMs: stored?.runStartedAtMs)
+      ..seed(
+        text: stored?.text ?? '',
+        thinking: stored?.thinking ?? '',
+        thinkingStartedAtMs: stored?.thinkingStartedAtMs,
+      );
   }
 
   /// Records a tool row for its own chat (a background chat's approval waits there).

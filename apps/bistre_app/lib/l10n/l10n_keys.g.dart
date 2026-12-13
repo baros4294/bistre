@@ -8,6 +8,7 @@ enum L10nKey {
   appSizeBytes('app.size.bytes'),
   appSizeKb('app.size.kb'),
   appSizeMb('app.size.mb'),
+  appSizeGb('app.size_gb'),
   appTitle('app.title'),
   appWindowTitle('app.window_title'),
   appWindowTitleReplying('app.window_title_replying'),
@@ -103,7 +104,6 @@ enum L10nKey {
   chatContextCatOther('chat.context.cat.other'),
   chatContextCatProjectInstructions('chat.context.cat.project_instructions'),
   chatContextCatReserve('chat.context.cat.reserve'),
-  chatContextCatStory('chat.context.cat.story'),
   chatContextCatSystemPrompt('chat.context.cat.system_prompt'),
   chatContextCatWorkspaceInstructions(
     'chat.context.cat.workspace_instructions',
@@ -1047,6 +1047,7 @@ enum L10nKey {
   shellSelectionSelectAll('shell.selection.select_all'),
   shellTabsActiveCount('shell.tabs.active_count'),
   shellTabsCloseEmpty('shell.tabs.close_empty'),
+  shellTabsCloseOthers('shell.tabs.close_others'),
   shellTabsCloseOverview('shell.tabs.close_overview'),
   shellTabsCount('shell.tabs.count'),
   shellTabsFilterPlaceholder('shell.tabs.filter_placeholder'),

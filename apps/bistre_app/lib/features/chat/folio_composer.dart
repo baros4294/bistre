@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_decorations.dart';
+import '../../design/bistre_haptics.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
@@ -251,6 +252,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (text.isEmpty) return;
     final ok = await ctrl.steerActiveRunNow(text);
     if (ok && mounted) {
+      BistreHaptics.confirm();
       _clearSentText(raw);
     }
   }
@@ -276,6 +278,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (await _runArgumentCommand(text)) return;
     final ok = await widget.controller.submitPassage(text);
     if (ok && mounted) {
+      BistreHaptics.confirm();
       _clearSentText(text);
     }
   }

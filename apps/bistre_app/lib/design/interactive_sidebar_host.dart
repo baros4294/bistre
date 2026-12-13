@@ -66,11 +66,7 @@ class InteractiveSidebarHost extends StatefulWidget {
   static const double settleOpenThreshold = 0.42;
 
   /// Critically-damped spring (`2 * sqrt(380) ~= 39.0`) for calm settle with zero bounce.
-  static const SpringDescription settleSpring = SpringDescription(
-    mass: 1.0,
-    stiffness: 380.0,
-    damping: 39.0,
-  );
+  static const SpringDescription settleSpring = BistreMotion.drawerSettleSpring;
 
   @override
   State<InteractiveSidebarHost> createState() => _InteractiveSidebarHostState();

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart' show EngineNodeAttachment;
+import '../../design/bistre_haptics.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/disclosure_reveal.dart';
@@ -219,6 +220,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                 _buildCollapsedLivePeek(theme, l10n, peek),
               DisclosureReveal(
                 open: effectiveOpen,
+                reduceMotionOverride: widget.reduceMotionOverride,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(
                     start: 6,
@@ -250,7 +252,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     return _ActivityRowTap(
       semanticsLabel: label,
       toggled: open,
-      onPressed: toggle,
+      onPressed: _hasPendingApproval ? null : toggle,
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
@@ -260,12 +262,13 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             children: [
               AnimatedRotation(
                 turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
+                curve: BistreMotion.easeOut,
                 duration: BistreMotion.overlayDuration(
                   context,
                   reduceMotionOverride: widget.reduceMotionOverride,
                 ),
                 child: BistreIcon(
-                  isRtl ? BistreUiIcon.chevronStart : BistreUiIcon.chevronEnd,
+                  BistreUiIcon.chevronEnd,
                   size: 12,
                   color: theme.inkMuted,
                 ),

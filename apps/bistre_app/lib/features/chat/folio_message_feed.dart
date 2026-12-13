@@ -73,6 +73,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   final ValueNotifier<bool> _showJumpToLatest = ValueNotifier<bool>(false);
   bool _liveScrollScheduled = false;
   bool _programmaticScroll = false;
+  bool _jumpingToLatest = false;
   final ValueNotifier<bool> _navRailScrollActive = ValueNotifier<bool>(false);
   bool _navRailHovering = false;
   Timer? _navRailHideTimer;
@@ -180,7 +181,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     _lastStreamLen = len;
     // Settings > Follow replies while they are written.
     final follows = widget.controller.uiPrefs.followWhileStreaming;
-    if (!grew || !_autoFollow || !follows || _liveScrollScheduled) return;
+    if (!grew ||
+        !_autoFollow ||
+        !follows ||
+        _liveScrollScheduled ||
+        _jumpingToLatest) {
+      return;
+    }
     _liveScrollScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _liveScrollScheduled = false;
@@ -258,6 +265,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     }
     if (notification.direction == ScrollDirection.forward) {
       _autoFollow = false;
+      _jumpingToLatest = false;
     } else if (notification.direction == ScrollDirection.idle &&
         _scrollController.hasClients) {
       final dist =
@@ -279,22 +287,43 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   void _jumpToLatest() {
-    _autoFollow = true;
     _showJumpToLatest.value = false;
-    if (!_scrollController.hasClients) return;
+    if (!_scrollController.hasClients) {
+      _autoFollow = true;
+      return;
+    }
     final dur = BistreMotion.panelDuration(
       context,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
     );
     if (dur == Duration.zero) {
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      _autoFollow = true;
+      _jumpProgrammatically(_scrollController.position.maxScrollExtent);
     } else {
+      _jumpingToLatest = true;
+      _programmaticScroll = true;
       unawaited(
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: dur,
-          curve: BistreMotion.easeOut,
-        ),
+        _scrollController
+            .animateTo(
+              _scrollController.position.maxScrollExtent,
+              duration: dur,
+              curve: BistreMotion.easeOut,
+            )
+            .whenComplete(() {
+              if (!mounted || !_jumpingToLatest) {
+                _programmaticScroll = false;
+                return;
+              }
+              _jumpingToLatest = false;
+              _programmaticScroll = false;
+              _autoFollow = true;
+              if (_scrollController.hasClients) {
+                final pos = _scrollController.position;
+                if (pos.pixels < pos.maxScrollExtent) {
+                  _jumpProgrammatically(pos.maxScrollExtent);
+                }
+              }
+            }),
       );
     }
   }
@@ -689,8 +718,18 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             final nodeSources = node.role == 'assistant'
                 ? ctrl.groundingFor(node.id)
                 : const <EngineGroundingSource>[];
+            final matchesReveal = entry is AssistantTurnFeedEntry
+                ? node.id == _revealNodeId ||
+                      entry.group.steps.any(
+                        (s) => switch (s) {
+                          ThoughtTimelineStep(:final id) => id == _revealNodeId,
+                          ToolTimelineStep(:final entry) =>
+                            entry.id == _revealNodeId,
+                        },
+                      )
+                : node.id == _revealNodeId;
             return _ReadingColumn(
-              key: node.id == _revealNodeId ? _revealKey : null,
+              key: matchesReveal ? _revealKey : null,
               child: RepaintBoundary(
                 key: ValueKey<String>(node.id),
                 child: Column(
@@ -938,7 +977,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   ),
                   if (!ctrl.hasConfiguredProvider) ...[
                     const SizedBox(height: BistreSpacing.s16),
-                    _ProviderSetupBanner(onOpenProviders: ctrl.openSettings),
+                    _ProviderSetupBanner(
+                      onOpenProviders: () =>
+                          ctrl.openSettings(SettingsTab.providers),
+                    ),
                   ],
                 ],
               ),

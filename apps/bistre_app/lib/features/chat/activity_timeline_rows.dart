@@ -83,7 +83,6 @@ class _CollapsibleThoughtRowState extends State<_CollapsibleThoughtRow> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final label = widget.durationMs > 0
         ? l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
             'duration': l10n.formatDuration(
@@ -105,11 +104,7 @@ class _CollapsibleThoughtRowState extends State<_CollapsibleThoughtRow> {
             child: Row(
               children: [
                 BistreIcon(
-                  _open
-                      ? BistreUiIcon.chevronDown
-                      : (isRtl
-                            ? BistreUiIcon.chevronStart
-                            : BistreUiIcon.chevronEnd),
+                  _open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
                   size: 11,
                   color: theme.inkMuted,
                 ),
@@ -188,7 +183,6 @@ class _GroupedActionRowState extends State<_GroupedActionRow> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -213,11 +207,7 @@ class _GroupedActionRowState extends State<_GroupedActionRow> {
                   ),
                 ),
                 BistreIcon(
-                  _open
-                      ? BistreUiIcon.chevronDown
-                      : (isRtl
-                            ? BistreUiIcon.chevronStart
-                            : BistreUiIcon.chevronEnd),
+                  _open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
                   size: 11,
                   color: theme.inkMuted,
                 ),
@@ -278,6 +268,31 @@ class _ToolTimelineRow extends StatefulWidget {
 class _ToolTimelineRowState extends State<_ToolTimelineRow> {
   bool _expanded = false;
   bool _showAllSearchHits = false;
+  bool _submittingDecision = false;
+
+  @override
+  void didUpdateWidget(covariant _ToolTimelineRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entry.id != widget.entry.id ||
+        oldWidget.entry.status != widget.entry.status) {
+      _submittingDecision = false;
+    }
+  }
+
+  void _submitDecision(
+    ValueChanged<String> handler,
+    String id, {
+    bool boundary = false,
+  }) {
+    if (_submittingDecision) return;
+    setState(() => _submittingDecision = true);
+    if (boundary) {
+      BistreHaptics.boundary();
+    } else {
+      BistreHaptics.confirm();
+    }
+    handler(id);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -297,7 +312,6 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
     final mcpNs = mcpServerNamespace(e.toolName);
     final target = extractToolTarget(e, args);
     final cleanOutput = e.outputText.trim();
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
 
     final pendingDiff = awaiting && (e.diffText == null || e.diffText!.isEmpty)
         ? synthesizePendingEditDiff(e.toolName, args)
@@ -451,9 +465,7 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
                   BistreIcon(
                     _expanded
                         ? BistreUiIcon.chevronDown
-                        : (isRtl
-                              ? BistreUiIcon.chevronStart
-                              : BistreUiIcon.chevronEnd),
+                        : BistreUiIcon.chevronEnd,
                     size: 11,
                     color: theme.inkMuted,
                   ),
@@ -465,12 +477,7 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
         if (awaiting) ...[
           const SizedBox(height: 6),
           if (hasDiff) ...[
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 240),
-              child: SingleChildScrollView(
-                child: ToolDiffViewer(diffText: effectiveDiff),
-              ),
-            ),
+            ToolDiffViewer(diffText: effectiveDiff, maxHeight: 210),
             const SizedBox(height: 8),
           ] else if (fullShellCmd.isNotEmpty) ...[
             _shellCommandBox(theme, l10n, fullShellCmd),
@@ -488,25 +495,42 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
                   label: l10n.t(L10nKey.toolApproveOnce),
                   primary: true,
                   compact: true,
-                  onPressed: () => widget.onApproveOnce!(e.id),
+                  onPressed: _submittingDecision
+                      ? null
+                      : () => _submitDecision(widget.onApproveOnce!, e.id),
                 ),
               if (widget.onApproveChat != null)
                 EngravedButton(
                   label: l10n.t(L10nKey.toolApproveChat),
                   compact: true,
-                  onPressed: () => widget.onApproveChat!(e.id),
+                  onPressed: _submittingDecision
+                      ? null
+                      : () => _submitDecision(widget.onApproveChat!, e.id),
                 ),
               if (widget.onDeny != null)
                 EngravedButton(
                   label: l10n.t(L10nKey.toolDeny),
                   compact: true,
-                  onPressed: () => widget.onDeny!(e.id),
+                  onPressed: _submittingDecision
+                      ? null
+                      : () => _submitDecision(
+                          widget.onDeny!,
+                          e.id,
+                          boundary: true,
+                        ),
                 ),
               if (widget.onStop != null)
                 EngravedButton(
                   label: l10n.t(L10nKey.toolStop),
+                  destructive: true,
                   compact: true,
-                  onPressed: () => widget.onStop!(e.id),
+                  onPressed: _submittingDecision
+                      ? null
+                      : () => _submitDecision(
+                          widget.onStop!,
+                          e.id,
+                          boundary: true,
+                        ),
                 ),
             ],
           ),
@@ -520,12 +544,7 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
               if (hasDiff || cleanOutput.isNotEmpty) const SizedBox(height: 6),
             ],
             if (hasDiff)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 280),
-                child: SingleChildScrollView(
-                  child: ToolDiffViewer(diffText: effectiveDiff),
-                ),
-              )
+              ToolDiffViewer(diffText: effectiveDiff, maxHeight: 220)
             else if (cleanOutput.isNotEmpty)
               _boundedMonoPreview(theme, clipText(cleanOutput, 2400)),
           ],
@@ -683,8 +702,10 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
               size: 12,
               dimension: 26,
               semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
-              onPressed: () =>
-                  unawaited(Clipboard.setData(ClipboardData(text: command))),
+              onPressed: () {
+                BistreHaptics.confirm();
+                unawaited(Clipboard.setData(ClipboardData(text: command)));
+              },
             ),
           ],
         ),

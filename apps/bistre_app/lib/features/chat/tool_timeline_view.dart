@@ -173,9 +173,14 @@ String? diffLineRangeLabel(String? diffText) {
 }
 
 class ToolDiffViewer extends StatefulWidget {
-  const ToolDiffViewer({super.key, required this.diffText});
+  const ToolDiffViewer({
+    super.key,
+    required this.diffText,
+    this.maxHeight = 260,
+  });
 
   final String diffText;
+  final double maxHeight;
 
   @override
   State<ToolDiffViewer> createState() => _ToolDiffViewerState();
@@ -228,7 +233,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                 ),
               ),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 260),
+              constraints: BoxConstraints(maxHeight: widget.maxHeight),
               child: SmoothScrollable(
                 builder: (_, scroll) => SingleChildScrollView(
                   controller: scroll,

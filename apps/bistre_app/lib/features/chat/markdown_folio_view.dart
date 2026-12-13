@@ -13,6 +13,7 @@ import '../../design/disclosure_reveal.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/line_selection.dart';
 import '../../design/math_font_gate.dart';
+import '../../design/scroll_edge_fade.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';

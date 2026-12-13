@@ -304,16 +304,26 @@ class BistreLocalizationController extends ChangeNotifier {
       .map(isolate)
       .join(t(L10nKey.appMetaSeparator));
 
-  /// A file size in the locale's units: bytes, then KB, then MB (1 KB = 1024 bytes).
+  /// Formats a large integer compactly (`1.2M`, `12k`, `1.5k`, `420`).
+  String compactCount(int n) {
+    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k';
+    return '$n';
+  }
+
+  /// A file size in the locale's units: bytes, KB, MB, then GB (1 KB = 1024 bytes).
   String fileSize(int bytes) {
     const kb = 1024;
+    const mb = kb * kb;
+    const gb = mb * kb;
     if (bytes < kb) return t(L10nKey.appSizeBytes, {'size': '$bytes'});
-    if (bytes < kb * kb) {
+    if (bytes < mb) {
       return t(L10nKey.appSizeKb, {'size': (bytes / kb).toStringAsFixed(1)});
     }
-    return t(L10nKey.appSizeMb, {
-      'size': (bytes / (kb * kb)).toStringAsFixed(2),
-    });
+    if (bytes < gb) {
+      return t(L10nKey.appSizeMb, {'size': (bytes / mb).toStringAsFixed(2)});
+    }
+    return t(L10nKey.appSizeGb, {'size': (bytes / gb).toStringAsFixed(2)});
   }
 
   /// Formats an elapsed duration in localized compact units:

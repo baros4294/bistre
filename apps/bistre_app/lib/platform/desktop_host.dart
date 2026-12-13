@@ -291,7 +291,7 @@ class BistreDesktopHost {
     required Color textColor,
     required Color borderColor,
   }) async {
-    if (!Platform.isWindows) return;
+    if (!Platform.isWindows && !Platform.isLinux) return;
     try {
       await _channel.invokeMethod<bool>('setWindowTheme', <String, Object?>{
         'isDark': isDark,
@@ -308,7 +308,9 @@ class BistreDesktopHost {
 
   /// Sets the native window caption (`<chat title> - Bistre`, live run progress included).
   static Future<void> setWindowTitle(String title) async {
-    if (!Platform.isWindows || title.trim().isEmpty) return;
+    if ((!Platform.isWindows && !Platform.isLinux) || title.trim().isEmpty) {
+      return;
+    }
     try {
       await _channel.invokeMethod<bool>('setWindowTitle', <String, Object?>{
         'title': title,
@@ -392,7 +394,7 @@ class BistreDesktopHost {
   /// Whether the native desktop window is currently the OS foreground window.
   static Future<bool> isWindowFocused() async {
     // Elsewhere the embedder reports focus through the app lifecycle (inactive = unfocused).
-    if (!Platform.isWindows) {
+    if (!Platform.isWindows && !Platform.isLinux) {
       final state = WidgetsBinding.instance.lifecycleState;
       return state == null || state == AppLifecycleState.resumed;
     }
@@ -824,7 +826,7 @@ class BistreDesktopHost {
   }
 
   static Future<DesktopWindowBounds?> readWindowBounds() async {
-    if (!Platform.isWindows) return null;
+    if (!Platform.isWindows && !Platform.isLinux) return null;
     try {
       final raw = await _channel.invokeMapMethod<String, Object?>(
         'getWindowBounds',
@@ -851,7 +853,7 @@ class BistreDesktopHost {
   }
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
-    if (!Platform.isWindows) return;
+    if (!Platform.isWindows && !Platform.isLinux) return;
     try {
       await _channel.invokeMethod<bool>('setWindowBounds', <String, Object?>{
         'x': bounds.x,

@@ -735,7 +735,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                         compact: true,
                         onPressed: () async {
                           await _flushUnsavedConfig(p);
-                          final ok = _storedKeys.isEmpty
+                          final isFirstKey = _storedKeys.isEmpty;
+                          final ok = isFirstKey
                               ? await ctrl.saveProviderApiKey(
                                   p.id,
                                   _apiKeyCtrl.text,
@@ -747,7 +748,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           if (ok && mounted) {
                             _apiKeyCtrl.clear();
                             await _reloadStoredKeys(p.id);
-                            if (_advConfig.autoFetchModels) {
+                            if (!isFirstKey && _advConfig.autoFetchModels) {
                               unawaited(
                                 ctrl.fetchModelsForProvider(
                                   p.id,

@@ -132,6 +132,59 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     }
     g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+  } else if (has_map && g_strcmp0(method, "setWindowTitle") == 0) {
+    const gchar* title = string_arg(args, "title");
+    if (title != nullptr && *title != '\0') {
+      gtk_window_set_title(window, title);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (has_map && g_strcmp0(method, "setWindowTheme") == 0) {
+    FlValue* dark_val = fl_value_lookup_string(args, "isDark");
+    if (dark_val != nullptr && fl_value_get_type(dark_val) == FL_VALUE_TYPE_BOOL) {
+      GtkSettings* settings = gtk_settings_get_default();
+      if (settings != nullptr) {
+        g_object_set(settings, "gtk-application-prefer-dark-theme",
+                     fl_value_get_bool(dark_val), nullptr);
+      }
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method, "isWindowFocused") == 0) {
+    g_autoptr(FlValue) active = fl_value_new_bool(gtk_window_is_active(window));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(active));
+  } else if (g_strcmp0(method, "getWindowBounds") == 0) {
+    gint x = 0, y = 0, w = 1280, h = 720;
+    gtk_window_get_position(window, &x, &y);
+    gtk_window_get_size(window, &w, &h);
+    g_autoptr(FlValue) map = fl_value_new_map();
+    fl_value_set_string_take(map, "x", fl_value_new_int(x));
+    fl_value_set_string_take(map, "y", fl_value_new_int(y));
+    fl_value_set_string_take(map, "width", fl_value_new_int(w));
+    fl_value_set_string_take(map, "height", fl_value_new_int(h));
+    fl_value_set_string_take(map, "maximized",
+                             fl_value_new_bool(gtk_window_is_maximized(window)));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(map));
+  } else if (has_map && g_strcmp0(method, "setWindowBounds") == 0) {
+    FlValue* wv = fl_value_lookup_string(args, "width");
+    FlValue* hv = fl_value_lookup_string(args, "height");
+    FlValue* mv = fl_value_lookup_string(args, "maximized");
+    if (wv != nullptr && hv != nullptr &&
+        fl_value_get_type(wv) == FL_VALUE_TYPE_INT &&
+        fl_value_get_type(hv) == FL_VALUE_TYPE_INT) {
+      const gint w = static_cast<gint>(fl_value_get_int(wv));
+      const gint h = static_cast<gint>(fl_value_get_int(hv));
+      if (w >= 420 && h >= 480) {
+        gtk_window_resize(window, w, h);
+      }
+    }
+    if (mv != nullptr && fl_value_get_type(mv) == FL_VALUE_TYPE_BOOL) {
+      if (fl_value_get_bool(mv)) {
+        gtk_window_maximize(window);
+      } else {
+        gtk_window_unmaximize(window);
+      }
+    }
+    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -188,6 +241,10 @@ static void my_application_activate(GApplication* application) {
 
   // The product name, not the binary's.
   gtk_window_set_title(window, "Bistre");
+  GdkGeometry min_hints{};
+  min_hints.min_width = 420;
+  min_hints.min_height = 480;
+  gtk_window_set_geometry_hints(window, nullptr, &min_hints, GDK_HINT_MIN_SIZE);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

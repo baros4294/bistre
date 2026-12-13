@@ -306,6 +306,9 @@ class _RenderTapTargetExpander extends RenderProxyBox {
     );
   }
 
+  @override
+  Rect get semanticBounds => _area(Offset.zero & size);
+
   Rect get _globalBox =>
       MatrixUtils.transformRect(getTransformTo(null), Offset.zero & size);
 

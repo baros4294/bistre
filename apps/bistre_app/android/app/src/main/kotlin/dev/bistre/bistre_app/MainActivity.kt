@@ -885,7 +885,7 @@ class MainActivity : FlutterActivity() {
         /**
          * Returns `image/*` only when every requested extension is an image. Document, archive,
          * font, and database pickers use `*/*` so Android file managers never gray out `.json`,
-         * `.zip`, `.sqlite3`, `.charx`, `.md`, or `.ttf` files served with generic MIME types.
+         * `.zip`, `.sqlite3`, `.md`, or `.ttf` files served with generic MIME types.
          */
         private fun resolvePickMimeType(filterSpec: String): String {
             val exts = filterSpec
@@ -911,7 +911,7 @@ class MainActivity : FlutterActivity() {
                 "json" -> "application/json"
                 "md", "markdown" -> "text/markdown"
                 "txt" -> "text/plain"
-                "zip", "charx" -> "application/zip"
+                "zip" -> "application/zip"
                 "png" -> "image/png"
                 "jpg", "jpeg" -> "image/jpeg"
                 "webp" -> "image/webp"

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'bistre_haptics.dart';
 import 'bistre_icons.dart';
 import 'bistre_motion_widgets.dart';
 import 'bistre_theme.dart';
@@ -44,15 +45,29 @@ class ContextMenuRegion extends StatefulWidget {
 }
 
 class _ContextMenuRegionState extends State<ContextMenuRegion> {
-  static const double _menuWidth = 220;
+  static const double _menuMinWidth = 220;
+  static const double _menuMaxWidth = 320;
 
   final FolioOverlayController _menu = FolioOverlayController();
   Offset _at = Offset.zero;
+  FocusNode? _returnFocus;
 
   void _open(Offset global) {
     if (widget.entries.isEmpty) return;
+    _returnFocus = FocusManager.instance.primaryFocus;
     setState(() => _at = global);
     _menu.show();
+  }
+
+  void _dismiss() {
+    _menu.hide();
+    final prev = _returnFocus;
+    _returnFocus = null;
+    if (prev != null && prev.canRequestFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (prev.canRequestFocus) prev.requestFocus();
+      });
+    }
   }
 
   @override
@@ -75,8 +90,8 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: _menu.hide,
-            onSecondaryTap: _menu.hide,
+            onTap: _dismiss,
+            onSecondaryTap: _dismiss,
             child: const SizedBox.expand(),
           ),
         ),
@@ -84,32 +99,52 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
         // measured, so rows can grow with the text and it still stays inside the window.
         CustomSingleChildLayout(
           delegate: _MenuAt(_at),
-          child: SizedBox(
-            width: _menuWidth,
-            child: FolioFadeSlide(
-              beginOffset: const Offset(0, -0.02),
-              fade: false,
-              child: FocusScope(
-                autofocus: true,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.all(6),
-                  borderRadius: 10,
-                  boxShadow: theme.floatingShadow,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (i, e) in widget.entries.indexed)
-                        _MenuRow(
-                          entry: e,
-                          autofocus: i == 0,
-                          onChosen: () {
-                            _menu.hideNow();
-                            e.onSelected();
-                          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: _menuMinWidth,
+              maxWidth: _menuMaxWidth,
+            ),
+            child: IntrinsicWidth(
+              child: FolioFadeSlide(
+                beginOffset: const Offset(0, -0.02),
+                fade: false,
+                child: BlockSemantics(
+                  child: Semantics(
+                    scopesRoute: true,
+                    explicitChildNodes: true,
+                    child: FocusScope(
+                      autofocus: true,
+                      child: CallbackShortcuts(
+                        bindings: <ShortcutActivator, VoidCallback>{
+                          const SingleActivator(LogicalKeyboardKey.escape):
+                              _dismiss,
+                        },
+                        child: FolioSurface(
+                          tone: FolioTone.elevated,
+                          padding: const EdgeInsetsDirectional.all(6),
+                          borderRadius: 10,
+                          boxShadow: theme.floatingShadow,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final (i, e) in widget.entries.indexed)
+                                _MenuRow(
+                                  entry: e,
+                                  autofocus: i == 0,
+                                  onChosen: () {
+                                    if (e.destructive) {
+                                      BistreHaptics.destructive();
+                                    }
+                                    _menu.hideNow();
+                                    e.onSelected();
+                                  },
+                                ),
+                            ],
+                          ),
                         ),
-                    ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -224,7 +259,7 @@ class _MenuRowState extends State<_MenuRow> {
                           widget.entry.label,
                           role: InkTextRole.bodyCompact,
                           color: color,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

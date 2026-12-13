@@ -176,9 +176,20 @@ class InkText extends StatelessWidget {
       ),
     };
 
+    final boldText = MediaQuery.maybeBoldTextOf(context) ?? false;
+    final effectiveStyle = !boldText
+        ? style
+        : style.copyWith(
+            fontWeight: switch (style.fontWeight) {
+              FontWeight.w400 || null => FontWeight.w600,
+              FontWeight.w500 => FontWeight.w700,
+              final other => other,
+            },
+          );
+
     return Text(
       data,
-      style: style,
+      style: effectiveStyle,
       maxLines: maxLines,
       overflow: overflow,
       textAlign: textAlign,
@@ -193,6 +204,7 @@ class EngravedButton extends StatefulWidget {
     required this.label,
     required this.onPressed,
     this.primary = false,
+    this.destructive = false,
     this.leading,
     this.trailing,
     this.compact = false,
@@ -209,6 +221,7 @@ class EngravedButton extends StatefulWidget {
   final String? semanticsLabel;
   final VoidCallback? onPressed;
   final bool primary;
+  final bool destructive;
   final Widget? leading;
   final bool compact;
 
@@ -252,6 +265,8 @@ class _EngravedButtonState extends State<EngravedButton> {
         ? theme.inkMuted
         : widget.primary
         ? theme.onAccentWax
+        : widget.destructive
+        ? theme.statusErr
         : theme.inkPrimary;
     final fg = alphaScale == 1.0
         ? baseFg
@@ -260,6 +275,8 @@ class _EngravedButtonState extends State<EngravedButton> {
         ? theme.inkMuted.withValues(alpha: 0.5)
         : widget.primary
         ? bg
+        : widget.destructive
+        ? theme.statusErr.withValues(alpha: 0.45)
         : theme.borderHairline;
     final minH = widget.compact ? 34.0 : 38.0;
 

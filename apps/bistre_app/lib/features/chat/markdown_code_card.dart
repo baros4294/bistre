@@ -374,15 +374,19 @@ class _FencedCodeCardState extends State<_FencedCodeCard> {
                             child: codeText,
                           )
                         else
-                          const SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            padding: EdgeInsetsDirectional.fromSTEB(
-                              14,
-                              12,
-                              18,
-                              12,
+                          ScrollEdgeFade(
+                            axis: Axis.horizontal,
+                            fadeColor: codeSurface,
+                            child: const SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              padding: EdgeInsetsDirectional.fromSTEB(
+                                14,
+                                12,
+                                18,
+                                12,
+                              ),
+                              child: codeText,
                             ),
-                            child: codeText,
                           ),
                       ],
                     ),

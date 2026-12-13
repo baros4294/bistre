@@ -65,7 +65,7 @@ class BistreAgentService : Service() {
         val keepReady = intent?.getBooleanExtra(EXTRA_KEEP_READY, false) ?: false
         lastActiveCount = activeCount
         val summary = intent?.getStringExtra(EXTRA_SUMMARY)
-            ?: if (activeCount <= 0 && keepReady) "Ready in background" else "AI agent running in background"
+            ?: getString(R.string.agent_notif_running_single)
         ensureNotificationChannel()
         val notification = buildNotification(activeCount, summary, keepReady)
 
@@ -189,10 +189,10 @@ class BistreAgentService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Active AI Agent Runs",
+                getString(R.string.agent_channel_name),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Keeps long-running AI agent tasks alive while screen is locked."
+                description = getString(R.string.agent_notif_running_single)
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
@@ -210,9 +210,13 @@ class BistreAgentService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val title = when {
-            activeCount <= 0 && keepReady -> "Bistre · Ready in background"
-            activeCount <= 1 -> "Bistre · Agent active"
-            else -> "Bistre · $activeCount agents active"
+            activeCount <= 0 && keepReady -> getString(R.string.agent_notif_title)
+            activeCount <= 1 -> getString(R.string.agent_notif_title)
+            else -> resources.getQuantityString(
+                R.plurals.agent_notif_running_multi,
+                activeCount,
+                activeCount,
+            )
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)

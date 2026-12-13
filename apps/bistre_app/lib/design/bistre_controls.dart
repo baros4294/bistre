@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'bistre_haptics.dart';
 import 'bistre_icons.dart';
 import 'bistre_interactive.dart';
 import 'bistre_theme.dart';
@@ -152,6 +153,7 @@ class _BistreSliderState extends State<BistreSlider>
       _animateTo(_fractionFor(next));
     }
     if (widget.unset || (next - widget.value).abs() > 1e-6) {
+      BistreHaptics.selection();
       widget.onChanged(next);
     }
     return next;
@@ -164,12 +166,32 @@ class _BistreSliderState extends State<BistreSlider>
     final theme = BistreTheme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
 
+    final decimals = widget.step < 1 ? 2 : 0;
+    final incVal = _snap(widget.value + widget.step);
+    final decVal = _snap(widget.value - widget.step);
+
     return Semantics(
       slider: true,
       label: widget.semanticsLabel,
-      value:
-          widget.valueLabel ??
-          widget.value.toStringAsFixed(widget.step < 1 ? 2 : 0),
+      value: widget.valueLabel ?? widget.value.toStringAsFixed(decimals),
+      increasedValue: incVal.toStringAsFixed(decimals),
+      decreasedValue: decVal.toStringAsFixed(decimals),
+      onIncrease: () {
+        if ((incVal - widget.value).abs() > 1e-6 || widget.unset) {
+          BistreHaptics.selection();
+          _animateTo(_fractionFor(incVal));
+          widget.onChanged(incVal);
+          widget.onChangeEnd?.call(incVal);
+        }
+      },
+      onDecrease: () {
+        if ((decVal - widget.value).abs() > 1e-6 || widget.unset) {
+          BistreHaptics.selection();
+          _animateTo(_fractionFor(decVal));
+          widget.onChanged(decVal);
+          widget.onChangeEnd?.call(decVal);
+        }
+      },
       child: FocusableActionDetector(
         onShowFocusHighlight: (v) => setState(() => _focused = v),
         onShowHoverHighlight: (v) => setState(() => _hovered = v),
@@ -192,6 +214,7 @@ class _BistreSliderState extends State<BistreSlider>
                   ? -intent.delta
                   : intent.delta;
               final next = _snap(widget.value + dir * widget.step);
+              BistreHaptics.selection();
               _animateTo(_fractionFor(next));
               widget.onChanged(next);
               widget.onChangeEnd?.call(next);
@@ -534,47 +557,60 @@ class _BistreSwitchState extends State<BistreSwitch>
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
-              if (enabled) widget.onChanged(!widget.value);
+              if (enabled) {
+                BistreHaptics.selection();
+                widget.onChanged(!widget.value);
+              }
               return null;
             },
           ),
         },
-        child: MouseRegion(
-          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: enabled ? () => widget.onChanged(!widget.value) : null,
-            child: SizedBox(
-              width: 42,
-              height: 24,
-              // Single controller drives both track color and thumb translation (zero EaseDecoration overhead).
-              child: AnimatedBuilder(
-                animation: _ctrl,
-                child: thumbChild,
-                builder: (context, child) {
-                  final t = BistreMotion.easeOut.transform(_ctrl.value);
-                  final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
-                  return DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: BistreHsv.lerpColor(offTrack, onTrack, t),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: BistreHsv.lerpColor(offBorder, onBorder, t),
-                        width: _focused ? 2 : 1,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.all(2),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Transform.translate(
-                          offset: Offset(dx, 0),
-                          child: child,
+        child: TapTargetExpander(
+          minSize: minTapTarget,
+          child: MouseRegion(
+            cursor: enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: enabled
+                  ? () {
+                      BistreHaptics.selection();
+                      widget.onChanged(!widget.value);
+                    }
+                  : null,
+              child: SizedBox(
+                width: 42,
+                height: 24,
+                // Single controller drives both track color and thumb translation (zero EaseDecoration overhead).
+                child: AnimatedBuilder(
+                  animation: _ctrl,
+                  child: thumbChild,
+                  builder: (context, child) {
+                    final t = BistreMotion.easeOut.transform(_ctrl.value);
+                    final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: BistreHsv.lerpColor(offTrack, onTrack, t),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: BistreHsv.lerpColor(offBorder, onBorder, t),
+                          width: _focused ? 2 : 1,
                         ),
                       ),
-                    ),
-                  );
-                },
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.all(2),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Transform.translate(
+                            offset: Offset(dx, 0),
+                            child: child,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -840,7 +876,10 @@ class _SegmentTile<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return BistreInteractive(
-      onTap: onTap,
+      onTap: () {
+        BistreHaptics.selection();
+        onTap();
+      },
       selected: selected,
       semanticsLabel: option.label,
       pressScale: 1.0,

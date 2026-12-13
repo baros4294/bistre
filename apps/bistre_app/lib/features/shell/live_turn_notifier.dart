@@ -171,7 +171,11 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   }
 
   /// Shows text a turn already has (a chat opened mid-reply), at once and unpaced.
-  void seed({required String text, required String thinking}) {
+  void seed({
+    required String text,
+    required String thinking,
+    int? thinkingStartedAtMs,
+  }) {
     final turn = value;
     if (turn == null || (text.isEmpty && thinking.isEmpty)) return;
     _resetPublished();
@@ -183,6 +187,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
       textWordCount: _textWordCount,
       thinkingWordCount: _thinkingWordCount,
       thinkingStartedAtMs:
+          thinkingStartedAtMs ??
           turn.thinkingStartedAtMs ??
           (thinking.isNotEmpty ? DateTime.now().millisecondsSinceEpoch : null),
     );
