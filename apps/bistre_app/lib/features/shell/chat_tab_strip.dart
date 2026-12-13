@@ -130,11 +130,11 @@ class _ChatTabState extends State<_ChatTab> {
                 decoration: widget.selected
                     ? BoxDecoration(
                         color: theme.bgElevated,
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BistreRadius.chip,
                         border: Border.all(color: theme.borderHairline),
                       )
                     : BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BistreRadius.chip,
                         border: _focused
                             ? Border.all(color: theme.accentBrass, width: 2)
                             : null,

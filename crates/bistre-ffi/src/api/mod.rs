@@ -36,6 +36,14 @@ static LIFECYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
 static WRITER_LOCK: LazyLock<std::sync::Mutex<Option<bistre_core::daemon_launch::WriterLock>>> =
     LazyLock::new(|| std::sync::Mutex::new(None));
 
+pub(crate) fn patch_clearable<T>(clear: bool, value: Option<T>) -> Option<Option<T>> {
+    if clear {
+        Some(None)
+    } else {
+        value.map(Some)
+    }
+}
+
 /// Shuts down the current engine, then releases its writer lock even if shutdown fails.
 async fn retire_engine() -> Result<(), String> {
     let previous = ENGINE
@@ -505,36 +513,18 @@ pub async fn update_thread(
                 topic,
                 mode: mode.as_deref().map(ThreadMode::parse),
                 assistant_id,
-                provider_id_override: if clear_provider_override {
-                    Some(None)
-                } else {
-                    provider_id_override.map(Some)
-                },
-                model_id_override: if clear_model_override {
-                    Some(None)
-                } else {
-                    model_id_override.map(Some)
-                },
-                system_prompt_override: if clear_system_prompt_override {
-                    Some(None)
-                } else {
-                    system_prompt_override.map(Some)
-                },
-                temperature_milli: if clear_temperature {
-                    Some(None)
-                } else {
-                    temperature_milli.map(Some)
-                },
-                max_output_tokens: if clear_max_output_tokens {
-                    Some(None)
-                } else {
-                    max_output_tokens.map(Some)
-                },
-                top_p_milli: if clear_top_p {
-                    Some(None)
-                } else {
-                    top_p_milli.map(Some)
-                },
+                provider_id_override: patch_clearable(
+                    clear_provider_override,
+                    provider_id_override,
+                ),
+                model_id_override: patch_clearable(clear_model_override, model_id_override),
+                system_prompt_override: patch_clearable(
+                    clear_system_prompt_override,
+                    system_prompt_override,
+                ),
+                temperature_milli: patch_clearable(clear_temperature, temperature_milli),
+                max_output_tokens: patch_clearable(clear_max_output_tokens, max_output_tokens),
+                top_p_milli: patch_clearable(clear_top_p, top_p_milli),
             },
         )
         .await
@@ -869,17 +859,6 @@ pub async fn save_settings(settings: FfiAppSettings) -> Result<FfiAppSettings, S
         .await
         .map_err(crate::dto_mapping::ffi_err)?;
     Ok(map_settings(saved))
-}
-
-/// Returns total recorded spend across all time in exact micro-USD (`1 USD = 1_000_000`).
-#[frb]
-pub async fn get_wallet_spend_micros() -> Result<i64, String> {
-    let engine = current_engine()?;
-    let spent = engine
-        .wallet_spend_micros()
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(spent.as_micros())
 }
 
 /// Returns today's recorded spend (since UTC day start) in exact micro-USD (`1 USD = 1_000_000`).

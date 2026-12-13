@@ -187,7 +187,7 @@ class _BackoffNoticeState extends State<_BackoffNotice> {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgElevated,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BistreRadius.surface,
         border: Border.all(color: theme.statusWarn.withValues(alpha: 0.5)),
       ),
       child: Padding(

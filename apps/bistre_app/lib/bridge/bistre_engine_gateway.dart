@@ -295,7 +295,6 @@ abstract interface class BistreEngineGateway {
   Future<String?> loadDraft(String threadId);
   Future<EngineSettings> loadSettings();
   Future<EngineSettings> saveSettings(EngineSettings settings);
-  Future<int> getWalletSpendMicros();
   Future<int> getWalletDailySpendMicros();
 
   /// Settled spend since [since], one entry per purpose with any use, chat first.

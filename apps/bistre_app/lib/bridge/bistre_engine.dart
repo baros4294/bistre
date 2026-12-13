@@ -377,9 +377,6 @@ class FrbBistreEngineGateway
       _mapSettings(await frb.saveSettings(settings: _toFfiSettings(settings)));
 
   @override
-  Future<int> getWalletSpendMicros() => frb.getWalletSpendMicros();
-
-  @override
   Future<int> getWalletDailySpendMicros() => frb.getWalletDailySpendMicros();
 
   @override

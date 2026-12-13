@@ -265,7 +265,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: isOpen ? theme.hoverTint : theme.bgElevated,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BistreRadius.control,
               border: Border.all(
                 color: isOpen ? theme.accentBrass : theme.borderHairline,
               ),
@@ -279,7 +279,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: liveColor,
-                        borderRadius: BorderRadius.circular(5),
+                        borderRadius: BistreRadius.chip,
                         border: Border.all(color: theme.borderHairline),
                       ),
                     ),

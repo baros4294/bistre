@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_icons.dart';
+import '../../design/bistre_master_detail_pane.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
@@ -287,82 +288,51 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 680;
-        _lastWide = wide;
-        final listPane = _buildList(theme, l10n, ctrl, phone: !wide);
-        final editorPane = _buildEditor(theme, l10n, ctrl);
-
-        if (!wide) {
-          final showDetailOnly =
-              ctrl.assistants.isEmpty || _creating || _mobileShowingDetail;
-          if (!showDetailOnly) {
-            return SmoothScrollable(
-              builder: (_, scroll) => ListView(
-                controller: scroll,
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                children: [listPane],
-              ),
-            );
-          }
-          return SmoothScrollable(
-            builder: (_, scroll) => ListView(
-              controller: scroll,
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              children: [
-                if (ctrl.assistants.isNotEmpty) ...[
-                  Row(
-                    children: [
-                      EngravedButton(
-                        label: l10n.t(L10nKey.settingsTabAssistants),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.arrowBack,
-                          size: 13,
-                          color: theme.inkPrimary,
-                        ),
-                        onPressed: () => setState(() {
-                          _creating = false;
-                          _mobileShowingDetail = false;
-                        }),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: BistreSpacing.s12),
-                ],
-                editorPane,
-              ],
-            ),
-          );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final showDetailOnly =
+        ctrl.assistants.isEmpty || _creating || _mobileShowingDetail;
+    return BistreMasterDetailPane(
+      showingDetail: showDetailOnly,
+      onWideChanged: (wide) => _lastWide = wide,
+      masterBuilder: (context, wide) => SmoothScrollable(
+        builder: (_, scroll) => ListView(
+          controller: scroll,
+          padding: wide
+              ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
+              : const EdgeInsetsDirectional.all(BistreSpacing.s16),
+          children: [_buildList(theme, l10n, ctrl, phone: !wide)],
+        ),
+      ),
+      detailBuilder: (context, wide) => SmoothScrollable(
+        builder: (_, scroll) => ListView(
+          controller: scroll,
+          padding: wide
+              ? settingsPagePadding(context, top: 22, bottom: 36)
+              : const EdgeInsetsDirectional.all(BistreSpacing.s16),
           children: [
-            SizedBox(
-              width: 248,
-              child: SmoothScrollable(
-                builder: (_, scroll) => ListView(
-                  controller: scroll,
-                  padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24),
-                  children: [listPane],
-                ),
+            if (!wide && ctrl.assistants.isNotEmpty) ...[
+              Row(
+                children: [
+                  EngravedButton(
+                    label: l10n.t(L10nKey.settingsTabAssistants),
+                    compact: true,
+                    leading: BistreIcon(
+                      BistreUiIcon.arrowBack,
+                      size: 13,
+                      color: theme.inkPrimary,
+                    ),
+                    onPressed: () => setState(() {
+                      _creating = false;
+                      _mobileShowingDetail = false;
+                    }),
+                  ),
+                ],
               ),
-            ),
-            const FolioDivider(vertical: true),
-            Expanded(
-              child: SmoothScrollable(
-                builder: (_, scroll) => ListView(
-                  controller: scroll,
-                  padding: settingsPagePadding(context, top: 22, bottom: 36),
-                  children: [editorPane],
-                ),
-              ),
-            ),
+              const SizedBox(height: BistreSpacing.s12),
+            ],
+            _buildEditor(theme, l10n, ctrl),
           ],
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -860,7 +830,7 @@ class _AssistantIconTileState extends State<_AssistantIconTile> {
                     color: widget.selected
                         ? theme.bgSurface
                         : (_hovered ? theme.hoverTint : theme.bgCanvas),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BistreRadius.control,
                     border: Border.all(
                       color: _focused || widget.selected
                           ? theme.accentBrass
@@ -913,7 +883,7 @@ class _AssistantListTileState extends State<_AssistantListTile> {
           hoverScale: 1,
           child: PressableArea(
             label: a.name,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BistreRadius.card,
             onPressed: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -924,7 +894,7 @@ class _AssistantListTileState extends State<_AssistantListTile> {
                     : (_hovered ? theme.hoverTint : null),
                 borderRadius: widget.cardRow
                     ? BorderRadius.zero
-                    : BorderRadius.circular(10),
+                    : BistreRadius.card,
                 border: !widget.cardRow && widget.selected
                     ? Border.all(color: theme.borderHairline)
                     : null,
@@ -1025,7 +995,7 @@ class _ProviderBindingOptionState extends State<_ProviderBindingOption> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: widget.selected || _hovered ? theme.hoverTint : null,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BistreRadius.control,
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.symmetric(

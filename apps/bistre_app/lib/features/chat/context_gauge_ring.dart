@@ -215,7 +215,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: _hovered ? theme.hoverTint : null,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BistreRadius.control,
                         border: _focused
                             ? Border.all(color: theme.accentBrass, width: 1.6)
                             : null,
@@ -235,7 +235,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   Widget _buildPopover(BuildContext context) {
     final theme = BistreTheme.of(context);
     final dir = Directionality.of(context);
-    final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final isPhone = isPhoneWidth(context);
     final width = PopoverPlacement.popoverWidthFor(context, 360);
     final vertical = PopoverPlacement.verticalPlacementFor(
       this.context,

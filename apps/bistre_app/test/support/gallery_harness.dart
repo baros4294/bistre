@@ -575,9 +575,6 @@ flowchart LR
   ) async => null;
 
   @override
-  Future<int> getWalletSpendMicros() async => 1850000;
-
-  @override
   Future<int> getWalletDailySpendMicros() async => 1420000;
 
   @override

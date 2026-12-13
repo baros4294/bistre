@@ -610,7 +610,7 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgSurface,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BistreRadius.full,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(
@@ -659,7 +659,7 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgCanvas,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BistreRadius.chip,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
@@ -696,7 +696,7 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgCanvas,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BistreRadius.chip,
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 132),

@@ -469,7 +469,7 @@ class _UpdatesStorageSettingsViewState
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: theme.bgSurface,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BistreRadius.card,
                     border: Border.all(
                       color: theme.statusErr.withValues(alpha: 0.45),
                     ),

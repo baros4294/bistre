@@ -120,7 +120,7 @@ class _CompactTabBadgeState extends State<_CompactTabBadge> {
                       color: active
                           ? theme.accentBrass.withValues(alpha: 0.16)
                           : (_hovered ? theme.hoverTint : theme.bgSurface),
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BistreRadius.chip,
                       border: Border.all(
                         color: _focused || active
                             ? theme.accentBrass
@@ -276,7 +276,7 @@ class _HeaderPressableState extends State<_HeaderPressable> {
               onTap: onPressed,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BistreRadius.chip,
                   border: _focused
                       ? Border.all(color: theme.accentBrass, width: 2)
                       : null,

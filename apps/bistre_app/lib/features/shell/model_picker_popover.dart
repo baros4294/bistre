@@ -178,7 +178,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         _vendorFilter.isNotEmpty;
 
     final mq = MediaQuery.of(context);
-    final isPhone = mq.size.width < 720;
+    final isPhone = isPhoneWidth(context);
     final usableHeight =
         (mq.size.height - mq.viewInsets.bottom - mq.padding.top - 96).clamp(
           180.0,
@@ -211,7 +211,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 maxHeight: usableHeight,
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BistreRadius.surface,
                 child: FolioSurface(
                   tone: FolioTone.elevated,
                   boxShadow: theme.floatingShadow,
@@ -536,7 +536,7 @@ class _ModelOptionRowState extends State<_ModelOptionRow> {
                     : _hovered
                     ? theme.hoverTint
                     : null,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BistreRadius.control,
                 border: _focused
                     ? Border.all(color: theme.accentBrass, width: 1.8)
                     : null,
@@ -647,7 +647,7 @@ class _ModelBadge extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.11),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BistreRadius.chip,
         border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
       child: Padding(
@@ -712,7 +712,7 @@ class _ManageProvidersRowState extends State<_ManageProvidersRow> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: _hovered ? theme.hoverTint : null,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BistreRadius.control,
                 border: _focused
                     ? Border.all(color: theme.accentBrass, width: 1.8)
                     : null,

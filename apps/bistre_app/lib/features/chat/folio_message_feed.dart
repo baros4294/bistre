@@ -896,7 +896,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final isPhone = isPhoneWidth(context);
     // Quiet empty chat: one rubric-marked line resting gently above the centered composer.
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(

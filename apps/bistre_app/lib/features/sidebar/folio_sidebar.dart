@@ -145,45 +145,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
                         axis: Axis.horizontal,
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
-                          child: BistreSegmentedControl<SidebarTab>(
-                            selected: ctrl.sidebarTab,
-                            onSelected: ctrl.setSidebarTab,
-                            options: <BistreSegmentedOption<SidebarTab>>[
-                              BistreSegmentedOption<SidebarTab>(
-                                value: SidebarTab.assistant,
-                                label: l10n.t(L10nKey.sidebarTabAssistant),
-                              ),
-                              BistreSegmentedOption<SidebarTab>(
-                                value: SidebarTab.chat,
-                                label: l10n.t(L10nKey.sidebarTabChat),
-                              ),
-                              BistreSegmentedOption<SidebarTab>(
-                                value: SidebarTab.pinned,
-                                label: l10n.t(L10nKey.sidebarTabPinned),
-                              ),
-                            ],
-                          ),
+                          child: _buildTabSwitch(ctrl, l10n, expand: false),
                         ),
                       )
-                    : BistreSegmentedControl<SidebarTab>(
-                        expand: true,
-                        selected: ctrl.sidebarTab,
-                        onSelected: ctrl.setSidebarTab,
-                        options: <BistreSegmentedOption<SidebarTab>>[
-                          BistreSegmentedOption<SidebarTab>(
-                            value: SidebarTab.assistant,
-                            label: l10n.t(L10nKey.sidebarTabAssistant),
-                          ),
-                          BistreSegmentedOption<SidebarTab>(
-                            value: SidebarTab.chat,
-                            label: l10n.t(L10nKey.sidebarTabChat),
-                          ),
-                          BistreSegmentedOption<SidebarTab>(
-                            value: SidebarTab.pinned,
-                            label: l10n.t(L10nKey.sidebarTabPinned),
-                          ),
-                        ],
-                      ),
+                    : _buildTabSwitch(ctrl, l10n, expand: true),
               ),
               if (ctrl.sidebarTab != SidebarTab.assistant)
                 Padding(
@@ -193,7 +158,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                       color: theme.bgCanvas.withValues(
                         alpha: theme.isDark ? 0.55 : 0.65,
                       ),
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BistreRadius.card,
                       border: _filterFocused
                           ? Border.all(color: theme.accentBrass, width: 1.4)
                           : Border.all(
@@ -793,4 +758,28 @@ class _FolioSidebarState extends State<FolioSidebar> {
       ),
     );
   }
+
+  Widget _buildTabSwitch(
+    FolioController ctrl,
+    BistreLocalizationController l10n, {
+    required bool expand,
+  }) => BistreSegmentedControl<SidebarTab>(
+    expand: expand,
+    selected: ctrl.sidebarTab,
+    onSelected: ctrl.setSidebarTab,
+    options: <BistreSegmentedOption<SidebarTab>>[
+      BistreSegmentedOption<SidebarTab>(
+        value: SidebarTab.assistant,
+        label: l10n.t(L10nKey.sidebarTabAssistant),
+      ),
+      BistreSegmentedOption<SidebarTab>(
+        value: SidebarTab.chat,
+        label: l10n.t(L10nKey.sidebarTabChat),
+      ),
+      BistreSegmentedOption<SidebarTab>(
+        value: SidebarTab.pinned,
+        label: l10n.t(L10nKey.sidebarTabPinned),
+      ),
+    ],
+  );
 }

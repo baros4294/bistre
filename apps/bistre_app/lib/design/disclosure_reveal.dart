@@ -72,19 +72,20 @@ class DisclosureReveal extends StatefulWidget {
   State<DisclosureReveal> createState() => _DisclosureRevealState();
 }
 
-class _DisclosureRevealState extends State<DisclosureReveal>
-    with SingleTickerProviderStateMixin {
-  static const double _glideOffsetPx = 8.0;
+mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
+    on State<T>, SingleTickerProviderStateMixin<T> {
+  bool get disclosureOpen;
+  bool get disclosureReduceMotionOverride;
 
   late final AnimationController _progress = AnimationController.unbounded(
     vsync: this,
-    value: widget.open ? 1 : 0,
+    value: disclosureOpen ? 1 : 0,
   );
   int _runToken = 0;
 
   bool _reduceMotion() => BistreMotion.shouldReduceMotion(
     context,
-    reduceMotionOverride: widget.reduceMotionOverride,
+    reduceMotionOverride: disclosureReduceMotionOverride,
   );
 
   @override
@@ -92,22 +93,23 @@ class _DisclosureRevealState extends State<DisclosureReveal>
     super.didChangeDependencies();
     if (_progress.isAnimating && _reduceMotion()) {
       _runToken++;
-      _progress.value = widget.open ? 1.0 : 0.0;
+      _progress.value = disclosureOpen ? 1.0 : 0.0;
     }
   }
 
-  @override
-  void didUpdateWidget(DisclosureReveal oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+  void _syncDisclosureUpdate({
+    required bool wasOpen,
+    required bool wasReduceMotionOverride,
+  }) {
+    if (wasReduceMotionOverride != disclosureReduceMotionOverride &&
         _progress.isAnimating &&
         _reduceMotion()) {
       _runToken++;
-      _progress.value = widget.open ? 1.0 : 0.0;
+      _progress.value = disclosureOpen ? 1.0 : 0.0;
       return;
     }
-    if (oldWidget.open == widget.open) return;
-    final target = widget.open ? 1.0 : 0.0;
+    if (wasOpen == disclosureOpen) return;
+    final target = disclosureOpen ? 1.0 : 0.0;
     final token = ++_runToken;
     if (_reduceMotion()) {
       _progress.value = target;
@@ -138,6 +140,26 @@ class _DisclosureRevealState extends State<DisclosureReveal>
     _runToken++;
     _progress.dispose();
     super.dispose();
+  }
+}
+
+class _DisclosureRevealState extends State<DisclosureReveal>
+    with SingleTickerProviderStateMixin, _DisclosureSpringStateMixin {
+  static const double _glideOffsetPx = 8.0;
+
+  @override
+  bool get disclosureOpen => widget.open;
+
+  @override
+  bool get disclosureReduceMotionOverride => widget.reduceMotionOverride;
+
+  @override
+  void didUpdateWidget(DisclosureReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncDisclosureUpdate(
+      wasOpen: oldWidget.open,
+      wasReduceMotionOverride: oldWidget.reduceMotionOverride,
+    );
   }
 
   @override
@@ -187,69 +209,20 @@ class SliverDisclosureReveal extends StatefulWidget {
 }
 
 class _SliverDisclosureRevealState extends State<SliverDisclosureReveal>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _progress = AnimationController.unbounded(
-    vsync: this,
-    value: widget.open ? 1 : 0,
-  );
-  int _runToken = 0;
-
-  bool _reduceMotion() => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: widget.reduceMotionOverride,
-  );
+    with SingleTickerProviderStateMixin, _DisclosureSpringStateMixin {
+  @override
+  bool get disclosureOpen => widget.open;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_progress.isAnimating && _reduceMotion()) {
-      _runToken++;
-      _progress.value = widget.open ? 1.0 : 0.0;
-    }
-  }
+  bool get disclosureReduceMotionOverride => widget.reduceMotionOverride;
 
   @override
   void didUpdateWidget(SliverDisclosureReveal oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
-        _progress.isAnimating &&
-        _reduceMotion()) {
-      _runToken++;
-      _progress.value = widget.open ? 1.0 : 0.0;
-      return;
-    }
-    if (oldWidget.open == widget.open) return;
-    final target = widget.open ? 1.0 : 0.0;
-    final token = ++_runToken;
-    if (_reduceMotion()) {
-      _progress.value = target;
-      return;
-    }
-    final spring = SpringSimulation(
-      BistreMotion.disclosureSpring,
-      _progress.value,
-      target,
-      _progress.velocity,
-      tolerance: BistreMotion.springTolerance,
+    _syncDisclosureUpdate(
+      wasOpen: oldWidget.open,
+      wasReduceMotionOverride: oldWidget.reduceMotionOverride,
     );
-    final sim = _ClampedStartSimulation(
-      spring,
-      firstStepSec: _displayFrameStepSec(context),
-    );
-    unawaited(
-      _progress.animateWith(sim).then((_) {
-        if (mounted && token == _runToken) {
-          _progress.value = target;
-        }
-      }),
-    );
-  }
-
-  @override
-  void dispose() {
-    _runToken++;
-    _progress.dispose();
-    super.dispose();
   }
 
   @override

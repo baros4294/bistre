@@ -541,7 +541,7 @@ class _KeycapStrip extends StatelessWidget {
             DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.bgSurface,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BistreRadius.chip,
                 border: Border.all(color: theme.borderHairline),
               ),
               child: Padding(

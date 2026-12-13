@@ -6,6 +6,7 @@ import '../../design/bistre_controls.dart';
 import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_theme.dart';
+import '../../design/formatters.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/smooth_scroll.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -175,7 +176,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 SizedBox(
                   height: 6,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BistreRadius.full,
                     child: ColoredBox(
                       color: theme.bgSurface,
                       child: Align(
@@ -395,31 +396,10 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               trailing: BistreDropdown<String>(
                 key: const ValueKey<String>('safety_tool_access_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsTrustPresetRowLabel),
-                selected:
-                    s.trustPreset == 'parchment' ||
-                        s.trustPreset == 'parchment_safe'
-                    ? 'strict'
-                    : s.trustPreset,
+                selected: normalizeTrustPreset(s.trustPreset),
                 onSelected: (v) =>
                     unawaited(ctrl.updateSettings(s.copyWith(trustPreset: v))),
-                options: <BistreDropdownOption<String>>[
-                  BistreDropdownOption<String>(
-                    value: 'off',
-                    label: l10n.t(L10nKey.settingsTrustOffLabel),
-                  ),
-                  BistreDropdownOption<String>(
-                    value: 'strict',
-                    label: l10n.t(L10nKey.settingsTrustParchment),
-                  ),
-                  BistreDropdownOption<String>(
-                    value: 'guided_craft',
-                    label: l10n.t(L10nKey.settingsTrustGuided),
-                  ),
-                  BistreDropdownOption<String>(
-                    value: 'unchained_sandbox',
-                    label: l10n.t(L10nKey.settingsTrustUnchained),
-                  ),
-                ],
+                options: trustPresetOptions(l10n),
               ),
             ),
           ],

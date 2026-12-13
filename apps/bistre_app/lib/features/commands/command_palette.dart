@@ -247,11 +247,11 @@ class _CommandPaletteState extends State<CommandPalette> {
             constraints: const BoxConstraints(maxWidth: 580, maxHeight: 460),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BistreRadius.surface,
                 boxShadow: theme.floatingShadow,
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BistreRadius.surface,
                 child: FolioSurface(
                   tone: FolioTone.elevated,
                   padding: EdgeInsetsDirectional.zero,
@@ -369,9 +369,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                                                         ? theme.bgSurface
                                                         : null,
                                                     borderRadius:
-                                                        BorderRadius.circular(
-                                                          8,
-                                                        ),
+                                                        BistreRadius.control,
                                                     border: isSelected
                                                         ? Border.all(
                                                             color: theme
@@ -511,7 +509,7 @@ class _PaletteKeycaps extends StatelessWidget {
             DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.bgSurface,
-                borderRadius: BorderRadius.circular(5),
+                borderRadius: BistreRadius.chip,
                 border: Border.all(color: theme.borderHairline),
               ),
               child: Padding(

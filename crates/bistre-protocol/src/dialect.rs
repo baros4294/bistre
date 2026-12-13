@@ -20,8 +20,6 @@ pub const ANTHROPIC_API_VERSION_LEGACY: &str = "2023-06-01";
 pub const ANTHROPIC_BETA_FILES: &str = "files-api-2025-04-14";
 /// Anthropic beta flag for server-side context management (`anthropic-beta`).
 pub const ANTHROPIC_BETA_CONTEXT_MANAGEMENT: &str = "context-management-2025-06-27";
-/// Anthropic beta flag for server-side compaction (`anthropic-beta`).
-pub const ANTHROPIC_BETA_COMPACT: &str = "compact-2026-01-12";
 /// Google Gemini Interactions API revision header (`Api-Revision`).
 pub const GEMINI_API_REVISION: &str = "2026-05-20";
 

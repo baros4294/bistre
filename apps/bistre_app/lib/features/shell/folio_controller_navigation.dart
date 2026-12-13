@@ -239,7 +239,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
     _settingsSaveTimer?.cancel();
     _pendingQuietSettings = next;
     // Wait until after the 240 ms sidebar slide settles before issuing the quiet SQLite write.
-    _settingsSaveTimer = Timer(const Duration(milliseconds: 350), () {
+    _settingsSaveTimer = Timer(FolioController.sidebarSaveDebounce, () {
       _pendingQuietSettings = null;
       unawaited(_persistSettings(seq, next, quiet: true, notify: false));
     });
@@ -402,7 +402,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
     ToastTone tone = ToastTone.info,
     L10nKey? actionKey,
     VoidCallback? onAction,
-    Duration duration = const Duration(milliseconds: 2800),
+    Duration? duration,
   }) {
     if (_disposed) return;
     toast.show(
@@ -413,7 +413,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
         actionKey: actionKey,
         onAction: onAction,
       ),
-      duration,
+      duration ?? ToastDuration.brief.value,
     );
   }
 

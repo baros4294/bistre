@@ -424,11 +424,11 @@ class _ProviderSetupBanner extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BistreRadius.surface,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BistreRadius.surface,
           border: Border.all(color: theme.borderHairline),
           boxShadow: theme.cardShadow,
         ),

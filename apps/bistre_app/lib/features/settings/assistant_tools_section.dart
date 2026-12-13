@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_theme.dart';
+import '../../design/formatters.dart';
 import '../../design/ink_primitives.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -84,27 +85,10 @@ class AssistantToolsSection extends StatelessWidget {
             trailing: BistreDropdown<String>(
               key: const ValueKey<String>('assistant_tool_access_dropdown'),
               semanticsLabel: l10n.t(L10nKey.settingsTrustPresetHeading),
-              selected: effectivePreset,
+              selected: normalizeTrustPreset(effectivePreset),
               onSelected: (next) =>
                   onChanged(value.copyWith(trustPreset: next)),
-              options: <BistreDropdownOption<String>>[
-                BistreDropdownOption<String>(
-                  value: 'off',
-                  label: l10n.t(L10nKey.settingsTrustOffLabel),
-                ),
-                BistreDropdownOption<String>(
-                  value: 'strict',
-                  label: l10n.t(L10nKey.settingsTrustParchment),
-                ),
-                BistreDropdownOption<String>(
-                  value: 'guided_craft',
-                  label: l10n.t(L10nKey.settingsTrustGuided),
-                ),
-                BistreDropdownOption<String>(
-                  value: 'unchained_sandbox',
-                  label: l10n.t(L10nKey.settingsTrustUnchained),
-                ),
-              ],
+              options: trustPresetOptions(l10n),
             ),
           ),
           BistreSettingRow(

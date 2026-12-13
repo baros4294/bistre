@@ -112,7 +112,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                         _installFile(l10n.t(L10nKey.skillsInstallFile)),
                       ),
               );
-              if (constraints.maxWidth >= 520) {
+              if (constraints.maxWidth >= BistreBreakpoints.compactPane) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

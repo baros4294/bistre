@@ -9,15 +9,24 @@ class CrashRecorder {
   static const String _kFileName = 'last_crash_report.txt';
 
   static final List<RegExp> _secretPatterns = <RegExp>[
-    RegExp(r'sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{12,}'),
+    RegExp(r'sk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_\-]{12,}'),
     RegExp(r'AIzaSy[0-9A-Za-z_\-]{20,}'),
+    RegExp(r'xai-[A-Za-z0-9_\-]{16,}'),
+    RegExp(r'gsk_[A-Za-z0-9_\-]{16,}'),
     RegExp(r'ghp_[A-Za-z0-9]{20,}'),
     RegExp(r'github_pat_[A-Za-z0-9_]{20,}'),
+    RegExp(r'glpat-[A-Za-z0-9_\-]{16,}'),
+    RegExp(r'\bAKIA[0-9A-Z]{16}\b'),
+    RegExp(
+      r'\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b',
+    ),
     RegExp(r'(bearer\s+)[A-Za-z0-9._\-+/=]{8,}', caseSensitive: false),
+    RegExp(r'(basic\s+)[A-Za-z0-9+/=]{12,}', caseSensitive: false),
+    RegExp(r'(https?://)[^/\s:@]+:[^/\s@]+@', caseSensitive: false),
     RegExp(
       r'(["'
       "'"
-      r']?(?:api[_-]?key|x-api-key|authorization|token|secret|password|key)["'
+      r']?(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|secret|password|passphrase|key)["'
       "'"
       r']?\s*[:=]\s*["'
       "'"
@@ -28,18 +37,26 @@ class CrashRecorder {
     ),
   ];
 
-  /// Replaces API keys, bearer tokens, and query-param credentials with `[REDACTED]`.
+  static final RegExp _homePathPattern = RegExp(
+    r'(?:C:\\Users\\[^\\\s"\x27]+|/(?:Users|home)/[^/\s"\x27]+)',
+    caseSensitive: false,
+  );
+
+  /// Replaces API keys, bearer tokens, URL credentials, and home paths with redacted tokens.
   static String redactSecrets(String raw) {
     var out = raw;
     for (final p in _secretPatterns) {
       out = out.replaceAllMapped(p, (m) {
         if (m.groupCount >= 1 && m.group(1) != null) {
-          return '${m.group(1)}[REDACTED]';
+          final prefix = m.group(1)!;
+          return prefix.endsWith('://')
+              ? '$prefix[REDACTED]@'
+              : '$prefix[REDACTED]';
         }
         return '[REDACTED]';
       });
     }
-    return out;
+    return out.replaceAll(_homePathPattern, '~');
   }
 
   static File _reportFile(String dataDir) =>

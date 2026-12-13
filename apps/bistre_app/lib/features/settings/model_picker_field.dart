@@ -346,14 +346,13 @@ class _PickerModelItemState extends State<_PickerModelItem> {
         hoverScale: 1,
         child: PressableArea(
           label: widget.model.id,
-          borderRadius: BorderRadius.circular(7),
           onPressed: widget.onTap,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: widget.selected || widget.highlighted || _hovered
                   ? theme.hoverTint
                   : null,
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BistreRadius.control,
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.symmetric(

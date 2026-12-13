@@ -280,7 +280,7 @@ class _PillTextActionState extends State<_PillTextAction> {
                 child: EaseDecoration(
                   decoration: BoxDecoration(
                     color: _pressed || _hovered ? theme.hoverTint : null,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BistreRadius.sheet,
                     border: _focused
                         ? Border.all(color: theme.accentBrass, width: 2)
                         : null,

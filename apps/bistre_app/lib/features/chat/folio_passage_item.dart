@@ -151,7 +151,7 @@ class _PassageItemState extends State<_PassageItem>
     widget.onCopy();
     _copiedReset?.cancel();
     setState(() => _copiedMessage = true);
-    _copiedReset = Timer(const Duration(milliseconds: 1400), () {
+    _copiedReset = Timer(BistreMotion.copiedFeedback, () {
       if (mounted) setState(() => _copiedMessage = false);
     });
   }
@@ -495,7 +495,7 @@ class _PassageItemState extends State<_PassageItem>
             color: theme.bgSurface.withValues(
               alpha: theme.isDark ? 0.58 : 0.65,
             ),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BistreRadius.surface,
           ),
           child: Padding(
             padding: phone
@@ -864,7 +864,7 @@ class _PassageItemState extends State<_PassageItem>
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: theme.bgSurface,
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BistreRadius.full,
                   border: Border.all(color: theme.borderHairline),
                 ),
                 child: Padding(

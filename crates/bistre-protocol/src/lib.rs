@@ -22,7 +22,7 @@ pub use records::{
     StreamChunk, SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
     UsageMetrics, WorkspaceCheckpointRecord,
 };
-pub use settings::{AppSettings, UnattendedPolicy};
+pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendPurpose};
 
 /// Exact fixed-point currency amount in micro-USD (`1 USD = 1_000_000` micros).

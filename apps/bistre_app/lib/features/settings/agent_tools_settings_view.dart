@@ -430,7 +430,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
           boxShadow: theme.cardShadow,
           child: LayoutBuilder(
             builder: (context, mcpBox) {
-              final narrowMcp = mcpBox.maxWidth < 460;
+              final narrowMcp = mcpBox.maxWidth < BistreBreakpoints.compactPane;
               final secondaryActions = <Widget>[
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsAgentMcpRegistryOpen),

@@ -430,7 +430,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                                   ? theme.hoverTint
                                                   : null,
                                               borderRadius:
-                                                  BorderRadius.circular(8),
+                                                  BistreRadius.control,
                                             ),
                                             child: Padding(
                                               padding:

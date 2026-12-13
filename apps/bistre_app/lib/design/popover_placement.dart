@@ -2,6 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'bistre_motion_widgets.dart';
+import 'bistre_theme.dart';
+import 'ink_primitives.dart';
+
 /// Shared LIFO registry of currently open anchored popovers so Android Back and Escape
 /// dismiss the topmost popover before closing panels or exiting the app.
 abstract final class AnchoredPopoverRegistry {
@@ -17,6 +21,9 @@ abstract final class AnchoredPopoverRegistry {
   static void unregister(VoidCallback onDismiss) {
     _stack.remove(onDismiss);
   }
+
+  /// Whether at least one anchored popover is currently open.
+  static bool get hasOpen => _stack.isNotEmpty;
 
   /// Dismisses the topmost open popover and returns `true`, or `false` if none are open.
   static bool dismissTop() {
@@ -71,6 +78,7 @@ abstract final class PopoverPlacement {
     BuildContext anchor, {
     double preferredMaxHeight = 460,
     double minAboveBeforeFlip = 360,
+    bool preferAbove = false,
   }) {
     final mq = MediaQuery.of(anchor);
     final screenH = mq.size.height;
@@ -90,12 +98,120 @@ abstract final class PopoverPlacement {
     final bottomY = topY + box.size.height;
     final spaceAbove = math.max(0.0, topY - usableTop - 8);
     final spaceBelow = math.max(0.0, usableBottom - bottomY - margin - 8);
-    final openBelow =
-        spaceAbove < minAboveBeforeFlip && spaceBelow > spaceAbove;
+    final openBelow = preferAbove
+        ? spaceAbove < 140 && spaceBelow > spaceAbove
+        : spaceAbove < minAboveBeforeFlip && spaceBelow > spaceAbove;
     final avail = openBelow ? spaceBelow : spaceAbove;
     return (
       openBelow: openBelow,
       maxHeight: math.max(140.0, math.min(preferredMaxHeight, avail)),
+    );
+  }
+}
+
+/// Reusable anchored popover shell owning `LayerLink`, phone scrim, placement math,
+/// `FolioFadeSlide`, and elevated `FolioSurface` chrome.
+class BistreAnchoredPopover extends StatelessWidget {
+  const BistreAnchoredPopover({
+    super.key,
+    required this.anchorContext,
+    required this.link,
+    required this.onDismiss,
+    required this.preferredWidth,
+    required this.child,
+    this.minWidth,
+    this.preferredMaxHeight = 460,
+    this.minAboveBeforeFlip = 360,
+    this.alignStart = true,
+    this.preferAbove = false,
+    this.reduceMotionOverride = false,
+    this.padding,
+  });
+
+  final BuildContext anchorContext;
+  final LayerLink link;
+  final VoidCallback onDismiss;
+  final double preferredWidth;
+  final double? minWidth;
+  final double preferredMaxHeight;
+  final double minAboveBeforeFlip;
+  final bool alignStart;
+  final bool preferAbove;
+  final bool reduceMotionOverride;
+  final EdgeInsetsGeometry? padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final dir = Directionality.of(context);
+    final phone = isPhoneWidth(context);
+    final maxW = PopoverPlacement.popoverWidthFor(context, preferredWidth);
+    final minW = minWidth == null ? maxW : math.min(maxW, minWidth!);
+    final shift = PopoverPlacement.popoverShiftFor(
+      anchorContext,
+      width: maxW,
+      alignStart: alignStart,
+    );
+    final v = PopoverPlacement.verticalPlacementFor(
+      anchorContext,
+      preferredMaxHeight: preferredMaxHeight,
+      minAboveBeforeFlip: minAboveBeforeFlip,
+      preferAbove: preferAbove,
+    );
+    final startEdge = alignStart
+        ? (v.openBelow
+              ? AlignmentDirectional.bottomStart
+              : AlignmentDirectional.topStart)
+        : (v.openBelow
+              ? AlignmentDirectional.bottomEnd
+              : AlignmentDirectional.topEnd);
+    final followEdge = alignStart
+        ? (v.openBelow
+              ? AlignmentDirectional.topStart
+              : AlignmentDirectional.bottomStart)
+        : (v.openBelow
+              ? AlignmentDirectional.topEnd
+              : AlignmentDirectional.bottomEnd);
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onDismiss,
+            child: phone
+                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
+                : const SizedBox.expand(),
+          ),
+        ),
+        CompositedTransformFollower(
+          link: link,
+          showWhenUnlinked: false,
+          targetAnchor: startEdge.resolve(dir),
+          followerAnchor: followEdge.resolve(dir),
+          offset: Offset(shift, v.openBelow ? 8 : -8),
+          child: FolioFadeSlide(
+            beginOffset: Offset(0, v.openBelow ? -0.06 : 0.06),
+            fade: false,
+            reduceMotionOverride: reduceMotionOverride,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: minW,
+                maxWidth: maxW,
+                maxHeight: v.maxHeight,
+              ),
+              child: FolioSurface(
+                tone: FolioTone.elevated,
+                borderRadius: BistreRadius.r12,
+                padding: padding ?? EdgeInsetsDirectional.zero,
+                boxShadow: theme.floatingShadow,
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -10,6 +10,8 @@ import 'disclosure_reveal.dart';
 import 'ink_primitives.dart';
 import 'label_control_layout.dart';
 
+export 'bistre_modal_dialog.dart';
+
 /// Smooth GPU-composited entrance animation (transform + optional opacity, zero layout passes).
 /// Set [fade] to `false` for large full-pane surfaces to avoid wide `OpacityLayer` allocations.
 /// Automatically resolves to instant render when system reduced motion or user override is active.
@@ -35,21 +37,58 @@ class FolioFadeSlide extends StatefulWidget {
   State<FolioFadeSlide> createState() => _FolioFadeSlideState();
 }
 
+mixin _OverlayMotionMixin<T extends StatefulWidget>
+    on State<T>, SingleTickerProviderStateMixin<T> {
+  bool get overlayReduceMotionOverride;
+
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: BistreMotion.arriving,
+  );
+  bool _started = false;
+
+  void _syncMotion() {
+    final dur = BistreMotion.overlayDuration(
+      context,
+      reduceMotionOverride: overlayReduceMotionOverride,
+    );
+    if (dur == Duration.zero) {
+      if (_controller.isAnimating) _controller.stop();
+      _controller.value = 1.0;
+      _started = true;
+      return;
+    }
+    if (_started) return;
+    _started = true;
+    _controller.duration = dur;
+    _controller.forward().ignore();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncMotion();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+}
+
 class _FolioFadeSlideState extends State<FolioFadeSlide>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+    with SingleTickerProviderStateMixin, _OverlayMotionMixin {
   late final Animation<double> _opacity;
   late final Animation<Offset> _slide;
   late final Animation<double> _scale;
-  bool _started = false;
+
+  @override
+  bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: BistreMotion.arriving,
-    );
     final curved = CurvedAnimation(
       parent: _controller,
       curve: BistreMotion.easeOut,
@@ -62,42 +101,12 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
     _scale = Tween<double>(begin: widget.beginScale, end: 1).animate(curved);
   }
 
-  void _syncMotion() {
-    final dur = BistreMotion.overlayDuration(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (dur == Duration.zero) {
-      if (_controller.isAnimating) _controller.stop();
-      _controller.value = 1.0;
-      _started = true;
-      return;
-    }
-    if (_started) return;
-    _started = true;
-    _controller.duration = dur;
-    // Ignore unawaited animation start; controller disposes cleanly in dispose().
-    _controller.forward().ignore();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncMotion();
-  }
-
   @override
   void didUpdateWidget(FolioFadeSlide oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
       _syncMotion();
     }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
   }
 
   @override
@@ -136,51 +145,25 @@ class FolioModalBackdrop extends StatefulWidget {
 }
 
 class _FolioModalBackdropState extends State<FolioModalBackdrop>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, _OverlayMotionMixin {
   /// Tab cycles inside the modal, and focus goes back where it was when it closes.
   final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'modal');
   final FocusNode? _returnFocus = FocusManager.instance.primaryFocus;
-  late final AnimationController _controller;
   late final Animation<double> _fade;
   late final Animation<double> _scale;
-  bool _started = false;
+
+  @override
+  bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: BistreMotion.arriving,
-    );
     final curved = CurvedAnimation(
       parent: _controller,
       curve: BistreMotion.easeOut,
     );
     _fade = curved;
     _scale = Tween<double>(begin: 0.96, end: 1.0).animate(curved);
-  }
-
-  void _syncMotion() {
-    final dur = BistreMotion.overlayDuration(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (dur == Duration.zero) {
-      if (_controller.isAnimating) _controller.stop();
-      _controller.value = 1.0;
-      _started = true;
-      return;
-    }
-    if (_started) return;
-    _started = true;
-    _controller.duration = dur;
-    _controller.forward().ignore();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncMotion();
   }
 
   @override
@@ -202,51 +185,62 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
       }
     });
     _scope.dispose();
-    _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return FocusScope(
-      node: _scope,
-      autofocus: true,
-      child: Focus(
-        autofocus: true,
-        onKeyEvent: (_, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape) {
-            widget.onDismiss();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onDismiss,
-              child: AnimatedBuilder(
-                animation: _fade,
-                builder: (context, _) => ColoredBox(
-                  color: theme.scrim.withValues(
-                    alpha: theme.scrim.a * _fade.value,
+    return BlockSemantics(
+      child: Semantics(
+        scopesRoute: true,
+        explicitChildNodes: true,
+        child: FocusScope(
+          node: _scope,
+          autofocus: true,
+          child: FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  widget.onDismiss();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onDismiss,
+                    child: AnimatedBuilder(
+                      animation: _fade,
+                      builder: (context, _) => ColoredBox(
+                        color: theme.scrim.withValues(
+                          alpha: theme.scrim.a * _fade.value,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  BistreSafeArea(
+                    includeKeyboard: true,
+                    child: Align(
+                      alignment: widget.alignment,
+                      child: RepaintBoundary(
+                        child: ScaleTransition(
+                          scale: _scale,
+                          child: widget.child,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            BistreSafeArea(
-              includeKeyboard: true,
-              child: Align(
-                alignment: widget.alignment,
-                child: RepaintBoundary(
-                  child: ScaleTransition(scale: _scale, child: widget.child),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -483,7 +477,7 @@ class FolioToastBanner extends StatelessWidget {
     final hasAction = actionLabel != null && onAction != null;
     final hasDismiss = onDismiss != null;
     final safe = bistreDirectionalSafePadding(context, bottom: false);
-    final phone = MediaQuery.sizeOf(context).width < 720.0;
+    final phone = isPhoneWidth(context);
     return Align(
       alignment: AlignmentDirectional.topCenter,
       child: Padding(
@@ -745,6 +739,7 @@ class FolioTopBanner extends StatelessWidget {
     final accent = accentColor ?? theme.accentBrass;
     return DisclosureReveal(
       open: visible,
+      reduceMotionOverride: reduceMotionOverride,
       child: Semantics(
         liveRegion: true,
         child: ColoredBox(

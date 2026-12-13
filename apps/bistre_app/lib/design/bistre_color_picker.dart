@@ -117,7 +117,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
       width: width,
       alignStart: widget.alignStart,
     );
-    final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final isPhone = isPhoneWidth(context);
     final vertical = PopoverPlacement.verticalPlacementFor(
       this.context,
       preferredMaxHeight: 320,

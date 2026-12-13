@@ -55,7 +55,7 @@ class _AccentSwatchPillState extends State<_AccentSwatchPill> {
                 color: widget.selected
                     ? theme.bgSurface
                     : (_hovered ? theme.hoverTint : theme.bgCanvas),
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BistreRadius.full,
                 border: Border.all(
                   color: _focused
                       ? theme.accentBrass
@@ -156,7 +156,7 @@ class _FontListRowState extends State<_FontListRow> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: widget.selected || _hovered ? theme.hoverTint : null,
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BistreRadius.control,
                 border: _focused
                     ? Border.all(color: theme.accentBrass, width: 2.0)
                     : null,
@@ -316,7 +316,7 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: theme.bgElevated,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BistreRadius.card,
                   border: Border.all(
                     color: widget.selected || _focused
                         ? theme.accentWax
@@ -331,7 +331,7 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BistreRadius.chip,
                         child: ColoredBox(
                           color: preview.bgCanvas,
                           child: ConstrainedBox(
@@ -369,8 +369,7 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
                                             child: DecoratedBox(
                                               decoration: BoxDecoration(
                                                 color: preview.accentWax,
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
+                                                borderRadius: BistreRadius.full,
                                               ),
                                             ),
                                           ),

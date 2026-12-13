@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -25,12 +26,14 @@ import java.util.concurrent.atomic.AtomicInteger
 object TermuxBridge {
     private const val TERMUX_PKG = "com.termux"
     private const val TERMUX_SERVICE = "com.termux.app.RunCommandService"
-    private const val TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
+    internal const val TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
     const val PERMISSION = "com.termux.permission.RUN_COMMAND"
     private const val ACTION_RUN_COMMAND = "com.termux.RUN_COMMAND"
     private const val EXTRA_PENDING_INTENT = "com.termux.RUN_COMMAND_PENDING_INTENT"
+    internal const val EXTRA_NONCE = "dev.bistre.bistre_app.EXTRA_TERMUX_NONCE"
     private const val MAX_OUTPUT_CHARS = 256 * 1024
     private val nextRequestId = AtomicInteger(1)
+    private val secureRandom = SecureRandom()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun statusMap(context: Context): Map<String, Any> {
@@ -145,11 +148,14 @@ object TermuxBridge {
         }
         val appCtx = context.applicationContext
         val reqId = nextRequestId.getAndIncrement()
-        val resultAction = "${appCtx.packageName}.TERMUX_SHELL_RESULT_$reqId"
+        val nonceBytes = ByteArray(16).also { secureRandom.nextBytes(it) }
+        val nonce = nonceBytes.joinToString("") { "%02x".format(it) }
+        val resultAction = "${appCtx.packageName}.TERMUX_SHELL_RESULT.$nonce"
         val finished = AtomicBoolean(false)
         lateinit var timeoutRunnable: Runnable
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.getStringExtra(EXTRA_NONCE) != nonce) return
                 if (!finished.compareAndSet(false, true)) return
                 mainHandler.removeCallbacks(timeoutRunnable)
                 runCatching { appCtx.unregisterReceiver(this) }
@@ -200,10 +206,12 @@ object TermuxBridge {
             )
         }
         val filter = IntentFilter(resultAction)
-        ContextCompat.registerReceiver(appCtx, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(appCtx, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         val piFlags = PendingIntent.FLAG_ONE_SHOT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        val resultIntent = Intent(resultAction).setPackage(appCtx.packageName)
+        val resultIntent = Intent(resultAction)
+            .setPackage(appCtx.packageName)
+            .putExtra(EXTRA_NONCE, nonce)
         val pending = PendingIntent.getBroadcast(appCtx, reqId, resultIntent, piFlags)
         val cmdIntent = Intent().apply {
             setClassName(TERMUX_PKG, TERMUX_SERVICE)

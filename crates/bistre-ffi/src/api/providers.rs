@@ -243,21 +243,12 @@ pub async fn update_assistant(
                 icon_slug,
                 default_provider_id,
                 default_model_id,
-                temperature_milli: if clear_temperature {
-                    Some(None)
-                } else {
-                    temperature_milli.map(Some)
-                },
-                max_output_tokens: if clear_max_output_tokens {
-                    Some(None)
-                } else {
-                    max_output_tokens.map(Some)
-                },
-                top_p_milli: if clear_top_p {
-                    Some(None)
-                } else {
-                    top_p_milli.map(Some)
-                },
+                temperature_milli: super::patch_clearable(clear_temperature, temperature_milli),
+                max_output_tokens: super::patch_clearable(
+                    clear_max_output_tokens,
+                    max_output_tokens,
+                ),
+                top_p_milli: super::patch_clearable(clear_top_p, top_p_milli),
             },
         )
         .await

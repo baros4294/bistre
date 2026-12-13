@@ -241,7 +241,7 @@ List<WidgetBuilder> _renderingRowBuilders(
         return DecoratedBox(
           decoration: BoxDecoration(
             color: palette.background,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BistreRadius.control,
             border: Border.all(color: theme.borderHairline),
           ),
           child: Padding(

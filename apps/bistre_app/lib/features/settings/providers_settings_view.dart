@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_dropdown.dart';
 import '../../design/bistre_icons.dart';
+import '../../design/bistre_master_detail_pane.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/fuzzy_search.dart';
 import '../../design/ink_primitives.dart';
@@ -385,101 +386,74 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       return _buildDetailPanel(theme, l10n, ctrl, selected);
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 680;
-        _lastWide = wide;
+    final showDefaults = !_creating && _subpage == 'main';
+    final showDetailOnly =
+        ctrl.providers.isEmpty ||
+        _creating ||
+        _subpage != 'main' ||
+        _mobileShowingDetail;
+    final showMobileBack = ctrl.providers.isNotEmpty && _subpage == 'main';
+
+    return BistreMasterDetailPane(
+      showingDetail: showDetailOnly,
+      desktopRailWidth: 264,
+      onWideChanged: (wide) => _lastWide = wide,
+      masterBuilder: (context, wide) {
         final listPane = _buildProviderList(theme, l10n, ctrl, phone: !wide);
-        final detailPane = buildRightPane();
-
-        final showDefaults = !_creating && _subpage == 'main';
-        if (!wide) {
-          final showDetailOnly =
-              ctrl.providers.isEmpty ||
-              _creating ||
-              _subpage != 'main' ||
-              _mobileShowingDetail;
-          if (!showDetailOnly) {
-            return SmoothScrollable(
-              builder: (_, scroll) => ListView(
-                controller: scroll,
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                children: [
-                  listPane,
-                  const SizedBox(height: BistreSpacing.s24),
-                  DefaultModelsSettingsView(controller: ctrl, embedded: true),
-                ],
-              ),
-            );
-          }
-          final showMobileBack =
-              ctrl.providers.isNotEmpty && _subpage == 'main';
-          return SmoothScrollable(
-            builder: (_, scroll) => ListView(
-              controller: scroll,
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              children: [
-                if (showMobileBack) ...[
-                  Row(
-                    children: [
-                      EngravedButton(
-                        label: l10n.t(L10nKey.settingsTabProviders),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.arrowBack,
-                          size: 13,
-                          color: theme.inkPrimary,
-                        ),
-                        onPressed: () => setState(() {
-                          _creating = false;
-                          _mobileShowingDetail = false;
-                        }),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: BistreSpacing.s12),
-                ],
-                detailPane,
+        return SmoothScrollable(
+          builder: (_, scroll) => ListView(
+            controller: scroll,
+            padding: wide
+                ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
+                : const EdgeInsetsDirectional.all(BistreSpacing.s16),
+            children: [
+              listPane,
+              if (!wide) ...[
+                const SizedBox(height: BistreSpacing.s24),
+                DefaultModelsSettingsView(controller: ctrl, embedded: true),
               ],
-            ),
-          );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 264,
-              child: SmoothScrollable(
-                builder: (_, scroll) => ListView(
-                  controller: scroll,
-                  padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24),
-                  children: [listPane],
-                ),
-              ),
-            ),
-            const FolioDivider(vertical: true),
-            Expanded(
-              child: SmoothScrollable(
-                builder: (_, scroll) => ListView(
-                  controller: scroll,
-                  padding: settingsPagePadding(context, top: 22, bottom: 36),
+            ],
+          ),
+        );
+      },
+      detailBuilder: (context, wide) {
+        final detailPane = buildRightPane();
+        return SmoothScrollable(
+          builder: (_, scroll) => ListView(
+            controller: scroll,
+            padding: wide
+                ? settingsPagePadding(context, top: 22, bottom: 36)
+                : const EdgeInsetsDirectional.all(BistreSpacing.s16),
+            children: [
+              if (!wide && showMobileBack) ...[
+                Row(
                   children: [
-                    detailPane,
-                    if (showDefaults) ...[
-                      const SizedBox(height: BistreSpacing.s24),
-                      const FolioDivider(),
-                      const SizedBox(height: BistreSpacing.s24),
-                      DefaultModelsSettingsView(
-                        controller: ctrl,
-                        embedded: true,
+                    EngravedButton(
+                      label: l10n.t(L10nKey.settingsTabProviders),
+                      compact: true,
+                      leading: BistreIcon(
+                        BistreUiIcon.arrowBack,
+                        size: 13,
+                        color: theme.inkPrimary,
                       ),
-                    ],
+                      onPressed: () => setState(() {
+                        _creating = false;
+                        _mobileShowingDetail = false;
+                      }),
+                    ),
                   ],
                 ),
-              ),
-            ),
-          ],
+                const SizedBox(height: BistreSpacing.s12),
+              ],
+              detailPane,
+              if (wide && showDefaults) ...[
+                const SizedBox(height: BistreSpacing.s24),
+                const FolioDivider(),
+                const SizedBox(height: BistreSpacing.s24),
+                DefaultModelsSettingsView(controller: ctrl, embedded: true),
+              ],
+            ],
+          ),
         );
       },
     );
@@ -596,7 +570,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                     ),
                   ),
               ];
-              if (cardBox.maxWidth < 460) {
+              if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

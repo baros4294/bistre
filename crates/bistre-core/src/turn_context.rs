@@ -33,7 +33,7 @@ pub(crate) struct StreamServices {
     pub(crate) http: reqwest::Client,
     pub(crate) web: crate::ssrf::PublicWebTransport,
     pub(crate) mcp_http: crate::mcp::McpHttpTransport,
-    pub(crate) vault: Arc<dyn bistre_crypto::SecretVault>,
+    pub(crate) vault: Arc<bistre_crypto::LocalSecretVault>,
     pub(crate) pricing: Arc<crate::registry::PricingRegistry>,
     pub(crate) wake: Arc<tokio::sync::Notify>,
     pub(crate) data_dir: std::path::PathBuf,

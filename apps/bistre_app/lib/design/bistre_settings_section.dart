@@ -7,7 +7,7 @@ EdgeInsetsDirectional settingsPagePadding(
   double top = 22,
   double bottom = 36,
 }) {
-  final horizontal = MediaQuery.sizeOf(context).width < 720 ? 16.0 : 28.0;
+  final horizontal = isPhoneWidth(context) ? 16.0 : 28.0;
   return EdgeInsetsDirectional.fromSTEB(horizontal, top, horizontal, bottom);
 }
 

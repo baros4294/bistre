@@ -803,9 +803,6 @@ class FakeEngineGateway
   }
 
   @override
-  Future<int> getWalletSpendMicros() async => 0;
-
-  @override
   Future<int> getWalletDailySpendMicros() async => 0;
 
   List<EnginePurposeUsage> purposeUsage = const <EnginePurposeUsage>[];

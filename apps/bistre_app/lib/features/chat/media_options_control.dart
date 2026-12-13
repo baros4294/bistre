@@ -513,7 +513,7 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
       this.context,
       preferredMaxHeight: MediaQuery.sizeOf(context).height * 0.65,
     );
-    final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final isPhone = isPhoneWidth(context);
     return Stack(
       children: [
         Positioned.fill(
@@ -590,7 +590,7 @@ class MediaShapeGlyph extends StatelessWidget {
             height: h,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BistreRadius.tiny,
                 border: Border.all(color: theme.inkSecondary, width: 1.2),
               ),
             ),

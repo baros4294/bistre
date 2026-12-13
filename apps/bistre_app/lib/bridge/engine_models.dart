@@ -262,7 +262,7 @@ class EngineSettings {
     this.showTokenMetrics = true,
     this.activeProviderId = '',
     this.activeModelId = '',
-    this.otaFeedUrl = 'https://github.com/baros4294/bistre/releases/latest/download/manifest.json',
+    this.otaFeedUrl = '',
     this.otaChannel = 'stable',
     this.otaAutoCheck = true,
     this.windowBoundsJson = '',

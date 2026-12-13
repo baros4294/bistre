@@ -476,6 +476,7 @@ void FlutterWindow::HandleDesktopHostCall(
 
   if (method == "setWindowTheme" && args != nullptr) {
     bool is_dark = GetBoolArg(*args, "isDark", false);
+    // Mirrors BistreThemeData.parchmentDay
     COLORREF caption = RgbIntToColorRef(GetIntArg(*args, "captionRgb", 0xF6EFE2));
     COLORREF text = RgbIntToColorRef(GetIntArg(*args, "textRgb", 0x24160E));
     COLORREF border = RgbIntToColorRef(GetIntArg(*args, "borderRgb", 0xD8C8B2));

@@ -167,7 +167,7 @@ class _FencedCodeCardState extends State<_FencedCodeCard> {
     widget.onCopy();
     setState(() => _copied = true);
     _copiedTimer?.cancel();
-    _copiedTimer = Timer(const Duration(milliseconds: 1400), () {
+    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
       if (mounted) setState(() => _copied = false);
     });
   }
@@ -251,11 +251,11 @@ class _FencedCodeCardState extends State<_FencedCodeCard> {
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BistreRadius.card,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: codeSurface,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BistreRadius.card,
                 border: Border.all(color: theme.borderHairline),
               ),
               child: Column(

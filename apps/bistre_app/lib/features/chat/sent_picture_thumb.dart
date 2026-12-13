@@ -34,7 +34,7 @@ class SentPictureThumb extends StatelessWidget {
       label: name,
       onPressed: onOpen,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BistreRadius.control,
         child: SizedBox.square(
           dimension: kSentThumbSide,
           child: ColoredBox(

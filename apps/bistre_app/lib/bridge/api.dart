@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `blank`, `current_engine`, `delta`, `diagnostic`, `open_engine`, `retire_engine`
+// These functions are ignored because they are not marked as `pub`: `blank`, `current_engine`, `delta`, `diagnostic`, `open_engine`, `patch_clearable`, `retire_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Initializes the Rust core engine for `data_dir`. On Windows and Linux that is the data
@@ -239,10 +239,6 @@ Future<FfiAppSettings> loadSettings() =>
 /// Persists validated user settings in SQLite `kv_meta`.
 Future<FfiAppSettings> saveSettings({required FfiAppSettings settings}) =>
     BistreRustLib.instance.api.crateApiSaveSettings(settings: settings);
-
-/// Returns total recorded spend across all time in exact micro-USD (`1 USD = 1_000_000`).
-Future<PlatformInt64> getWalletSpendMicros() =>
-    BistreRustLib.instance.api.crateApiGetWalletSpendMicros();
 
 /// Returns today's recorded spend (since UTC day start) in exact micro-USD (`1 USD = 1_000_000`).
 Future<PlatformInt64> getWalletDailySpendMicros() =>

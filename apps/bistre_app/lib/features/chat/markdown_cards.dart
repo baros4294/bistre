@@ -49,7 +49,7 @@ class _GfmTableCardState extends State<_GfmTableCard> {
     widget.onCopy(text);
     setState(() => _copiedMode = mode);
     _copiedTimer?.cancel();
-    _copiedTimer = Timer(const Duration(milliseconds: 1400), () {
+    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
       if (mounted) setState(() => _copiedMode = '');
     });
   }
@@ -88,11 +88,11 @@ class _GfmTableCardState extends State<_GfmTableCard> {
     );
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BistreRadius.card,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BistreRadius.card,
           border: Border.all(color: theme.borderHairline),
         ),
         child: Column(
@@ -232,7 +232,7 @@ class _TaskCheckbox extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: checked ? theme.accentWax : theme.bgCanvas,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BistreRadius.tiny,
               border: Border.all(
                 color: checked ? theme.accentWax : theme.borderHairline,
                 width: 1.2,

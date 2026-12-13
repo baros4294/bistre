@@ -126,10 +126,6 @@ AskUserQuestion? askUserQuestionOf(List<EngineNode> nodes, int index) {
   );
 }
 
-/// Whether [index] starts a run of tool steps (an asked question splits runs).
-bool startsToolSteps(List<EngineNode> nodes, int index) =>
-    _isStep(nodes, index) && (index == 0 || !_isStep(nodes, index - 1));
-
 bool _isStep(List<EngineNode> nodes, int i) =>
     isToolStepNode(nodes[i]) && askUserQuestionOf(nodes, i) == null;
 

@@ -376,7 +376,7 @@ class _TabCardState extends State<_TabCard> {
                 color: widget.selected
                     ? theme.bgSurface
                     : (_hovered ? theme.hoverTint : theme.bgCanvas),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BistreRadius.surface,
                 border: Border.all(
                   color: borderColor,
                   width: _focused || widget.selected ? 1.8 : 1,

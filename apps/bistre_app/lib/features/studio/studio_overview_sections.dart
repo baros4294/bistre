@@ -29,7 +29,7 @@ class _StudioSectionHeader extends StatelessWidget {
         DecoratedBox(
           decoration: BoxDecoration(
             color: theme.bgCanvas,
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BistreRadius.full,
           ),
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(
@@ -487,7 +487,7 @@ class _StudioBackgroundTasksSectionState
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: theme.bgCanvas,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BistreRadius.chip,
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.all(8),

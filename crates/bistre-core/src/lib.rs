@@ -152,7 +152,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::events::{emit, emit_logged};
-use bistre_crypto::{LocalSecretVault, SecretVault, verify_signed_pack};
+use bistre_crypto::{LocalSecretVault, verify_signed_pack};
 use bistre_protocol::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
@@ -185,7 +185,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub struct InProcessEngine {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
-    vault: Arc<dyn SecretVault>,
+    vault: Arc<LocalSecretVault>,
     http: reqwest::Client,
     /// Update feeds and artifacts (`http_clients::ota_client`); never carries credentials.
     ota_http: reqwest::Client,
@@ -306,7 +306,7 @@ impl InProcessEngine {
         if let Err(err) = media_jobs::book_cut_off(&storage, turn_context::utc_now_unix_ms()) {
             tracing::warn!(key = err.key.as_key(), "cut-off video jobs not booked");
         }
-        let vault: Arc<dyn SecretVault> = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
+        let vault = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
         let power = PowerCoordinator::new(power_backend);
         // Unreadable settings must not block opening (the user can fix them in Settings); keep
         // the default power policy and skip the automatic price refresh.

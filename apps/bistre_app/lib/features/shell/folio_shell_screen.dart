@@ -373,7 +373,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final isWide = constraints.maxWidth >= kPhoneBreakpoint;
-                    final canDockInspector = constraints.maxWidth >= 960;
+                    final canDockInspector =
+                        constraints.maxWidth >= BistreBreakpoints.inspectorDock;
                     _isWideViewport = isWide;
 
                     final messageFeed = FolioMessageFeed(

@@ -64,7 +64,7 @@ class _AssistantListTileState extends State<_AssistantListTile> {
                   color: widget.isSelected
                       ? theme.bgElevated
                       : (_hovered ? theme.hoverTint : null),
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BistreRadius.card,
                   border: _focused
                       ? Border.all(color: theme.accentBrass, width: 1.4)
                       : null,
@@ -81,7 +81,7 @@ class _AssistantListTileState extends State<_AssistantListTile> {
                             color: widget.isSelected
                                 ? theme.bgSurface
                                 : theme.bgCanvas.withValues(alpha: 0.7),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BistreRadius.control,
                           ),
                           child: Center(
                             child: AssistantIcon(
@@ -264,7 +264,7 @@ class _ThreadListTileState extends State<_ThreadListTile> {
                     color: widget.isSelected
                         ? theme.bgElevated
                         : (_hovered ? theme.hoverTint : null),
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BistreRadius.card,
                     border: _focused
                         ? Border.all(color: theme.accentBrass, width: 1.4)
                         : null,
@@ -284,7 +284,7 @@ class _ThreadListTileState extends State<_ThreadListTile> {
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
                                   color: theme.accentWax,
-                                  borderRadius: BorderRadius.circular(2),
+                                  borderRadius: BistreRadius.tiny,
                                 ),
                               ),
                             ),
@@ -447,7 +447,7 @@ class _QuietSidebarActionState extends State<_QuietSidebarAction> {
                   color: widget.selected
                       ? theme.bgElevated
                       : (_hovered ? theme.hoverTint : null),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BistreRadius.control,
                   border: _focused
                       ? Border.all(color: theme.accentBrass, width: 1.4)
                       : null,

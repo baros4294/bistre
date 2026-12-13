@@ -84,61 +84,8 @@ class ToolActivityEntry {
 /// `snake_case` verbs or `mcp__` names).
 const String kThinkingRow = 'thinking';
 
-/// Splits a compound shell command on `&&`, `||`, `;`, or `|` outside single/double quotes for
-/// readable step inspection. Display-only: tool execution permits always bind the raw command.
-List<String> splitShellCompoundSteps(String command) {
-  final steps = <String>[];
-  final buf = StringBuffer();
-  var inSingle = false;
-  var inDouble = false;
-  var escaped = false;
-  for (var i = 0; i < command.length; i++) {
-    final ch = command[i];
-    if (escaped) {
-      buf.write(ch);
-      escaped = false;
-      continue;
-    }
-    if (ch == r'\' && !inSingle) {
-      buf.write(ch);
-      escaped = true;
-      continue;
-    }
-    if (ch == "'" && !inDouble) {
-      inSingle = !inSingle;
-      buf.write(ch);
-      continue;
-    }
-    if (ch == '"' && !inSingle) {
-      inDouble = !inDouble;
-      buf.write(ch);
-      continue;
-    }
-    if (!inSingle && !inDouble) {
-      final next = i + 1 < command.length ? command[i + 1] : '';
-      if ((ch == '&' && next == '&') || (ch == '|' && next == '|')) {
-        final piece = buf.toString().trim();
-        if (piece.isNotEmpty) steps.add(piece);
-        buf.clear();
-        i++;
-        continue;
-      }
-      if (ch == ';' || ch == '|') {
-        final piece = buf.toString().trim();
-        if (piece.isNotEmpty) steps.add(piece);
-        buf.clear();
-        continue;
-      }
-    }
-    buf.write(ch);
-  }
-  final tail = buf.toString().trim();
-  if (tail.isNotEmpty) steps.add(tail);
-  return steps;
-}
-
 /// Effective width (logical px ÷ text scale) from which wide layouts offer the Split diff toggle.
-const double kSplitDiffMinWidth = 720;
+const double kSplitDiffMinWidth = BistreBreakpoints.splitDiffMin;
 
 /// One side-by-side diff row: `left` is the old line (context or removal), `right` the new line
 /// (context or addition); file and hunk headers span both columns.
@@ -288,7 +235,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: theme.bgCanvas,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BistreRadius.control,
                       border: Border.all(color: theme.borderHairline),
                     ),
                     child: Padding(

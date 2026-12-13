@@ -430,7 +430,7 @@ class _MobileSettingsCard extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.bgElevated,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BistreRadius.surface,
                 border: Border.all(color: theme.borderHairline),
               ),
               child: Padding(
@@ -445,7 +445,7 @@ class _MobileSettingsCard extends StatelessWidget {
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: theme.accentBrass.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BistreRadius.control,
                           border: Border.all(
                             color: theme.accentBrass.withValues(alpha: 0.45),
                           ),

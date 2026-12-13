@@ -158,7 +158,7 @@ extension FolioBootActions on FolioController {
       final (dailySpend, stats, runs, power, bgTasks) = await (
         _gateway.getWalletDailySpendMicros(),
         _gateway.getStorageStats(),
-        _gateway.listAgentRuns(limit: 30),
+        _gateway.listAgentRuns(limit: FolioController._kAgentRunsPageLimit),
         _gateway.powerGuardStatus(),
         _gateway.listBackgroundTasks(threadId: _activeThread?.id),
       ).wait;

@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
@@ -154,7 +153,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: _hovered || _open ? theme.hoverTint : null,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BistreRadius.chip,
                           border: _focused
                               ? Border.all(color: theme.accentBrass, width: 1.5)
                               : null,

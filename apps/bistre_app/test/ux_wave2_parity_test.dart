@@ -4,7 +4,6 @@ import 'package:bistre_app/design/context_menu.dart';
 import 'package:bistre_app/features/chat/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/usage_details_pill.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/features/shell/tab_switcher_modal.dart';
@@ -669,19 +668,6 @@ void main() {
 
       ctrl.dispose();
       await gw.shutdown();
-    },
-  );
-
-  test(
-    'splitShellCompoundSteps splits compound commands while respecting quotes',
-    () {
-      expect(
-        splitShellCompoundSteps(
-          'cargo check && echo "a && b" | wc -l; echo \'x;y\' || true',
-        ),
-        <String>['cargo check', 'echo "a && b"', 'wc -l', "echo 'x;y'", 'true'],
-      );
-      expect(splitShellCompoundSteps('git status'), <String>['git status']);
     },
   );
 

@@ -267,12 +267,7 @@ extension FolioRunState on FolioController {
   /// list; one with no active run there stops showing Stop and "Replying".
   Future<void> _reconcileLiveRuns() async {
     if (_liveRuns.isEmpty) return;
-    try {
-      _agentRuns = await _gateway.listAgentRuns(limit: 30);
-    } catch (e) {
-      _noteNonFatal('runs_reconcile', e);
-      return;
-    }
+    if (!await _refreshAgentRuns()) return;
     final stale = <String>[
       for (final threadId in _liveRuns.keys)
         if (!_agentRuns.any((r) => r.threadId == threadId && r.isActive))

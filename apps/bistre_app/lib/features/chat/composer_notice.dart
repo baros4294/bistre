@@ -50,7 +50,7 @@ class ComposerNotice extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BistreRadius.surface,
           border: Border.all(color: theme.borderHairline),
           boxShadow: theme.cardShadow,
         ),

@@ -227,14 +227,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     );
   }
 
-  /// Publishes buffered deltas now.
-  void flush() {
-    _stopFrameCallback();
-    final turn = value;
-    if (turn == null ||
-        (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty)) {
-      return;
-    }
+  void _flushPendingBuffers(LiveTurn turn) {
     final hadThinking = _pendingThinkingBuf.isNotEmpty;
     if (_pendingTextBuf.isNotEmpty) {
       _publishTextSegment(_pendingTextBuf.toString());
@@ -253,6 +246,17 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
           turn.thinkingStartedAtMs ??
           (hadThinking ? DateTime.now().millisecondsSinceEpoch : null),
     );
+  }
+
+  /// Publishes buffered deltas now.
+  void flush() {
+    _stopFrameCallback();
+    final turn = value;
+    if (turn == null ||
+        (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty)) {
+      return;
+    }
+    _flushPendingBuffers(turn);
   }
 
   void _onVsyncFrame(Duration timestamp) {
@@ -277,24 +281,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     }
     _lastFrame = null;
     _lastPublishFrame = timestamp;
-    final hadThinking = _pendingThinkingBuf.isNotEmpty;
-    if (_pendingTextBuf.isNotEmpty) {
-      _publishTextSegment(_pendingTextBuf.toString());
-      _pendingTextBuf.clear();
-    }
-    if (hadThinking) {
-      _publishThinkingSegment(_pendingThinkingBuf.toString());
-      _pendingThinkingBuf.clear();
-    }
-    value = turn.copyWith(
-      text: _publishedTextBuf.toString(),
-      thinking: _publishedThinkingBuf.toString(),
-      textWordCount: _textWordCount,
-      thinkingWordCount: _thinkingWordCount,
-      thinkingStartedAtMs:
-          turn.thinkingStartedAtMs ??
-          (hadThinking ? DateTime.now().millisecondsSinceEpoch : null),
-    );
+    _flushPendingBuffers(turn);
   }
 
   void _revealFrame(Duration timestamp, LiveTurn turn) {

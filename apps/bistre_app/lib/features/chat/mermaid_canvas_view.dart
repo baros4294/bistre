@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -28,13 +29,21 @@ class MermaidCanvasView extends StatefulWidget {
 class _MermaidCanvasViewState extends State<MermaidCanvasView> {
   bool _copied = false;
   bool _showSource = false;
+  Timer? _copiedTimer;
 
   void _copy() {
     widget.onCopySource(widget.source);
     setState(() => _copied = true);
-    Future<void>.delayed(const Duration(milliseconds: 1400), () {
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
       if (mounted) setState(() => _copied = false);
     });
+  }
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    super.dispose();
   }
 
   static String _formatDiagramHeader(
@@ -56,11 +65,11 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BistreRadius.card,
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BistreRadius.card,
             border: Border.all(color: theme.borderHairline),
           ),
           child: Column(

@@ -341,7 +341,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
       width: width,
       alignStart: true,
     );
-    final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final isPhone = isPhoneWidth(context);
     final vertical = PopoverPlacement.verticalPlacementFor(
       this.context,
       preferredMaxHeight: 340,

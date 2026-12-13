@@ -103,7 +103,7 @@ class _ProjectHeaderRowState extends State<_ProjectHeaderRow> {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: _hovered ? theme.hoverTint : null,
-                            borderRadius: BorderRadius.circular(9),
+                            borderRadius: BistreRadius.card,
                             border: _focused
                                 ? Border.all(
                                     color: theme.accentBrass,

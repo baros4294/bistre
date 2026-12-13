@@ -112,7 +112,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                     compact: true,
                     onPressed: () => unawaited(_import()),
                   );
-                  if (constraints.maxWidth < 460) {
+                  if (constraints.maxWidth < BistreBreakpoints.compactPane) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

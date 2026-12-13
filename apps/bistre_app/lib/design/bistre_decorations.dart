@@ -5,12 +5,30 @@ import 'bistre_theme.dart';
 /// Width of the single bold start-edge accent bar.
 const double kRubricMarkWidth = 3;
 
+/// Single-source responsive layout contract across all OS targets.
+abstract final class BistreBreakpoints {
+  /// Below 720 dp: phone / narrow split-screen (overlay drawer, bottom-sheet pickers, 12 dp gutters).
+  static const double phone = 720.0;
+
+  /// Below 520 dp: compact single-column form rows & auto-soft-wrap for code blocks.
+  static const double compactPane = 520.0;
+
+  /// Minimum available content width to expose Split (side-by-side) diff mode.
+  static const double splitDiffMin = 620.0;
+
+  /// Minimum width to dock the right-hand Inspector inline alongside the chat column.
+  static const double inspectorDock = 960.0;
+
+  /// Hysteresis band preventing pane dock/undock oscillation during live desktop window resize.
+  static const double dockHysteresis = 40.0;
+}
+
 /// Single canonical phone/narrow-window breakpoint across shell, feed, composer, and settings.
-const double kPhoneBreakpoint = 720.0;
+const double kPhoneBreakpoint = BistreBreakpoints.phone;
 
 /// Whether [context]'s window width is narrower than [kPhoneBreakpoint].
 bool isPhoneWidth(BuildContext context) =>
-    MediaQuery.sizeOf(context).width < kPhoneBreakpoint;
+    MediaQuery.sizeOf(context).width < BistreBreakpoints.phone;
 
 /// Maximum growth of fixed-width columns at large text scales (`docs/design/design.md` §7).
 const double kMaxTextScaledWidthFactor = 1.6;

@@ -7,10 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'bistre_icons.dart';
+import 'bistre_interactive.dart';
 import 'bistre_theme.dart';
 import 'ink_primitives.dart';
 import 'label_control_layout.dart';
 import 'scroll_edge_fade.dart';
+
+export 'bistre_interactive.dart';
 
 part 'bistre_settings_section.dart';
 
@@ -822,7 +825,7 @@ class _RenderIntrinsicHintBox extends RenderProxyBox {
       constraints.constrain(Size(_intrinsicWidth, _intrinsicHeight));
 }
 
-class _SegmentTile<T> extends StatefulWidget {
+class _SegmentTile<T> extends StatelessWidget {
   const _SegmentTile({
     required this.option,
     required this.selected,
@@ -834,78 +837,49 @@ class _SegmentTile<T> extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_SegmentTile<T>> createState() => _SegmentTileState<T>();
-}
-
-class _SegmentTileState<T> extends State<_SegmentTile<T>> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.option.label,
-      child: FocusableActionDetector(
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: widget.selected
-                    ? theme.bgElevated
-                    : (_hovered ? theme.hoverTint : null),
-                borderRadius: BorderRadius.circular(6),
-                border: _focused
-                    ? Border.all(color: theme.accentBrass, width: 1.5)
-                    : null,
-                boxShadow: widget.selected ? theme.cardShadow : null,
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 9,
-                  vertical: 6,
+    return BistreInteractive(
+      onTap: onTap,
+      selected: selected,
+      semanticsLabel: option.label,
+      pressScale: 1.0,
+      builder: (context, hovered, focused) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.bgElevated
+              : (hovered ? theme.hoverTint : null),
+          borderRadius: BistreRadius.chip,
+          border: focused
+              ? Border.all(color: theme.accentBrass, width: 1.5)
+              : null,
+          boxShadow: selected ? theme.cardShadow : null,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 32),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 9,
+              vertical: 6,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (option.leading != null) ...[
+                  option.leading!,
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: InkText(
+                    option.label,
+                    role: InkTextRole.captionMeta,
+                    color: selected ? theme.inkPrimary : theme.inkSecondary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (widget.option.leading != null) ...[
-                      widget.option.leading!,
-                      const SizedBox(width: 5),
-                    ],
-                    Flexible(
-                      child: InkText(
-                        widget.option.label,
-                        role: InkTextRole.captionMeta,
-                        color: widget.selected
-                            ? theme.inkPrimary
-                            : theme.inkSecondary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              ],
             ),
           ),
         ),

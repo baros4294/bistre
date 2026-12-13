@@ -143,7 +143,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final narrow = box.maxWidth < 520;
+                  final narrow = box.maxWidth < BistreBreakpoints.compactPane;
                   final field = QuillInput(
                     controller: _memContentCtrl,
                     focusNode: _memContentFocus,
@@ -242,7 +242,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final narrow = box.maxWidth < 520;
+                  final narrow = box.maxWidth < BistreBreakpoints.compactPane;
                   Widget labeled(String text, Widget child) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

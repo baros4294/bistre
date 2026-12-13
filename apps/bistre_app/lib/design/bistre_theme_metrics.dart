@@ -1,5 +1,8 @@
 import 'package:flutter/widgets.dart';
 
+export 'bistre_decorations.dart'
+    show BistreBreakpoints, isPhoneWidth, kPhoneBreakpoint;
+
 /// Dynamic typography & reading geometry owned by the end user (zero forced presets).
 @immutable
 class BistreTypographyConfig {
@@ -66,118 +69,113 @@ class BistreTypography {
   static String _monoFamily(BistreTypographyConfig cfg) =>
       cfg.monoFontFamily.trim().isEmpty ? fontMono : cfg.monoFontFamily;
 
+  static TextStyle _style(
+    Color color, {
+    required BistreTypographyConfig config,
+    required double size,
+    required double height,
+    FontWeight weight = FontWeight.w400,
+    bool mono = false,
+    double? letterSpacing,
+  }) => TextStyle(
+    fontFamily: mono ? _monoFamily(config) : _proseFamily(config),
+    fontFamilyFallback: mono ? _monoFallback : _proseFallback,
+    fontSize: size,
+    height: height,
+    leadingDistribution: TextLeadingDistribution.even,
+    fontWeight: weight,
+    color: color,
+    letterSpacing: letterSpacing,
+  );
+
   static TextStyle titleLarge(
     Color color, {
     BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx * 1.46).clamp(18.0, 36.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.32,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w600,
-      color: color,
-      letterSpacing: -0.35,
-    );
-  }
+  }) => _style(
+    color,
+    config: config,
+    size: (config.baseFontSizePx * 1.46).clamp(18.0, 36.0),
+    height: 1.32,
+    weight: FontWeight.w600,
+    letterSpacing: -0.35,
+  );
 
   static TextStyle titleMedium(
     Color color, {
     BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx * 1.08).clamp(14.0, 26.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.36,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w600,
-      color: color,
-      letterSpacing: -0.15,
-    );
-  }
+  }) => _style(
+    color,
+    config: config,
+    size: (config.baseFontSizePx * 1.08).clamp(14.0, 26.0),
+    height: 1.36,
+    weight: FontWeight.w600,
+    letterSpacing: -0.15,
+  );
 
   static TextStyle bodyProse(
     Color color, {
     BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: config.baseFontSizePx,
-      height: config.lineHeightFactor,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w400,
-      color: color,
-    );
-  }
+  }) => _style(
+    color,
+    config: config,
+    size: config.baseFontSizePx,
+    height: config.lineHeightFactor,
+  );
 
   static TextStyle bodyCompact(
     Color color, {
     BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx - 1.0).clamp(12.0, 24.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.44,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w400,
-      color: color,
-    );
-  }
+  }) => _style(
+    color,
+    config: config,
+    size: (config.baseFontSizePx - 1.0).clamp(12.0, 24.0),
+    height: 1.44,
+  );
 
   static TextStyle labelStrong(
     Color color, {
     BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx - 1.5).clamp(12.0, 21.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.38,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w600,
-      color: color,
-    );
-  }
+  }) => _style(
+    color,
+    config: config,
+    size: (config.baseFontSizePx - 1.5).clamp(12.0, 21.0),
+    height: 1.38,
+    weight: FontWeight.w600,
+  );
 
   static TextStyle captionMeta(
     Color color, {
     BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx - 2.5).clamp(11.0, 18.0);
-    return TextStyle(
-      fontFamily: _proseFamily(config),
-      fontFamilyFallback: _proseFallback,
-      fontSize: sz,
-      height: 1.34,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w500,
-      color: color,
-    );
-  }
+  }) => _style(
+    color,
+    config: config,
+    size: (config.baseFontSizePx - 2.5).clamp(11.0, 18.0),
+    height: 1.34,
+    weight: FontWeight.w500,
+  );
 
   static TextStyle codeBlock(
     Color color, {
     BistreTypographyConfig config = BistreTypographyConfig.defaults,
-  }) {
-    final sz = (config.baseFontSizePx - 1.5).clamp(10.0, 32.0);
-    return TextStyle(
-      fontFamily: _monoFamily(config),
-      fontFamilyFallback: _monoFallback,
-      fontSize: sz,
-      height: 1.52,
-      leadingDistribution: TextLeadingDistribution.even,
-      fontWeight: FontWeight.w400,
-      color: color,
-    );
-  }
+  }) => _style(
+    color,
+    config: config,
+    size: (config.baseFontSizePx - 1.5).clamp(10.0, 32.0),
+    height: 1.52,
+    mono: true,
+  );
+
+  static TextStyle kbdKey(
+    Color color, {
+    BistreTypographyConfig config = BistreTypographyConfig.defaults,
+  }) => _style(
+    color,
+    config: config,
+    size: (config.baseFontSizePx - 3.5).clamp(10.0, 16.0),
+    height: 1.25,
+    weight: FontWeight.w600,
+    mono: true,
+  );
 }
 
 /// Frequency-aware motion policy honoring `MediaQuery.maybeReduceMotionOf` (ADR-0011).
@@ -211,6 +209,7 @@ class BistreMotion {
   static const Duration cursorPeriod = Duration(milliseconds: 700);
   static const Duration progressIndeterminate = Duration(milliseconds: 1200);
   static const Duration progressStep = Duration(milliseconds: 140);
+  static const Duration copiedFeedback = Duration(milliseconds: 1400);
 
   /// Shared spring physics specs (single source of truth across all design primitives).
   static final SpringDescription pressScaleSpring =
@@ -267,12 +266,30 @@ class BistreMotion {
     )) {
       return Duration.zero;
     }
-    return travelling;
+    return panelSlide;
   }
 
   static const Curve easeOut = Curves.easeOutCubic;
   static const Curve easeIn = Curves.easeInCubic;
-  static const Curve decelerate = Curves.easeOutQuart;
+}
+
+/// Canonical corner radii for Bistre surfaces, cards, controls, chips, and pills.
+abstract final class BistreRadius {
+  static const double r4 = 4;
+  static const double r6 = 6;
+  static const double r8 = 8;
+  static const double r10 = 10;
+  static const double r12 = 12;
+  static const double r16 = 16;
+  static const double pill = 999;
+
+  static const BorderRadius tiny = BorderRadius.all(Radius.circular(r4));
+  static const BorderRadius chip = BorderRadius.all(Radius.circular(r6));
+  static const BorderRadius control = BorderRadius.all(Radius.circular(r8));
+  static const BorderRadius card = BorderRadius.all(Radius.circular(r10));
+  static const BorderRadius surface = BorderRadius.all(Radius.circular(r12));
+  static const BorderRadius sheet = BorderRadius.all(Radius.circular(r16));
+  static const BorderRadius full = BorderRadius.all(Radius.circular(pill));
 }
 
 /// 8pt spacing scale & layout geometry constants.

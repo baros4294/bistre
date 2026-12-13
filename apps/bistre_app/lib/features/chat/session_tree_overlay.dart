@@ -226,7 +226,7 @@ class _TreeNodeRowState extends State<_TreeNodeRow> {
           hoverScale: 1,
           child: PressableArea(
             label: '${widget.roleLabel}: ${widget.summary}',
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BistreRadius.card,
             onPressed: widget.onSelect,
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -235,7 +235,7 @@ class _TreeNodeRowState extends State<_TreeNodeRow> {
                     : widget.onActivePath
                     ? theme.bgSurface.withValues(alpha: 0.72)
                     : null,
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BistreRadius.card,
                 border: Border.all(
                   color: widget.onActivePath
                       ? theme.accentBrass.withValues(alpha: 0.55)

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_controls.dart';
 import '../../design/bistre_icons.dart';
+import '../../design/bistre_master_detail_pane.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
@@ -230,77 +231,48 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 680;
-        _lastWide = wide;
-        final list = _buildList(theme, l10n, ctrl, phone: !wide);
-        final editor = _buildEditor(theme, l10n, ctrl);
-        if (!wide) {
-          final showDetailOnly = ctrl.projects.isEmpty || _mobileShowingDetail;
-          if (!showDetailOnly) {
-            return SmoothScrollable(
-              builder: (_, scroll) => ListView(
-                controller: scroll,
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                children: [list],
-              ),
-            );
-          }
-          return SmoothScrollable(
-            builder: (_, scroll) => ListView(
-              controller: scroll,
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              children: [
-                if (ctrl.projects.isNotEmpty) ...[
-                  Row(
-                    children: [
-                      EngravedButton(
-                        label: l10n.t(L10nKey.settingsTabProjects),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.arrowBack,
-                          size: 13,
-                          color: theme.inkPrimary,
-                        ),
-                        onPressed: () =>
-                            setState(() => _mobileShowingDetail = false),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: BistreSpacing.s12),
-                ],
-                editor,
-              ],
-            ),
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final showDetailOnly = ctrl.projects.isEmpty || _mobileShowingDetail;
+    return BistreMasterDetailPane(
+      showingDetail: showDetailOnly,
+      onWideChanged: (wide) => _lastWide = wide,
+      masterBuilder: (context, wide) => SmoothScrollable(
+        builder: (_, scroll) => ListView(
+          controller: scroll,
+          padding: wide
+              ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
+              : const EdgeInsetsDirectional.all(BistreSpacing.s16),
+          children: [_buildList(theme, l10n, ctrl, phone: !wide)],
+        ),
+      ),
+      detailBuilder: (context, wide) => SmoothScrollable(
+        builder: (_, scroll) => ListView(
+          controller: scroll,
+          padding: wide
+              ? settingsPagePadding(context, top: 22, bottom: 36)
+              : const EdgeInsetsDirectional.all(BistreSpacing.s16),
           children: [
-            SizedBox(
-              width: 248,
-              child: SmoothScrollable(
-                builder: (_, scroll) => ListView(
-                  controller: scroll,
-                  padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24),
-                  children: [list],
-                ),
+            if (!wide && ctrl.projects.isNotEmpty) ...[
+              Row(
+                children: [
+                  EngravedButton(
+                    label: l10n.t(L10nKey.settingsTabProjects),
+                    compact: true,
+                    leading: BistreIcon(
+                      BistreUiIcon.arrowBack,
+                      size: 13,
+                      color: theme.inkPrimary,
+                    ),
+                    onPressed: () =>
+                        setState(() => _mobileShowingDetail = false),
+                  ),
+                ],
               ),
-            ),
-            const FolioDivider(vertical: true),
-            Expanded(
-              child: SmoothScrollable(
-                builder: (_, scroll) => ListView(
-                  controller: scroll,
-                  padding: settingsPagePadding(context, top: 22, bottom: 36),
-                  children: [editor],
-                ),
-              ),
-            ),
+              const SizedBox(height: BistreSpacing.s12),
+            ],
+            _buildEditor(theme, l10n, ctrl),
           ],
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -586,7 +558,7 @@ class _ProjectListTileState extends State<_ProjectListTile> {
                         : (_hovered ? theme.hoverTint : null),
                     borderRadius: widget.cardRow
                         ? BorderRadius.zero
-                        : BorderRadius.circular(10),
+                        : BistreRadius.card,
                     border: _focused
                         ? Border.all(color: theme.accentBrass, width: 1.4)
                         : (!widget.cardRow && widget.selected

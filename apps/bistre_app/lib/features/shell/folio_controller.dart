@@ -595,11 +595,11 @@ class FolioController extends ChangeNotifier {
   /// When the current run's automatic retry fires (null when not backing off).
   DateTime? get backoffRetryAt => _backoffRetryAt;
 
-  /// Effective code-fence wrapping for a viewport `width` (`auto` wraps below 640 px).
+  /// Effective code-fence wrapping for a viewport `width` (`auto` wraps below `compactPane`).
   bool codeWrapFor(double width) => switch (_settings.codeWrapMode) {
     'on' => true,
     'off' => false,
-    _ => width < 640,
+    _ => width < BistreBreakpoints.compactPane,
   };
 
   Future<void> setCodeWrapMode(String mode) async {
@@ -612,11 +612,7 @@ class FolioController extends ChangeNotifier {
     if (threadId == null || !_liveRuns.containsKey(threadId)) return;
     _backoffRetryAt = null;
     notifyListeners();
-    try {
-      await _gateway.retryRunNow(threadId);
-    } catch (e) {
-      _fail(e);
-    }
+    await _guardVoid(() => _gateway.retryRunNow(threadId));
   }
 
   String get restoredDraft => _restoredDraft;
@@ -920,6 +916,29 @@ class FolioController extends ChangeNotifier {
   /// Quiet changes (sliders, toggles) are applied at once and saved after this pause, so a
   /// drag writes once instead of on every tick.
   static const Duration settingsSaveDebounce = Duration(milliseconds: 200);
+
+  /// Delay after toggling the sidebar before persisting `sidebarOpen` to SQLite.
+  static const Duration sidebarSaveDebounce = Duration(milliseconds: 350);
+
+  static const int _kAgentRunsPageLimit = 30;
+
+  Future<void> _guardVoid(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<bool> _refreshAgentRuns() async {
+    try {
+      _agentRuns = await _gateway.listAgentRuns(limit: _kAgentRunsPageLimit);
+      return true;
+    } catch (e) {
+      _noteNonFatal('list_agent_runs', e);
+      return false;
+    }
+  }
 
   Timer? _settingsSaveTimer;
   EngineSettings? _pendingQuietSettings;

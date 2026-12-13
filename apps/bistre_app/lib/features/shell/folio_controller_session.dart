@@ -307,7 +307,7 @@ extension FolioSessionActions on FolioController {
         _gateway.getWalletDailySpendMicros(),
         _gateway.getHealth(),
         _gateway.getStorageStats(),
-        _gateway.listAgentRuns(limit: 30),
+        _gateway.listAgentRuns(limit: FolioController._kAgentRunsPageLimit),
         _gateway.powerGuardStatus(),
         active
             ? _gateway.listPendingSteering(threadId)
@@ -337,8 +337,12 @@ extension FolioSessionActions on FolioController {
 
   Future<void> _refreshRunsAndPower() async {
     try {
-      _agentRuns = await _gateway.listAgentRuns(limit: 30);
-      _powerStatus = await _gateway.powerGuardStatus();
+      final (runs, power) = await (
+        _gateway.listAgentRuns(limit: FolioController._kAgentRunsPageLimit),
+        _gateway.powerGuardStatus(),
+      ).wait;
+      _agentRuns = runs;
+      _powerStatus = power;
       _notify();
     } catch (e) {
       _noteNonFatal('runs_power_refresh', e);

@@ -482,52 +482,53 @@ class LabIconCatalog {
 
     final probe = '${modelId ?? ''} ${providerName ?? ''} ${dialect ?? ''}'
         .toLowerCase();
-    if (probe.contains('claude')) return _bySlug['claude'];
-    if (probe.contains('anthropic')) return _bySlug['claude'];
-    if (probe.contains('gemini')) return _bySlug['gemini'];
-    if (probe.contains('google')) return _bySlug['google'];
-    if (probe.contains('deepseek')) return _bySlug['deepseek'];
-    if (probe.contains('qwen')) return _bySlug['qwen'];
-    if (probe.contains('mistral') || probe.contains('mixtral')) {
-      return _bySlug['mistral'];
+    for (final entry in _probeAliases) {
+      if (probe.contains(entry.$1)) return _bySlug[entry.$2];
     }
-    if (probe.contains('llama') || probe.contains('meta')) {
-      return _bySlug['meta'];
-    }
-    if (probe.contains('ollama')) return _bySlug['ollama'];
-    if (probe.contains('openrouter')) return _bySlug['openrouter'];
-    if (probe.contains('grok')) return _bySlug['grok'];
-    if (probe.contains('xai') || probe.contains('x.ai')) return _bySlug['xai'];
-    if (probe.contains('groq')) return _bySlug['groq'];
-    if (probe.contains('cohere') || probe.contains('command-r')) {
-      return _bySlug['cohere'];
-    }
-    if (probe.contains('perplexity') || probe.contains('sonar')) {
-      return _bySlug['perplexity'];
-    }
-    if (probe.contains('together')) return _bySlug['together'];
-    if (probe.contains('fireworks')) return _bySlug['fireworks'];
-    if (probe.contains('hugging')) return _bySlug['huggingface'];
-    if (probe.contains('kimi')) return _bySlug['kimi'];
-    if (probe.contains('moonshot')) return _bySlug['moonshot'];
-    if (probe.contains('zhipu') || probe.contains('glm')) {
-      return _bySlug['zhipu'];
-    }
-    if (probe.contains('nvidia')) return _bySlug['nvidia'];
-    if (probe.contains('bedrock')) return _bySlug['bedrock'];
-    if (probe.contains('vertex')) return _bySlug['vertexai'];
-    if (probe.contains('azure')) return _bySlug['azureai'];
-    if (probe.contains('lmstudio') || probe.contains('lm studio')) {
-      return _bySlug['lmstudio'];
-    }
-    if (probe.contains('vllm')) return _bySlug['vllm'];
-    if (probe.contains('openai') ||
-        probe.contains('gpt-') ||
+    if (probe.contains('gpt-') ||
         _oSeries.hasMatch(modelId?.toLowerCase() ?? '')) {
       return _bySlug['openai'];
     }
     return null;
   }
+
+  static const List<(String, String)> _probeAliases = <(String, String)>[
+    ('claude', 'claude'),
+    ('anthropic', 'claude'),
+    ('gemini', 'gemini'),
+    ('google', 'google'),
+    ('deepseek', 'deepseek'),
+    ('qwen', 'qwen'),
+    ('mistral', 'mistral'),
+    ('mixtral', 'mistral'),
+    ('llama', 'meta'),
+    ('meta', 'meta'),
+    ('ollama', 'ollama'),
+    ('openrouter', 'openrouter'),
+    ('grok', 'grok'),
+    ('xai', 'xai'),
+    ('x.ai', 'xai'),
+    ('groq', 'groq'),
+    ('cohere', 'cohere'),
+    ('command-r', 'cohere'),
+    ('perplexity', 'perplexity'),
+    ('sonar', 'perplexity'),
+    ('together', 'together'),
+    ('fireworks', 'fireworks'),
+    ('hugging', 'huggingface'),
+    ('kimi', 'kimi'),
+    ('moonshot', 'moonshot'),
+    ('zhipu', 'zhipu'),
+    ('glm', 'zhipu'),
+    ('nvidia', 'nvidia'),
+    ('bedrock', 'bedrock'),
+    ('vertex', 'vertexai'),
+    ('azure', 'azureai'),
+    ('lmstudio', 'lmstudio'),
+    ('lm studio', 'lmstudio'),
+    ('vllm', 'vllm'),
+    ('openai', 'openai'),
+  ];
 
   /// An `o1`/`o3`/`o4` model id (optionally after a `vendor/` prefix), never a name that
   /// merely contains those letters ("solo1", "pro3").

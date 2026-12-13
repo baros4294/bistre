@@ -89,8 +89,7 @@ fn resolve_release_key(release_key: Option<&str>) -> BistreResult<&str> {
 }
 
 /// Default official GitHub Releases OTA manifest URL.
-pub(crate) const DEFAULT_OTA_FEED_URL: &str =
-    "https://github.com/baros4294/bistre/releases/latest/download/manifest.json";
+pub(crate) const DEFAULT_OTA_FEED_URL: &str = bistre_protocol::DEFAULT_OTA_MANIFEST_URL;
 
 /// Normalizes user-supplied update feed strings into a canonical HTTPS `manifest.json` URL.
 ///

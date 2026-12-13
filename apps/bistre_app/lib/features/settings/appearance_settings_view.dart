@@ -199,7 +199,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                         compact: true,
                         onSubmitted: _commitName,
                       );
-                      final stackField = constraints.maxWidth < 520;
+                      final stackField =
+                          constraints.maxWidth < BistreBreakpoints.compactPane;
                       return BistreSettingRow(
                         label: l10n.t(L10nKey.settingsProfileName),
                         description: l10n.t(L10nKey.settingsProfileNameHint),
@@ -829,7 +830,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
           DecoratedBox(
             decoration: BoxDecoration(
               color: theme.bgSurface,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BistreRadius.control,
               border: Border.all(color: theme.borderHairline),
             ),
             child: Padding(

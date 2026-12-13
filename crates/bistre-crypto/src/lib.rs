@@ -117,21 +117,6 @@ fn constant_time_eq_ascii(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Execution-node-local secret storage boundary (ADR-0010).
-///
-/// Platform implementations ([`LocalSecretVault`]):
-/// - Windows: DPAPI (`CryptProtectData` `CurrentUser`) encrypted entries persisted in `data_dir`.
-/// - Linux/Android: XChaCha20-Poly1305 entries ([`sealed`]) under a key held by the Android
-///   Keystore, the Linux Secret Service, or derived from `BISTRE_VAULT_PASSPHRASE`.
-pub trait SecretVault: Send + Sync {
-    fn put(&self, key: &str, secret: &[u8]) -> BistreResult<()>;
-    fn get(&self, key: &str) -> BistreResult<Option<Zeroizing<Vec<u8>>>>;
-    fn delete(&self, key: &str) -> BistreResult<()>;
-    fn contains(&self, key: &str) -> BistreResult<bool> {
-        Ok(self.get(key)?.is_some())
-    }
-}
-
 /// Reserved entry holding a sealed constant, used to detect that the vault key changed.
 const KEY_CHECK_ENTRY: &str = "__bistre_vault_check__";
 const KEY_CHECK_PLAIN: &[u8] = b"bistre-vault-check-v1";
@@ -275,8 +260,9 @@ fn reject_reserved(key: &str) -> BistreResult<()> {
     Ok(())
 }
 
-impl SecretVault for LocalSecretVault {
-    fn put(&self, key: &str, secret: &[u8]) -> BistreResult<()> {
+impl LocalSecretVault {
+    /// Stores `secret` under `key` using the active platform protection backend.
+    pub fn put(&self, key: &str, secret: &[u8]) -> BistreResult<()> {
         reject_reserved(key)?;
         let _guard = self.lock();
         let value = match &self.protection {
@@ -295,7 +281,8 @@ impl SecretVault for LocalSecretVault {
         self.write_map(&map)
     }
 
-    fn get(&self, key: &str) -> BistreResult<Option<Zeroizing<Vec<u8>>>> {
+    /// Reads and unprotects `key` from the local vault.
+    pub fn get(&self, key: &str) -> BistreResult<Option<Zeroizing<Vec<u8>>>> {
         reject_reserved(key)?;
         let _guard = self.lock();
         let map = self.read_map()?;
@@ -326,7 +313,8 @@ impl SecretVault for LocalSecretVault {
         Ok(Some(plain))
     }
 
-    fn delete(&self, key: &str) -> BistreResult<()> {
+    /// Removes `key` from the local vault.
+    pub fn delete(&self, key: &str) -> BistreResult<()> {
         reject_reserved(key)?;
         let _guard = self.lock();
         let mut map = self.read_map()?;
@@ -336,28 +324,31 @@ impl SecretVault for LocalSecretVault {
         Ok(())
     }
 
-    fn contains(&self, key: &str) -> BistreResult<bool> {
+    /// Whether `key` is stored in the local vault.
+    pub fn contains(&self, key: &str) -> BistreResult<bool> {
         reject_reserved(key)?;
         let _guard = self.lock();
         Ok(self.read_map()?.contains_key(key))
     }
 }
 
-/// Atomically replaces `path` with `bytes`: owner-only (`0o600` on Unix) temp file, `sync_all`,
-/// then rename over the target.
+/// Atomically replaces `path` with `bytes`: owner-only (`0o600` on Unix) temp file with random
+/// 128-bit suffix (`create_new` + `O_NOFOLLOW`), `sync_all`, then rename over the target.
 pub(crate) fn write_atomic_restricted(path: &Path, bytes: &[u8]) -> BistreResult<()> {
     use std::io::Write;
 
     let vault_err = || BistreError::new(DiagnosticKey::CryptoVaultUnavailable);
+    let mut suffix = [0_u8; 16];
+    getrandom::fill(&mut suffix).map_err(|_| vault_err())?;
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(".{}.tmp", hex::encode(suffix)));
     let tmp = PathBuf::from(tmp);
     let mut options = std::fs::OpenOptions::new();
-    options.create(true).write(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     let mut file = options.open(&tmp).map_err(|_| vault_err())?;
     #[cfg(unix)]
@@ -483,7 +474,7 @@ fn unprotect_bytes(cipher: &[u8]) -> BistreResult<Zeroizing<Vec<u8>>> {
     let plain = unsafe {
         let slice = core::slice::from_raw_parts_mut(out_blob.pbData, out_len);
         let owned = Zeroizing::new(slice.to_vec());
-        slice.fill(0);
+        zeroize::Zeroize::zeroize(slice);
         let freed = LocalFree(out_blob.pbData.cast());
         debug_assert!(freed.is_null(), "LocalFree failed for a DPAPI buffer");
         owned

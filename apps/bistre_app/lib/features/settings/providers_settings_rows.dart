@@ -37,7 +37,7 @@ class _ProviderListRowState extends State<_ProviderListRow> {
           hoverScale: 1,
           child: PressableArea(
             label: p.name,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BistreRadius.card,
             onPressed: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -48,7 +48,7 @@ class _ProviderListRowState extends State<_ProviderListRow> {
                     : (_hovered ? theme.hoverTint : null),
                 borderRadius: widget.cardRow
                     ? BorderRadius.zero
-                    : BorderRadius.circular(10),
+                    : BistreRadius.card,
                 border: !widget.cardRow && widget.selected
                     ? Border.all(color: theme.borderHairline)
                     : null,
@@ -166,12 +166,11 @@ class _SelectableModelRowState extends State<_SelectableModelRow> {
           hoverScale: 1,
           child: PressableArea(
             label: widget.model.id,
-            borderRadius: BorderRadius.circular(7),
             onPressed: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: widget.selected || _hovered ? theme.hoverTint : null,
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BistreRadius.control,
               ),
               child: Padding(
                 padding: const EdgeInsetsDirectional.symmetric(

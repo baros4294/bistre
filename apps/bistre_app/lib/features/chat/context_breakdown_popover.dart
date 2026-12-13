@@ -177,7 +177,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: dot,
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BistreRadius.tiny,
                 ),
               ),
             ),
@@ -277,7 +277,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         ),
         const SizedBox(height: BistreSpacing.s8),
         ClipRRect(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BistreRadius.tiny,
           child: ColoredBox(
             color: theme.bgSurface,
             child: SizedBox(

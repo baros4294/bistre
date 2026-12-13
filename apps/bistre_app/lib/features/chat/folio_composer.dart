@@ -369,7 +369,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
     // Phones keep one row: a + that opens a tray of the occasional controls, the conversation
     // ring, the field, and one send / voice / stop action at the end (DESIGN §1.2).
-    final phone = MediaQuery.sizeOf(context).width < kComposerPhoneWidth;
+    final phone = isPhoneWidth(context);
 
     final Widget composerField = Focus(
       onKeyEvent: (_, event) {
@@ -498,7 +498,7 @@ class _FolioComposerState extends State<FolioComposer> {
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: theme.bgElevated,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BistreRadius.sheet,
                   border: Border.all(
                     color: _focused ? theme.accentBrass : theme.borderHairline,
                     width: _focused ? 1.5 : 1,
@@ -690,7 +690,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                 child: DecoratedBox(
                                   decoration: BoxDecoration(
                                     color: theme.bgSurface,
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BistreRadius.control,
                                     border: Border.all(
                                       color: theme.borderHairline,
                                     ),

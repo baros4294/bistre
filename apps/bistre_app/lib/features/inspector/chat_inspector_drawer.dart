@@ -757,14 +757,13 @@ class _OverrideTileState extends State<_OverrideTile> {
         hoverScale: 1,
         child: PressableArea(
           label: widget.label,
-          borderRadius: BorderRadius.circular(7),
           onPressed: widget.onTap,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: widget.selected
                   ? theme.bgSurface
                   : (_hovered ? theme.hoverTint : null),
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BistreRadius.control,
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.symmetric(

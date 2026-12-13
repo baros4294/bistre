@@ -10,7 +10,6 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 
 /// Below this window width the composer is the phone form: one row (+, ring, field, action).
-const double kComposerPhoneWidth = 720;
 
 /// Circular icon-only action button (Send, Queue, Stop) following `design.md` §1.2
 /// ("show, don't tell"): a 36x36 circle inside a full `minTapTarget` hit area with
@@ -210,7 +209,7 @@ class _ComposerGhostChipState extends State<ComposerGhostChip> {
                           : tonal
                           ? theme.bgElevated
                           : null,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BistreRadius.control,
                       border: _focused
                           ? Border.all(color: theme.accentBrass, width: 2)
                           : tonal

@@ -38,150 +38,114 @@ class PinnedRepliesModal extends StatelessWidget {
     final media = MediaQuery.sizeOf(context);
     final maxW = (media.width * 0.92).clamp(280.0, 560.0);
 
-    return FolioModalBackdrop(
-      onDismiss: onClose,
+    return BistreModalDialog(
+      title: l10n.t(L10nKey.chatPinnedTitle, <String, Object?>{
+        'count': pinned.length,
+      }),
+      closeLabel: l10n.t(L10nKey.shellClose),
+      onClose: onClose,
+      maxWidth: maxW,
+      maxHeight: media.height * 0.76,
       reduceMotionOverride: controller.reduceMotionOverride,
-      child: GestureDetector(
-        onTap: () {},
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: maxW,
-            maxHeight: media.height * 0.76,
-          ),
-          child: FolioSurface(
-            tone: FolioTone.elevated,
-            borderRadius: 12,
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            boxShadow: theme.floatingShadow,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    BistreIcon(
-                      BistreUiIcon.pin,
-                      size: 16,
-                      color: theme.accentBrass,
-                    ),
-                    const SizedBox(width: BistreSpacing.s8),
-                    Expanded(
-                      child: InkText(
-                        l10n.t(L10nKey.chatPinnedTitle, <String, Object?>{
-                          'count': pinned.length,
-                        }),
-                        role: InkTextRole.titleMedium,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 15,
-                      semanticsLabel: l10n.t(L10nKey.shellClose),
-                      onPressed: onClose,
-                    ),
-                  ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FolioDivider(),
+          const SizedBox(height: BistreSpacing.s12),
+          if (pinned.isEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                vertical: BistreSpacing.s24,
+              ),
+              child: Center(
+                child: InkText(
+                  l10n.t(L10nKey.chatPinnedEmpty),
+                  role: InkTextRole.bodyCompact,
+                  color: theme.inkMuted,
                 ),
-                const SizedBox(height: BistreSpacing.s12),
-                const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s12),
-                if (pinned.isEmpty)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      vertical: BistreSpacing.s24,
-                    ),
-                    child: Center(
-                      child: InkText(
-                        l10n.t(L10nKey.chatPinnedEmpty),
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkMuted,
-                      ),
-                    ),
-                  )
-                else
-                  Flexible(
-                    child: SmoothScrollable(
-                      builder: (_, scroll) => ListView.separated(
-                        controller: scroll,
-                        shrinkWrap: true,
-                        itemCount: pinned.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BistreSpacing.s8),
-                        itemBuilder: (_, index) {
-                          final node = pinned[index];
-                          final roleLabel = node.role == 'user'
-                              ? l10n.t(L10nKey.shellRoleUser)
-                              : l10n.t(L10nKey.shellRoleAssistant);
-                          return FolioSurface(
-                            borderRadius: 10,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Wrap(
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: BistreSpacing.s4,
-                                  runSpacing: BistreSpacing.s4,
-                                  children: [
-                                    InkText(
-                                      roleLabel,
-                                      role: InkTextRole.labelStrong,
-                                      color: theme.accentBrass,
+              ),
+            )
+          else
+            Flexible(
+              child: SmoothScrollable(
+                builder: (_, scroll) => ListView.separated(
+                  controller: scroll,
+                  shrinkWrap: true,
+                  itemCount: pinned.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: BistreSpacing.s8),
+                  itemBuilder: (_, index) {
+                    final node = pinned[index];
+                    final roleLabel = node.role == 'user'
+                        ? l10n.t(L10nKey.shellRoleUser)
+                        : l10n.t(L10nKey.shellRoleAssistant);
+                    return FolioSurface(
+                      borderRadius: 10,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: BistreSpacing.s4,
+                            runSpacing: BistreSpacing.s4,
+                            children: [
+                              InkText(
+                                roleLabel,
+                                role: InkTextRole.labelStrong,
+                                color: theme.accentBrass,
+                              ),
+                              Wrap(
+                                spacing: BistreSpacing.s4,
+                                runSpacing: BistreSpacing.s4,
+                                children: [
+                                  EngravedButton(
+                                    label: l10n.t(L10nKey.chatPinnedShow),
+                                    compact: true,
+                                    onPressed: () {
+                                      onClose();
+                                      unawaited(
+                                        controller.revealNode(
+                                          node.threadId,
+                                          node.id,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  EngravedButton(
+                                    label: l10n.t(L10nKey.chatActionCopy),
+                                    compact: true,
+                                    onPressed: () => unawaited(
+                                      controller.copyText(node.content),
                                     ),
-                                    Wrap(
-                                      spacing: BistreSpacing.s4,
-                                      runSpacing: BistreSpacing.s4,
-                                      children: [
-                                        EngravedButton(
-                                          label: l10n.t(L10nKey.chatPinnedShow),
-                                          compact: true,
-                                          onPressed: () {
-                                            onClose();
-                                            unawaited(
-                                              controller.revealNode(
-                                                node.threadId,
-                                                node.id,
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                        EngravedButton(
-                                          label: l10n.t(L10nKey.chatActionCopy),
-                                          compact: true,
-                                          onPressed: () => unawaited(
-                                            controller.copyText(node.content),
-                                          ),
-                                        ),
-                                        EngravedButton(
-                                          label: l10n.t(L10nKey.chatUnpinReply),
-                                          compact: true,
-                                          onPressed: () => unawaited(
-                                            controller.togglePinNode(node.id),
-                                          ),
-                                        ),
-                                      ],
+                                  ),
+                                  EngravedButton(
+                                    label: l10n.t(L10nKey.chatUnpinReply),
+                                    compact: true,
+                                    onPressed: () => unawaited(
+                                      controller.togglePinNode(node.id),
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: BistreSpacing.s4),
-                                InkText(
-                                  node.content.trim(),
-                                  role: InkTextRole.bodyCompact,
-                                  maxLines: 4,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: BistreSpacing.s4),
+                          InkText(
+                            node.content.trim(),
+                            role: InkTextRole.bodyCompact,
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                    ),
-                  ),
-              ],
+                    );
+                  },
+                ),
+              ),
             ),
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -756,7 +720,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     final att = widget.attachment;
     if (_isImage && att.path.isNotEmpty) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BistreRadius.control,
         // Decoded at most 2560 px on its long side (a 48 MP photo decoded in full is about
         // 190 MB), with smooth pinch/wheel zoom.
         child: InteractiveViewer(

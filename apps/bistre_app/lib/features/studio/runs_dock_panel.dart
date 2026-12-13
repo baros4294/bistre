@@ -349,7 +349,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: theme.bgCanvas,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BistreRadius.full,
                     ),
                     child: Padding(
                       padding: const EdgeInsetsDirectional.symmetric(

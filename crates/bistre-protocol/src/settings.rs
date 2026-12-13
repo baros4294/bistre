@@ -31,8 +31,12 @@ pub(crate) fn default_true() -> bool {
 pub(crate) fn default_ota_channel() -> String {
     "stable".to_owned()
 }
+/// Single-source official GitHub Releases OTA manifest URL.
+pub const DEFAULT_OTA_MANIFEST_URL: &str =
+    "https://github.com/baros4294/bistre/releases/latest/download/manifest.json";
+
 pub(crate) fn default_ota_feed_url() -> String {
-    "https://github.com/baros4294/bistre/releases/latest/download/manifest.json".to_owned()
+    DEFAULT_OTA_MANIFEST_URL.to_owned()
 }
 pub(crate) fn default_reasoning_effort() -> String {
     "adaptive".to_owned()

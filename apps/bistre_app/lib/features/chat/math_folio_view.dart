@@ -34,11 +34,13 @@ class MathFolioView extends StatefulWidget {
 
 class _MathFolioViewState extends State<MathFolioView> {
   bool _copied = false;
+  Timer? _copiedTimer;
 
   void _copy() {
     widget.onCopyLatex(widget.latex);
     setState(() => _copied = true);
-    Future<void>.delayed(const Duration(milliseconds: 1400), () {
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
       if (mounted) setState(() => _copied = false);
     });
   }
@@ -52,6 +54,7 @@ class _MathFolioViewState extends State<MathFolioView> {
 
   @override
   void dispose() {
+    _copiedTimer?.cancel();
     MathFontGate.ready.removeListener(_onFontReady);
     super.dispose();
   }
@@ -90,7 +93,7 @@ class _MathFolioViewState extends State<MathFolioView> {
         color: theme.isDark
             ? theme.bgCanvas
             : theme.bgSurface.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BistreRadius.card,
         border: Border.all(color: theme.borderHairline),
       ),
       child: Padding(

@@ -118,7 +118,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 720;
+            final isWide = constraints.maxWidth >= BistreBreakpoints.phone;
             wideLayout = isWide;
             if (!isWide) return buildMobile(context);
             return Column(
@@ -312,7 +312,7 @@ class _SettingsNavTileState extends State<_SettingsNavTile> {
                   color: widget.selected
                       ? theme.bgElevated
                       : (_hovered ? theme.hoverTint : null),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BistreRadius.card,
                   border: _focused
                       ? Border.all(color: theme.accentBrass, width: 1.5)
                       : (widget.selected
@@ -337,7 +337,7 @@ class _SettingsNavTileState extends State<_SettingsNavTile> {
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: theme.accentWax,
-                                borderRadius: BorderRadius.circular(2),
+                                borderRadius: BistreRadius.tiny,
                               ),
                             ),
                           ),

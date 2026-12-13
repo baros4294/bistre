@@ -157,7 +157,7 @@ class _TriggerRow extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: selected ? theme.hoverTint : null,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BistreRadius.control,
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.symmetric(
@@ -204,7 +204,7 @@ class _TriggerRow extends StatelessWidget {
                         DecoratedBox(
                           decoration: BoxDecoration(
                             color: theme.bgSurface,
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BistreRadius.chip,
                             border: Border.all(color: theme.borderHairline),
                           ),
                           child: Padding(

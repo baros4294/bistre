@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import '../bridge/api/harness.dart' as harness;
 import '../bridge/api/media.dart' as core;
 import 'calm_chime.dart';
+import 'crash_recorder.dart';
 import 'desktop_window_bounds.dart';
 
 export 'desktop_window_bounds.dart';
@@ -134,6 +135,27 @@ class BistreDesktopHost {
     if (_onHostPaste == callback) _onHostPaste = null;
   }
 
+  static Future<T> _invoke<T>(
+    String method, {
+    Object? args,
+    required T fallback,
+  }) async {
+    try {
+      final result = await _channel.invokeMethod<T>(method, args);
+      return result ?? fallback;
+    } on PlatformException catch (e) {
+      debugPrint(
+        '[bistre] non-fatal $method: ${CrashRecorder.redactSecrets('$e')}',
+      );
+      return fallback;
+    } on MissingPluginException catch (e) {
+      debugPrint(
+        '[bistre] non-fatal $method: ${CrashRecorder.redactSecrets('$e')}',
+      );
+      return fallback;
+    }
+  }
+
   /// Plays a local sound or video file in Bistre's player: Media Foundation on Windows,
   /// GStreamer on Linux (when installed), `MediaPlayer` and a video screen on Android.
   /// `false` when the player cannot start it.
@@ -145,18 +167,11 @@ class BistreDesktopHost {
     if (!(Platform.isWindows || Platform.isAndroid || Platform.isLinux)) {
       return false;
     }
-    try {
-      return await _channel.invokeMethod<bool>(
-            'playMediaFile',
-            <String, Object?>{'path': path, 'title': title, 'video': video},
-          ) ??
-          false;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal play_media: $e');
-    } on MissingPluginException catch (e) {
-      debugPrint('[bistre] non-fatal play_media: $e');
-    }
-    return false;
+    return _invoke<bool>(
+      'playMediaFile',
+      args: <String, Object?>{'path': path, 'title': title, 'video': video},
+      fallback: false,
+    );
   }
 
   /// Files dragged onto the window (Windows, Linux) or the app (Android); the host keeps at
