@@ -48,6 +48,9 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeInitTlsVer
             .resolve::<jni::errors::LogErrorAndDefault>()
     })) {
         Ok(ok) => ok,
-        Err(_) => false,
+        Err(_) => {
+            tracing::error!("panic caught at Android JNI TLS verifier boundary");
+            false
+        }
     }
 }
