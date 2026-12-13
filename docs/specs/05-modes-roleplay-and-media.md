@@ -1,9 +1,9 @@
 # Spec 05: Core Modes, Skills & AIO Media/Voice
 
 ## 1. Core Modes
-Every thread declares a `ThreadMode` (`chat`, `plan`, `code`/`build`) controlling default prompt framing, active tools, and UI affordances (`ADR-0022` removed `Write` roleplay/story mode and unused `Translate` mode; message translation remains a per-message action):
-- Chat: Multi-provider conversation, attachments (bounded image recall cap), inline branching, visual DAG Session Tree, FTS5 search, GFM tables, `NotoSansMath` LaTeX, and Mermaid diagrams.
-- Plan / Build (Code): Workspace binding, in-process Rust tools (including bounded workspace image `read`), hash-anchored edits with `imara-diff` and 1-tap rewind, Streamable HTTP and stdio MCP tools (`ADR-0018`), worktree sub-agents, lifecycle hooks, reactive background shell tasks, `/goal` verification, and the collapsible Studio workbench.
+Every thread declares a universal `ThreadMode` (`act` | `plan`, `ADR-0023`; legacy stored `"chat"`, `"code"`, and `"build"` values parse directly into `act` with zero migration):
+- Act (default): Universal execution mode for answering, writing, research, coding, attachments, branching, visual DAG Session Tree, FTS5 search, GFM tables, `NotoSansMath` LaTeX, Mermaid diagrams, and workspace/web/MCP tools (governed by Trust Preset and Persistent Mode).
+- Plan: Read-only exploration and design mode that hides write/mutation tools and refuses non-read tool calls fail-closed.
 - `SKILL.md` Skills: Discovered from workspace and user skill directories (`crates/bistre-core/src/skills.rs`); YAML frontmatter (`name`, `description`) indexed at startup with zero prompt bloat and bodies loaded on demand via `skill_load`.
 
 ## 2. AIO Media & Voice Architecture
