@@ -24,8 +24,11 @@ import '../chat/thinking_control.dart';
 import '../chat/tool_timeline_view.dart';
 import 'assistant_tool_config.dart';
 import 'live_turn_notifier.dart';
+import 'shortcut_combo.dart';
 
 export 'assistant_tool_config.dart';
+export 'shortcut_combo.dart'
+    show ShortcutActionSpec, kDefaultQuickEntryShortcut;
 
 part 'folio_controller_boot.dart';
 part 'folio_controller_catalog.dart';
@@ -34,11 +37,8 @@ part 'folio_controller_extras.dart';
 part 'folio_controller_library.dart';
 part 'folio_controller_media.dart';
 part 'folio_controller_navigation.dart';
-part 'folio_controller_paging.dart';
-part 'folio_controller_projects.dart';
 part 'folio_controller_runs.dart';
 part 'folio_controller_session.dart';
-part 'folio_controller_shortcuts.dart';
 part 'folio_controller_studio.dart';
 part 'folio_controller_threads.dart';
 part 'ui_display_prefs.dart';
@@ -254,7 +254,6 @@ class FolioController extends ChangeNotifier {
   EngineSettings _settings = const EngineSettings();
   EngineHealth? _health;
   EngineStorageStats? _storageStats;
-  int _walletSpendMicros = 0;
   int _walletDailySpendMicros = 0;
   bool _systemIsDark = false;
 
@@ -417,6 +416,7 @@ class FolioController extends ChangeNotifier {
   final SearchNotifier search = SearchNotifier();
   String? _quotedExcerpt;
   bool _settingsOpen = false;
+  bool _settingsOpenedExplicitly = false;
   SettingsTab _settingsTab = SettingsTab.providers;
   String? _editingAssistantId;
   bool _commandPaletteOpen = false;
@@ -489,7 +489,6 @@ class FolioController extends ChangeNotifier {
 
   EngineHealth? get health => _health;
   EngineStorageStats? get storageStats => _storageStats;
-  int get walletSpendMicros => _walletSpendMicros;
   int get walletDailySpendMicros => _walletDailySpendMicros;
   List<EngineProvider> get providers => _providers;
   String? get loadingModelsProviderId => _loadingModelsProviderId;
@@ -579,6 +578,7 @@ class FolioController extends ChangeNotifier {
   String? get quotedExcerpt => _quotedExcerpt;
 
   bool get settingsOpen => _settingsOpen;
+  bool get settingsOpenedExplicitly => _settingsOpenedExplicitly;
   SettingsTab get settingsTab => _settingsTab;
   String? get editingAssistantId => _editingAssistantId;
   bool get commandPaletteOpen => _commandPaletteOpen;
@@ -969,4 +969,284 @@ class FolioController extends ChangeNotifier {
     unawaited(_eventSub?.cancel());
     super.dispose();
   }
+}
+
+/// Quick entry: the system-wide shortcut (Windows) that opens a new chat from any app.
+extension FolioQuickEntry on FolioController {
+  /// Saves [combo] as the quick entry shortcut (`''` turns it off) and registers it.
+  Future<void> setQuickEntryShortcut(String combo) async {
+    await saveUiPrefs(_uiPrefs.copyWith(quickEntryShortcut: combo));
+    await BistreDesktopHost.setQuickEntryHotkey(combo);
+  }
+}
+
+/// Projects: named groups of chats with a folder they work in and instructions core sends
+/// with every reply in them. Core owns them; this keeps the list the sidebar groups by.
+extension FolioProjects on FolioController {
+  List<EngineProject> get projects => _projects;
+
+  /// The project Settings > Projects opens on: an id, `''` for a new one, or null.
+  String? get editingProjectId => _editingProjectId;
+
+  /// The chat's project, or null outside one.
+  EngineProject? projectOf(EngineThread? thread) {
+    if (thread == null) return null;
+    return _projects.where((p) => p.id == thread.workspaceId).firstOrNull;
+  }
+
+  /// The folder the open chat's tools work in: its project's folder when the project has
+  /// one, else the app's open folder (core resolves the same way).
+  String get workspaceRootPath {
+    final folder = projectOf(_activeThread)?.folderPath.trim() ?? '';
+    return folder.isNotEmpty ? folder : _workspaceRootPath;
+  }
+
+  /// Opens Settings > Projects on [projectId], or on a new project with `''`.
+  void openProjectEditor(String projectId) {
+    _editingProjectId = projectId;
+    openSettings(SettingsTab.projects);
+  }
+
+  Future<void> _loadProjects() async {
+    try {
+      _projects = await _gateway.listProjects();
+    } catch (e) {
+      _noteNonFatal('load_projects', e);
+    }
+  }
+
+  /// Creates (empty id) or updates a project; the saved project, or null on failure.
+  Future<EngineProject?> saveProject(EngineProject project) async {
+    try {
+      final saved = await _gateway.saveProject(project);
+      _projects = await _gateway.listProjects();
+      if (_editingProjectId == '') _editingProjectId = saved.id;
+      _syncChatFolder();
+      showToast(L10nKey.toastSettingsSaved);
+      _notify();
+      return saved;
+    } catch (e) {
+      _fail(e);
+      return null;
+    }
+  }
+
+  /// Deletes a project; its chats stay, outside any project.
+  Future<void> deleteProject(String projectId) async {
+    try {
+      await _gateway.deleteProject(projectId);
+      if (_editingProjectId == projectId) _editingProjectId = null;
+      await _reloadProjectsAndChats();
+      showToast(L10nKey.toastDeleted);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  /// Moves a chat into [projectId], or out of every project with null.
+  Future<void> moveThreadToProject(String threadId, String? projectId) async {
+    try {
+      await _gateway.moveThreadToProject(threadId, projectId);
+      await _reloadProjectsAndChats();
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  /// The open chat's project when that project has its own folder: the chat works only
+  /// there, so folder pickers open the project's settings instead.
+  EngineProject? get folderProject => switch (projectOf(activeThread)) {
+    final p? when p.folderPath.trim().isNotEmpty => p,
+    _ => null,
+  };
+
+  /// The hooks file in a project's [folder] for review, or null when it has none or it
+  /// could not be read (the reason is kept as the last diagnostic).
+  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async {
+    if (folder.trim().isEmpty) return null;
+    try {
+      return await _gateway.workspaceHooksStatus(folder.trim());
+    } catch (e) {
+      _lastDiagnosticKey = FolioController.extractDiagnosticKey(e);
+      return null;
+    }
+  }
+
+  /// Allows the hooks of a project's [folder] exactly as shown; core refuses a file that
+  /// changed since ([digest] no longer matches).
+  Future<void> approveProjectHooks(String folder, String digest) async {
+    try {
+      await _gateway.approveWorkspaceHooks(folder.trim(), digest);
+      showToast(L10nKey.toastSettingsSaved);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  /// Starts a chat in [projectId] and opens it.
+  Future<void> createChatInProject(String projectId) =>
+      createNewFolio(projectId: projectId);
+
+  Future<void> _reloadProjectsAndChats() async {
+    final (projects, threads) = await (
+      _gateway.listProjects(),
+      _gateway.listThreads(),
+    ).wait;
+    _projects = projects;
+    _threads = _withoutPendingDeletes(threads);
+    final activeId = _activeThread?.id;
+    _activeThread =
+        _threads.where((t) => t.id == activeId).firstOrNull ?? _activeThread;
+    _syncChatFolder();
+    _notify();
+  }
+
+  /// The open chat's folder changed (another chat, a move, a project edit): the branch
+  /// chip follows it. The `@` menu's entries are keyed by folder and reload on their own.
+  void _syncChatFolder() {
+    if (workspaceRootPath.trim() != _branchRoot) unawaited(_refreshGitBranch());
+  }
+}
+
+/// How many messages a chat opens with; longer chats load older pages on request.
+const int kFeedPage = 400;
+
+/// Windowed history of the open chat: it opens on its newest [kFeedPage] messages and older
+/// pages load on request (Show earlier messages), or when something needs a message that is
+/// not loaded yet (a search hit, a pin, the session tree).
+extension FolioControllerPaging on FolioController {
+  /// Whether the open chat has messages older than the loaded ones.
+  bool get hasEarlierNodes => _hasEarlierNodes;
+
+  /// Loads [threadId]'s newest messages: one page, or at least [keep] (what is already shown)
+  /// while the chat has them.
+  Future<({List<EngineNode> nodes, bool earlier})> _loadNodes(
+    String threadId, {
+    int keep = 0,
+  }) async {
+    final nodes = <EngineNode>[];
+    String? before;
+    // Every page holds kFeedPage messages or ends the chat, so this stops.
+    while (true) {
+      final page = await _gateway.listNodesWindow(
+        threadId: threadId,
+        beforeNodeId: before,
+        limit: kFeedPage + 1,
+      );
+      // One extra row says whether anything older exists.
+      final more = page.length > kFeedPage;
+      nodes.insertAll(0, more ? page.sublist(1) : page);
+      if (!more) return (nodes: nodes, earlier: false);
+      if (nodes.length >= keep) return (nodes: nodes, earlier: true);
+      before = nodes.first.id;
+    }
+  }
+
+  /// Reloads the open chat after a change, keeping as many messages as are shown. Writes
+  /// only into the chat that is still open.
+  Future<void> _reloadActiveNodes(String threadId) async {
+    final page = await _loadNodes(threadId, keep: _nodes.length);
+    final spend = page.earlier
+        ? await _gateway.getThreadSpendMicros(threadId)
+        : null;
+    if (_activeThread?.id != threadId) return;
+    _nodes = page.nodes;
+    _hasEarlierNodes = page.earlier;
+    _partialThreadSpendMicros = spend;
+  }
+
+  /// Loads the page before the oldest loaded message. Returns whether it added any.
+  Future<bool> loadEarlierNodes() async {
+    final thread = _activeThread?.id;
+    final anchor = _nodes.firstOrNull?.id;
+    if (thread == null || anchor == null || !_hasEarlierNodes) return false;
+    if (_loadingEarlierNodes) return false;
+    _loadingEarlierNodes = true;
+    try {
+      final page = await _gateway.listNodesWindow(
+        threadId: thread,
+        beforeNodeId: anchor,
+        limit: kFeedPage + 1,
+      );
+      // A reload or a chat switch while this page loaded makes it stale.
+      if (_activeThread?.id != thread || _nodes.firstOrNull?.id != anchor) {
+        return false;
+      }
+      final more = page.length > kFeedPage;
+      _nodes = <EngineNode>[...(more ? page.sublist(1) : page), ..._nodes];
+      _hasEarlierNodes = more;
+      // The first loaded messages now have their parents: their old grouping is gone.
+      _selectedChildIndex.remove('__root__');
+      _branchSelectionVersion++;
+      if (!more) _partialThreadSpendMicros = null;
+      _notify();
+      return page.isNotEmpty;
+    } catch (e) {
+      _fail(e);
+      return false;
+    } finally {
+      _loadingEarlierNodes = false;
+    }
+  }
+
+  /// Loads older pages until [found] holds or the chat has none left.
+  Future<void> _loadEarlierUntil(bool Function() found) async {
+    while (!found() && _hasEarlierNodes) {
+      if (!await loadEarlierNodes()) return;
+    }
+  }
+
+  /// Loads every older page (the session tree shows the whole chat).
+  Future<void> loadAllEarlierNodes() => _loadEarlierUntil(() => false);
+
+  /// The child shown at a fork the user did not choose: the newest one. In a partly
+  /// loaded chat the first loaded messages have their parents unloaded; there the one on
+  /// the way to the newest message is shown.
+  int _defaultChildIndex(String parentKey) {
+    final siblings = _childrenByParent[parentKey] ?? const <EngineNode>[];
+    if (parentKey != '__root__' || !_hasEarlierNodes)
+      return siblings.length - 1;
+    final top = _newestBranchTop;
+    final at = siblings.indexWhere((n) => n.id == top);
+    return at < 0 ? siblings.length - 1 : at;
+  }
+
+  String? get _newestBranchTop {
+    _childrenByParent;
+    return _newestBranchTopId;
+  }
+
+  /// A message whose parent is not loaded (an earlier page) groups with the roots.
+  String _parentKeyOf(EngineNode node) {
+    _childrenByParent;
+    final parent = node.parentId;
+    return parent != null && _loadedIds.contains(parent) ? parent : '__root__';
+  }
+
+  String? _topLoadedAncestor(EngineNode? node) {
+    if (node == null) return null;
+    final byId = <String, EngineNode>{for (final n in _nodes) n.id: n};
+    var current = node;
+    // Bounded by the loaded messages, so a parent loop cannot spin.
+    for (var i = 0; i < _nodes.length; i++) {
+      final parent = byId[current.parentId];
+      if (parent == null) break;
+      current = parent;
+    }
+    return current.id;
+  }
+}
+
+/// Groups messages by parent; a message whose parent is not loaded groups with the roots.
+Map<String, List<EngineNode>> _groupChildrenByParent(
+  List<EngineNode> allNodes,
+  Set<String> loaded,
+) {
+  final map = <String, List<EngineNode>>{};
+  for (final node in allNodes) {
+    final parent = node.parentId;
+    final key = parent != null && loaded.contains(parent) ? parent : '__root__';
+    map.putIfAbsent(key, () => <EngineNode>[]).add(node);
+  }
+  return map;
 }

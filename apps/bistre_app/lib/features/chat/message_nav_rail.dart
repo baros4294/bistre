@@ -7,7 +7,6 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
-import '../../design/hover_hint.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/popover_placement.dart';
 import '../../design/press_feedback.dart';
@@ -61,8 +60,14 @@ class _MessageNavRailState extends State<MessageNavRail> {
   bool _promptsOnly = false;
   int _selectedRow = 0;
 
+  void _hideMap() {
+    AnchoredPopoverRegistry.unregister(_hideMap);
+    _mapOverlay.hide();
+  }
+
   @override
   void dispose() {
+    AnchoredPopoverRegistry.unregister(_hideMap);
     _filterCtrl.dispose();
     _filterFocus.dispose();
     super.dispose();
@@ -196,64 +201,52 @@ class _MessageNavRailState extends State<MessageNavRail> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      HoverHint(
-                        message: l10n.t(L10nKey.chatNavTop),
-                        child: BistreIconButton(
-                          icon: BistreUiIcon.chevronUp,
-                          size: 13,
-                          dimension: 28,
-                          semanticsLabel: l10n.t(L10nKey.chatNavTop),
-                          onPressed: widget.onJumpTop,
-                        ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.chevronUp,
+                        size: 13,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.chatNavTop),
+                        onPressed: widget.onJumpTop,
                       ),
-                      HoverHint(
-                        message: l10n.t(L10nKey.chatNavPrev),
-                        child: BistreIconButton(
-                          icon: BistreUiIcon.arrowBack,
-                          size: 12,
-                          dimension: 28,
-                          semanticsLabel: l10n.t(L10nKey.chatNavPrev),
-                          onPressed: widget.onJumpPrev,
-                        ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.chevronStart,
+                        size: 12,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.chatNavPrev),
+                        onPressed: widget.onJumpPrev,
                       ),
-                      HoverHint(
-                        message: l10n.t(L10nKey.chatNavMap),
-                        child: BistreIconButton(
-                          icon: BistreUiIcon.branchTree,
-                          size: 13,
-                          dimension: 28,
-                          active: _mapOverlay.isShowing,
-                          semanticsLabel: l10n.t(L10nKey.chatNavMap),
-                          onPressed: () {
-                            _selectedRow = 0;
-                            _mapOverlay.toggle();
-                            if (_mapOverlay.isShowing) {
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (mounted) _filterFocus.requestFocus();
-                              });
-                            }
-                          },
-                        ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.branchTree,
+                        size: 13,
+                        dimension: 28,
+                        active: _mapOverlay.isShowing,
+                        semanticsLabel: l10n.t(L10nKey.chatNavMap),
+                        onPressed: () {
+                          _selectedRow = 0;
+                          if (_mapOverlay.isShowing) {
+                            _hideMap();
+                          } else {
+                            _mapOverlay.show();
+                            AnchoredPopoverRegistry.register(_hideMap);
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) _filterFocus.requestFocus();
+                            });
+                          }
+                        },
                       ),
-                      HoverHint(
-                        message: l10n.t(L10nKey.chatNavNext),
-                        child: BistreIconButton(
-                          icon: BistreUiIcon.chevronEnd,
-                          size: 12,
-                          dimension: 28,
-                          semanticsLabel: l10n.t(L10nKey.chatNavNext),
-                          onPressed: widget.onJumpNext,
-                        ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.chevronEnd,
+                        size: 12,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.chatNavNext),
+                        onPressed: widget.onJumpNext,
                       ),
-                      HoverHint(
-                        message: l10n.t(L10nKey.chatJumpToLatest),
-                        child: BistreIconButton(
-                          icon: BistreUiIcon.chevronDown,
-                          size: 13,
-                          dimension: 28,
-                          semanticsLabel: l10n.t(L10nKey.chatJumpToLatest),
-                          onPressed: widget.onJumpLatest,
-                        ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.chevronDown,
+                        size: 13,
+                        dimension: 28,
+                        semanticsLabel: l10n.t(L10nKey.chatJumpToLatest),
+                        onPressed: widget.onJumpLatest,
                       ),
                     ],
                   ),
@@ -283,8 +276,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
       children: [
         Positioned.fill(
           child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: _mapOverlay.hide,
+            behavior: HitTestBehavior.opaque,
+            onTap: _hideMap,
             child: const SizedBox.expand(),
           ),
         ),
@@ -298,7 +291,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
             onKeyEvent: (_, event) {
               if (event is! KeyDownEvent) return KeyEventResult.ignored;
               if (event.logicalKey == LogicalKeyboardKey.escape) {
-                _mapOverlay.hide();
+                _hideMap();
                 return KeyEventResult.handled;
               }
               if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
@@ -366,8 +359,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             icon: BistreUiIcon.close,
                             size: 12,
                             dimension: 24,
-                            semanticsLabel: l10n.t(L10nKey.threadCancel),
-                            onPressed: _mapOverlay.hide,
+                            semanticsLabel: l10n.t(L10nKey.shellClose),
+                            onPressed: _hideMap,
                           ),
                         ],
                       ),
@@ -425,9 +418,9 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                       child: PressFeedback(
                                         pressScale: kRowPressScale,
                                         hoverScale: 1,
-                                        child: GestureDetector(
-                                          behavior: HitTestBehavior.opaque,
-                                          onTap: () {
+                                        child: PressableArea(
+                                          label: '$turnNum $preview',
+                                          onPressed: () {
                                             _mapOverlay.hide();
                                             widget.onJumpToIndex(nodeIdx);
                                           },

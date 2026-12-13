@@ -33,9 +33,10 @@ class _ProviderListRowState extends State<_ProviderListRow> {
         child: PressFeedback(
           pressScale: kRowPressScale,
           hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
+          child: PressableArea(
+            label: p.name,
+            borderRadius: BorderRadius.circular(10),
+            onPressed: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: widget.selected
@@ -147,9 +148,10 @@ class _SelectableModelRowState extends State<_SelectableModelRow> {
         child: PressFeedback(
           pressScale: kRowPressScale,
           hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
+          child: PressableArea(
+            label: widget.model.id,
+            borderRadius: BorderRadius.circular(7),
+            onPressed: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: widget.selected || _hovered ? theme.hoverTint : null,

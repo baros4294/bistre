@@ -278,6 +278,7 @@ class EngineSettings {
     this.pricingAutoRefresh = true,
     this.userDisplayName = '',
     this.autoCompactAtPercent = 85,
+    this.persistentMode = true,
   });
 
   final String theme;
@@ -328,6 +329,9 @@ class EngineSettings {
   /// How full the context window may get (percent) before a run shortens the chat.
   final int autoCompactAtPercent;
 
+  /// Whether chats auto-continue interrupted replies and verify multi-step objectives by default.
+  final bool persistentMode;
+
   bool get isWalletUnlimited => walletDailyCeilingMicros == null;
 
   EngineSettings copyWith({
@@ -369,6 +373,7 @@ class EngineSettings {
     bool? pricingAutoRefresh,
     String? userDisplayName,
     int? autoCompactAtPercent,
+    bool? persistentMode,
   }) {
     return EngineSettings(
       theme: theme ?? this.theme,
@@ -414,6 +419,7 @@ class EngineSettings {
       pricingAutoRefresh: pricingAutoRefresh ?? this.pricingAutoRefresh,
       userDisplayName: userDisplayName ?? this.userDisplayName,
       autoCompactAtPercent: autoCompactAtPercent ?? this.autoCompactAtPercent,
+      persistentMode: persistentMode ?? this.persistentMode,
     );
   }
 }
@@ -527,6 +533,8 @@ class EngineNode {
     this.providerMetaJson,
     required this.createdAtMs,
     this.attachments = const <EngineNodeAttachment>[],
+    this.interrupted = false,
+    this.truncated = false,
   });
 
   final String id;
@@ -539,6 +547,15 @@ class EngineNode {
 
   /// Files sent with this message, parsed once by core.
   final List<EngineNodeAttachment> attachments;
+
+  /// True when the provider stream ended early without a finish signal.
+  final bool interrupted;
+
+  /// True when the reply stopped because it hit the provider's output token limit.
+  final bool truncated;
+
+  /// True when the reply stopped early or hit the output token limit and can be continued.
+  bool get isIncomplete => interrupted || truncated;
 
   /// Parsed once per node and cached (it was parsed on every access in every build).
   NodeUsageMeta? get usageMeta {

@@ -224,9 +224,10 @@ class _TreeNodeRowState extends State<_TreeNodeRow> {
         child: PressFeedback(
           pressScale: kRowPressScale,
           hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onSelect,
+          child: PressableArea(
+            label: '${widget.roleLabel}: ${widget.summary}',
+            borderRadius: BorderRadius.circular(9),
+            onPressed: widget.onSelect,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: _hovered

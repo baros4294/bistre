@@ -1,6 +1,57 @@
 part of 'unified_thinking_tool_drawer.dart';
 
-/// Collapsed `Thought Xs` disclosure row inside a tool turn (zero `#N` numbering).
+/// Accessible keyboard + touch tap surface for borderless activity timeline disclosure rows.
+class _ActivityRowTap extends StatelessWidget {
+  const _ActivityRowTap({
+    required this.semanticsLabel,
+    required this.onPressed,
+    required this.child,
+    this.toggled,
+  });
+
+  final String semanticsLabel;
+  final VoidCallback? onPressed;
+  final Widget child;
+  final bool? toggled;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onPressed == null) return child;
+    return TapTargetExpander(
+      minSize: minTapTarget,
+      child: Semantics(
+        button: true,
+        toggled: toggled,
+        label: semanticsLabel,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                onPressed?.call();
+                return null;
+              },
+            ),
+          },
+          child: DefaultSelectionStyle.merge(
+            mouseCursor: MouseCursor.defer,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onPressed,
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Collapsed `Thought <duration>` disclosure row inside a tool turn (zero `#N` numbering).
 class _CollapsibleThoughtRow extends StatefulWidget {
   const _CollapsibleThoughtRow({
     super.key,
@@ -34,8 +85,10 @@ class _CollapsibleThoughtRowState extends State<_CollapsibleThoughtRow> {
     final l10n = BistreLocalizations.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final label = widget.durationMs > 0
-        ? l10n.t(L10nKey.chatThinkingSeconds, <String, Object?>{
-            'seconds': (widget.durationMs / 1000.0).ceil().clamp(1, 86400),
+        ? l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
+            'duration': l10n.formatDuration(
+              widget.durationMs < 1000 ? 1000 : widget.durationMs,
+            ),
           })
         : l10n.t(L10nKey.chatThinkingLabel);
 
@@ -43,39 +96,34 @@ class _CollapsibleThoughtRowState extends State<_CollapsibleThoughtRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: DefaultSelectionStyle.merge(
-            mouseCursor: MouseCursor.defer,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _open = !_open),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    BistreIcon(
-                      _open
-                          ? BistreUiIcon.chevronDown
-                          : (isRtl
-                                ? BistreUiIcon.chevronStart
-                                : BistreUiIcon.chevronEnd),
-                      size: 11,
-                      color: theme.inkMuted,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: InkText(
-                        label,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+        _ActivityRowTap(
+          semanticsLabel: label,
+          toggled: _open,
+          onPressed: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                BistreIcon(
+                  _open
+                      ? BistreUiIcon.chevronDown
+                      : (isRtl
+                            ? BistreUiIcon.chevronStart
+                            : BistreUiIcon.chevronEnd),
+                  size: 11,
+                  color: theme.inkMuted,
                 ),
-              ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: InkText(
+                    label,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -145,40 +193,35 @@ class _GroupedActionRowState extends State<_GroupedActionRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: DefaultSelectionStyle.merge(
-            mouseCursor: MouseCursor.defer,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _open = !_open),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    BistreIcon(widget.icon, size: 12, color: theme.inkMuted),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: InkText(
-                        widget.label,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkSecondary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    BistreIcon(
-                      _open
-                          ? BistreUiIcon.chevronDown
-                          : (isRtl
-                                ? BistreUiIcon.chevronStart
-                                : BistreUiIcon.chevronEnd),
-                      size: 11,
-                      color: theme.inkMuted,
-                    ),
-                  ],
+        _ActivityRowTap(
+          semanticsLabel: widget.label,
+          toggled: _open,
+          onPressed: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                BistreIcon(widget.icon, size: 12, color: theme.inkMuted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: InkText(
+                    widget.label,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkSecondary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
+                BistreIcon(
+                  _open
+                      ? BistreUiIcon.chevronDown
+                      : (isRtl
+                            ? BistreUiIcon.chevronStart
+                            : BistreUiIcon.chevronEnd),
+                  size: 11,
+                  color: theme.inkMuted,
+                ),
+              ],
             ),
           ),
         ),
@@ -316,114 +359,106 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        MouseRegion(
-          cursor: rowTap != null ? SystemMouseCursors.click : MouseCursor.defer,
-          child: DefaultSelectionStyle.merge(
-            mouseCursor: rowTap != null ? MouseCursor.defer : null,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: rowTap,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    BistreIcon(
-                      failed
-                          ? BistreUiIcon.info
-                          : awaiting
-                          ? BistreUiIcon.shield
-                          : toolIconFor(e.toolName),
-                      size: 12,
-                      color: iconColor,
-                    ),
-                    const SizedBox(width: 6),
-                    if (mcpNs != null) ...[
-                      _compactPill(theme, mcpNs, theme.inkMuted),
-                      const SizedBox(width: 5),
-                    ],
-                    InkText(
-                      label,
-                      role: InkTextRole.captionMeta,
-                      color: failed ? theme.statusErr : theme.inkPrimary,
-                    ),
-                    if (target.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: InkText(
-                          target,
-                          role: InkTextRole.captionMeta,
-                          color: isWebFetch && !failed
-                              ? theme.accentBrass
-                              : theme.inkMuted,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ] else
-                      const Spacer(),
-                    if (matchCount != null) ...[
-                      const SizedBox(width: 6),
-                      _compactPill(
-                        theme,
-                        l10n.t(
-                          lower == 'grep'
-                              ? L10nKey.chatActivityMatchesCount
-                              : L10nKey.chatActivityFilesCount,
-                          <String, Object?>{'count': matchCount},
-                        ),
-                        theme.inkMuted,
-                      ),
-                    ],
-                    if (isWebSearch && searchHits.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      _compactPill(
-                        theme,
-                        l10n.t(
-                          L10nKey.chatActivityResultsCount,
-                          <String, Object?>{'count': searchHits.length},
-                        ),
-                        theme.inkMuted,
-                      ),
-                    ],
-                    if (diffCounts != null &&
-                        (diffCounts.added > 0 || diffCounts.removed > 0)) ...[
-                      const SizedBox(width: 6),
-                      _diffCountBadges(theme, l10n, diffCounts),
-                    ],
-                    if (e.durationMs > 0) ...[
-                      const SizedBox(width: 6),
-                      InkText(
-                        l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{
-                          'value': (e.durationMs / 1000.0).toStringAsFixed(1),
-                        }),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                    ],
-                    if (e.checkpointId case final cpId?
-                        when widget.onRewindCheckpoint != null) ...[
-                      const SizedBox(width: 6),
-                      EngravedButton(
-                        label: l10n.t(L10nKey.toolRewind),
-                        compact: true,
-                        onPressed: () => widget.onRewindCheckpoint!(cpId),
-                      ),
-                    ],
-                    if (canExpand && (!running || fullShellCmd.isNotEmpty)) ...[
-                      const SizedBox(width: 4),
-                      BistreIcon(
-                        _expanded
-                            ? BistreUiIcon.chevronDown
-                            : (isRtl
-                                  ? BistreUiIcon.chevronStart
-                                  : BistreUiIcon.chevronEnd),
-                        size: 11,
-                        color: theme.inkMuted,
-                      ),
-                    ],
-                  ],
+        _ActivityRowTap(
+          semanticsLabel: target.isEmpty ? label : '$label $target',
+          toggled: canExpand ? _expanded : null,
+          onPressed: rowTap,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                BistreIcon(
+                  failed
+                      ? BistreUiIcon.info
+                      : awaiting
+                      ? BistreUiIcon.shield
+                      : toolIconFor(e.toolName),
+                  size: 12,
+                  color: iconColor,
                 ),
-              ),
+                const SizedBox(width: 6),
+                if (mcpNs != null) ...[
+                  _compactPill(theme, mcpNs, theme.inkMuted),
+                  const SizedBox(width: 5),
+                ],
+                InkText(
+                  label,
+                  role: InkTextRole.captionMeta,
+                  color: failed ? theme.statusErr : theme.inkPrimary,
+                ),
+                if (target.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: InkText(
+                      target,
+                      role: InkTextRole.captionMeta,
+                      color: isWebFetch && !failed
+                          ? theme.accentBrass
+                          : theme.inkMuted,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ] else
+                  const Spacer(),
+                if (matchCount != null) ...[
+                  const SizedBox(width: 6),
+                  _compactPill(
+                    theme,
+                    l10n.t(
+                      lower == 'grep'
+                          ? L10nKey.chatActivityMatchesCount
+                          : L10nKey.chatActivityFilesCount,
+                      <String, Object?>{'count': matchCount},
+                    ),
+                    theme.inkMuted,
+                  ),
+                ],
+                if (isWebSearch && searchHits.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  _compactPill(
+                    theme,
+                    l10n.t(L10nKey.chatActivityResultsCount, <String, Object?>{
+                      'count': searchHits.length,
+                    }),
+                    theme.inkMuted,
+                  ),
+                ],
+                if (diffCounts != null &&
+                    (diffCounts.added > 0 || diffCounts.removed > 0)) ...[
+                  const SizedBox(width: 6),
+                  _diffCountBadges(theme, l10n, diffCounts),
+                ],
+                if (e.durationMs > 0) ...[
+                  const SizedBox(width: 6),
+                  InkText(
+                    l10n.formatDuration(e.durationMs, subSecondDecimals: true),
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                  ),
+                ],
+                if (e.checkpointId case final cpId?
+                    when widget.onRewindCheckpoint != null) ...[
+                  const SizedBox(width: 6),
+                  EngravedButton(
+                    label: l10n.t(L10nKey.toolRewind),
+                    compact: true,
+                    onPressed: () => widget.onRewindCheckpoint!(cpId),
+                  ),
+                ],
+                if (canExpand && (!running || fullShellCmd.isNotEmpty)) ...[
+                  const SizedBox(width: 4),
+                  BistreIcon(
+                    _expanded
+                        ? BistreUiIcon.chevronDown
+                        : (isRtl
+                              ? BistreUiIcon.chevronStart
+                              : BistreUiIcon.chevronEnd),
+                    size: 11,
+                    color: theme.inkMuted,
+                  ),
+                ],
+              ],
             ),
           ),
         ),

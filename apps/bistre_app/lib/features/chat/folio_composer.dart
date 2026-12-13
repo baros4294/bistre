@@ -11,7 +11,6 @@ import '../../design/disclosure_reveal.dart';
 import '../../design/hover_hint.dart';
 import '../../design/ink_primitives.dart';
 import '../../design/press_feedback.dart';
-import '../../design/scroll_edge_fade.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
@@ -781,63 +780,108 @@ class _FolioComposerState extends State<FolioComposer> {
                         phone ? 8 : BistreSpacing.s8,
                       ),
                       child: phone
-                          ? Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                ComposerTrayToggle(
-                                  open: _trayOpen,
-                                  // Marks an explicit Thinking choice (other than Adaptive) or an
-                                  // active media format option for this model.
-                                  marked:
-                                      isExplicitThinkingValue(
-                                        ctrl.settings.reasoningEffort,
-                                      ) ||
-                                      (info != null &&
-                                          ctrl.mediaOptions.hasActiveFor(info)),
-                                  onToggle: () =>
-                                      setState(() => _trayOpen = !_trayOpen),
-                                ),
-                                const SizedBox(width: BistreSpacing.s4),
-                                // Centred on the same line as + and the send action.
-                                SizedBox(
-                                  height: 36 * iconScaleOf(context),
-                                  child: Center(child: gaugeFor(true)),
-                                ),
-                                const SizedBox(width: BistreSpacing.s8),
-                                Expanded(
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minHeight: 36 * iconScaleOf(context),
+                          ? Builder(
+                              builder: (context) {
+                                final breakdown = ctrl.contextBreakdown.value;
+                                final limit =
+                                    breakdown.limitTokens ??
+                                    ctrl.activeContextLimitOrFetch;
+                                final gaugeFraction =
+                                    (limit == null || limit <= 0)
+                                    ? 0.0
+                                    : breakdown.totalSent / limit;
+                                final showGaugeInline =
+                                    gaugeFraction >= 0.75 ||
+                                    (limit != null &&
+                                        breakdown.totalSent > limit);
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    ComposerTrayToggle(
+                                      open: _trayOpen,
+                                      marked:
+                                          isExplicitThinkingValue(
+                                            ctrl.settings.reasoningEffort,
+                                          ) ||
+                                          ctrl.activeThreadMode == 'plan' ||
+                                          !ctrl.isPersistentMode ||
+                                          (info != null &&
+                                              ctrl.mediaOptions.hasActiveFor(
+                                                info,
+                                              )),
+                                      onToggle: () => setState(
+                                        () => _trayOpen = !_trayOpen,
+                                      ),
                                     ),
-                                    child: Align(
-                                      alignment:
-                                          AlignmentDirectional.centerStart,
-                                      child: composerField,
+                                    if (showGaugeInline) ...[
+                                      const SizedBox(width: BistreSpacing.s8),
+                                      SizedBox(
+                                        height: 36 * iconScaleOf(context),
+                                        child: Center(child: gaugeFor(true)),
+                                      ),
+                                    ],
+                                    const SizedBox(width: BistreSpacing.s8),
+                                    Expanded(
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          minHeight: 36 * iconScaleOf(context),
+                                        ),
+                                        child: Align(
+                                          alignment:
+                                              AlignmentDirectional.centerStart,
+                                          child: composerField,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                const SizedBox(width: BistreSpacing.s4),
-                                ListenableBuilder(
-                                  listenable: Listenable.merge(<Listenable>[
-                                    _textController,
-                                    ctrl.voiceState,
-                                  ]),
-                                  builder: (context, _) => ComposerSendActions(
-                                    streaming: ctrl.isStreaming,
-                                    hasText:
-                                        _textController.text
-                                            .trim()
-                                            .isNotEmpty ||
-                                        ctrl.attachments.isNotEmpty,
-                                    dictating: ctrl.dictatingActive,
-                                    canDictate: BistreDesktopHost.canDictate,
-                                    onSend: () => unawaited(_submit()),
-                                    onStop: () =>
-                                        unawaited(ctrl.cancelStreaming()),
-                                    onDictate: () => unawaited(_dictate()),
-                                  ),
-                                ),
-                              ],
+                                    const SizedBox(width: BistreSpacing.s4),
+                                    ListenableBuilder(
+                                      listenable: Listenable.merge(<Listenable>[
+                                        _textController,
+                                        ctrl.voiceState,
+                                      ]),
+                                      builder: (context, _) {
+                                        final hasText =
+                                            _textController.text
+                                                .trim()
+                                                .isNotEmpty ||
+                                            ctrl.attachments.isNotEmpty;
+                                        return Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (ctrl.isStreaming &&
+                                                hasText) ...[
+                                              EngravedButton(
+                                                label: l10n.t(
+                                                  L10nKey
+                                                      .composerSteerNowAction,
+                                                ),
+                                                compact: true,
+                                                onPressed: () =>
+                                                    unawaited(_steerNow()),
+                                              ),
+                                              const SizedBox(width: 4),
+                                            ],
+                                            ComposerSendActions(
+                                              streaming: ctrl.isStreaming,
+                                              hasText: hasText,
+                                              dictating: ctrl.dictatingActive,
+                                              canDictate:
+                                                  BistreDesktopHost.canDictate,
+                                              onSend: () =>
+                                                  unawaited(_submit()),
+                                              onStop: () => unawaited(
+                                                ctrl.cancelStreaming(),
+                                              ),
+                                              onDictate: () =>
+                                                  unawaited(_dictate()),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                );
+                              },
                             )
                           : composerField,
                     ),
@@ -851,31 +895,16 @@ class _FolioComposerState extends State<FolioComposer> {
                             10,
                             10,
                           ),
-                          child: ScrollEdgeFade(
-                            axis: Axis.horizontal,
-                            fadeColor: theme.bgElevated,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children: [
-                                  ...leadingFor(false),
-                                  if (BistreDesktopHost.canCaptureMic) ...[
-                                    const SizedBox(width: 4),
-                                    liveButton(false),
-                                  ],
-                                  if (ctrl.isStreaming) ...[
-                                    const SizedBox(width: 6),
-                                    EngravedButton(
-                                      label: l10n.t(
-                                        L10nKey.composerSteerNowAction,
-                                      ),
-                                      compact: true,
-                                      onPressed: () => unawaited(_steerNow()),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              ...leadingFor(false),
+                              if (BistreDesktopHost.canCaptureMic)
+                                liveButton(false),
+                              gaugeFor(false),
+                            ],
                           ),
                         ),
                       )

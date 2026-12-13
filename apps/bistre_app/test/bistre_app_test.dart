@@ -8,8 +8,9 @@ import 'package:bistre_app/design/bistre_theme.dart';
 import 'package:bistre_app/design/ink_primitives.dart';
 import 'package:bistre_app/design/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/reasoning_block.dart';
 import 'package:bistre_app/features/chat/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/turn_timeline.dart';
+import 'package:bistre_app/features/chat/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -393,29 +394,42 @@ void main() {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ReasoningBlock(
-                      thinkingText: 'Step 1: Verify blake3 hash anchor.',
-                      durationMs: 3800,
-                      onQuoteIntoComposer: (t) => quoted = t,
-                    ),
-                    ToolTimelineView(
-                      entries: const <ToolActivityEntry>[
-                        ToolActivityEntry(
-                          id: 't1',
-                          toolName: 'edit',
-                          summary: 'edited src/lib.rs',
-                          status: 'completed',
-                          diffText: '@@ -1,1 +1,1 @@\n-old\n+new\n',
-                          checkpointId: 'cp-1',
-                          durationMs: 42,
-                        ),
-                        ToolActivityEntry(
-                          id: 't2',
-                          toolName: 'shell',
-                          summary: 'cargo test',
-                          status: 'awaiting_approval',
+                    UnifiedThinkingToolDrawer(
+                      steps: const <TurnTimelineStep>[
+                        ThoughtTimelineStep(
+                          id: 'th-1',
+                          index: 1,
+                          text: 'Step 1: Verify blake3 hash anchor.',
+                          durationMs: 3800,
                         ),
                       ],
+                      totalDurationMs: 3800,
+                      onCopyCode: (_) {},
+                      onQuoteThinking: (t) => quoted = t,
+                    ),
+                    UnifiedThinkingToolDrawer(
+                      steps: const <TurnTimelineStep>[
+                        ToolTimelineStep(
+                          entry: ToolActivityEntry(
+                            id: 't1',
+                            toolName: 'edit',
+                            summary: 'edited src/lib.rs',
+                            status: 'completed',
+                            diffText: '@@ -1,1 +1,1 @@\n-old\n+new\n',
+                            checkpointId: 'cp-1',
+                            durationMs: 42,
+                          ),
+                        ),
+                        ToolTimelineStep(
+                          entry: ToolActivityEntry(
+                            id: 't2',
+                            toolName: 'shell',
+                            summary: 'cargo test',
+                            status: 'awaiting_approval',
+                          ),
+                        ),
+                      ],
+                      onCopyCode: (_) {},
                       onRewindCheckpoint: (cp) => rewoundCp = cp,
                       onApproveOnce: (id) => approvedId = id,
                     ),
@@ -429,12 +443,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Expand thinking drawer and quote into composer.
-      await tester.tap(find.textContaining('3.8s'));
+      await tester.tap(find.textContaining('Thought 3s'));
       await tester.pumpAndSettle();
       expect(find.textContaining('blake3'), findsOneWidget);
-      await tester.tap(
-        find.bySemanticsLabel(l10n.t(L10nKey.chatQuoteThinking)),
-      );
+      await tester.tap(find.bySemanticsLabel(l10n.t(L10nKey.chatActionReply)));
       expect(quoted, 'Step 1: Verify blake3 hash anchor.');
 
       // Rewind checkpoint and approve Tier-2 tool call.

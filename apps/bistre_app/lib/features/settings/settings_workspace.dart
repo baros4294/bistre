@@ -509,9 +509,9 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
               child: PressFeedback(
                 pressScale: kRowPressScale,
                 hoverScale: 1,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => widget.onSelected(t.$1, label),
+                child: PressableArea(
+                  label: label,
+                  onPressed: () => widget.onSelected(t.$1, label),
                   child: Padding(
                     padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
                     child: InkText(

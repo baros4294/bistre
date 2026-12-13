@@ -53,8 +53,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     _prefillCtrl.text = widget.controller.replyPrefill;
   }
 
+  void _hidePopover() {
+    AnchoredPopoverRegistry.unregister(_hidePopover);
+    _popover.hide();
+  }
+
   @override
   void dispose() {
+    AnchoredPopoverRegistry.unregister(_hidePopover);
     _prefillCtrl.dispose();
     _prefillFocus.dispose();
     super.dispose();
@@ -72,7 +78,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         (!toolsOff &&
             (ctrl.workspaceRootPath.isNotEmpty || webSearch.isNotEmpty)) ||
         ctrl.replyPrefill.isNotEmpty ||
-        ctrl.activeThreadMode != 'chat';
+        ctrl.activeThreadMode == 'plan' ||
+        !ctrl.isPersistentMode;
     final label = l10n.t(L10nKey.chatToolsButton);
 
     return FolioOverlay(
@@ -108,7 +115,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ),
           onPressed: () {
             _prefillCtrl.text = ctrl.replyPrefill;
-            _popover.toggle();
+            if (_popover.isShowing) {
+              AnchoredPopoverRegistry.unregister(_hidePopover);
+              _popover.hide();
+            } else {
+              _popover.show();
+              AnchoredPopoverRegistry.register(_hidePopover);
+            }
           },
         ),
       ),
@@ -149,7 +162,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: _popover.hide,
+            onTap: _hidePopover,
             child: isPhone
                 ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
                 : const SizedBox.expand(),
@@ -203,7 +216,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                             dimension: 28,
                             semanticsLabel: l10n.t(L10nKey.settingsTitle),
                             onPressed: () {
-                              _popover.hide();
+                              _hidePopover();
                               ctrl.openSettings(SettingsTab.agent);
                             },
                           ),
@@ -212,7 +225,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                       const SizedBox(height: BistreSpacing.s8),
                       const FolioDivider(),
                       const SizedBox(height: BistreSpacing.s8),
-                      // 1. Conversation Mode (Chat / Plan / Build / Write: Option A)
+                      // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
                       if (ctrl.activeThread != null) ...[
                         InkText(
                           l10n.t(L10nKey.chatModeHeading),
@@ -222,21 +235,52 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                         const SizedBox(height: 6),
                         BistreSegmentedControl<String>(
                           expand: true,
-                          selected: ctrl.activeThreadMode,
+                          selected: ctrl.activeThreadMode == 'plan'
+                              ? 'plan'
+                              : 'act',
                           onSelected: (m) =>
                               unawaited(ctrl.setActiveThreadMode(m)),
                           options: <BistreSegmentedOption<String>>[
                             BistreSegmentedOption<String>(
-                              value: 'chat',
-                              label: l10n.t(L10nKey.modeChat),
+                              value: 'act',
+                              label: l10n.t(L10nKey.modeAct),
                             ),
                             BistreSegmentedOption<String>(
                               value: 'plan',
                               label: l10n.t(L10nKey.modePlan),
                             ),
-                            BistreSegmentedOption<String>(
-                              value: 'code',
-                              label: l10n.t(L10nKey.modeCode),
+                          ],
+                        ),
+                        const SizedBox(height: BistreSpacing.s8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  InkText(
+                                    l10n.t(L10nKey.chatPersistentMode),
+                                    role: InkTextRole.captionMeta,
+                                    color: theme.inkPrimary,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  InkText(
+                                    l10n.t(L10nKey.chatPersistentModeHint),
+                                    role: InkTextRole.captionMeta,
+                                    color: theme.inkMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            BistreSwitch(
+                              value: ctrl.isPersistentMode,
+                              semanticsLabel: l10n.t(
+                                L10nKey.chatPersistentMode,
+                              ),
+                              onChanged: (v) =>
+                                  unawaited(ctrl.setThreadPersistentMode(v)),
                             ),
                           ],
                         ),

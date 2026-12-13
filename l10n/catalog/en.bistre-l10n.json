@@ -319,13 +319,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "mode.chat": {
-      "message": "Chat",
-      "context": "General chat mode",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "mode.code": {
       "message": "Code",
       "context": "Coding mode",
@@ -2139,24 +2132,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.thinking_seconds": {
-      "message": "Thought {seconds}s",
-      "context": "Collapsible reasoning block header with duration",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "seconds": {
-          "type": "string"
-        }
-      }
-    },
-    "chat.quote_thinking": {
-      "message": "Quote into composer",
-      "context": "Action quoting reasoning text into the input composer",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "chat.reasoning_effort": {
       "message": "Thinking",
       "context": "Label for reasoning depth control",
@@ -2192,27 +2167,6 @@
       "max_chars": 14,
       "placeholders": {}
     },
-    "tool.running": {
-      "message": "Running",
-      "context": "Tool step status badge while executing",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "tool.completed": {
-      "message": "Done",
-      "context": "Tool step status badge when succeeded",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "tool.failed": {
-      "message": "Failed",
-      "context": "Tool step status badge when failed",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
     "tool.rewind": {
       "message": "Rewind",
       "context": "1-click restore file from pre-edit checkpoint",
@@ -2225,13 +2179,6 @@
       "context": "Toast after rewinding a file edit checkpoint",
       "tone": "calm_editorial",
       "max_chars": 44,
-      "placeholders": {}
-    },
-    "tool.approval_title": {
-      "message": "Approval needed",
-      "context": "Inline tool execution approval card title",
-      "tone": "calm_editorial",
-      "max_chars": 32,
       "placeholders": {}
     },
     "tool.approve_once": {
@@ -2634,10 +2581,10 @@
       "placeholders": {}
     },
     "diag.provider.stream_interrupted": {
-      "message": "The reply stopped before it finished. You can try again.",
+      "message": "The reply stopped before it finished. Tap Continue to resume.",
       "context": "Rust DiagnosticKey::ProviderStreamInterrupted message",
       "tone": "diagnostic",
-      "max_chars": 96,
+      "max_chars": 120,
       "placeholders": {}
     },
     "diag.provider.context_overflow": {
@@ -2718,27 +2665,30 @@
       }
     },
     "chat.backoff.notice": {
-      "message": "Trying again in {seconds}s",
-      "context": "Notice while a reply waits before trying again automatically",
+      "message": "Trying again in {duration}",
+      "context": "Retry countdown shown while waiting after a transient error",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 64,
       "placeholders": {
-        "seconds": {
-          "type": "int"
+        "duration": {
+          "type": "string",
+          "example": "1m 30s"
         }
       }
     },
     "chat.backoff.notice_attempt": {
-      "message": "Try {attempt} failed. Trying again in {seconds}s",
-      "context": "Notice while a reply waits before trying again automatically; {attempt} is which automatic try this is (1, 2, 3...), {seconds} counts down",
+      "message": "Try {attempt} failed. Trying again in {duration}",
+      "context": "Retry countdown with attempt number after a transient error",
       "tone": "calm_editorial",
-      "max_chars": 60,
+      "max_chars": 80,
       "placeholders": {
-        "seconds": {
-          "type": "int"
-        },
         "attempt": {
-          "type": "int"
+          "type": "int",
+          "example": "2"
+        },
+        "duration": {
+          "type": "string",
+          "example": "1m 30s"
         }
       }
     },
@@ -3932,18 +3882,6 @@
       "max_chars": 12,
       "placeholders": {}
     },
-    "tool.shell_steps": {
-      "message": "Command steps ({count})",
-      "context": "Heading showing split shell pipeline/chain steps in a tool approval card",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
     "settings.appearance.file_filter_fonts": {
       "message": "Fonts",
       "context": "Native file picker filter label for .ttf and .otf font files",
@@ -3960,46 +3898,10 @@
     },
     "chat.action.more": {
       "message": "More actions",
-      "context": "Button expanding secondary message actions",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "chat.checklist.summary": {
-      "message": "{done}/{total} steps",
-      "context": "Collapsed agent step checklist summary",
-      "tone": "calm_editorial",
+      "context": "Overflow menu button for secondary message or row actions",
+      "tone": "concise_action",
       "max_chars": 32,
-      "placeholders": {
-        "done": {
-          "type": "int",
-          "example": "3"
-        },
-        "total": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
-    "chat.checklist.summary_timed": {
-      "message": "Worked for {seconds}s · {done}/{total} steps",
-      "context": "Collapsed timed agent step checklist summary",
-      "tone": "calm_editorial",
-      "max_chars": 56,
-      "placeholders": {
-        "seconds": {
-          "type": "int",
-          "example": "12"
-        },
-        "done": {
-          "type": "int",
-          "example": "3"
-        },
-        "total": {
-          "type": "int",
-          "example": "4"
-        }
-      }
+      "placeholders": {}
     },
     "chat.effort.adaptive": {
       "message": "Adaptive",
@@ -4978,18 +4880,18 @@
       }
     },
     "toast.provider.connection_ok": {
-      "message": "Connection OK ({seconds}s, {count} models reachable)",
-      "context": "Toast message when provider Test succeeds",
+      "message": "Connection OK ({duration}, {count} models reachable)",
+      "context": "Toast confirming successful provider connection test",
       "tone": "calm_editorial",
-      "max_chars": 68,
+      "max_chars": 96,
       "placeholders": {
-        "seconds": {
+        "duration": {
           "type": "string",
-          "example": "0.4"
+          "example": "1.2s"
         },
         "count": {
           "type": "int",
-          "example": "18"
+          "example": "12"
         }
       }
     },
@@ -5649,13 +5551,6 @@
       "context": "Rust DiagnosticKey::ProviderReplyRefused: the provider declined to answer or filtered the reply",
       "tone": "diagnostic",
       "max_chars": 96,
-      "placeholders": {}
-    },
-    "chat.fix.continue": {
-      "message": "Continue",
-      "context": "Button under a reply that stopped at its length limit: asks the model to go on",
-      "tone": "calm_editorial",
-      "max_chars": 18,
       "placeholders": {}
     },
     "chat.fix.continue_message": {
@@ -7310,13 +7205,6 @@
           "example": "1.2.1"
         }
       }
-    },
-    "chat.copy_thinking": {
-      "message": "Copy thinking",
-      "context": "Action button copying reasoning text to the clipboard",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
     },
     "settings.assistant.tools_inherit": {
       "message": "Global",
@@ -8996,8 +8884,8 @@
       }
     },
     "chat.activity.edited_files": {
-      "message": "Edited {count} files",
-      "context": "Consequence-ranked collapsed header when multiple files were edited",
+      "message": "{count, plural, one{Edited 1 file} other{Edited {count} files}}",
+      "context": "Consequence-ranked collapsed header for edited files count",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {
@@ -9020,7 +8908,7 @@
       }
     },
     "chat.activity.ran_commands": {
-      "message": "{count} commands",
+      "message": "{count, plural, one{1 command} other{{count} commands}}",
       "context": "Compact count of shell commands run in a turn",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -9032,7 +8920,7 @@
       }
     },
     "chat.activity.reads_count": {
-      "message": "{count} reads",
+      "message": "{count, plural, one{1 read} other{{count} reads}}",
       "context": "Compact count of file reads in a turn",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -9044,7 +8932,7 @@
       }
     },
     "chat.activity.searches_count": {
-      "message": "{count} searches",
+      "message": "{count, plural, one{1 search} other{{count} searches}}",
       "context": "Compact count of search steps in a turn",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -9075,14 +8963,14 @@
       }
     },
     "chat.activity.files_count": {
-      "message": "{count} files",
-      "context": "File count pill on a Glob or List row",
-      "tone": "concise_action",
-      "max_chars": 32,
+      "message": "{count, plural, one{1 file} other{{count} files}}",
+      "context": "Compact count of files explored or matched in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {
         "count": {
           "type": "int",
-          "example": "8"
+          "example": "7"
         }
       }
     },
@@ -9115,6 +9003,214 @@
       "context": "Collapsible disclosure label for secondary appearance toggles",
       "tone": "concise_action",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "diag.provider.auto_continuing": {
+      "message": "Continuing incomplete response...",
+      "context": "Rust DiagnosticKey::ProviderAutoContinuing message",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "mode.act": {
+      "message": "Act",
+      "context": "Universal active execution mode (read, write, answer, tools)",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.persistent_mode": {
+      "message": "Persistent",
+      "context": "Per-chat persistent completion mode toggle label",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.persistent_mode_hint": {
+      "message": "Auto-continues cut-off replies and verifies multi-step goals until complete.",
+      "context": "Description under Persistent mode switch in composer tools popover",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.agent.persistent_mode": {
+      "message": "Persistent mode by default",
+      "context": "Settings toggle for default Persistent mode on new chats",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.agent.persistent_mode_hint": {
+      "message": "Automatically resumes interrupted responses and verifies multi-step objectives.",
+      "context": "Description under default Persistent mode toggle in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "chat.incomplete_reply": {
+      "message": "Response stopped early",
+      "context": "Inline status label on an interrupted or incomplete assistant turn",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.truncated_reply": {
+      "message": "Response reached output limit",
+      "context": "Inline status label when a reply stopped at max_tokens",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.action.continue": {
+      "message": "Continue",
+      "context": "Action button to resume an incomplete assistant turn",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.collapse": {
+      "message": "Collapse",
+      "context": "Button to collapse a long expanded thinking or activity section",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "usage.unit.minutes": {
+      "message": "{value}m",
+      "context": "Compact minutes unit for elapsed timers",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "4"
+        }
+      }
+    },
+    "usage.unit.hours": {
+      "message": "{value}h",
+      "context": "Compact hours unit for elapsed timers",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "2"
+        }
+      }
+    },
+    "usage.unit.days": {
+      "message": "{value}d",
+      "context": "Compact days unit for elapsed timers",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1"
+        }
+      }
+    },
+    "usage.duration.compound": {
+      "message": "{major} {minor}",
+      "context": "Compound duration combining major and minor units (e.g. 4m 41s)",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "major": {
+          "type": "string",
+          "example": "4m"
+        },
+        "minor": {
+          "type": "string",
+          "example": "41s"
+        }
+      }
+    },
+    "chat.thinking_duration": {
+      "message": "Thought {duration}",
+      "context": "Collapsed reasoning header with formatted elapsed duration",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "duration": {
+          "type": "string",
+          "example": "4m 41s"
+        }
+      }
+    },
+    "chat.activity.web_searches_count": {
+      "message": "{count, plural, one{1 web search} other{{count} web searches}}",
+      "context": "Compact count of web search or fetch steps in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.activity.skills_count": {
+      "message": "{count, plural, one{1 skill} other{{count} skills}}",
+      "context": "Compact count of loaded skills in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.activity.agents_count": {
+      "message": "{count, plural, one{1 agent} other{{count} agents}}",
+      "context": "Compact count of delegated subagent tasks in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.activity.actions_count": {
+      "message": "{count, plural, one{1 action} other{{count} actions}}",
+      "context": "Total action count badge on collapsed activity drawer header",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "12"
+        }
+      }
+    },
+    "chat.activity.explored_summary": {
+      "message": "Explored {items}",
+      "context": "OpenCode-style collapsed summary for exploration turns",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "items": {
+          "type": "string",
+          "example": "7 files, 3 searches, 2 web searches"
+        }
+      }
+    },
+    "studio.goal.edit_objective": {
+      "message": "Edit goal",
+      "context": "Button to edit the active chat goal objective in Studio",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "studio.goal.max_checks": {
+      "message": "Max checks",
+      "context": "Label for maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     }
   }

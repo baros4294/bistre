@@ -114,6 +114,7 @@ EngineSettings _mapSettings(frb.FfiAppSettings s) => EngineSettings(
   pricingAutoRefresh: s.pricingAutoRefresh,
   userDisplayName: s.userDisplayName,
   autoCompactAtPercent: s.autoCompactAtPercent,
+  persistentMode: s.persistentMode,
 );
 
 EngineBackgroundTask _mapBackgroundTask(frb.FfiBackgroundTaskRecord t) =>
@@ -212,6 +213,8 @@ EngineNode _mapNode(frb.FfiNodeRecord n) => EngineNode(
         blobRelPath: a.blobRelPath,
       ),
   ],
+  interrupted: n.interrupted,
+  truncated: n.truncated,
 );
 
 EngineSearchHit _mapHit(frb.FfiSearchHit h) => EngineSearchHit(
@@ -507,6 +510,7 @@ frb.FfiAppSettings _toFfiSettings(EngineSettings settings) =>
       pricingAutoRefresh: settings.pricingAutoRefresh,
       userDisplayName: settings.userDisplayName,
       autoCompactAtPercent: settings.autoCompactAtPercent,
+      persistentMode: settings.persistentMode,
     );
 
 EngineGroundingSource _mapGroundingSource(frb.FfiGroundingSource r) =>

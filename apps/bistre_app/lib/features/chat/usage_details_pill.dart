@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/bistre_decorations.dart';
 import '../../design/bistre_icons.dart';
 import '../../design/bistre_motion_widgets.dart';
 import '../../design/bistre_theme.dart';
 import '../../design/ink_primitives.dart';
+import '../../design/popover_placement.dart';
 import '../../design/press_feedback.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -45,6 +47,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   final LayerLink _link = LayerLink();
   bool _hovered = false;
   bool _focused = false;
+  bool _open = false;
   bool _showWholeTurn = false;
 
   /// Hover opens the breakdown after a short rest; a click or Enter pins it open.
@@ -56,39 +59,43 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   void _onHover(bool inside) {
     _hoverTimer?.cancel();
     if (inside) {
-      if (_popover.isShowing) return;
+      if (_open) return;
       _hoverTimer = Timer(_hoverDelay, () {
-        if (!mounted || _popover.isShowing) return;
+        if (!mounted || _open) return;
         _openedByHover = true;
+        _open = true;
         _popover.show();
+        AnchoredPopoverRegistry.register(_dismissPopover);
         setState(() {});
       });
     } else if (_openedByHover && !_pinned) {
       _hoverTimer = Timer(const Duration(milliseconds: 150), () {
         if (!mounted || _pinned) return;
-        _openedByHover = false;
-        _popover.hide();
-        setState(() {});
+        _dismissPopover();
       });
     }
   }
 
   void _dismissPopover() {
     _hoverTimer?.cancel();
+    AnchoredPopoverRegistry.unregister(_dismissPopover);
     _pinned = false;
     _openedByHover = false;
+    _open = false;
     _popover.hide();
     if (mounted) setState(() {});
   }
 
   void _toggle() {
     _hoverTimer?.cancel();
-    if (_popover.isShowing && (_pinned || !_openedByHover)) {
+    if (_open && (_pinned || !_openedByHover)) {
       _dismissPopover();
     } else {
       _pinned = true;
       _openedByHover = false;
+      _open = true;
       _popover.show();
+      AnchoredPopoverRegistry.register(_dismissPopover);
       setState(() {});
     }
   }
@@ -96,6 +103,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   @override
   void dispose() {
     _hoverTimer?.cancel();
+    AnchoredPopoverRegistry.unregister(_dismissPopover);
     super.dispose();
   }
 
@@ -136,30 +144,31 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                     },
                   ),
                 },
-                child: DefaultSelectionStyle.merge(
-                  mouseCursor: MouseCursor.defer,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _toggle,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: _hovered || _popover.isShowing
-                            ? theme.hoverTint
-                            : null,
-                        borderRadius: BorderRadius.circular(6),
-                        border: _focused
-                            ? Border.all(color: theme.accentBrass, width: 1.5)
-                            : null,
-                      ),
-                      child: InkText(
-                        widget.summaryText,
-                        role: InkTextRole.captionMeta,
-                        color: _hovered || _popover.isShowing
-                            ? theme.accentBrass
-                            : theme.inkMuted,
-                        // Wraps rather than hiding the cost at large text.
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                child: TapTargetExpander(
+                  minSize: minTapTarget,
+                  child: DefaultSelectionStyle.merge(
+                    mouseCursor: MouseCursor.defer,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _toggle,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: _hovered || _open ? theme.hoverTint : null,
+                          borderRadius: BorderRadius.circular(6),
+                          border: _focused
+                              ? Border.all(color: theme.accentBrass, width: 1.5)
+                              : null,
+                        ),
+                        child: InkText(
+                          widget.summaryText,
+                          role: InkTextRole.captionMeta,
+                          color: _hovered || _open
+                              ? theme.accentBrass
+                              : theme.inkMuted,
+                          // Wraps rather than hiding the cost at large text.
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ),
@@ -176,9 +185,19 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final dir = Directionality.of(context);
-    final screenW = MediaQuery.sizeOf(context).width;
-    final maxW = (screenW - 24).clamp(200.0, 310.0);
+    final phone = isPhoneWidth(context);
+    final maxW = PopoverPlacement.popoverWidthFor(context, 310);
     final minW = maxW < 220 ? maxW : 220.0;
+    final shift = PopoverPlacement.popoverShiftFor(
+      this.context,
+      width: maxW,
+      alignStart: true,
+    );
+    final vertical = PopoverPlacement.verticalPlacementFor(
+      this.context,
+      preferredMaxHeight: 360,
+      minAboveBeforeFlip: 220,
+    );
     final turn = widget.turnUsage;
     final hasMulti = turn != null && turn.isMultiRequest;
     final displayed = hasMulti && _showWholeTurn
@@ -189,103 +208,121 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       children: [
         Positioned.fill(
           child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
+            behavior: HitTestBehavior.opaque,
             onTap: _dismissPopover,
-            child: const SizedBox.expand(),
+            child: phone
+                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.35))
+                : const SizedBox.expand(),
           ),
         ),
         CompositedTransformFollower(
           link: _link,
           showWhenUnlinked: false,
-          targetAnchor: AlignmentDirectional.topStart.resolve(dir),
-          followerAnchor: AlignmentDirectional.bottomStart.resolve(dir),
-          offset: const Offset(0, -6),
+          targetAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.bottomStart
+                      : AlignmentDirectional.topStart)
+                  .resolve(dir),
+          followerAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.topStart
+                      : AlignmentDirectional.bottomStart)
+                  .resolve(dir),
+          offset: Offset(shift, vertical.openBelow ? 6 : -6),
           child: FolioFadeSlide(
-            beginOffset: const Offset(0, 0.05),
+            beginOffset: Offset(0, vertical.openBelow ? -0.05 : 0.05),
             fade: false,
             reduceMotionOverride: widget.reduceMotionOverride,
             child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: minW, maxWidth: maxW),
+              constraints: BoxConstraints(
+                minWidth: minW,
+                maxWidth: maxW,
+                maxHeight: vertical.maxHeight,
+              ),
               child: FolioSurface(
                 tone: FolioTone.elevated,
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 10),
                 borderRadius: 10,
                 boxShadow: theme.floatingShadow,
-                child: StatefulBuilder(
-                  builder: (ctx, setPopoverState) {
-                    final u = hasMulti && _showWholeTurn
-                        ? turn.asNodeMeta(base: widget.usage)
-                        : displayed;
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: InkText(
-                                u.modelId.isNotEmpty
-                                    ? u.modelId
-                                    : l10n.t(L10nKey.shellRoleAssistant),
-                                role: InkTextRole.labelStrong,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            BistreIconButton(
-                              icon: BistreUiIcon.close,
-                              size: 11,
-                              dimension: 22,
-                              semanticsLabel: l10n.t(L10nKey.threadCancel),
-                              onPressed: _dismissPopover,
-                            ),
-                          ],
-                        ),
-                        if (u.providerName.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          InkText(
-                            u.providerName,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkMuted,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                        if (hasMulti) ...[
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
+                child: SingleChildScrollView(
+                  child: StatefulBuilder(
+                    builder: (ctx, setPopoverState) {
+                      final u = hasMulti && _showWholeTurn
+                          ? turn.asNodeMeta(base: widget.usage)
+                          : displayed;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
                             children: [
-                              InkChip(
-                                label: l10n.t(L10nKey.usageScopeLastRequest),
-                                selected: !_showWholeTurn,
-                                onSelected: () {
-                                  _showWholeTurn = false;
-                                  setPopoverState(() {});
-                                },
-                              ),
-                              InkChip(
-                                label: l10n.t(
-                                  L10nKey.usageScopeWholeTurn,
-                                  <String, Object?>{'count': turn.requestCount},
+                              Expanded(
+                                child: InkText(
+                                  u.modelId.isNotEmpty
+                                      ? u.modelId
+                                      : l10n.t(L10nKey.shellRoleAssistant),
+                                  role: InkTextRole.labelStrong,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                selected: _showWholeTurn,
-                                onSelected: () {
-                                  _showWholeTurn = true;
-                                  setPopoverState(() {});
-                                },
+                              ),
+                              BistreIconButton(
+                                icon: BistreUiIcon.close,
+                                size: 11,
+                                dimension: 22,
+                                semanticsLabel: l10n.t(L10nKey.shellClose),
+                                onPressed: _dismissPopover,
                               ),
                             ],
                           ),
+                          if (u.providerName.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            InkText(
+                              u.providerName,
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                          if (hasMulti) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                InkChip(
+                                  label: l10n.t(L10nKey.usageScopeLastRequest),
+                                  selected: !_showWholeTurn,
+                                  onSelected: () {
+                                    _showWholeTurn = false;
+                                    setPopoverState(() {});
+                                  },
+                                ),
+                                InkChip(
+                                  label: l10n.t(
+                                    L10nKey.usageScopeWholeTurn,
+                                    <String, Object?>{
+                                      'count': turn.requestCount,
+                                    },
+                                  ),
+                                  selected: _showWholeTurn,
+                                  onSelected: () {
+                                    _showWholeTurn = true;
+                                    setPopoverState(() {});
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          const FolioDivider(),
+                          const SizedBox(height: 6),
+                          UsageBreakdownRows(usage: u),
                         ],
-                        const SizedBox(height: 6),
-                        const FolioDivider(),
-                        const SizedBox(height: 6),
-                        UsageBreakdownRows(usage: u),
-                      ],
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
@@ -401,27 +438,24 @@ class UsageBreakdownRows extends StatelessWidget {
                   ? L10nKey.usageFirstResponse
                   : L10nKey.chatUsageTtftLabel,
             ),
-            value: l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{
-              'value': (u.firstTokenMs / 1000.0).toStringAsFixed(2),
-            }),
+            value: l10n.formatDuration(u.firstTokenMs, subSecondDecimals: true),
           ),
           const SizedBox(height: 3),
         ],
         if (showFirstVisible) ...[
           _DetailRow(
             label: l10n.t(L10nKey.usageFirstWord),
-            value: l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{
-              'value': (u.firstVisibleMs / 1000.0).toStringAsFixed(2),
-            }),
+            value: l10n.formatDuration(
+              u.firstVisibleMs,
+              subSecondDecimals: true,
+            ),
           ),
           const SizedBox(height: 3),
         ],
         if (u.elapsedMs > 0) ...[
           _DetailRow(
             label: l10n.t(L10nKey.chatUsageDurationLabel),
-            value: l10n.t(L10nKey.usageUnitSeconds, <String, Object?>{
-              'value': (u.elapsedMs / 1000.0).toStringAsFixed(1),
-            }),
+            value: l10n.formatDuration(u.elapsedMs, subSecondDecimals: true),
           ),
           const SizedBox(height: 3),
         ],

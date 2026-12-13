@@ -344,9 +344,10 @@ class _PickerModelItemState extends State<_PickerModelItem> {
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
+        child: PressableArea(
+          label: widget.model.id,
+          borderRadius: BorderRadius.circular(7),
+          onPressed: widget.onTap,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: widget.selected || widget.highlighted || _hovered

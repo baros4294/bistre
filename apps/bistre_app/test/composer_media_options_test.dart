@@ -232,11 +232,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.byType(InlineLiveRunStatus), findsOneWidget);
       final statusRect = tester.getRect(find.byType(InlineLiveRunStatus));
-      final assistantRect = tester.getRect(find.text('Default').last);
+      final thinkingRect = tester.getRect(
+        find.text(shell.t(L10nKey.chatThinkingLabel)),
+      );
       expect(
-        (statusRect.center.dy - assistantRect.center.dy).abs(),
+        (statusRect.center.dy - thinkingRect.center.dy).abs(),
         lessThan(16),
-        reason: 'live status must align inline beside the assistant title',
+        reason: 'live status must align inline inside the Thinking drawer row',
       );
       gw.emit(
         RunFinishedEvent(threadId: tid, nodeId: 'stream-1', cancelled: false),

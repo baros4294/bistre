@@ -97,6 +97,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           child: StudioGoalSection(
             goal: goal,
             onClear: () => unawaited(ctrl.setThreadGoal('')),
+            onSave: (objective, maxChecks) =>
+                unawaited(ctrl.setThreadGoal(objective, maxChecks: maxChecks)),
           ),
         ),
       if (subagents.isNotEmpty)
@@ -223,7 +225,9 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
     ];
 
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 328),
+      constraints: BoxConstraints(
+        maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 328.0),
+      ),
       child: ColoredBox(
         color: theme.bgSurface,
         child: Column(
@@ -631,8 +635,7 @@ class _RunCard extends StatelessWidget {
   final FolioController controller;
 
   static L10nKey? _modeKey(String mode) => switch (mode) {
-    'chat' => L10nKey.modeChat,
-    'code' => L10nKey.modeCode,
+    'act' || 'chat' || 'code' || 'build' => L10nKey.modeAct,
     'plan' => L10nKey.modePlan,
     _ => null,
   };

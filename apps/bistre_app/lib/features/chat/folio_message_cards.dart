@@ -269,81 +269,105 @@ class _StreamingPassageCard extends StatelessWidget {
     final liveElapsedMs = startedAt != null
         ? (DateTime.now().millisecondsSinceEpoch - startedAt).clamp(0, 86400000)
         : committedDurationMs;
-    final body = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final hasActivity = combinedSteps.isNotEmpty || liveThinking.isNotEmpty;
+    final phone = isPhoneWidth(context);
+    final headerRow = Row(
       children: [
-        Row(
-          children: [
-            LabIcon(
-              iconSlug: provider?.iconSlug,
-              customIconPath: provider?.customIconPath,
-              dialect: provider?.dialect,
-              providerName: provider?.name,
-              modelId: modelId,
-              size: 15,
-            ),
-            const SizedBox(width: BistreSpacing.s8),
-            InkText(
-              assistantName,
-              role: InkTextRole.labelStrong,
-              color: theme.inkPrimary,
-            ),
-            const SizedBox(width: BistreSpacing.s8),
-            FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
-            const SizedBox(width: BistreSpacing.s12),
-            Expanded(child: InlineLiveRunStatus(controller: controller)),
-          ],
+        LabIcon(
+          iconSlug: provider?.iconSlug,
+          customIconPath: provider?.customIconPath,
+          dialect: provider?.dialect,
+          providerName: provider?.name,
+          modelId: modelId,
+          size: 15,
         ),
-        if (combinedSteps.isNotEmpty || liveThinking.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          UnifiedThinkingToolDrawer(
-            steps: combinedSteps,
-            liveThinking: liveThinking,
-            totalDurationMs: liveElapsedMs > committedDurationMs
-                ? liveElapsedMs
-                : committedDurationMs,
-            isStreaming: true,
-            hasSignature: hasSignature,
-            autoCollapse: prefs.autoCollapseThinking,
-            renderMath: prefs.renderMathFormulas,
-            foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-            reduceMotionOverride: reduceMotionOverride,
-            onCopyCode: onCopyCode,
-            onQuoteThinking: onQuoteThinking,
-            onApproveOnce: onApproveToolOnce,
-            onApproveChat: onApproveToolChat,
-            onDeny: onDenyTool,
-            onStop: onStopTool,
-            onRewindCheckpoint: onRewindCheckpoint,
-            onOpenLink: (url) => unawaited(controller.openWebLink(url)),
-            onOpenAttachment: controller.openSentAttachment,
-            attachmentPathResolver: controller.sentAttachmentPath,
+        const SizedBox(width: BistreSpacing.s8),
+        Flexible(
+          child: InkText(
+            assistantName,
+            role: InkTextRole.labelStrong,
+            color: theme.inkPrimary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-        ],
-        if (buffer.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          MarkdownFolioView(
-            markdown: buffer,
-            onCopyCode: onCopyCode,
-            renderMath: prefs.renderMathFormulas,
-            foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-            isStreaming: true,
-          ),
+        ),
+        const SizedBox(width: BistreSpacing.s8),
+        FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
+        if (!hasActivity) ...[
+          const SizedBox(width: BistreSpacing.s12),
+          Expanded(child: InlineLiveRunStatus(controller: controller)),
         ],
       ],
     );
+    final contentChildren = <Widget>[
+      if (hasActivity)
+        UnifiedThinkingToolDrawer(
+          steps: combinedSteps,
+          liveThinking: liveThinking,
+          totalDurationMs: liveElapsedMs > committedDurationMs
+              ? liveElapsedMs
+              : committedDurationMs,
+          isStreaming: true,
+          hasSignature: hasSignature,
+          autoCollapse: prefs.autoCollapseThinking,
+          renderMath: prefs.renderMathFormulas,
+          foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+          reduceMotionOverride: reduceMotionOverride,
+          liveStatusWidget: InlineLiveRunStatus(
+            controller: controller,
+            compactMetaOnly: true,
+          ),
+          peekFadeColor: layoutMode == FolioLayoutMode.bubbles
+              ? theme.bgElevated
+              : theme.bgCanvas,
+          onCopyCode: onCopyCode,
+          onQuoteThinking: onQuoteThinking,
+          onApproveOnce: onApproveToolOnce,
+          onApproveChat: onApproveToolChat,
+          onDeny: onDenyTool,
+          onStop: onStopTool,
+          onRewindCheckpoint: onRewindCheckpoint,
+          onOpenLink: (url) => unawaited(controller.openWebLink(url)),
+          onOpenAttachment: controller.openSentAttachment,
+          attachmentPathResolver: controller.sentAttachmentPath,
+        ),
+      if (buffer.isNotEmpty) ...[
+        if (hasActivity) const SizedBox(height: 8),
+        MarkdownFolioView(
+          markdown: buffer,
+          onCopyCode: onCopyCode,
+          renderMath: prefs.renderMathFormulas,
+          foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+          isStreaming: true,
+        ),
+      ],
+    ];
 
     if (layoutMode == FolioLayoutMode.bubbles) {
       return Padding(
         padding: const EdgeInsetsDirectional.symmetric(
           vertical: BistreSpacing.s8,
         ),
-        child: FolioSurface(
-          tone: FolioTone.elevated,
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          borderRadius: 14,
-          boxShadow: theme.cardShadow,
-          child: body,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            headerRow,
+            if (contentChildren.isNotEmpty) ...[
+              const SizedBox(height: BistreSpacing.s8),
+              FolioSurface(
+                tone: FolioTone.elevated,
+                padding: EdgeInsetsDirectional.all(
+                  phone ? BistreSpacing.s12 : BistreSpacing.s16,
+                ),
+                borderRadius: 14,
+                boxShadow: theme.cardShadow,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: contentChildren,
+                ),
+              ),
+            ],
+          ],
         ),
       );
     }
@@ -352,7 +376,14 @@ class _StreamingPassageCard extends StatelessWidget {
       padding: const EdgeInsetsDirectional.symmetric(
         vertical: BistreSpacing.s12,
       ),
-      child: body,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          headerRow,
+          if (contentChildren.isNotEmpty) const SizedBox(height: 10),
+          ...contentChildren,
+        ],
+      ),
     );
   }
 }
@@ -367,13 +398,14 @@ class _ReadingColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     final readingWidth = BistreTheme.of(context).typography.readingWidthPx
         .clamp(BistreSpacing.readingWidthMin, BistreSpacing.readingWidthMax);
+    final horizontalPad = isPhoneWidth(context)
+        ? BistreSpacing.s12
+        : BistreSpacing.s24;
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: readingWidth),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s24,
-          ),
+          padding: EdgeInsetsDirectional.symmetric(horizontal: horizontalPad),
           child: child,
         ),
       ),

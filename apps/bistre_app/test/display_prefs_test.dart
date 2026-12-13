@@ -148,15 +148,24 @@ void main() {
       expect(tester.widgetList(_rich(withProvider)).length, base);
       expect(tester.widgetList(_rich('gpt-4.1')).length, bare + 1);
 
-      // The reply's actions sit at the end of its header row, with no gap after them.
+      // Desktop keeps actions at the end of the header row; phone places them in a
+      // dedicated footer row below the reply so long model names never clip.
       final more = _iconButton(shell.t(L10nKey.chatActionMore)).last;
-      final header = find
-          .ancestor(of: more, matching: find.byType(LabelControlLayout))
-          .first;
-      expect(
-        tester.getTopRight(more).dx,
-        closeTo(tester.getTopRight(header).dx, 1),
-      );
+      if (layout == ShellLayout.desktop) {
+        final header = find
+            .ancestor(of: more, matching: find.byType(LabelControlLayout))
+            .first;
+        expect(
+          tester.getTopRight(more).dx,
+          closeTo(tester.getTopRight(header).dx, 1),
+        );
+      } else {
+        final replyHeader = find.byType(LabelControlLayout).last;
+        expect(
+          tester.getTopLeft(more).dy,
+          greaterThan(tester.getBottomLeft(replyHeader).dy),
+        );
+      }
     });
   }
 

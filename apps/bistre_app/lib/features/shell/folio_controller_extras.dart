@@ -585,10 +585,12 @@ extension FolioExtrasActions on FolioController {
     sw.stop();
     final models = modelsForProvider(providerId);
     if (_lastDiagnosticKey == null) {
-      final secs = (sw.elapsedMilliseconds / 1000.0).toStringAsFixed(1);
       showToast(
         L10nKey.toastProviderConnectionOk,
-        args: <String, Object?>{'seconds': secs, 'count': models.length},
+        args: <String, Object?>{
+          'durationMs': sw.elapsedMilliseconds,
+          'count': models.length,
+        },
         tone: ToastTone.ok,
       );
     } else {

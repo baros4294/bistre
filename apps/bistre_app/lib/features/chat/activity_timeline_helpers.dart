@@ -233,7 +233,16 @@ String? _rangeForEntry(
   return null;
 }
 
-/// Consequence-ranked collapsed header (`edit > run > tool > explore`, ADR-0022).
+bool isWebTool(String name) => const <String>{
+  'web_search',
+  'web_fetch',
+  'fetch',
+}.contains(name.toLowerCase());
+
+/// Consequence-ranked OpenCode-style collapsed header (`edit > run > tool > explore`, ADR-0022).
+///
+/// Uses ICU-pluralized category counts (`Explored 7 files, 3 searches, 2 web searches`) and
+/// unified duration formatting (`>60s` -> `Xm Ys`, `>60m` -> `Xh Ym`).
 String consequenceHeaderLabel({
   required List<TurnTimelineStep> steps,
   required int totalDurationMs,
@@ -247,19 +256,24 @@ String consequenceHeaderLabel({
   if (tools.isEmpty) {
     if (isStreaming) return l10n.t(L10nKey.chatThinkingLabel);
     if (totalDurationMs > 0) {
-      return l10n.t(L10nKey.chatThinkingSeconds, <String, Object?>{
-        'seconds': (totalDurationMs / 1000.0).ceil().clamp(1, 86400),
+      final roundedMs = totalDurationMs < 1000 ? 1000 : totalDurationMs;
+      return l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
+        'duration': l10n.formatDuration(roundedMs),
       });
     }
     return l10n.t(L10nKey.chatThinkingLabel);
   }
 
   final editedFiles = <String>{};
+  final readFiles = <String>{};
   var shellCount = 0;
   String? firstShellCmd;
   var readCount = 0;
   String? firstReadFile;
   var searchCount = 0;
+  var webCount = 0;
+  var skillCount = 0;
+  var agentCount = 0;
   ToolActivityEntry? leadOtherTool;
 
   for (final t in tools) {
@@ -278,12 +292,51 @@ String consequenceHeaderLabel({
       );
     } else if (isReadTool(lower)) {
       readCount++;
-      firstReadFile ??= shortBasename((args['path'] ?? '').toString());
+      final base = shortBasename((args['path'] ?? '').toString());
+      if (base.isNotEmpty) {
+        readFiles.add(base);
+        firstReadFile ??= base;
+      }
     } else if (isSearchOrListTool(lower)) {
       searchCount++;
+    } else if (isWebTool(lower)) {
+      webCount++;
+    } else if (lower == 'skill_load') {
+      skillCount++;
+    } else if (lower == 'agent_delegate') {
+      agentCount++;
     } else {
       leadOtherTool ??= t;
     }
+  }
+
+  List<String> explorationParts({required bool useFileNoun}) {
+    final fileCount = readFiles.isNotEmpty ? readFiles.length : readCount;
+    return <String>[
+      if (fileCount > 0)
+        l10n.t(
+          useFileNoun
+              ? L10nKey.chatActivityFilesCount
+              : L10nKey.chatActivityReadsCount,
+          <String, Object?>{'count': useFileNoun ? fileCount : readCount},
+        ),
+      if (searchCount > 0)
+        l10n.t(L10nKey.chatActivitySearchesCount, <String, Object?>{
+          'count': searchCount,
+        }),
+      if (webCount > 0)
+        l10n.t(L10nKey.chatActivityWebSearchesCount, <String, Object?>{
+          'count': webCount,
+        }),
+      if (skillCount > 0)
+        l10n.t(L10nKey.chatActivitySkillsCount, <String, Object?>{
+          'count': skillCount,
+        }),
+      if (agentCount > 0)
+        l10n.t(L10nKey.chatActivityAgentsCount, <String, Object?>{
+          'count': agentCount,
+        }),
+    ];
   }
 
   final secondary = <String>[];
@@ -303,20 +356,7 @@ String consequenceHeaderLabel({
         }),
       );
     }
-    if (readCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivityReadsCount, <String, Object?>{
-          'count': readCount,
-        }),
-      );
-    }
-    if (searchCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivitySearchesCount, <String, Object?>{
-          'count': searchCount,
-        }),
-      );
-    }
+    secondary.addAll(explorationParts(useFileNoun: false));
   } else if (shellCount > 0) {
     lead = shellCount == 1 && firstShellCmd != null && firstShellCmd.isNotEmpty
         ? l10n.t(L10nKey.chatActivityRanCommand, <String, Object?>{
@@ -325,60 +365,28 @@ String consequenceHeaderLabel({
         : l10n.t(L10nKey.chatActivityRanCommands, <String, Object?>{
             'count': shellCount,
           });
-    if (readCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivityReadsCount, <String, Object?>{
-          'count': readCount,
-        }),
-      );
-    }
-    if (searchCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivitySearchesCount, <String, Object?>{
-          'count': searchCount,
-        }),
-      );
-    }
+    secondary.addAll(explorationParts(useFileNoun: false));
   } else if (leadOtherTool != null) {
     final args = decodeToolArgsMap(leadOtherTool.argumentsJson);
     final label = humanToolName(leadOtherTool.toolName, l10n, args: args);
     final target = extractToolTarget(leadOtherTool, args);
     lead = target.isEmpty ? label : '$label $target';
-    if (readCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivityReadsCount, <String, Object?>{
-          'count': readCount,
-        }),
-      );
-    }
-    if (searchCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivitySearchesCount, <String, Object?>{
-          'count': searchCount,
-        }),
-      );
-    }
+    secondary.addAll(explorationParts(useFileNoun: false));
   } else if (readCount == 1 &&
       searchCount == 0 &&
+      webCount == 0 &&
+      skillCount == 0 &&
+      agentCount == 0 &&
       firstReadFile != null &&
       firstReadFile.isNotEmpty) {
     lead = '${l10n.t(L10nKey.toolNameRead)} $firstReadFile';
   } else {
-    lead = l10n.t(L10nKey.chatActivityExplored);
-    if (readCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivityReadsCount, <String, Object?>{
-          'count': readCount,
-        }),
-      );
-    }
-    if (searchCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivitySearchesCount, <String, Object?>{
-          'count': searchCount,
-        }),
-      );
-    }
+    final parts = explorationParts(useFileNoun: true);
+    lead = parts.isEmpty
+        ? l10n.t(L10nKey.chatActivityExplored)
+        : l10n.t(L10nKey.chatActivityExploredSummary, <String, Object?>{
+            'items': parts.join(', '),
+          });
   }
 
   if (secondary.isEmpty) return lead;

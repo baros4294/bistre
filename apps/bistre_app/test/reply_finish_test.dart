@@ -38,7 +38,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.text(shell.t(L10nKey.chatFixContinue)));
+    await tester.tap(find.text(shell.t(L10nKey.chatActionContinue)));
     await tester.pump(const Duration(milliseconds: 300));
     final sent = gateway.callsTo('sendAndStreamReply').single.args;
     expect(sent['userContent'], shell.t(L10nKey.chatFixContinueMessage));

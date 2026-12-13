@@ -67,7 +67,10 @@ void main() {
       await g.shoot(
         'overlay-context-breakdown-$suffix',
         size: size,
-        prepare: (s) => s.tap(find.byType(ContextGaugeRing)),
+        prepare: (s) async {
+          if (size == GallerySize.phone) await s.openComposerTray();
+          await s.tap(find.byType(ContextGaugeRing));
+        },
       );
       await g.shoot(
         'overlay-command-palette-$suffix',

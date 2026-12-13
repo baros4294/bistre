@@ -401,7 +401,16 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 ),
               ),
             ),
-            if (ctrl.searchQuery.isEmpty && visibleNodes.length >= 2)
+            if (ctrl.searchQuery.isEmpty &&
+                visibleNodes.length >= 2 &&
+                (ctrl.messageNavVisibility == 'always' ||
+                    (!isPhoneWidth(context) &&
+                        MediaQuery.sizeOf(context).width >=
+                            theme.typography.readingWidthPx.clamp(
+                                  BistreSpacing.readingWidthMin,
+                                  BistreSpacing.readingWidthMax,
+                                ) +
+                                88)))
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: Padding(
@@ -467,9 +476,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 final canJump =
                     ctrl.searchQuery.isEmpty && visibleNodes.isNotEmpty;
                 final showJump = _showJumpToLatest.value && canJump;
-                if (!canJump && !voiceActive) return const SizedBox.shrink();
+                if (!showJump && !voiceActive) return const SizedBox.shrink();
                 return Align(
-                  alignment: AlignmentDirectional.bottomCenter,
+                  alignment: voiceActive
+                      ? AlignmentDirectional.bottomCenter
+                      : AlignmentDirectional.bottomEnd,
                   child: Padding(
                     padding: const EdgeInsetsDirectional.fromSTEB(
                       16,
@@ -479,8 +490,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: voiceActive
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.end,
                       children: [
-                        if (canJump)
+                        if (showJump)
                           JumpToLatestPill(
                             visible: showJump,
                             reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -770,6 +784,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                                   : ctrl.regenerateFromUserNode(node),
                             )
                           : null,
+                      onContinue:
+                          !ctrl.isStreaming &&
+                              node.role == 'assistant' &&
+                              node.isIncomplete
+                          ? () => unawaited(ctrl.continueTurn(node))
+                          : null,
                       onDelete: !ctrl.isStreaming
                           ? () => unawaited(ctrl.deleteMessageNode(node.id))
                           : null,
@@ -828,44 +848,36 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 padding: const EdgeInsetsDirectional.only(
                   bottom: BistreSpacing.s8,
                 ),
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: DefaultSelectionStyle.merge(
-                    mouseCursor: MouseCursor.defer,
-                    child: PressFeedback(
-                      pressScale: kRowPressScale,
-                      hoverScale: 1,
-                      child: GestureDetector(
-                        onTap: () => widget.onSelectSearchHit(hit),
-                        child: FolioSurface(
-                          tone: FolioTone.elevated,
-                          boxShadow: theme.cardShadow,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                child: PressFeedback(
+                  pressScale: kRowPressScale,
+                  hoverScale: 1,
+                  child: PressableArea(
+                    label: '$roleLabel: ${hit.snippet}',
+                    onPressed: () => widget.onSelectSearchHit(hit),
+                    child: FolioSurface(
+                      tone: FolioTone.elevated,
+                      boxShadow: theme.cardShadow,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  BistreIcon(
-                                    BistreUiIcon.search,
-                                    size: 13,
-                                    color: theme.accentBrass,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  InkText(
-                                    roleLabel,
-                                    role: InkTextRole.captionMeta,
-                                    color: theme.accentBrass,
-                                  ),
-                                ],
+                              BistreIcon(
+                                BistreUiIcon.search,
+                                size: 13,
+                                color: theme.accentBrass,
                               ),
-                              const SizedBox(height: BistreSpacing.s4),
+                              const SizedBox(width: 6),
                               InkText(
-                                hit.snippet,
-                                role: InkTextRole.bodyCompact,
+                                roleLabel,
+                                role: InkTextRole.captionMeta,
+                                color: theme.accentBrass,
                               ),
                             ],
                           ),
-                        ),
+                          const SizedBox(height: BistreSpacing.s4),
+                          InkText(hit.snippet, role: InkTextRole.bodyCompact),
+                        ],
                       ),
                     ),
                   ),

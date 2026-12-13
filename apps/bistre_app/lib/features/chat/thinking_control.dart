@@ -309,8 +309,26 @@ class _ThinkingControlState extends State<ThinkingControl> {
         size: 14,
         color: active ? theme.accentBrass : theme.inkSecondary,
       ),
-      onPressed: _popover.toggle,
+      onPressed: () {
+        if (_popover.isShowing) {
+          _hidePopover();
+        } else {
+          _popover.show();
+          AnchoredPopoverRegistry.register(_hidePopover);
+        }
+      },
     );
+  }
+
+  void _hidePopover() {
+    AnchoredPopoverRegistry.unregister(_hidePopover);
+    _popover.hide();
+  }
+
+  @override
+  void dispose() {
+    AnchoredPopoverRegistry.unregister(_hidePopover);
+    super.dispose();
   }
 
   Widget _buildPopover(BuildContext context) {
@@ -335,7 +353,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: _popover.hide,
+            onTap: _hidePopover,
             child: isPhone
                 ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
                 : const SizedBox.expand(),
@@ -370,49 +388,51 @@ class _ThinkingControlState extends State<ThinkingControl> {
                 padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
                 borderRadius: 12,
                 boxShadow: theme.floatingShadow,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkText(
-                            l10n.t(L10nKey.chatReasoningEffort),
-                            role: InkTextRole.labelStrong,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: InkText(
+                              l10n.t(L10nKey.chatReasoningEffort),
+                              role: InkTextRole.labelStrong,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: InkText(
-                            label,
-                            role: InkTextRole.captionMeta,
-                            color: isExplicitThinkingValue(widget.value)
-                                ? theme.accentBrass
-                                : theme.inkMuted,
-                            textAlign: TextAlign.end,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: InkText(
+                              label,
+                              role: InkTextRole.captionMeta,
+                              color: isExplicitThinkingValue(widget.value)
+                                  ? theme.accentBrass
+                                  : theme.inkMuted,
+                              textAlign: TextAlign.end,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: BistreSpacing.s8),
-                    ThinkingEffortPicker(
-                      value: widget.value,
-                      onChanged: widget.onChanged,
-                      reduceMotionOverride: widget.reduceMotionOverride,
-                      disabledLevels: widget.disabledLevels,
-                    ),
-                    const SizedBox(height: BistreSpacing.s8),
-                    InkText(
-                      l10n.t(L10nKey.chatThinkingHint),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ],
+                        ],
+                      ),
+                      const SizedBox(height: BistreSpacing.s8),
+                      ThinkingEffortPicker(
+                        value: widget.value,
+                        onChanged: widget.onChanged,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                        disabledLevels: widget.disabledLevels,
+                      ),
+                      const SizedBox(height: BistreSpacing.s8),
+                      InkText(
+                        l10n.t(L10nKey.chatThinkingHint),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

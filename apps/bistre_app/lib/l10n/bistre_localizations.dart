@@ -316,6 +316,69 @@ class BistreLocalizationController extends ChangeNotifier {
     });
   }
 
+  /// Formats an elapsed duration in localized compact units:
+  /// `<60s` -> `Ns` (or `N.Ns` when [subSecondDecimals] and `<10s`),
+  /// `>=60s` -> `Xm Ys` (omitting `0s`),
+  /// `>=60m` -> `Xh Ym` (omitting `0m`),
+  /// `>=24h` -> `Xd Yh` (omitting `0h`).
+  String formatDuration(int ms, {bool subSecondDecimals = false}) {
+    final safeMs = ms < 0 ? 0 : ms;
+    if (subSecondDecimals && safeMs < 10000) {
+      final secs = (safeMs / 1000.0).toStringAsFixed(1);
+      return t(L10nKey.usageUnitSeconds, <String, Object?>{'value': secs});
+    }
+    final totalSeconds = safeMs ~/ 1000;
+    if (totalSeconds < 60) {
+      return t(L10nKey.usageUnitSeconds, <String, Object?>{
+        'value': '$totalSeconds',
+      });
+    }
+    const secondsPerMinute = 60;
+    const secondsPerHour = 3600;
+    const secondsPerDay = 86400;
+    if (totalSeconds < secondsPerHour) {
+      final minutes = totalSeconds ~/ secondsPerMinute;
+      final remSeconds = totalSeconds % secondsPerMinute;
+      final major = t(L10nKey.usageUnitMinutes, <String, Object?>{
+        'value': '$minutes',
+      });
+      if (remSeconds == 0) return major;
+      final minor = t(L10nKey.usageUnitSeconds, <String, Object?>{
+        'value': '$remSeconds',
+      });
+      return t(L10nKey.usageDurationCompound, <String, Object?>{
+        'major': major,
+        'minor': minor,
+      });
+    }
+    if (totalSeconds < secondsPerDay) {
+      final hours = totalSeconds ~/ secondsPerHour;
+      final remMinutes = (totalSeconds % secondsPerHour) ~/ secondsPerMinute;
+      final major = t(L10nKey.usageUnitHours, <String, Object?>{
+        'value': '$hours',
+      });
+      if (remMinutes == 0) return major;
+      final minor = t(L10nKey.usageUnitMinutes, <String, Object?>{
+        'value': '$remMinutes',
+      });
+      return t(L10nKey.usageDurationCompound, <String, Object?>{
+        'major': major,
+        'minor': minor,
+      });
+    }
+    final days = totalSeconds ~/ secondsPerDay;
+    final remHours = (totalSeconds % secondsPerDay) ~/ secondsPerHour;
+    final major = t(L10nKey.usageUnitDays, <String, Object?>{'value': '$days'});
+    if (remHours == 0) return major;
+    final minor = t(L10nKey.usageUnitHours, <String, Object?>{
+      'value': '$remHours',
+    });
+    return t(L10nKey.usageDurationCompound, <String, Object?>{
+      'major': major,
+      'minor': minor,
+    });
+  }
+
   /// [text] as its own direction run (Unicode first-strong isolate), so a Latin name next
   /// to Arabic text keeps its place in either direction.
   String isolate(String text) => '\u2068$text\u2069';

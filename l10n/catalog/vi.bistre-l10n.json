@@ -319,13 +319,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "mode.chat": {
-      "message": "Trò chuyện",
-      "context": "General chat mode",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "mode.code": {
       "message": "Mã nguồn",
       "context": "Coding mode",
@@ -2139,24 +2132,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.thinking_seconds": {
-      "message": "Suy nghĩ {seconds}s",
-      "context": "Collapsible reasoning block header with duration",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "seconds": {
-          "type": "string"
-        }
-      }
-    },
-    "chat.quote_thinking": {
-      "message": "Trích dẫn vào ô nhập",
-      "context": "Action quoting reasoning text into the input composer",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "chat.reasoning_effort": {
       "message": "Suy nghĩ",
       "context": "Label for reasoning depth control",
@@ -2192,27 +2167,6 @@
       "max_chars": 14,
       "placeholders": {}
     },
-    "tool.running": {
-      "message": "Đang chạy",
-      "context": "Tool step status badge while executing",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "tool.completed": {
-      "message": "Xong",
-      "context": "Tool step status badge when succeeded",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "tool.failed": {
-      "message": "Lỗi",
-      "context": "Tool step status badge when failed",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
     "tool.rewind": {
       "message": "Hoàn tác",
       "context": "1-click restore file from pre-edit checkpoint",
@@ -2225,13 +2179,6 @@
       "context": "Toast after rewinding a file edit checkpoint",
       "tone": "calm_editorial",
       "max_chars": 44,
-      "placeholders": {}
-    },
-    "tool.approval_title": {
-      "message": "Cần phê duyệt",
-      "context": "Inline tool execution approval card title",
-      "tone": "calm_editorial",
-      "max_chars": 32,
       "placeholders": {}
     },
     "tool.approve_once": {
@@ -2634,10 +2581,10 @@
       "placeholders": {}
     },
     "diag.provider.stream_interrupted": {
-      "message": "Câu trả lời bị dừng trước khi xong. Bạn có thể thử lại.",
+      "message": "Phản hồi dừng trước khi xong. Chọn Tiếp tục để chạy tiếp.",
       "context": "Rust DiagnosticKey::ProviderStreamInterrupted message",
       "tone": "diagnostic",
-      "max_chars": 96,
+      "max_chars": 120,
       "placeholders": {}
     },
     "diag.provider.context_overflow": {
@@ -2718,27 +2665,30 @@
       }
     },
     "chat.backoff.notice": {
-      "message": "Thử lại sau {seconds} giây",
-      "context": "Notice while a reply waits before trying again automatically",
+      "message": "Thử lại sau {duration}",
+      "context": "Retry countdown shown while waiting after a transient error",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 64,
       "placeholders": {
-        "seconds": {
-          "type": "int"
+        "duration": {
+          "type": "string",
+          "example": "1p 30s"
         }
       }
     },
     "chat.backoff.notice_attempt": {
-      "message": "Lần thử {attempt} lỗi. Thử lại sau {seconds} giây",
-      "context": "Notice while a reply waits before trying again automatically; {attempt} is which automatic try this is (1, 2, 3...), {seconds} counts down",
+      "message": "Lần thử {attempt} thất bại. Thử lại sau {duration}",
+      "context": "Retry countdown with attempt number after a transient error",
       "tone": "calm_editorial",
-      "max_chars": 60,
+      "max_chars": 80,
       "placeholders": {
-        "seconds": {
-          "type": "int"
-        },
         "attempt": {
-          "type": "int"
+          "type": "int",
+          "example": "2"
+        },
+        "duration": {
+          "type": "string",
+          "example": "1p 30s"
         }
       }
     },
@@ -3932,18 +3882,6 @@
       "max_chars": 12,
       "placeholders": {}
     },
-    "tool.shell_steps": {
-      "message": "Các bước lệnh ({count})",
-      "context": "Heading showing split shell pipeline/chain steps in a tool approval card",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
     "settings.appearance.file_filter_fonts": {
       "message": "Phông chữ",
       "context": "Native file picker filter label for .ttf and .otf font files",
@@ -3960,46 +3898,10 @@
     },
     "chat.action.more": {
       "message": "Thêm thao tác",
-      "context": "Button expanding secondary message actions",
-      "tone": "calm_editorial",
-      "max_chars": 25,
+      "context": "Overflow menu button for secondary message or row actions",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
-    },
-    "chat.checklist.summary": {
-      "message": "{done}/{total} bước",
-      "context": "Collapsed agent step checklist summary",
-      "tone": "calm_editorial",
-      "max_chars": 31,
-      "placeholders": {
-        "done": {
-          "type": "int",
-          "example": "3"
-        },
-        "total": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
-    "chat.checklist.summary_timed": {
-      "message": "Đã làm {seconds} giây · {done}/{total} bước",
-      "context": "Collapsed timed agent step checklist summary",
-      "tone": "calm_editorial",
-      "max_chars": 55,
-      "placeholders": {
-        "seconds": {
-          "type": "int",
-          "example": "12"
-        },
-        "done": {
-          "type": "int",
-          "example": "3"
-        },
-        "total": {
-          "type": "int",
-          "example": "4"
-        }
-      }
     },
     "chat.effort.adaptive": {
       "message": "Tự điều chỉnh",
@@ -4978,18 +4880,18 @@
       }
     },
     "toast.provider.connection_ok": {
-      "message": "Kết nối ổn ({seconds}s, tìm thấy {count} mô hình)",
-      "context": "Toast message when provider Test succeeds",
+      "message": "Kết nối ổn ({duration}, truy cập được {count} mô hình)",
+      "context": "Toast confirming successful provider connection test",
       "tone": "calm_editorial",
-      "max_chars": 68,
+      "max_chars": 96,
       "placeholders": {
-        "seconds": {
+        "duration": {
           "type": "string",
-          "example": "0.4"
+          "example": "1.2s"
         },
         "count": {
           "type": "int",
-          "example": "18"
+          "example": "12"
         }
       }
     },
@@ -5649,13 +5551,6 @@
       "context": "Rust DiagnosticKey::ProviderReplyRefused: the provider declined to answer or filtered the reply",
       "tone": "diagnostic",
       "max_chars": 96,
-      "placeholders": {}
-    },
-    "chat.fix.continue": {
-      "message": "Tiếp tục",
-      "context": "Button under a reply that stopped at its length limit: asks the model to go on",
-      "tone": "calm_editorial",
-      "max_chars": 18,
       "placeholders": {}
     },
     "chat.fix.continue_message": {
@@ -7310,13 +7205,6 @@
           "example": "1.2.1"
         }
       }
-    },
-    "chat.copy_thinking": {
-      "message": "Sao chép suy luận",
-      "context": "Action button copying reasoning text to the clipboard",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
     },
     "settings.assistant.tools_inherit": {
       "message": "Mặc định",
@@ -8997,7 +8885,7 @@
     },
     "chat.activity.edited_files": {
       "message": "Đã sửa {count} tệp",
-      "context": "Consequence-ranked collapsed header when multiple files were edited",
+      "context": "Consequence-ranked collapsed header for edited files count",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {
@@ -9044,7 +8932,7 @@
       }
     },
     "chat.activity.searches_count": {
-      "message": "{count} lần tìm",
+      "message": "{count} tìm kiếm",
       "context": "Compact count of search steps in a turn",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -9076,13 +8964,13 @@
     },
     "chat.activity.files_count": {
       "message": "{count} tệp",
-      "context": "File count pill on a Glob or List row",
-      "tone": "concise_action",
-      "max_chars": 32,
+      "context": "Compact count of files explored or matched in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {
         "count": {
           "type": "int",
-          "example": "8"
+          "example": "7"
         }
       }
     },
@@ -9115,6 +9003,214 @@
       "context": "Collapsible disclosure label for secondary appearance toggles",
       "tone": "concise_action",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "diag.provider.auto_continuing": {
+      "message": "Đang tiếp tục phản hồi chưa hoàn tất...",
+      "context": "Rust DiagnosticKey::ProviderAutoContinuing message",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "mode.act": {
+      "message": "Thực thi",
+      "context": "Universal active execution mode (read, write, answer, tools)",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.persistent_mode": {
+      "message": "Bền bỉ",
+      "context": "Per-chat persistent completion mode toggle label",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.persistent_mode_hint": {
+      "message": "Tự động tiếp tục phản hồi bị ngắt và kiểm tra mục tiêu nhiều bước đến khi xong.",
+      "context": "Description under Persistent mode switch in composer tools popover",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.agent.persistent_mode": {
+      "message": "Mặc định bật chế độ Bền bỉ",
+      "context": "Settings toggle for default Persistent mode on new chats",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.agent.persistent_mode_hint": {
+      "message": "Tự động tiếp tục phản hồi bị gián đoạn và kiểm tra mục tiêu nhiều bước.",
+      "context": "Description under default Persistent mode toggle in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "chat.incomplete_reply": {
+      "message": "Phản hồi dừng sớm",
+      "context": "Inline status label on an interrupted or incomplete assistant turn",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.truncated_reply": {
+      "message": "Phản hồi chạm giới hạn độ dài",
+      "context": "Inline status label when a reply stopped at max_tokens",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.action.continue": {
+      "message": "Tiếp tục",
+      "context": "Action button to resume an incomplete assistant turn",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.collapse": {
+      "message": "Thu gọn",
+      "context": "Button to collapse a long expanded thinking or activity section",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "usage.unit.minutes": {
+      "message": "{value}p",
+      "context": "Compact minutes unit for elapsed timers",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "4"
+        }
+      }
+    },
+    "usage.unit.hours": {
+      "message": "{value}g",
+      "context": "Compact hours unit for elapsed timers",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "2"
+        }
+      }
+    },
+    "usage.unit.days": {
+      "message": "{value}ng",
+      "context": "Compact days unit for elapsed timers",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1"
+        }
+      }
+    },
+    "usage.duration.compound": {
+      "message": "{major} {minor}",
+      "context": "Compound duration combining major and minor units (e.g. 4m 41s)",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "major": {
+          "type": "string",
+          "example": "4p"
+        },
+        "minor": {
+          "type": "string",
+          "example": "41s"
+        }
+      }
+    },
+    "chat.thinking_duration": {
+      "message": "Đã suy nghĩ {duration}",
+      "context": "Collapsed reasoning header with formatted elapsed duration",
+      "tone": "calm_editorial",
+      "max_chars": 44,
+      "placeholders": {
+        "duration": {
+          "type": "string",
+          "example": "4p 41s"
+        }
+      }
+    },
+    "chat.activity.web_searches_count": {
+      "message": "{count} tìm web",
+      "context": "Compact count of web search or fetch steps in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.activity.skills_count": {
+      "message": "{count} kỹ năng",
+      "context": "Compact count of loaded skills in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.activity.agents_count": {
+      "message": "{count} tác nhân",
+      "context": "Compact count of delegated subagent tasks in a turn",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "chat.activity.actions_count": {
+      "message": "{count} thao tác",
+      "context": "Total action count badge on collapsed activity drawer header",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "12"
+        }
+      }
+    },
+    "chat.activity.explored_summary": {
+      "message": "Đã khám phá {items}",
+      "context": "OpenCode-style collapsed summary for exploration turns",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "items": {
+          "type": "string",
+          "example": "7 tệp, 3 tìm kiếm, 2 tìm web"
+        }
+      }
+    },
+    "studio.goal.edit_objective": {
+      "message": "Sửa mục tiêu",
+      "context": "Button to edit the active chat goal objective in Studio",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "studio.goal.max_checks": {
+      "message": "Kiểm tra tối đa",
+      "context": "Label for maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     }
   }

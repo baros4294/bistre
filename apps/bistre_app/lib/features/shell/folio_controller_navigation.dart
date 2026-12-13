@@ -283,11 +283,13 @@ extension FolioNavigationAndSettingsActions on FolioController {
     if (search.query.isNotEmpty) unawaited(updateSearch(search.query));
   }
 
-  void openSettings([SettingsTab tab = SettingsTab.providers]) {
+  void openSettings([SettingsTab? tab]) {
     _commandPaletteOpen = false;
-    _settingsTab = tab;
+    _settingsOpenedExplicitly = tab != null;
+    final target = tab ?? SettingsTab.providers;
+    _settingsTab = target;
     _settingsOpen = true;
-    if (tab == SettingsTab.appearance) {
+    if (target == SettingsTab.appearance) {
       unawaited(ensureSystemFontsLoaded());
     }
     _notify();

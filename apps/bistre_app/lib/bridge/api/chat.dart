@@ -67,6 +67,15 @@ Future<FfiThreadGoal?> setThreadGoal({
   objective: objective,
 );
 
+/// Continues an incomplete or interrupted assistant reply directly without adding a user bubble.
+Future<String> continueTurn({
+  required String threadId,
+  required String assistantNodeId,
+}) => BistreRustLib.instance.api.crateApiChatContinueTurn(
+  threadId: threadId,
+  assistantNodeId: assistantNodeId,
+);
+
 /// The raw request and response of a recent reply, by its `request_id` metadata.
 Future<FfiRawExchange?> rawExchange({required String requestId}) =>
     BistreRustLib.instance.api.crateApiChatRawExchange(requestId: requestId);

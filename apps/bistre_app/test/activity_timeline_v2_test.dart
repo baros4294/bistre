@@ -65,8 +65,8 @@ void main() {
         l10n: l10n,
       );
       expect(editLead, contains('Edited tools.rs'));
-      expect(editLead, contains('1 commands'));
-      expect(editLead, contains('1 reads'));
+      expect(editLead, contains('1 command'));
+      expect(editLead, contains('1 read'));
 
       final runLead = consequenceHeaderLabel(
         steps: const <TurnTimelineStep>[readStep, runStep],
@@ -75,7 +75,7 @@ void main() {
         l10n: l10n,
       );
       expect(runLead, contains('Ran cargo test'));
-      expect(runLead, contains('1 reads'));
+      expect(runLead, contains('1 read'));
 
       final exploreLead = consequenceHeaderLabel(
         steps: const <TurnTimelineStep>[readStep],

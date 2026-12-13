@@ -331,43 +331,26 @@ class JumpToLatestPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!visible) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final label = l10n.t(L10nKey.chatActionJumpLatest);
-    final dur = BistreMotion.overlayDuration(
-      context,
+    return FolioFadeSlide(
+      beginOffset: const Offset(0, 0.2),
+      beginScale: 0.92,
       reduceMotionOverride: reduceMotionOverride,
-    );
-
-    return IgnorePointer(
-      ignoring: !visible,
-      child: ExcludeSemantics(
-        excluding: !visible,
-        child: AnimatedScale(
-          scale: visible ? 1.0 : 0.0,
-          duration: dur,
-          curve: BistreMotion.easeOut,
-          child: HoverHint(
-            message: label,
-            child: Semantics(
-              button: true,
-              label: label,
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                borderRadius: 999,
-                padding: EdgeInsetsDirectional.zero,
-                boxShadow: theme.floatingShadow,
-                child: BistreIconButton(
-                  icon: BistreUiIcon.chevronDown,
-                  size: 16,
-                  dimension: 36,
-                  color: theme.inkPrimary,
-                  semanticsLabel: label,
-                  onPressed: onPressed,
-                ),
-              ),
-            ),
-          ),
+      child: FolioSurface(
+        tone: FolioTone.elevated,
+        borderRadius: 999,
+        padding: EdgeInsetsDirectional.zero,
+        boxShadow: theme.floatingShadow,
+        child: BistreIconButton(
+          icon: BistreUiIcon.chevronDown,
+          size: 16,
+          dimension: 36,
+          color: theme.inkPrimary,
+          semanticsLabel: label,
+          onPressed: onPressed,
         ),
       ),
     );

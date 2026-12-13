@@ -162,7 +162,6 @@ extension FolioLibrary on FolioController {
         threadId: threadId,
         note: note.trim(),
       );
-      _walletSpendMicros = await _gateway.getWalletSpendMicros();
       _notify();
       return text;
     } catch (e) {

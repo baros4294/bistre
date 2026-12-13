@@ -2,6 +2,31 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+/// Shared LIFO registry of currently open anchored popovers so Android Back and Escape
+/// dismiss the topmost popover before closing panels or exiting the app.
+abstract final class AnchoredPopoverRegistry {
+  static final List<VoidCallback> _stack = <VoidCallback>[];
+
+  /// Registers [onDismiss] as the topmost active popover.
+  static void register(VoidCallback onDismiss) {
+    _stack.remove(onDismiss);
+    _stack.add(onDismiss);
+  }
+
+  /// Removes [onDismiss] when a popover closes or disposes.
+  static void unregister(VoidCallback onDismiss) {
+    _stack.remove(onDismiss);
+  }
+
+  /// Dismisses the topmost open popover and returns `true`, or `false` if none are open.
+  static bool dismissTop() {
+    if (_stack.isEmpty) return false;
+    final top = _stack.removeLast();
+    top();
+    return true;
+  }
+}
+
 /// Keeps an anchored popover on screen: a popover that starts (or ends) at its trigger can run
 /// past the window edge on a phone. [popoverWidthFor] caps the width to the window, and
 /// [popoverShiftFor] returns the horizontal offset that moves the popover back inside.
@@ -40,30 +65,37 @@ abstract final class PopoverPlacement {
 
   /// Vertical placement for a popover anchored to [anchor]: opens above by default, or
   /// flips below when the trigger sits near the middle/top of the window (e.g. centered
-  /// empty-chat composer) with more room underneath, and caps height to fit on screen.
+  /// empty-chat composer) with more room underneath, and caps height to stay clear of the
+  /// soft keyboard (`viewInsets.bottom`) and status bar (`padding.top`).
   static ({bool openBelow, double maxHeight}) verticalPlacementFor(
     BuildContext anchor, {
     double preferredMaxHeight = 460,
     double minAboveBeforeFlip = 360,
   }) {
-    final screenH = MediaQuery.sizeOf(anchor).height;
+    final mq = MediaQuery.of(anchor);
+    final screenH = mq.size.height;
+    final usableBottom = screenH - mq.viewInsets.bottom - mq.padding.bottom;
+    final usableTop = mq.padding.top + margin;
     final box = anchor.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) {
       return (
         openBelow: false,
-        maxHeight: math.min(preferredMaxHeight, screenH * 0.65),
+        maxHeight: math.max(
+          140.0,
+          math.min(preferredMaxHeight, (usableBottom - usableTop) * 0.7),
+        ),
       );
     }
     final topY = box.localToGlobal(Offset.zero).dy;
     final bottomY = topY + box.size.height;
-    final spaceAbove = math.max(0.0, topY - margin - 8);
-    final spaceBelow = math.max(0.0, screenH - bottomY - margin - 8);
+    final spaceAbove = math.max(0.0, topY - usableTop - 8);
+    final spaceBelow = math.max(0.0, usableBottom - bottomY - margin - 8);
     final openBelow =
         spaceAbove < minAboveBeforeFlip && spaceBelow > spaceAbove;
     final avail = openBelow ? spaceBelow : spaceAbove;
     return (
       openBelow: openBelow,
-      maxHeight: math.max(160.0, math.min(preferredMaxHeight, avail)),
+      maxHeight: math.max(140.0, math.min(preferredMaxHeight, avail)),
     );
   }
 }

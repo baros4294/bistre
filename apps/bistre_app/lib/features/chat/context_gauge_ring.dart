@@ -76,13 +76,25 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   bool _hovered = false;
   bool _focused = false;
 
+  void _hidePopover() {
+    AnchoredPopoverRegistry.unregister(_hidePopover);
+    _popover.hide();
+  }
+
+  @override
+  void dispose() {
+    AnchoredPopoverRegistry.unregister(_hidePopover);
+    super.dispose();
+  }
+
   void _toggle() {
     if (_popover.isShowing) {
-      _popover.hide();
+      _hidePopover();
       return;
     }
     _withDraft = null;
     _popover.show();
+    AnchoredPopoverRegistry.register(_hidePopover);
     final load = widget.loadWithDraft;
     if (load == null) return;
     final seq = ++_loadSeq;
@@ -224,12 +236,18 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     final theme = BistreTheme.of(context);
     final dir = Directionality.of(context);
     final isPhone = MediaQuery.sizeOf(context).width < 720;
+    final width = PopoverPlacement.popoverWidthFor(context, 360);
+    final vertical = PopoverPlacement.verticalPlacementFor(
+      this.context,
+      preferredMaxHeight: 420,
+      minAboveBeforeFlip: 260,
+    );
     return Stack(
       children: [
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: _popover.hide,
+            onTap: _hidePopover,
             child: isPhone
                 ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
                 : const SizedBox.expand(),
@@ -238,38 +256,49 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         CompositedTransformFollower(
           link: _link,
           showWhenUnlinked: false,
-          targetAnchor: AlignmentDirectional.topEnd.resolve(dir),
-          followerAnchor: AlignmentDirectional.bottomEnd.resolve(dir),
+          targetAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.bottomEnd
+                      : AlignmentDirectional.topEnd)
+                  .resolve(dir),
+          followerAnchor:
+              (vertical.openBelow
+                      ? AlignmentDirectional.topEnd
+                      : AlignmentDirectional.bottomEnd)
+                  .resolve(dir),
           // Moved back inside the window on a narrow screen (never off its edge).
           offset: Offset(
             PopoverPlacement.popoverShiftFor(
               this.context,
-              width: PopoverPlacement.popoverWidthFor(context, 360),
+              width: width,
               alignStart: false,
             ),
-            -8,
+            vertical.openBelow ? 8 : -8,
           ),
           child: FolioFadeSlide(
-            beginOffset: const Offset(0, 0.06),
+            beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
             fade: false,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 minWidth: PopoverPlacement.popoverWidthFor(context, 300),
-                maxWidth: PopoverPlacement.popoverWidthFor(context, 360),
+                maxWidth: width,
+                maxHeight: vertical.maxHeight,
               ),
               child: FolioSurface(
                 tone: FolioTone.elevated,
                 padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
                 borderRadius: 12,
                 boxShadow: theme.floatingShadow,
-                child: ContextBreakdownPanel(
-                  breakdown: _withDraft ?? widget.usage,
-                  limitTokens: widget.limitTokens,
-                  sessionSpendMicros: widget.sessionSpendMicros,
-                  uploadedFilesCount: widget.uploadedFilesCount,
-                  onClose: _popover.hide,
-                  onShorten: widget.onShorten,
-                  onOpenPrices: widget.onOpenPrices,
+                child: SingleChildScrollView(
+                  child: ContextBreakdownPanel(
+                    breakdown: _withDraft ?? widget.usage,
+                    limitTokens: widget.limitTokens,
+                    sessionSpendMicros: widget.sessionSpendMicros,
+                    uploadedFilesCount: widget.uploadedFilesCount,
+                    onClose: _hidePopover,
+                    onShorten: widget.onShorten,
+                    onOpenPrices: widget.onOpenPrices,
+                  ),
                 ),
               ),
             ),

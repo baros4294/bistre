@@ -8,6 +8,8 @@ import 'package:bistre_app/design/bistre_icons.dart';
 import 'package:bistre_app/design/bistre_theme.dart';
 import 'package:bistre_app/features/chat/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/turn_timeline.dart';
+import 'package:bistre_app/features/chat/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -93,20 +95,24 @@ void main() {
       sheet(
         diffKey,
         BistreThemeData.warmSepia,
-        const ToolTimelineView(
-          entries: <ToolActivityEntry>[
-            ToolActivityEntry(
-              id: 'gallery-edit',
-              toolName: 'edit',
-              summary: 'edit crates/bistre-core/src/process_util.rs',
-              status: 'completed',
-              diffText: '--- a/process_util.rs\n+++ b/process_util.rs\n@@ -12,6 +12,7 @@\n pub async fn run_bounded(mut cmd: Command, timeout: Duration) {\n-    let child = cmd.spawn()?;\n+    let (mut child, containment) = spawn_contained(&mut cmd)?;\n+    let stdout = child.stdout.take();\n     let pid = child.id();\n-    kill_process_tree(pid).await;\n+    kill_process_tree(pid).await;\n+    containment.kill_tree();\n }',
+        UnifiedThinkingToolDrawer(
+          autoCollapse: false,
+          onCopyCode: (_) {},
+          steps: const <TurnTimelineStep>[
+            ToolTimelineStep(
+              entry: ToolActivityEntry(
+                id: 'gallery-edit',
+                toolName: 'edit',
+                summary: 'edit crates/bistre-core/src/process_util.rs',
+                status: 'completed',
+                diffText: '--- a/process_util.rs\n+++ b/process_util.rs\n@@ -12,6 +12,7 @@\n pub async fn run_bounded(mut cmd: Command, timeout: Duration) {\n-    let child = cmd.spawn()?;\n+    let (mut child, containment) = spawn_contained(&mut cmd)?;\n+    let stdout = child.stdout.take();\n     let pid = child.id();\n-    kill_process_tree(pid).await;\n+    kill_process_tree(pid).await;\n+    containment.kill_tree();\n }',
+              ),
             ),
           ],
         ),
       ),
     );
-    await tester.tap(find.textContaining('process_util.rs').first);
+    await tester.tap(find.textContaining('process_util.rs').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text(l10n.t(L10nKey.toolDiffSplit)));
     await capturePng(tester, diffKey, outDir, 'sheet-split-diff.png');
