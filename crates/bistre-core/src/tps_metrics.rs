@@ -1,7 +1,7 @@
 //! Accurate token-speed (TPS) and latency (TTFT) accounting across all 4 wire dialects.
 //!
 //! Combines decode-rate isolation (excluding prompt prefill TTFT and server-side tool pauses)
-//! with Kelivo-style retry-clock resets and estimation reconciliation so neither summarized
+//! with retry-clock resets and estimation reconciliation so neither summarized
 //! reasoning, redacted thinking, multi-token first SSE chunks, nor interrupted streams distort
 //! reported generation speed.
 

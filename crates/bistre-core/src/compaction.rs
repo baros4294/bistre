@@ -209,7 +209,7 @@ const fn replay_role(role: NodeRole) -> Option<bool> {
 pub(crate) const TOOL_COMPACTION_STEP_QUANTUM: usize = 16;
 /// Faster batch quantum for uncached / local endpoints (`c > 0.25`) where prefix rewrites are cheap.
 pub(crate) const TOOL_COMPACTION_LOCAL_QUANTUM: usize = 8;
-/// Default token budget retained verbatim at the tail during compaction (`OpenCode` V2 / LCM).
+/// Default token budget retained verbatim at the tail during compaction.
 pub(crate) const DEFAULT_KEEP_RECENT_TOKENS: u64 = 15_000;
 
 /// Character budget for cross-provider reasoning handoff (head + tail, never opaque signatures).

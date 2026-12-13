@@ -129,4 +129,4 @@ Bistre ships with hot-loadable ICU message catalogs under [`l10n/catalog/`](l10n
 - Security: See [`SECURITY.md`](SECURITY.md) for vulnerability reporting and our cryptographic release verification model.
 - Contributing: See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) for engineering invariants.
 - Code of Conduct: Participation is governed by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
-- License: Released under the [MIT License](LICENSE). Third-party attributions live in [`third-party-notices.md`](third-party-notices.md).
+- License: Released under the [MIT License](LICENSE). Third-party attributions live in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

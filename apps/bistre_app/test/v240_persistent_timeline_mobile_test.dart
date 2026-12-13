@@ -116,7 +116,7 @@ void main() {
   );
 
   testWidgets(
-    'UnifiedThinkingToolDrawer displays OpenCode summary and trailing action count when collapsed',
+    'UnifiedThinkingToolDrawer displays collapsed consequence summary and trailing action count',
     (tester) async {
       final l10n = loadDiskCatalogs();
       await tester.pumpWidget(
@@ -152,7 +152,7 @@ void main() {
                 entry: ToolActivityEntry(
                   id: 'w1',
                   toolName: 'web_search',
-                  summary: 'web_search opencode',
+                  summary: 'web_search bistre docs',
                   status: 'completed',
                 ),
               ),

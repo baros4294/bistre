@@ -1,5 +1,5 @@
-//! Gemini `thoughtSignature` capture and replay, ported from kelivo's
-//! `test/gemini_thought_signature_artifact_test.dart` and `..._repro_test.dart`. Bistre stores typed parts, so kelivo's raw-part cases (unknown future parts,
+//! Gemini `thoughtSignature` capture and replay regression suite across typed message parts.
+//! Bistre stores typed parts, so raw-part cases (unknown future parts,
 //! built-in `toolCall` parts) have no counterpart here.
 
 use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect};

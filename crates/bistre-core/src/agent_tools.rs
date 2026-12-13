@@ -75,7 +75,7 @@ pub struct ActiveToolCatalog {
     /// The permission map could not be read: only Tier-0 reads may run.
     pub policy_unreadable: bool,
     /// Read-only Plan mode: only Tier-0 reads may run, whatever tool the model calls
-    /// (opencode #65442: hiding write tools alone let a shell or MCP call through).
+    /// Hiding write tools alone is insufficient; enforce read-only Plan mode at execution time (including shell and MCP calls).
     pub read_only: bool,
 }
 

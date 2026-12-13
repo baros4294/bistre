@@ -239,7 +239,7 @@ bool isWebTool(String name) => const <String>{
   'fetch',
 }.contains(name.toLowerCase());
 
-/// Consequence-ranked OpenCode-style collapsed header (`edit > run > tool > explore`, ADR-0022).
+/// Consequence-ranked collapsed timeline header (`edit > run > tool > explore`, ADR-0022).
 ///
 /// Uses ICU-pluralized category counts (`Explored 7 files, 3 searches, 2 web searches`) and
 /// unified duration formatting (`>60s` -> `Xm Ys`, `>60m` -> `Xh Ym`).

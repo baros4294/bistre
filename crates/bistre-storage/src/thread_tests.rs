@@ -396,7 +396,7 @@ fn a_stale_search_index_is_rebuilt_at_the_next_open() -> TestResult {
     Ok(())
 }
 
-/// opencode #59189: after a disk I/O error (for example once the machine wakes from sleep) the
+/// After a disk I/O error (for example once the machine wakes from sleep) the
 /// writer reopens its connection, so the next write works instead of failing forever.
 #[test]
 fn the_writer_reopens_its_connection_after_an_io_error() -> TestResult {

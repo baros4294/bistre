@@ -21,7 +21,7 @@ import 'turn_timeline.dart';
 
 part 'activity_timeline_rows.dart';
 
-/// Borderless OpenCode-inspired Thinking + Tool activity timeline (ADR-0022).
+/// Borderless Thinking + Tool activity timeline (ADR-0022).
 ///
 /// - Thoughts-only turns render directly as one collapsible `Thought Xs` row (zero `#N`).
 /// - Tool turns render one flush consequence-ranked header (`edit > run > tool > explore`)

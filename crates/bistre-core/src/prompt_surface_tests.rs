@@ -1,7 +1,7 @@
 //! The cached prefix of every request (tools, then the system prompt) is pinned by a
-//! golden per dialect, and stays byte-identical as the conversation grows (hermes #144442: a
+//! golden per dialect, and stays byte-identical as the conversation grows (prevents KV-cache invalidation: a
 //! volatile value in the hashed prefix collapses the prompt cache). Cache breakpoints are
-//! checked on the converted wire body, not on canonical data (`SillyTavern` #5227).
+//! checked on the converted wire body, not on canonical data.
 //!
 //! To refresh the goldens after an intended change: `BISTRE_UPDATE_GOLDENS=1 cargo nextest run
 //! -p bistre-core -E 'test(prompt_surface)'`, then review the diff.

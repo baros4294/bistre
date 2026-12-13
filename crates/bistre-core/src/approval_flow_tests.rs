@@ -548,7 +548,7 @@ async fn pre_tool_hooks_need_approval_and_a_failing_one_blocks_the_call() -> Tes
     Ok(())
 }
 
-/// opencode #65442: read-only Plan mode is enforced where tools run, for every tool (shell and
+/// Read-only Plan mode is enforced where tools run, for every tool (shell and
 /// MCP included), not only by hiding write tools: a write the model calls anyway is refused
 /// without asking.
 #[tokio::test]

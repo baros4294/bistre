@@ -578,7 +578,7 @@ fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
     BistreError::with_detail(DiagnosticKey::InternalError, "sqlite_error")
 }
 
-/// opencode #59189: replaces the writer connection after a disk I/O error so later writes
+/// Replaces the writer connection after a disk I/O error so later writes
 /// reach the database again. The failed write itself is not retried (its commit state is
 /// unknown); if the reopen fails, the old handle stays and the next I/O error tries again.
 fn reopen_writer(conn: &mut Connection, db_path: &Path) {

@@ -26,6 +26,7 @@ const Set<String> toolRequiredNames = <String>{
   'CONTRIBUTING.md',
   'SECURITY.md',
   'CODE_OF_CONDUCT.md',
+  'THIRD_PARTY_NOTICES.md',
   'SKILL.md',
   'PULL_REQUEST_TEMPLATE.md',
   'ISSUE_TEMPLATE',

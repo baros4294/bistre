@@ -45,7 +45,7 @@ pub enum ReasoningBlock {
     /// Plaintext reasoning trace (`DeepSeek` / vLLM / Ollama / cross-provider handoff).
     PlainReasoning { text: String },
     /// Gemini `thoughtSignature` on a (often empty, trailing) text part of the answer; it goes
-    /// back on the text part, never moved onto a call (kelivo fixtures).
+    /// back on the text part, never moved onto a tool call.
     GeminiTextSignature { signature: String },
     /// Gemini `thoughtSignature`s of a reply's picture (`inlineData`) parts, in order, empty
     /// for a picture that had none; with one for every picture, the pictures go back as the

@@ -9164,7 +9164,7 @@
     },
     "chat.activity.explored_summary": {
       "message": "Explored {items}",
-      "context": "OpenCode-style collapsed summary for exploration turns",
+      "context": "Collapsed consequence summary for exploration turns",
       "tone": "calm_editorial",
       "max_chars": 96,
       "placeholders": {
