@@ -541,7 +541,7 @@ pub(crate) async fn execute_tool_batch(
                 ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
                     let msg =
                         if decision == ToolApprovalDecision::Stop {
-                            cancel_flag.store(true, Ordering::SeqCst);
+                            crate::providers::trigger_cancel(cancel_flag);
                             cancelled = true;
                             "Run stopped by user at this tool call."
                         } else if cancelled {

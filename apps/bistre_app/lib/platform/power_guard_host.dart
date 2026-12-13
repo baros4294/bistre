@@ -104,6 +104,11 @@ class BistrePowerGuardHost {
     });
   }
 
+  static void detachPowerEventListener() {
+    if (!Platform.isAndroid) return;
+    _powerChannel.setMethodCallHandler(null);
+  }
+
   static Future<AndroidPowerState> startAndroidAgentService({
     required int activeCount,
     required String summary,

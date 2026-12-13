@@ -13,6 +13,7 @@ import 'core/cache/unified_mobile_cache_manager.dart';
 import 'design/bistre_theme.dart';
 import 'design/ink_primitives.dart';
 import 'design/smooth_scroll.dart';
+import 'features/chat/code_syntax_highlighter.dart';
 import 'features/chat/markdown_folio_view.dart';
 import 'features/shell/folio_controller.dart';
 import 'features/shell/folio_shell_screen.dart';
@@ -120,26 +121,18 @@ Future<void> main() async {
     pendingCrashReport: pendingCrashReport,
   );
   // New chats are named, and the tray menu reads, in the language showing.
-  final isDesktop = Platform.isWindows || Platform.isLinux;
-  void followLanguage() {
-    folioController.defaultThreadTitle = l10nController.t(
-      L10nKey.shellThreadDefaultTitle,
-    );
-    if (isDesktop) {
-      unawaited(
-        BistreDesktopHost.setTrayLabels(
-          open: l10nController.t(L10nKey.trayOpen),
-          quit: l10nController.t(L10nKey.trayQuit),
-        ),
-      );
-    }
-  }
-
-  followLanguage();
-  l10nController.addListener(followLanguage);
   final bootstrapDone = folioController.bootstrap(dataDir.path);
   if (Platform.isLinux) {
-    unawaited(bootstrapDone.then((_) => followLanguage()));
+    unawaited(
+      bootstrapDone.then((_) {
+        unawaited(
+          BistreDesktopHost.setTrayLabels(
+            open: l10nController.t(L10nKey.trayOpen),
+            quit: l10nController.t(L10nKey.trayQuit),
+          ),
+        );
+      }),
+    );
   }
 
   // Opt-in perf probe for `just perf` (Spec 11 §5): metrics are appended as `key=value` lines to
@@ -234,14 +227,31 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   BistreThemeData? _lastSyncedDesktopTheme;
   bool? _lastSyncedAndroidDark;
   Color? _lastSyncedAndroidNavBg;
+  bool _appResumed = true;
 
   static final bool _isDesktop = Platform.isWindows || Platform.isLinux;
+
+  void _followLanguage() {
+    widget.folioController.defaultThreadTitle = widget.l10nController.t(
+      L10nKey.shellThreadDefaultTitle,
+    );
+    if (_isDesktop) {
+      unawaited(
+        BistreDesktopHost.setTrayLabels(
+          open: widget.l10nController.t(L10nKey.trayOpen),
+          quit: widget.l10nController.t(L10nKey.trayQuit),
+        ),
+      );
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _syncSystemBrightness();
+    _followLanguage();
+    widget.l10nController.addListener(_followLanguage);
     if (_isDesktop) {
       BistreDesktopHost.attachSystemThemeListener(_syncSystemBrightness);
       BistreDesktopHost.attachWindowBoundsListener(_onWindowBoundsChanged);
@@ -256,6 +266,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.l10nController.removeListener(_followLanguage);
     if (_isDesktop) {
       BistreDesktopHost.detachSystemThemeListener(_syncSystemBrightness);
       BistreDesktopHost.detachWindowBoundsListener(_onWindowBoundsChanged);
@@ -283,6 +294,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
     MarkdownFolioView.clearParseCache();
+    clearSyntaxHighlightCaches();
     EngravedIcon.clearRasterCache();
   }
 
@@ -311,6 +323,10 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed != resumed && mounted) {
+      setState(() => _appResumed = resumed);
+    }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -459,44 +475,47 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
           _scheduleDesktopThemeSync(themeData);
           _syncWindowTitle();
 
-          return BistreTheme(
-            data: themeData,
-            child: WidgetsApp(
-              title: widget.l10nController.t(L10nKey.appTitle),
-              color: themeData.accentWax,
-              textStyle: BistreTypography.bodyProse(
-                themeData.inkPrimary,
-                config: typography,
+          return TickerMode(
+            enabled: _appResumed,
+            child: BistreTheme(
+              data: themeData,
+              child: WidgetsApp(
+                title: widget.l10nController.t(L10nKey.appTitle),
+                color: themeData.accentWax,
+                textStyle: BistreTypography.bodyProse(
+                  themeData.inkPrimary,
+                  config: typography,
+                ),
+                debugShowCheckedModeBanner: false,
+                pageRouteBuilder:
+                    <T>(RouteSettings settings, WidgetBuilder builder) {
+                      return PageRouteBuilder<T>(
+                        settings: settings,
+                        transitionDuration: BistreMotion.instant,
+                        reverseTransitionDuration: BistreMotion.instant,
+                        pageBuilder: (ctx, _, _) => builder(ctx),
+                      );
+                    },
+                builder: (context, child) {
+                  final app = Directionality(
+                    textDirection: widget.l10nController.textDirection,
+                    child: ScrollConfiguration(
+                      behavior: const BistreScrollBehavior(),
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                  );
+                  // The in-app Reduce motion applies everywhere, like the OS setting.
+                  if (!look.reduceMotion) {
+                    return app;
+                  }
+                  final media = MediaQuery.of(context);
+                  return MediaQuery(
+                    data: media.copyWith(disableAnimations: true),
+                    child: app,
+                  );
+                },
+                home: FolioShellScreen(controller: ctrl),
               ),
-              debugShowCheckedModeBanner: false,
-              pageRouteBuilder:
-                  <T>(RouteSettings settings, WidgetBuilder builder) {
-                    return PageRouteBuilder<T>(
-                      settings: settings,
-                      transitionDuration: BistreMotion.instant,
-                      reverseTransitionDuration: BistreMotion.instant,
-                      pageBuilder: (ctx, _, _) => builder(ctx),
-                    );
-                  },
-              builder: (context, child) {
-                final app = Directionality(
-                  textDirection: widget.l10nController.textDirection,
-                  child: ScrollConfiguration(
-                    behavior: const BistreScrollBehavior(),
-                    child: child ?? const SizedBox.shrink(),
-                  ),
-                );
-                // The in-app Reduce motion applies everywhere, like the OS setting.
-                if (!look.reduceMotion) {
-                  return app;
-                }
-                final media = MediaQuery.of(context);
-                return MediaQuery(
-                  data: media.copyWith(disableAnimations: true),
-                  child: app,
-                );
-              },
-              home: FolioShellScreen(controller: ctrl),
             ),
           );
         },

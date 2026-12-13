@@ -173,7 +173,7 @@ async fn settle_daemon_version(endpoint: &str) -> BistreResult<bool> {
     ))
 }
 
-/// Waits (backoff 50 ms doubling to 500 ms) until `check` returns `want`, at most `limit`.
+/// Waits (backoff 5 ms doubling to 250 ms) until `check` returns `want`, at most `limit`.
 /// Returns whether it did.
 async fn wait_until<F, Fut>(limit: Duration, mut check: F, want: bool) -> bool
 where
@@ -181,7 +181,7 @@ where
     Fut: Future<Output = bool>,
 {
     let deadline = tokio::time::Instant::now() + limit;
-    let mut pause = Duration::from_millis(50);
+    let mut pause = Duration::from_millis(5);
     loop {
         if check().await == want {
             return true;
@@ -190,7 +190,7 @@ where
             return false;
         }
         tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_millis(500));
+        pause = (pause * 2).min(Duration::from_millis(250));
     }
 }
 

@@ -42,6 +42,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
   void initState() {
     super.initState();
     _focus.addListener(() {
+      if (!mounted) return;
       if (!_focus.hasFocus) _applyBox();
     });
   }
@@ -54,6 +55,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
   }
 
   void _save(int percent) {
+    if (!mounted) return;
     final value = percent.clamp(kAutoCompactMinPercent, kAutoCompactMaxPercent);
     setState(() => _dragging = null);
     if (!_focus.hasFocus) _box.text = '$value';

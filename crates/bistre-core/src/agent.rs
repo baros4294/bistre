@@ -63,9 +63,15 @@ pub(crate) fn compute_backoff_wait_ms(
         .wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    let jitter_ms = (z ^ (z >> 31)) % 750;
     let clamped_secs = base_secs.min(remaining_secs);
-    Some(clamped_secs.saturating_mul(1000).saturating_add(jitter_ms))
+    let base_ms = clamped_secs.saturating_mul(1000);
+    let spread = (base_ms / 5).max(500);
+    let jitter_ms = (z ^ (z >> 31)) % spread;
+    Some(
+        base_ms
+            .saturating_add(jitter_ms)
+            .min(remaining_secs.saturating_mul(1000)),
+    )
 }
 
 /// A stable per-run jitter seed (FNV-1a of the run id).

@@ -2,7 +2,6 @@
 //! immediate steering, storage file manager, export/import, and live voice/TTS).
 
 use std::path::Path;
-use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
@@ -605,7 +604,7 @@ impl InProcessEngine {
         {
             let guard = lock_or_recover(&self.cancellations, "cancellations");
             for flag in guard.values() {
-                flag.store(true, Ordering::SeqCst);
+                providers::trigger_cancel(flag);
             }
         }
         for wake in lock_or_recover(&self.wakers, "wakers").values() {

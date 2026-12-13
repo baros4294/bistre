@@ -6,7 +6,7 @@
 //! - validates custom headers/body and reserves spend through Wallet Shield (fail closed)
 //!   before sending, settling exact micro-USD usage into `wallet_ledger`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -420,7 +420,7 @@ impl InProcessEngine {
             tokio::select! {
                 res = stream_fut => res?,
                 () = tokio::time::sleep(TITLE_GENERATION_TIMEOUT) => {
-                    cancel.store(true, Ordering::SeqCst);
+                    providers::trigger_cancel(&cancel);
                     return Err(BistreError::with_detail(
                         DiagnosticKey::ProviderStreamInterrupted,
                         "title_timeout",

@@ -292,7 +292,7 @@ async fn stop_interrupts_a_request_waiting_for_its_first_token() -> TestResult {
     let stopper = Arc::clone(&cancel);
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(150)).await;
-        stopper.store(true, Ordering::SeqCst);
+        trigger_cancel(&stopper);
     });
     // Paused clock: elapsed is virtual time, so the bound is exact rather than load-dependent.
     let started = tokio::time::Instant::now();
@@ -311,7 +311,7 @@ async fn stop_interrupts_a_request_waiting_for_its_first_token() -> TestResult {
     .await?;
     assert!(outcome.cancelled);
     // Stop at 150 ms plus at most one poll interval, far below the 300 s first-token budget.
-    assert!(started.elapsed() <= Duration::from_millis(150) + CANCEL_POLL_INTERVAL);
+    assert!(started.elapsed() <= Duration::from_millis(200));
     drop(server.finish().await);
     Ok(())
 }

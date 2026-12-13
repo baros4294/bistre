@@ -780,7 +780,7 @@ impl InProcessEngine {
             self.bg_tasks.kill_thread_tasks(&thread_id);
             let guard = lock_or_recover(&self.cancellations, "cancellations");
             if let Some(flag) = guard.get(&thread_id) {
-                flag.store(true, Ordering::SeqCst);
+                providers::trigger_cancel(flag);
                 self.wake_run(&thread_id);
                 return Ok(true);
             }

@@ -1,0 +1,9 @@
+PLdev/bistre/bistre_app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+PLdev/bistre/bistre_app/MainActivity;->configureFlutterEngine(Lio/flutter/embedding/engine/FlutterEngine;)V
+PLio/flutter/embedding/android/FlutterActivity;->onCreate(Landroid/os/Bundle;)V
+PLio/flutter/embedding/engine/FlutterEngine;-><init>(**)**
+PLio/flutter/embedding/engine/loader/FlutterLoader;->startInitialization(**)**
+PLio/flutter/embedding/engine/loader/FlutterLoader;->ensureInitializationComplete(**)**
+PLio/flutter/embedding/engine/dart/DartExecutor;->executeDartEntrypoint(**)**
+PLio/flutter/view/VsyncWaiter;->**(**)**
+PLorg/rustls/platformverifier/**;->**(**)**

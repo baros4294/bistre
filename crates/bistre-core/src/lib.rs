@@ -707,8 +707,9 @@ impl InProcessEngine {
         if *done.borrow() {
             return;
         }
+        self.bg_tasks.kill_thread_tasks(thread_id);
         if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(thread_id) {
-            flag.store(true, Ordering::SeqCst);
+            providers::trigger_cancel(flag);
         }
         self.wake_run(thread_id);
         // Finished, or its task is gone (the sender dropped): either way it is over.
@@ -809,7 +810,7 @@ impl InProcessEngine {
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let mut guard = lock_or_recover(&self.cancellations, "cancellations");
         if let Some(prev) = guard.insert(thread.id.clone(), Arc::clone(&cancel_flag)) {
-            prev.store(true, Ordering::SeqCst);
+            providers::trigger_cancel(&prev);
         }
 
         let wake = Arc::new(Notify::new());

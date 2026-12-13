@@ -713,6 +713,11 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         pendingFolderResult?.success(null)
         pendingFolderResult = null
+        pendingPickFileResult?.error("ACTIVITY_DESTROYED", "Activity destroyed", null)
+        pendingPickFileResult = null
+        pendingSaveFileResult?.error("ACTIVITY_DESTROYED", "Activity destroyed", null)
+        pendingSaveFileResult = null
+        pendingExportUris.clear()
         speechDictation?.destroy()
         speechDictation = null
         pendingTermuxPermResult?.success(null)
@@ -720,6 +725,7 @@ class MainActivity : FlutterActivity() {
         pendingNotifPermResult?.success(null)
         pendingNotifPermResult = null
         completePendingTts(false)
+        completePendingWav(false)
         runCatching { ttsEngine?.shutdown() }
         ttsEngine = null
         ttsReady = false

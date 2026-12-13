@@ -89,6 +89,7 @@ android {
             abiFilters += listOf("arm64-v8a")
             debugSymbolLevel = "NONE"
         }
+        resourceConfigurations += listOf("en", "vi", "ar")
         resValue("string", "bistre_distribution_channel", "direct")
     }
 
@@ -159,6 +160,7 @@ kotlin {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.rustls:rustls-platform-verifier")
 }

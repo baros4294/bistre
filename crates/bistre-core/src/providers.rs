@@ -704,7 +704,7 @@ where
 
         let mut sse = SseFramer::new();
         let mut received_any = false;
-        let mut epoch = RESUME_EPOCH.load(Ordering::SeqCst);
+        let mut epoch = resume_epoch();
         let mut last_byte = std::time::Instant::now();
         loop {
             if cancel_flag.load(Ordering::SeqCst) {
@@ -754,7 +754,7 @@ where
                 break;
             };
             last_byte = std::time::Instant::now();
-            epoch = RESUME_EPOCH.load(Ordering::SeqCst);
+            epoch = resume_epoch();
             received_any = true;
             if let Some(id) = options.raw_request_id {
                 crate::raw_exchange::append_response(id, &bytes);
@@ -891,12 +891,23 @@ where
     })
 }
 
-/// How often an in-flight request re-checks its Stop flag (cancel latency bound).
-pub(crate) const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// Watch channel bumped each time the app comes back to the foreground or the system wakes
+/// (zero periodic timer wakeups while silent).
+static RESUME_WATCH: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
+/// Watch channel bumped whenever any active run's cancel flag is triggered (zero busy polling).
+static CANCEL_WATCH: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
 
-/// Resolves once `flag` is set. Only awaited while a request is in flight, never while idle.
-/// Bumped each time the app comes back to the foreground or the system wakes.
-static RESUME_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn resume_tx() -> &'static tokio::sync::watch::Sender<u64> {
+    RESUME_WATCH.get_or_init(|| tokio::sync::watch::channel(0_u64).0)
+}
+
+fn cancel_tx() -> &'static tokio::sync::watch::Sender<u64> {
+    CANCEL_WATCH.get_or_init(|| tokio::sync::watch::channel(0_u64).0)
+}
+
+fn resume_epoch() -> u64 {
+    *resume_tx().borrow()
+}
 
 /// How long a stream may have been silent before a resume ends it. A live stream sends
 /// something well within this; one that died while the app was away never will.
@@ -908,25 +919,42 @@ const RESUME_STALL_AFTER: Duration = Duration::from_millis(500);
 /// The app came back (or the system woke); streams silent for longer than
 /// [`RESUME_STALL_AFTER`] end now instead of waiting out their idle timeout.
 pub(crate) fn note_app_resumed() {
-    RESUME_EPOCH.fetch_add(1, Ordering::SeqCst);
+    resume_tx().send_modify(|v| *v = v.wrapping_add(1));
+}
+
+/// Sets `flag` and immediately wakes every [`until_cancelled`] waiter via `tokio::sync::watch`.
+pub(crate) fn trigger_cancel(flag: &AtomicBool) {
+    flag.store(true, Ordering::SeqCst);
+    cancel_tx().send_modify(|v| *v = v.wrapping_add(1));
 }
 
 /// Resolves once a resume happened after `seen_epoch` while the stream had been silent for
-/// [`RESUME_STALL_AFTER`] since `last_byte`.
+/// [`RESUME_STALL_AFTER`] since `last_byte` (event-driven; zero busy polling).
 async fn stalled_across_resume(seen_epoch: u64, last_byte: std::time::Instant) {
+    let mut rx = resume_tx().subscribe();
     loop {
-        tokio::time::sleep(CANCEL_POLL_INTERVAL).await;
-        if RESUME_EPOCH.load(Ordering::SeqCst) != seen_epoch
-            && last_byte.elapsed() >= RESUME_STALL_AFTER
-        {
+        if *rx.borrow_and_update() != seen_epoch {
+            if let Some(rem) = RESUME_STALL_AFTER.checked_sub(last_byte.elapsed()) {
+                tokio::time::sleep(rem).await;
+            }
             return;
+        }
+        if rx.changed().await.is_err() {
+            std::future::pending::<()>().await;
         }
     }
 }
 
+/// Resolves once `flag` is set without periodic timer polling.
 pub(crate) async fn until_cancelled(flag: &AtomicBool) {
-    while !flag.load(Ordering::SeqCst) {
-        tokio::time::sleep(CANCEL_POLL_INTERVAL).await;
+    let mut rx = cancel_tx().subscribe();
+    loop {
+        if flag.load(Ordering::SeqCst) {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
     }
 }
 

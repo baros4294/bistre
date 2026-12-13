@@ -29,20 +29,24 @@ pub(crate) async fn prepare_worktree_sandbox(
     source_root: &Path,
     scratch_parent: &Path,
 ) -> BistreResult<SubagentSandbox> {
-    if !source_root.is_dir() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "workspace_root_missing",
-        ));
-    }
+    let source_owned = source_root.to_path_buf();
+    let scratch_owned = scratch_parent.to_path_buf();
+    let is_git_repo = crate::off_worker::blocking(move || {
+        if !source_owned.is_dir() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::StorageNotFound,
+                "workspace_root_missing",
+            ));
+        }
+        std::fs::create_dir_all(&scratch_owned).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_parent_dir")
+        })?;
+        Ok(source_owned.join(".git").exists())
+    })
+    .await?;
 
     let sandbox_id = Uuid::now_v7().to_string();
     let target_dir = scratch_parent.join(format!("wt-{sandbox_id}"));
-    std::fs::create_dir_all(scratch_parent).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_parent_dir")
-    })?;
-
-    let is_git_repo = source_root.join(".git").exists();
     if is_git_repo {
         let mut cmd = no_window_command("git");
         cmd.arg("-C")

@@ -52,6 +52,10 @@ fn provider_client_builder() -> reqwest::ClientBuilder {
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(INITIAL_LINE_TIMEOUT)
         .tcp_keepalive(Duration::from_secs(15))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .http2_keep_alive_interval(Some(Duration::from_secs(20)))
+        .http2_keep_alive_timeout(Duration::from_secs(10))
+        .http2_keep_alive_while_idle(false)
 }
 
 /// Most redirects an OTA feed or artifact request follows.

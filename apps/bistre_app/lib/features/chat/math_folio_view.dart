@@ -471,7 +471,9 @@ List<_MathNode> _parseMathNodes(String input, {int depth = 0}) {
 
 int _readCommandEnd(String s, int start) {
   var pos = start + 1;
-  while (pos < s.length && RegExp(r'[A-Za-z]').hasMatch(s[pos])) {
+  while (pos < s.length) {
+    final cu = s.codeUnitAt(pos);
+    if (!((cu >= 65 && cu <= 90) || (cu >= 97 && cu <= 122))) break;
     pos++;
   }
   return pos == start + 1 && pos < s.length ? pos + 1 : pos;
@@ -480,40 +482,38 @@ int _readCommandEnd(String s, int start) {
 final RegExp _kTexCommandPattern = RegExp(
   r'\\(?:mathbb\{[RNZC]\}|[A-Za-z]+|[,;])',
 );
+final RegExp _kTexFracPattern = RegExp(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}');
+final RegExp _kTexSqrtPattern = RegExp(r'\\sqrt\s*\{([^{}]*)\}');
+final RegExp _kTexSupPattern = RegExp(r'\^\{([^{}]+)\}|\^([A-Za-z0-9+\-=()])');
+final RegExp _kTexSubPattern = RegExp(r'_\{([^{}]+)\}|_([A-Za-z0-9+\-=()])');
+final RegExp _kCollapseWsPattern = RegExp(r'\s+');
 
 String _renderInlineMath(String tex) {
   var out = tex.trim();
   // Convert `\frac{num}{den}` iteratively (innermost first) into readable inline fractions.
   for (var pass = 0; pass < 4 && out.contains(r'\frac'); pass++) {
-    out = out.replaceAllMapped(
-      RegExp(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}'),
-      (m) {
-        final num = m.group(1)!.trim();
-        final den = m.group(2)!.trim();
-        final numSimple = !num.contains(' ') && num.length <= 3;
-        final denSimple = !den.contains(' ') && den.length <= 3;
-        final left = numSimple ? num : '($num)';
-        final right = denSimple ? den : '($den)';
-        return '$left/$right';
-      },
-    );
+    out = out.replaceAllMapped(_kTexFracPattern, (m) {
+      final num = m.group(1)!.trim();
+      final den = m.group(2)!.trim();
+      final numSimple = !num.contains(' ') && num.length <= 3;
+      final denSimple = !den.contains(' ') && den.length <= 3;
+      final left = numSimple ? num : '($num)';
+      final right = denSimple ? den : '($den)';
+      return '$left/$right';
+    });
   }
-  out = out.replaceAllMapped(RegExp(r'\\sqrt\s*\{([^{}]*)\}'), (m) {
+  out = out.replaceAllMapped(_kTexSqrtPattern, (m) {
     final inner = m.group(1)!.trim();
     return inner.length <= 2 ? '√$inner' : '√($inner)';
   });
   out = _substituteSymbols(out);
   // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode superscripts/subscripts when supported.
-  out = out.replaceAllMapped(RegExp(r'\^\{([^{}]+)\}|\^([A-Za-z0-9+\-=()])'), (
-    m,
-  ) {
+  out = out.replaceAllMapped(_kTexSupPattern, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
     final mapped = _toUnicodeScript(body, _kSuperscripts);
     return mapped ?? '^${m.group(1) != null ? '{$body}' : body}';
   });
-  out = out.replaceAllMapped(RegExp(r'_\{([^{}]+)\}|_([A-Za-z0-9+\-=()])'), (
-    m,
-  ) {
+  out = out.replaceAllMapped(_kTexSubPattern, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
     final mapped = _toUnicodeScript(body, _kSubscripts);
     return mapped ?? '_${m.group(1) != null ? '{$body}' : body}';
@@ -521,7 +521,7 @@ String _renderInlineMath(String tex) {
   return out
       .replaceAll('{', '')
       .replaceAll('}', '')
-      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(_kCollapseWsPattern, ' ')
       .trim();
 }
 

@@ -963,6 +963,7 @@ class FolioController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    BistrePowerGuardHost.detachPowerEventListener();
     revealRequest.dispose();
     unawaited(flushPendingDraft());
     _settingsSaveTimer?.cancel();

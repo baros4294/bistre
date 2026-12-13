@@ -172,10 +172,16 @@ impl SseFramer {
         } else if cursor >= bytes.len() {
             let mut reused = pending;
             reused.clear();
+            if reused.capacity() > 64 * 1024 {
+                reused.shrink_to(64 * 1024);
+            }
             self.pending = reused;
         } else {
             let mut reused = pending;
             reused.drain(..cursor);
+            if reused.len() <= 16 * 1024 && reused.capacity() > 64 * 1024 {
+                reused.shrink_to(64 * 1024);
+            }
             self.pending = reused;
         }
     }

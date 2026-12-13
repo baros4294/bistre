@@ -5,6 +5,14 @@ import '../../design/bistre_theme.dart';
 final Map<String, _CodeHighlightStyles> _codeStyleCache =
     <String, _CodeHighlightStyles>{};
 const int _kMaxCodeStyleCacheEntries = 32;
+final Map<int, TextSpan> _codeSpanCache = <int, TextSpan>{};
+const int _kMaxCodeSpanCacheEntries = 256;
+
+/// Clears cached syntax highlight styles and spans on system memory pressure.
+void clearSyntaxHighlightCaches() {
+  _codeStyleCache.clear();
+  _codeSpanCache.clear();
+}
 
 final class _CodeHighlightStyles {
   _CodeHighlightStyles(BistreSyntaxPalette palette, BistreTypographyConfig typo)
@@ -51,6 +59,12 @@ TextSpan highlightCodeSpans(
   });
 
   final lang = language.trim().toLowerCase();
+  final spanCacheKey = Object.hash(cacheKey, lang, source);
+  final cachedSpan = _codeSpanCache.remove(spanCacheKey);
+  if (cachedSpan != null) {
+    _codeSpanCache[spanCacheKey] = cachedSpan;
+    return cachedSpan;
+  }
   final pattern = _usesHashComments(lang)
       ? _codeTokenPatternHash
       : (_usesDashComments(lang)
@@ -87,7 +101,12 @@ TextSpan highlightCodeSpans(
     spans.add(TextSpan(text: source.substring(cursor)));
   }
 
-  return TextSpan(style: styles.base, children: spans);
+  final result = TextSpan(style: styles.base, children: spans);
+  if (_codeSpanCache.length >= _kMaxCodeSpanCacheEntries) {
+    _codeSpanCache.remove(_codeSpanCache.keys.first);
+  }
+  _codeSpanCache[spanCacheKey] = result;
+  return result;
 }
 
 bool _usesHashComments(String lang) =>
