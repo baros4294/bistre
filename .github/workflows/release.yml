@@ -99,7 +99,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: bash .github/scripts/sync-crate-mtime.sh
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -320,7 +320,7 @@ jobs:
       - name: Restore cached source timestamps
         shell: bash
         run: bash .github/scripts/sync-crate-mtime.sh
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
