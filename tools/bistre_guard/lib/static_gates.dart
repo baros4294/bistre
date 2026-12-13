@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'quality_gates.dart';
 import 'writing_gates.dart';
 
 /// Files allowed to construct `Command::new(...)` directly. Every other Rust file must spawn
@@ -7,15 +8,6 @@ import 'writing_gates.dart';
 const Set<String> processSpawnAllowlist = <String>{
   'crates/bistre-core/src/process_util.rs',
   'crates/bistre-daemon/src/power_linux.rs',
-};
-
-/// Hard cap on lines per non-generated code file ([codeExtensions]).
-const int maxSourceLines = 1000;
-
-/// Code files held to [maxSourceLines].
-const Set<String> codeExtensions = <String>{
-  '.rs', '.dart', '.kt', '.kts', '.cpp', '.cc', '.h', '.sh', '.ps1', '.py', //
-  '.yml', '.yaml', '.toml', '.cmake', '.iss', '.gradle',
 };
 
 /// Hard cap on any tracked file outside the approved font directory.
@@ -81,7 +73,7 @@ final List<RegExp> credentialPatterns = <RegExp>[
   ),
 ];
 
-/// Runs every Batch-2 static anti-pattern gate.
+/// Runs every static anti-pattern and structural quality gate.
 void runStaticGates(
   Directory repoRoot,
   List<String> workspaceFiles,
@@ -91,7 +83,6 @@ void runStaticGates(
   checkEncodingHygiene(repoRoot, workspaceFiles, errors);
   checkSecretsAndArtifacts(repoRoot, workspaceFiles, errors);
   checkHardcodedModelsAndBrands(repoRoot, workspaceFiles, errors);
-  checkSourceLineCap(repoRoot, workspaceFiles, errors);
   checkErrorSilencing(repoRoot, workspaceFiles, errors);
   checkNoTestRetries(repoRoot, workspaceFiles, errors);
   checkNoSilentRustSkips(repoRoot, workspaceFiles, errors);
@@ -102,6 +93,7 @@ void runStaticGates(
   checkSingleVersionSource(repoRoot, errors);
   checkDependencyBudget(repoRoot, errors);
   checkDesktopRendererDefault(repoRoot, errors);
+  runQualityGates(repoRoot, workspaceFiles, errors);
 }
 
 bool _isGenerated(String rel) =>
@@ -215,12 +207,25 @@ void checkProcessSpawnAndMmap(
   }
 }
 
-/// 3. UTF-8 BOM ban, ASCII-only `.ps1`, and CRLF for Windows script/resource files.
+/// 3. UTF-8 BOM ban, ASCII-only `.ps1`, CRLF for Windows script/resource files,
+/// and LF line endings for all other tracked text files per `.gitattributes`.
 void checkEncodingHygiene(
   Directory root,
   List<String> files,
   List<String> errors,
 ) {
+  const lfTextExts = <String>{
+    '.rs', '.dart', '.md', '.yml', '.yaml', '.toml', '.json', '.kts', '.kt', //
+    '.xml', '.properties', '.cpp', '.cc', '.h', '.sh', '.cmake', '.gradle',
+    '.ps1', '.py', '.mdc',
+  };
+  const lfExactNames = <String>{
+    'justfile',
+    '.gitignore',
+    '.gitattributes',
+    'LICENSE',
+  };
+
   for (final rel in files) {
     final ext = _ext(rel);
     if (bannedArtifactExtensions.contains(ext) || _isBinaryAsset(ext)) continue;
@@ -245,6 +250,18 @@ void checkEncodingHygiene(
         if (bytes[i] == 10 && (i == 0 || bytes[i - 1] != 13)) {
           errors.add(
             '[eol-hygiene] $rel must use CRLF line endings (see .gitattributes).',
+          );
+          break;
+        }
+      }
+    } else if (rel != 'Cargo.lock' &&
+        rel != 'pubspec.lock' &&
+        (lfTextExts.contains(ext) ||
+            lfExactNames.contains(rel.split('/').last))) {
+      for (var i = 0; i + 1 < bytes.length; i++) {
+        if (bytes[i] == 13 && bytes[i + 1] == 10) {
+          errors.add(
+            '[eol-hygiene] $rel uses CRLF line endings; convert to LF per .gitattributes.',
           );
           break;
         }
@@ -350,25 +367,8 @@ void checkHardcodedModelsAndBrands(
   }
 }
 
-/// 7. `<= 1,000` lines per non-generated code file.
-void checkSourceLineCap(
-  Directory root,
-  List<String> files,
-  List<String> errors,
-) {
-  for (final rel in files) {
-    if (!codeExtensions.contains(_ext(rel)) || _isGenerated(rel)) continue;
-    final lines = '\n'.allMatches(_read(root, rel)).length;
-    if (lines > maxSourceLines) {
-      errors.add(
-        '[file-size] $rel has $lines lines (> $maxSourceLines); split it by responsibility.',
-      );
-    }
-  }
-}
-
-/// 7b. Ban silently discarded errors: Rust `let _ =`, `_ = expr;`, dropped storage/vault/safety
-/// results, and Dart empty `catch` / `on Type {}` / `.catchError((...) {})` handlers.
+/// 7. Ban silently discarded errors in Rust (`let _ =`, `_ = expr;`, dropped storage/vault/safety
+/// results). Dart empty catches are enforced via the AST `bistre_forbid_empty_catch` rule.
 void checkErrorSilencing(
   Directory root,
   List<String> files,
@@ -376,15 +376,6 @@ void checkErrorSilencing(
 ) {
   final rustDiscard = RegExp(r'\blet _\s*=');
   final rustAssignDiscard = RegExp(r'^_\s*=[^>]');
-  final dartCatch = RegExp(
-    r'(?:catch\s*\([^)]*\)|\bon\s+(Object|Exception|Error|dynamic)\b)\s*\{',
-  );
-  final dartNarrowEmptyOn = RegExp(
-    r'\bon\s+[A-Za-z_][A-Za-z0-9_<>,\s?]*\s*\{\s*\}',
-  );
-  final dartEmptyCatchError = RegExp(
-    r'\.catchError\s*\(\s*\([^)]*\)\s*\{\s*(?://[^\n]*\n\s*)*\}\s*\)',
-  );
   // Storage, vault, and fail-closed policy loader results whose error is dropped in
   // non-test Rust: the failure mode behind empty histories, bypassed policies, and lost runs.
   final silencedStore = RegExp(
@@ -396,72 +387,25 @@ void checkErrorSilencing(
   );
   for (final rel in files) {
     if (_isGenerated(rel)) continue;
-    if (rel.startsWith('crates/') && rel.endsWith('.rs')) {
-      final content = _read(root, rel);
-      final prod = rel.endsWith('/tests.rs') || isRustTestModule(root, rel)
-          ? ''
-          : rustProdPart(content);
-      for (final m in silencedStore.allMatches(prod)) {
-        final line = '\n'.allMatches(prod.substring(0, m.start)).length + 1;
-        errors.add(
-          '[error-silencing] $rel:$line drops a storage/vault/policy error (`.ok()` or `if let Ok`); propagate it or log it with its key.',
-        );
-      }
-      final lines = content.split('\n');
-      for (var i = 0; i < lines.length; i++) {
-        final line = lines[i].trimLeft();
-        if (line.startsWith('//')) continue;
-        if (rustDiscard.hasMatch(line) ||
-            (rustAssignDiscard.hasMatch(line) && !line.contains('=>'))) {
-          errors.add(
-            '[error-silencing] $rel:${i + 1} discards a value with `let _ =` or `_ =`; handle, propagate, or log it.',
-          );
-        }
-      }
-    } else if (rel.endsWith('.dart') &&
-        (rel.startsWith('apps/') || rel.startsWith('tools/')) &&
-        // Guard/lint tests embed offending snippets as fixtures.
-        !rel.startsWith('tools/bistre_guard/test/') &&
-        !rel.startsWith('tools/bistre_lints/test/')) {
-      final content = _read(root, rel);
-      // Replace single-line comments with spaces so line numbers stay exact while
-      // doc comments describing banned patterns never trigger false positives.
-      final codeOnly = content.replaceAllMapped(
-        RegExp(r'//[^\n]*'),
-        (m) => ' ' * m.group(0)!.length,
+    if (!rel.startsWith('crates/') || !rel.endsWith('.rs')) continue;
+    final content = _read(root, rel);
+    final prod = rel.endsWith('/tests.rs') || isRustTestModule(root, rel)
+        ? ''
+        : rustProdPart(content);
+    for (final m in silencedStore.allMatches(prod)) {
+      final line = '\n'.allMatches(prod.substring(0, m.start)).length + 1;
+      errors.add(
+        '[error-silencing] $rel:$line drops a storage/vault/policy error (`.ok()` or `if let Ok`); propagate it or log it with its key.',
       );
-      for (final m in dartCatch.allMatches(codeOnly)) {
-        var depth = 1;
-        var k = m.end;
-        while (depth > 0 && k < codeOnly.length) {
-          final c = codeOnly[k];
-          if (c == '{') depth++;
-          if (c == '}') depth--;
-          k++;
-        }
-        final body = codeOnly.substring(m.end, k - 1).trim();
-        if (body.isEmpty) {
-          final line =
-              '\n'.allMatches(codeOnly.substring(0, m.start)).length + 1;
-          errors.add(
-            '[error-silencing] $rel:$line has an empty catch; handle or log the error.',
-          );
-        }
-      }
-      for (final m in dartNarrowEmptyOn.allMatches(content)) {
-        final lineStart = content.lastIndexOf('\n', m.start) + 1;
-        if (content.substring(lineStart, m.start).trimLeft().startsWith('//')) {
-          continue;
-        }
-        final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
+    }
+    final lines = content.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i].trimLeft();
+      if (line.startsWith('//')) continue;
+      if (rustDiscard.hasMatch(line) ||
+          (rustAssignDiscard.hasMatch(line) && !line.contains('=>'))) {
         errors.add(
-          '[error-silencing] $rel:$line has an empty uncommented `on` clause; handle, log, or document the narrow fallback.',
-        );
-      }
-      for (final m in dartEmptyCatchError.allMatches(codeOnly)) {
-        final line = '\n'.allMatches(codeOnly.substring(0, m.start)).length + 1;
-        errors.add(
-          '[error-silencing] $rel:$line has an empty catchError callback; handle or log the error.',
+          '[error-silencing] $rel:${i + 1} discards a value with `let _ =` or `_ =`; handle, propagate, or log it.',
         );
       }
     }

@@ -3,7 +3,7 @@ import 'dart:io';
 import 'bistre_guard.dart' show workspaceFiles;
 import 'static_gates.dart' show isRustTestModule, rustProdPart;
 
-/// One public symbol or localization key with zero non-test callers across the workspace.
+/// One public symbol, production Dart file, or localization key with zero non-test callers.
 class DeadSymbol {
   const DeadSymbol(this.kind, this.path, this.line, this.name);
 
@@ -17,12 +17,17 @@ class DeadSymbol {
 }
 
 /// Scans the workspace for unused public Rust items (`pub fn`/`pub struct`/`pub enum`
-/// outside FFI entrypoints) and unused non-diagnostic `L10nKey` enum entries.
-List<DeadSymbol> scanDeadPublicSymbols(Directory repoRoot) {
-  final files = workspaceFiles(repoRoot);
+/// outside FFI entrypoints), unused Dart production files/widgets in `apps/bistre_app/lib/`,
+/// and unused non-diagnostic `L10nKey` enum entries.
+List<DeadSymbol> scanDeadPublicSymbols(
+  Directory repoRoot, {
+  List<String>? files,
+}) {
+  final allFiles = files ?? workspaceFiles(repoRoot);
   final dead = <DeadSymbol>[];
-  _scanUnusedRustPub(repoRoot, files, dead);
-  _scanUnusedL10nKeys(repoRoot, files, dead);
+  _scanUnusedRustPub(repoRoot, allFiles, dead);
+  _scanUnusedDartProd(repoRoot, allFiles, dead);
+  _scanUnusedL10nKeys(repoRoot, allFiles, dead);
   return dead;
 }
 
@@ -47,12 +52,10 @@ void _scanUnusedRustPub(
   }
   final allProd = '${rustProdFiles.values.join('\n')}\n$extraCallers';
 
-  // Top-level public items in workspace crates (FFI API functions are invoked by FRB Dart).
   final pubDecl = RegExp(
     r'^pub\s+(?:async\s+)?(?:unsafe\s+)?(?:fn|struct|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\b',
     multiLine: true,
   );
-  // Count every whole-word mention across production Rust code once.
   final tokenCounts = <String, int>{};
   for (final m in RegExp(r'\b[A-Za-z_][A-Za-z0-9_]*\b').allMatches(allProd)) {
     final tok = m.group(0)!;
@@ -62,17 +65,84 @@ void _scanUnusedRustPub(
   const exemptNames = <String>{'main', 'new', 'default'};
   for (final entry in rustProdFiles.entries) {
     final rel = entry.key;
-    // FFI boundary functions/structs are called from Dart via frb_generated.
     if (rel.startsWith('crates/bistre-ffi/src/api/')) continue;
     final prod = entry.value;
     for (final m in pubDecl.allMatches(prod)) {
       final name = m.group(1)!;
       if (exemptNames.contains(name)) continue;
-      // One mention is the declaration itself; <= 1 means zero callers anywhere in prod Rust.
       if ((tokenCounts[name] ?? 0) <= 1) {
         final line = '\n'.allMatches(prod.substring(0, m.start)).length + 1;
         dead.add(DeadSymbol('dead-rust-pub', rel, line, name));
       }
+    }
+  }
+}
+
+/// Scans `apps/bistre_app/lib/` for zero-importer production Dart files and zero-caller
+/// public widget classes (`extends StatelessWidget|StatefulWidget`).
+void _scanUnusedDartProd(
+  Directory repoRoot,
+  List<String> files,
+  List<DeadSymbol> dead,
+) {
+  final dartFiles = <String, String>{};
+  for (final rel in files) {
+    if (!rel.startsWith('apps/bistre_app/lib/') || !rel.endsWith('.dart')) {
+      continue;
+    }
+    if (rel.endsWith('.g.dart') ||
+        rel.contains('frb_generated') ||
+        rel == 'apps/bistre_app/lib/bridge/api.dart' ||
+        rel.startsWith('apps/bistre_app/lib/bridge/api/')) {
+      continue;
+    }
+    dartFiles[rel] = File('${repoRoot.path}/$rel').readAsStringSync();
+  }
+  if (dartFiles.isEmpty) return;
+
+  final corpus = dartFiles.values.join('\n');
+  final partOfPattern = RegExp(r'^part of\s+', multiLine: true);
+  final widgetDecl = RegExp(
+    r'^class\s+([A-Z][A-Za-z0-9_]*)\s+extends\s+(?:StatelessWidget|StatefulWidget)\b',
+    multiLine: true,
+  );
+  final identCounts = <String, int>{};
+  for (final m in RegExp(r'\b[A-Z][A-Za-z0-9_]*\b').allMatches(corpus)) {
+    final tok = m.group(0)!;
+    identCounts[tok] = (identCounts[tok] ?? 0) + 1;
+  }
+
+  for (final entry in dartFiles.entries) {
+    final rel = entry.key;
+    final content = entry.value;
+    if (rel == 'apps/bistre_app/lib/main.dart' ||
+        rel == 'apps/bistre_app/lib/app/bistre_app.dart') {
+      continue;
+    }
+    final basename = rel.split('/').last;
+    if (!partOfPattern.hasMatch(content) && !corpus.contains(basename)) {
+      dead.add(DeadSymbol('dead-dart-file', rel, 1, basename));
+      continue;
+    }
+    for (final m in widgetDecl.allMatches(content)) {
+      final name = m.group(1)!;
+      if (name == 'BistreApp') continue;
+      final selfHits = RegExp('\\b${RegExp.escape(name)}\\b')
+          .allMatches(content)
+          .length;
+      final externalHits = (identCounts[name] ?? 0) - selfHits;
+      if (externalHits > 0) continue;
+      final prefix = content.substring(
+        m.start > 80 ? m.start - 80 : 0,
+        m.start,
+      );
+      final isStateful = m.group(0)!.contains('StatefulWidget');
+      final minDeclHits = isStateful ? 4 : 2;
+      if (prefix.contains('@visibleForTesting') && selfHits > minDeclHits) {
+        continue;
+      }
+      final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
+      dead.add(DeadSymbol('dead-dart-widget', rel, line, name));
     }
   }
 }
@@ -96,8 +166,6 @@ void _scanUnusedL10nKeys(
   }
   final corpus = dartProd.toString();
 
-  // Single O(N) pass collecting all referenced L10nKey.<ident> names and quoted string
-  // literals across production Dart code instead of running ~1,300 full-corpus regexes.
   final usedEnums = <String>{
     for (final m in RegExp(
       r'\bL10nKey\s*\.\s*([a-z][A-Za-z0-9]*)\b',

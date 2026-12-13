@@ -60,13 +60,13 @@ List<String> workspaceFiles(Directory repoRoot) {
 }
 
 /// Runs the complete mechanical anti-slop, doc-integrity, version-sync, and CI-security suite.
-GuardResult runRepoGuards(Directory repoRoot) {
+GuardResult runRepoGuards(Directory repoRoot, {List<String>? files}) {
   final errors = <String>[];
-  runStaticGates(repoRoot, workspaceFiles(repoRoot), errors);
+  final tracked = files ?? workspaceFiles(repoRoot);
+  runStaticGates(repoRoot, tracked, errors);
   checkMarkdownLinks(repoRoot, errors);
   checkDocPathsAndIndexes(repoRoot, errors);
-  checkCodeHygiene(repoRoot, errors);
-  checkLineEndings(repoRoot, errors);
+  checkCodeHygiene(repoRoot, errors, files: tracked);
   checkToolchainAndVersionSync(repoRoot, errors);
   checkWorkflowSecurity(repoRoot, errors);
   return GuardResult(errors);
@@ -192,12 +192,16 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
   // Verify concrete backticked repo paths inside high-authority docs and skills exist on disk.
   final checkedDocs = <String>[
     'AGENTS.md',
+    'DESIGN.md',
     'README.md',
     'CONTRIBUTING.md',
+    'docs/STACK.md',
+    'docs/DESIGN_TOKENS.md',
     'docs/design/design.md',
   ];
-  final skillsRoot = Directory('${repoRoot.path}/.agents/skills');
-  if (skillsRoot.existsSync()) {
+  for (final skillsRootPath in const <String>['.agents/skills', 'skills']) {
+    final skillsRoot = Directory('${repoRoot.path}/$skillsRootPath');
+    if (!skillsRoot.existsSync()) continue;
     for (final entry in skillsRoot.listSync().whereType<Directory>()) {
       final sf = File('${entry.path}/SKILL.md');
       if (sf.existsSync()) {
@@ -206,7 +210,7 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
     }
   }
   final pathSpanPattern = RegExp(
-    r'`((?:docs|crates|apps|tools|l10n|\.github|\.agents|assets)/[A-Za-z0-9_./\-]+)`',
+    r'`((?:docs|crates|apps|tools|l10n|skills|scripts|state|\.github|\.agents|assets)/[A-Za-z0-9_./\-]+)`',
   );
   for (final rel in checkedDocs) {
     final f = File('${repoRoot.path}/$rel');
@@ -249,9 +253,10 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
     }
   }
 
-  // Validate workspace agent skills under .agents/skills/*/SKILL.md carry valid YAML frontmatter.
-  final skillsDir = Directory('${repoRoot.path}/.agents/skills');
-  if (skillsDir.existsSync()) {
+  // Validate workspace agent skills under .agents/skills/*/SKILL.md and skills/*/SKILL.md carry valid YAML frontmatter.
+  for (final rootName in const <String>['.agents/skills', 'skills']) {
+    final skillsDir = Directory('${repoRoot.path}/$rootName');
+    if (!skillsDir.existsSync()) continue;
     for (final entry in skillsDir.listSync().whereType<Directory>()) {
       final skillFile = File('${entry.path}/SKILL.md');
       if (!skillFile.existsSync()) continue;
@@ -301,7 +306,11 @@ const Set<String> auditedUnsafeFiles = <String>{
 };
 
 /// 3. Verify anti-slop code hygiene, lint-bypass prevention, 10 Ink Primitives budget, and manifest hygiene.
-void checkCodeHygiene(Directory repoRoot, List<String> errors) {
+void checkCodeHygiene(
+  Directory repoRoot,
+  List<String> errors, {
+  List<String>? files,
+}) {
   // Construct marker regex dynamically so this file does not match its own scan.
   final slopCommentPattern = RegExp(
     r'(?://|#|/\*)\s*\b('
@@ -339,7 +348,7 @@ void checkCodeHygiene(Directory repoRoot, List<String> errors) {
     '.sh', '.ps1', '.py', '.yml', '.yaml', '.iss', '.cmake',
   };
 
-  for (final rel in workspaceFiles(repoRoot)) {
+  for (final rel in files ?? workspaceFiles(repoRoot)) {
     if (_isIgnoredBuildPath(rel) ||
         rel.endsWith('.g.dart') ||
         rel.endsWith('frb_generated.rs') ||
@@ -503,57 +512,6 @@ void checkCodeHygiene(Directory repoRoot, List<String> errors) {
   }
 }
 
-/// 4. Verify LF line endings across all text source/config/doc files per `.gitattributes`.
-void checkLineEndings(Directory repoRoot, List<String> errors) {
-  const textExts = <String>{
-    '.rs',
-    '.dart',
-    '.md',
-    '.yml',
-    '.yaml',
-    '.toml',
-    '.json',
-    '.kts',
-    '.kt',
-    '.xml',
-    '.properties',
-    '.cpp',
-    '.cc',
-    '.h',
-    '.sh',
-    '.cmake',
-    '.gradle',
-    '.ps1',
-    '.py',
-  };
-  const exactNames = <String>{
-    'justfile',
-    '.gitignore',
-    '.gitattributes',
-    'LICENSE',
-  };
-
-  for (final rel in workspaceFiles(repoRoot)) {
-    if (_isIgnoredBuildPath(rel)) continue;
-    if (rel == 'Cargo.lock' || rel == 'pubspec.lock') continue;
-    final name = rel.split('/').last;
-    final hasTextExt = textExts.any(name.endsWith);
-    if (!hasTextExt && !exactNames.contains(name)) continue;
-
-    final entity = File('${repoRoot.path}/$rel');
-    if (!entity.existsSync()) continue;
-    final bytes = entity.readAsBytesSync();
-    for (var i = 0; i + 1 < bytes.length; i++) {
-      if (bytes[i] == 13 && bytes[i + 1] == 10) {
-        errors.add(
-          '[eol-hygiene] $rel uses CRLF line endings; convert to LF per .gitattributes.',
-        );
-        break;
-      }
-    }
-  }
-}
-
 /// 5. Verify toolchain & SDK versions remain single-source across configs, CI, and docs.
 void checkToolchainAndVersionSync(Directory repoRoot, List<String> errors) {
   final rootToolchain = File('${repoRoot.path}/rust-toolchain.toml');
@@ -617,7 +575,7 @@ void checkToolchainAndVersionSync(Directory repoRoot, List<String> errors) {
       r'FLUTTER_VERSION:\s*"?([0-9]+\.[0-9]+\.[0-9]+)"?',
     ).firstMatch(ciText)?.group(1);
     if (flutterVersion != null) {
-      for (final name in const <String>['release.yml', 'version-bump.yml']) {
+      for (final name in const <String>['release.yml']) {
         final workflow = File('${repoRoot.path}/.github/workflows/$name');
         if (workflow.existsSync() &&
             !workflow.readAsStringSync().contains(flutterVersion)) {

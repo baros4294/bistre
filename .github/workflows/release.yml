@@ -95,16 +95,10 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
-      - name: Restore cached source timestamps so unchanged crates skip recompilation
+      - name: Restore cached source timestamps
         if: runner.os == 'Windows'
         shell: bash
-        run: |
-          set -euo pipefail
-          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-            python3 .github/scripts/sync-crate-mtime.py
-          else
-            python .github/scripts/sync-crate-mtime.py
-          fi
+        run: bash .github/scripts/sync-crate-mtime.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -158,11 +152,11 @@ jobs:
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
             printf '{"prebuilt_ffi_lib":"%s"}\n' "${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" > .dart_tool/bistre_hook_mode.json
-            flutter build linux --release
+            flutter build linux --release --no-pub
           else
             lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
             printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > .dart_tool/bistre_hook_mode.json
-            flutter build windows --release
+            flutter build windows --release --no-pub
           fi
       - name: Smoke-check Windows executable ProductVersion and embedded icon resource
         if: runner.os == 'Windows' && github.ref_type == 'tag'
@@ -323,42 +317,17 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
-      - name: Restore cached source timestamps so unchanged crates skip recompilation
+      - name: Restore cached source timestamps
         shell: bash
-        run: |
-          set -euo pipefail
-          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-            python3 .github/scripts/sync-crate-mtime.py
-          else
-            python .github/scripts/sync-crate-mtime.py
-          fi
+        run: bash .github/scripts/sync-crate-mtime.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: # zizmor: ignore[cache-poisoning] -- main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Prepare writable Android SDK directories for cache restore
+      - name: Prepare writable Android SDK cache directories
         shell: bash
-        run: |
-          set -euo pipefail
-          sudo mkdir -p \
-            "/usr/local/lib/android/sdk/platforms/android-${ANDROID_COMPILE_SDK}" \
-            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
-            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK_VERSION}" \
-            /usr/local/lib/android/sdk/cmake/3.22.1 \
-            /usr/local/lib/android/sdk/licenses
-          sudo chown "$(id -u):$(id -g)" \
-            /usr/local/lib/android/sdk \
-            /usr/local/lib/android/sdk/platforms \
-            /usr/local/lib/android/sdk/build-tools \
-            /usr/local/lib/android/sdk/ndk \
-            /usr/local/lib/android/sdk/cmake
-          sudo chown -R "$(id -u):$(id -g)" \
-            "/usr/local/lib/android/sdk/platforms/android-${ANDROID_COMPILE_SDK}" \
-            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
-            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK_VERSION}" \
-            /usr/local/lib/android/sdk/cmake/3.22.1 \
-            /usr/local/lib/android/sdk/licenses
+        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
       - name: Restore the pinned Android SDK and NDK (read-only from main cache)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped SDK/NDK cache
@@ -387,33 +356,8 @@ jobs:
           set -euo pipefail
           mkdir -p unsigned
           src="apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk"
-          test -f "$src"
-          dst="unsigned/bistre-${RELEASE_TAG}-android-arm64.apk"
-          zipalign_bin="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/zipalign"
-          aapt2_bin="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/aapt2"
-
-          # Spec 11 hard-fail budgets, identical to ci.yml: APK <= 32 MiB, libbistre_ffi.so <= 10 MiB.
-          apk_bytes="$(stat -c %s "$src")"
-          if [ "$apk_bytes" -gt $((32 * 1024 * 1024)) ]; then
-            echo "ERROR: release APK exceeds 32 MiB (${apk_bytes} bytes)"
-            exit 1
-          fi
-          so_dir="$(mktemp -d)"
-          unzip -q "$src" 'lib/arm64-v8a/libbistre_ffi.so' -d "$so_dir"
-          so_bytes="$(stat -c %s "${so_dir}/lib/arm64-v8a/libbistre_ffi.so")"
-          rm -rf "$so_dir"
-          if [ "$so_bytes" -gt $((10 * 1024 * 1024)) ]; then
-            echo "ERROR: libbistre_ffi.so exceeds 10 MiB (${so_bytes} bytes)"
-            exit 1
-          fi
-          "$zipalign_bin" -c -P 16 4 "$src"
-          # Pure-Dart ELF64 PT_LOAD p_align >= 0x4000 verifier over every lib/arm64-v8a/*.so in the APK.
-          dart run tools/bistre_guard/bin/bistre_guard.dart verify-elf "$src"
-          if ! "$aapt2_bin" dump permissions "$src" | grep -q REQUEST_INSTALL_PACKAGES; then
-            echo "ERROR: direct GitHub APK must declare REQUEST_INSTALL_PACKAGES"
-            exit 1
-          fi
-          cp "$src" "$dst"
+          bash .github/scripts/verify-android-apk.sh "$src"
+          cp "$src" "unsigned/bistre-${RELEASE_TAG}-android-arm64.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           # Not `bistre-*`, so the publish job can never pick up the intermediate.
@@ -454,37 +398,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: Prepare writable Android SDK directories for cache restore
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo mkdir -p \
-            "/usr/local/lib/android/sdk/platforms/android-${ANDROID_COMPILE_SDK}" \
-            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
-            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK_VERSION}" \
-            /usr/local/lib/android/sdk/cmake/3.22.1 \
-            /usr/local/lib/android/sdk/licenses
-          sudo chown "$(id -u):$(id -g)" \
-            /usr/local/lib/android/sdk \
-            /usr/local/lib/android/sdk/platforms \
-            /usr/local/lib/android/sdk/build-tools \
-            /usr/local/lib/android/sdk/ndk \
-            /usr/local/lib/android/sdk/cmake
-          sudo chown -R "$(id -u):$(id -g)" \
-            "/usr/local/lib/android/sdk/platforms/android-${ANDROID_COMPILE_SDK}" \
-            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
-            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK_VERSION}" \
-            /usr/local/lib/android/sdk/cmake/3.22.1 \
-            /usr/local/lib/android/sdk/licenses
-      - name: Restore cached Android build-tools (read-only from main cache)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped SDK cache; signer certificate SHA-256 is verified fail-closed
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
-            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-            /usr/local/lib/android/sdk/cmake/3.22.1
-          key: android-sdk-v2-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Provision Android build-tools only (apksigner)
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --build-tools-only
@@ -701,7 +614,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          # Only the release artifacts; the reusable ci job also uploads debug bundles.
+          # Only the signed/packaged release artifacts.
           pattern: bistre-*
           path: dist
           merge-multiple: true
@@ -714,15 +627,9 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
-      - name: Restore cached source timestamps so unchanged crates skip recompilation
+      - name: Restore cached source timestamps
         shell: bash
-        run: |
-          set -euo pipefail
-          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-            python3 .github/scripts/sync-crate-mtime.py
-          else
-            python .github/scripts/sync-crate-mtime.py
-          fi
+        run: bash .github/scripts/sync-crate-mtime.sh
       - name: Build the OTA manifest v2 and sign it with minisign (no unsigned releases)
         shell: bash
         env:

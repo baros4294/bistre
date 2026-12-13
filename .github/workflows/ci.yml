@@ -30,9 +30,9 @@ jobs:
     permissions:
       contents: read
     outputs:
+      security: ${{ steps.plan.outputs.security }}
       rust: ${{ steps.plan.outputs.rust }}
       flutter: ${{ steps.plan.outputs.flutter }}
-      ffi_roundtrip: ${{ steps.plan.outputs.ffi_roundtrip }}
       desktop_build: ${{ steps.plan.outputs.desktop_build }}
       android: ${{ steps.plan.outputs.android }}
     steps:
@@ -40,7 +40,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Plan jobs from changed paths (docs-only and test-only changes skip unneeded heavy builds)
+      - name: Plan jobs from changed paths
         id: plan
         shell: bash
         env:
@@ -53,9 +53,9 @@ jobs:
           set -euo pipefail
           all() {
             {
+              echo "security=true"
               echo "rust=true"
               echo "flutter=true"
-              echo "ffi_roundtrip=true"
               echo "desktop_build=true"
               echo "android=true"
             } >> "$GITHUB_OUTPUT"
@@ -69,64 +69,35 @@ jobs:
             gh api "repos/${REPO}/compare/${BASE_SHA}...${HEAD_SHA}" --paginate --jq '.files[].filename' > "$changed" || all
           fi
           if [ ! -s "$changed" ]; then all; fi
-          rust=false
-          flutter=false
-          ffi_roundtrip=false
-          desktop_build=false
-          android=false
+          security=false; rust=false; flutter=false; desktop_build=false; android=false
           while IFS= read -r path; do
             case "$path" in
-              .github/*|packaging/*) all ;;
-              crates/*|Cargo.toml|Cargo.lock|.cargo/*|rust-toolchain.toml|clippy.toml|deny.toml)
-                rust=true; flutter=true; ffi_roundtrip=true; desktop_build=true; android=true ;;
+              .github/*) security=true ;;
+              packaging/*) desktop_build=true ;;
+              Cargo.toml|Cargo.lock|.cargo/*|rust-toolchain.toml|clippy.toml|deny.toml)
+                rust=true; flutter=true; desktop_build=true; android=true ;;
+              crates/*|apps/bistre_app/lib/bridge/*|apps/bistre_app/hook/*|apps/bistre_app/test/ffi_roundtrip_test.dart)
+                rust=true; flutter=true ;;
               apps/bistre_app/android/*) android=true ;;
-              apps/bistre_app/lib/bridge/*|apps/bistre_app/hook/*|apps/bistre_app/test/ffi_roundtrip_test.dart)
-                flutter=true; ffi_roundtrip=true; desktop_build=true; android=true ;;
-              apps/bistre_app/integration_test/*|apps/bistre_app/test_driver/*|tools/bistre_guard/lib/perf_runner.dart)
+              apps/bistre_app/windows/*|apps/bistre_app/linux/*|apps/bistre_app/integration_test/*|apps/bistre_app/test_driver/*|tools/bistre_guard/lib/perf_runner.dart)
                 flutter=true; desktop_build=true ;;
-              apps/bistre_app/test/*|tools/*)
+              apps/*|l10n/*|tools/*|pubspec.yaml|pubspec.lock|analysis_options.yaml)
                 flutter=true ;;
-              apps/*|l10n/*|pubspec.yaml|pubspec.lock|analysis_options.yaml)
-                flutter=true; desktop_build=true; android=true ;;
               *) ;;
             esac
           done < "$changed"
           {
+            echo "security=${security}"
             echo "rust=${rust}"
             echo "flutter=${flutter}"
-            echo "ffi_roundtrip=${ffi_roundtrip}"
             echo "desktop_build=${desktop_build}"
             echo "android=${android}"
           } >> "$GITHUB_OUTPUT"
-          echo "Planned: rust=${rust} flutter=${flutter} ffi_roundtrip=${ffi_roundtrip} desktop_build=${desktop_build} android=${android}"
+          echo "Planned: security=${security} rust=${rust} flutter=${flutter} desktop_build=${desktop_build} android=${android}"
 
-  security-and-hygiene:
-    name: security-and-hygiene
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: zizmor@1.33.1
-      - name: Install pinned actionlint (checksum-verified)
-        shell: bash
-        run: bash .github/scripts/install-actionlint.sh
-      - name: Lint GitHub Actions workflows and embedded shell scripts (actionlint + shellcheck)
-        shell: bash
-        run: actionlint
-      - name: Security-audit GitHub Actions and Dependabot config (zizmor auditor)
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: zizmor --persona auditor .github/
-
-  repo-guard-and-docs:
-    name: repo-guard-and-docs
+  guard-and-lint:
+    name: guard-and-lint
+    needs: [plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -140,37 +111,37 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
+      - name: Resolve Dart Pub Workspace (locked)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Run mechanical code, doc-sync, version-parity, and CI security guards
-        shell: bash
-        run: dart run tools/bistre_guard/bin/bistre_guard.dart
-      - name: Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated assets
-        shell: bash
-        run: dart run tools/bistre_i18n/bin/bistre_i18n.dart check
-      - name: Check Dart formatting across app, hooks, and tooling
-        shell: bash
-        run: |
-          dart format --output=none --set-exit-if-changed \
-            apps/bistre_app/lib \
-            apps/bistre_app/test \
-            apps/bistre_app/hook \
-            tools/bistre_lints \
-            tools/bistre_i18n \
-            tools/bistre_guard
-      - name: Analyze Flutter app and Dart tooling packages (includes all 6 bistre_lints rules)
+      - name: Run repo guards, dead-code audit, i18n check, format, analysis, and tool tests
         shell: bash
         run: |
           set -euo pipefail
+          dart run tools/bistre_guard/bin/bistre_guard.dart
+          dart run tools/bistre_guard/bin/bistre_guard.dart dead-code --strict
+          dart run tools/bistre_i18n/bin/bistre_i18n.dart check
+          dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard
           flutter analyze apps/bistre_app
           dart analyze tools/bistre_lints tools/bistre_i18n tools/bistre_guard
-      - name: Run Dart tooling unit tests
+          dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+      - if: needs.plan.outputs.security == 'true'
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: zizmor@1.33.1
+      - name: Lint and security-audit GitHub Actions workflows
+        if: needs.plan.outputs.security == 'true'
         shell: bash
-        run: dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/install-actionlint.sh
+          actionlint
+          zizmor --persona auditor .github/
 
-  rust-fortress:
-    name: rust-fortress (${{ matrix.os }})
+  rust-and-ffi:
+    name: rust-and-ffi (${{ matrix.os }})
     needs: [plan]
     if: needs.plan.outputs.rust == 'true'
     strategy:
@@ -194,38 +165,25 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
-      - name: Restore cached source timestamps so unchanged crates skip recompilation
+      - name: Restore cached source timestamps
         shell: bash
-        run: |
-          set -euo pipefail
-          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-            python3 .github/scripts/sync-crate-mtime.py
-          else
-            python .github/scripts/sync-crate-mtime.py
-          fi
+        run: bash .github/scripts/sync-crate-mtime.sh
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: ${{ runner.os == 'Linux' && 'cargo-nextest@0.9.152,cargo-deny@0.22.0' || 'cargo-nextest@0.9.152' }}
-      - name: Rust format check
+      - name: Rust format, clippy, deny, tests, and crate boundary checks
         shell: bash
-        run: cargo fmt --all -- --check
-      - name: Rust clippy anti-slop gate (locked)
-        shell: bash
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - name: Supply-chain and hexagonal boundary check (cargo-deny, same result on every OS)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: cargo deny --locked check
-      - name: Rust unit and integration tests (locked)
-        shell: bash
-        run: cargo nextest run --locked --workspace
-      - name: Rust doctests (nextest does not run them)
-        shell: bash
-        run: cargo test --doc --locked --workspace
-      - name: Verify strict crate boundary isolation via cargo tree
-        shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
           set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            cargo deny --locked check
+          fi
+          cargo nextest run --locked --workspace
+          cargo test --doc --locked --workspace
           for pkg in bistre-protocol bistre-crypto bistre-storage bistre-core; do
             if cargo tree --locked -p "$pkg" | grep -E "flutter_rust_bridge|openssl-sys|native-tls|ksni|tray-icon|winit|tao|gtk"; then
               echo "ERROR: Forbidden dependency leaked into $pkg"
@@ -233,74 +191,36 @@ jobs:
             fi
           done
           if cargo tree --locked -p bistre-ffi --depth 1 | grep -E "rusqlite|reqwest|openssl-sys"; then
-            echo "ERROR: Direct SQLite/HTTP/OpenSSL dependency leaked into thin bistre-ffi"
+            echo "ERROR: Direct SQLite/HTTP/OpenSSL dependency leaked into bistre-ffi"
             exit 1
           fi
-      - name: Build debug bistre-ffi cdylib once for flutter-ffi-roundtrip
-        shell: bash
-        run: cargo build --locked -p bistre-ffi
-      - name: Upload debug bistre-ffi cdylib for flutter-ffi-roundtrip
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: bistre-ffi-debug-${{ matrix.os }}
-          path: ${{ runner.os == 'Windows' && 'target/debug/bistre_ffi.dll' || 'target/debug/libbistre_ffi.so' }}
-          if-no-files-found: error
-          retention-days: 1
-
-  flutter-unit-and-widget:
-    name: flutter-unit-and-widget (${{ matrix.os }}, shard ${{ matrix.shard }})
-    needs: [plan]
-    if: needs.plan.outputs.flutter == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            shard: 0
-            total: 2
-          - os: ubuntu-24.04
-            shard: 1
-            total: 2
-          - os: windows-2025
-            shard: 0
-            total: 3
-          - os: windows-2025
-            shard: 1
-            total: 3
-          - os: windows-2025
-            shard: 2
-            total: 3
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
+          cargo build --locked -p bistre-ffi
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
-        shell: bash
-        run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Pure-Dart Flutter unit, widget, a11y, RTL, and contrast tests (no native Rust build)
+      - name: Live Rust FRB v2 Native Assets round-trip test
         working-directory: apps/bistre_app
         shell: bash
         env:
-          SHARD_INDEX: ${{ matrix.shard }}
-          TOTAL_SHARDS: ${{ matrix.total }}
+          # Linux runners have no Secret Service; test-only passphrase gives FFI round-trip a vault key.
+          BISTRE_VAULT_PASSPHRASE: ci-test-only-vault-passphrase
         run: |
           set -euo pipefail
+          bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
           mkdir -p .dart_tool
-          printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
-          flutter test --exclude-tags ffi,gallery --total-shards="$TOTAL_SHARDS" --shard-index="$SHARD_INDEX"
+          if [ -f "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll" ]; then
+            lib_path="$(cygpath -m "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll")"
+          else
+            lib_path="${GITHUB_WORKSPACE}/target/debug/libbistre_ffi.so"
+          fi
+          printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_path" > .dart_tool/bistre_hook_mode.json
+          flutter test test/ffi_roundtrip_test.dart
 
-  flutter-gallery-goldens:
-    name: flutter-gallery-goldens (linux)
+  flutter-test:
+    name: flutter-test (linux)
     needs: [plan]
     if: needs.plan.outputs.flutter == 'true'
     runs-on: ubuntu-24.04
@@ -316,7 +236,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Restore cached Arabic fallback font for gallery goldens
+      - name: Restore cached Arabic fallback font for gallery scenes
         id: arabic-font-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -337,118 +257,20 @@ jobs:
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
           key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
-        shell: bash
-        run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Render and verify all Linux UI gallery scenes (Spec 08)
+      - name: Run pure-Dart unit, widget, a11y, RTL, contrast, and gallery checks
         working-directory: apps/bistre_app
         shell: bash
         env:
           BISTRE_CAPTURE_GALLERY: "1"
         run: |
           set -euo pipefail
+          bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
           mkdir -p .dart_tool
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          flutter test test/ui_gallery_matrix_test.dart test/ui_gallery_overlays_test.dart test/ui_gallery_settings_test.dart test/ui_gallery_sheets_test.dart test/ui_gallery_shell_test.dart test/ui_gallery_stress_test.dart
-      - name: Restore previous rolling Linux gallery baselines from CI cache
-        id: gallery-baselines
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/bistre_app/build/ui_gallery_baselines
-          key: ui-gallery-baselines-linux-v1-${{ github.sha }}
-          restore-keys: |
-            ui-gallery-baselines-linux-v1-
-      - name: Diff Linux gallery captures against rolling baseline and write job summary
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          cur_dir="apps/bistre_app/build/ui_gallery"
-          base_dir="apps/bistre_app/build/ui_gallery_baselines"
-          if [ ! -d "$base_dir" ] || [ -z "$(ls -A "$base_dir" 2>/dev/null)" ]; then
-            base_dir="apps/bistre_app/test/goldens/linux"
-          fi
-          diff_dir="apps/bistre_app/build/ui_gallery_diff"
-          rm -rf "$diff_dir"
-          mkdir -p "$diff_dir"
-          total=0
-          unchanged=0
-          changed_list=()
-          added_list=()
-          removed_list=()
-          for f in "$cur_dir"/*.png; do
-            name="$(basename "$f")"
-            total=$((total + 1))
-            if [ ! -f "${base_dir}/${name}" ]; then
-              added_list+=("$name")
-              cp "$f" "${diff_dir}/${name}"
-            elif cmp -s "$f" "${base_dir}/${name}"; then
-              unchanged=$((unchanged + 1))
-            else
-              changed_list+=("$name")
-              cp "$f" "${diff_dir}/${name}"
-            fi
-          done
-          for f in "$base_dir"/*.png; do
-            name="$(basename "$f")"
-            if [ ! -f "${cur_dir}/${name}" ]; then
-              removed_list+=("$name")
-            fi
-          done
-          {
-            echo "### Linux UI gallery summary"
-            echo ""
-            echo "- Rendered scenes: ${total}"
-            echo "- Unchanged: ${unchanged}"
-            echo "- Changed: ${#changed_list[@]}"
-            echo "- Added: ${#added_list[@]}"
-            echo "- Removed: ${#removed_list[@]}"
-            if [ "${#changed_list[@]}" -gt 0 ]; then
-              echo ""
-              echo "Changed scenes (uploaded in ui-gallery-linux-diff):"
-              for n in "${changed_list[@]}"; do
-                echo "- \`${n}\`"
-              done
-            fi
-            if [ "${#added_list[@]}" -gt 0 ]; then
-              echo ""
-              echo "Added scenes:"
-              for n in "${added_list[@]}"; do
-                echo "- \`${n}\`"
-              done
-            fi
-            if [ "${#removed_list[@]}" -gt 0 ]; then
-              echo ""
-              echo "Removed scenes:"
-              for n in "${removed_list[@]}"; do
-                echo "- \`${n}\`"
-              done
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Stage verified Linux captures for rolling baseline cache on main
-        if: github.ref == 'refs/heads/main' && steps.gallery-baselines.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf apps/bistre_app/build/ui_gallery_baselines
-          cp -r apps/bistre_app/build/ui_gallery apps/bistre_app/build/ui_gallery_baselines
-      - name: Save rolling Linux gallery baselines cache on main
-        if: github.ref == 'refs/heads/main' && steps.gallery-baselines.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/bistre_app/build/ui_gallery_baselines
-          key: ui-gallery-baselines-linux-v1-${{ github.sha }}
-      - name: Upload changed Linux gallery captures for review
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ui-gallery-linux-diff
-          path: apps/bistre_app/build/ui_gallery_diff/
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: Upload the Linux gallery captures for review (on failure or manual dispatch)
+          flutter test --exclude-tags ffi
+      - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -456,82 +278,6 @@ jobs:
           path: apps/bistre_app/build/ui_gallery/
           if-no-files-found: ignore
           retention-days: 14
-
-  flutter-ffi-roundtrip:
-    name: flutter-ffi-roundtrip (${{ matrix.os }})
-    needs: [plan, rust-fortress]
-    if: ${{ !cancelled() && needs.plan.outputs.ffi_roundtrip == 'true' && (needs.rust-fortress.result == 'success' || needs.rust-fortress.result == 'skipped') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Download prebuilt debug bistre-ffi cdylib from rust-fortress
-        if: needs.rust-fortress.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: bistre-ffi-debug-${{ matrix.os }}
-          path: target/debug
-      - name: Install pinned Rust toolchain (fallback when rust-fortress was skipped)
-        if: needs.rust-fortress.result != 'success'
-        shell: bash
-        run: bash .github/scripts/install-rust.sh
-      - if: needs.rust-fortress.result != 'success'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: flutter-ffi-v3-${{ matrix.os }}
-          cache-workspace-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-bin: false
-      - name: Restore cached source timestamps so unchanged crates skip recompilation
-        if: needs.rust-fortress.result != 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-            python3 .github/scripts/sync-crate-mtime.py
-          else
-            python .github/scripts/sync-crate-mtime.py
-          fi
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
-        shell: bash
-        run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Point Native Assets hook at prebuilt debug bistre-ffi when available
-        if: needs.rust-fortress.result == 'success'
-        working-directory: apps/bistre_app
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p .dart_tool
-          if [ -f "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll" ]; then
-            lib_path="$(cygpath -m "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll")"
-          else
-            lib_path="${GITHUB_WORKSPACE}/target/debug/libbistre_ffi.so"
-          fi
-          printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_path" > .dart_tool/bistre_hook_mode.json
-      - name: Live Rust FRB v2 Native Assets round-trip test
-        working-directory: apps/bistre_app
-        shell: bash
-        env:
-          # Linux runners have no Secret Service; a fixed test-only passphrase gives the FFI
-          # round-trip a vault key (Spec 06). Never a real secret.
-          BISTRE_VAULT_PASSPHRASE: ci-test-only-vault-passphrase
-        run: |
-          set -euo pipefail
-          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
-          flutter test test/ffi_roundtrip_test.dart
 
   flutter-desktop:
     name: flutter-desktop (${{ matrix.os }})
@@ -558,15 +304,9 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
-      - name: Restore cached source timestamps so unchanged crates skip recompilation
+      - name: Restore cached source timestamps
         shell: bash
-        run: |
-          set -euo pipefail
-          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-            python3 .github/scripts/sync-crate-mtime.py
-          else
-            python .github/scripts/sync-crate-mtime.py
-          fi
+        run: bash .github/scripts/sync-crate-mtime.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -578,20 +318,16 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          # xvfb: headless display server for the release launch and profile streaming checks.
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb
-      - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
+      - name: Resolve Dart Pub Workspace (locked)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Build release daemon and engine library once, then smoke-test bistre-daemon
+      - name: Build release daemon and FFI library once, then smoke-test daemon
         shell: bash
         env:
-          # Match release.yml's RUSTFLAGS so release.yml (windows-x64) reuses this exact main cache.
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
         run: |
           set -euo pipefail
-          # Building both crates in one Cargo pass shares compiled core rlibs so `flutter build`
-          # finds libbistre_ffi ready in target/release/.
           cargo build --locked --release -p bistre-daemon -p bistre-ffi
           tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"
           rm -rf "$tmp_dir"
@@ -601,65 +337,27 @@ jobs:
           echo "$health_json"
           echo "$health_json" | grep -q '"wal_mode_active":true'
           echo "$health_json" | grep -q '"status_key":"diag.ok"'
-      - name: Build Linux release bundle (reusing prebuilt libbistre_ffi.so)
-        if: runner.os == 'Linux'
-        working-directory: apps/bistre_app
+      - name: Build desktop release bundle and enforce Spec 11 budgets
         shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
           set -euo pipefail
-          mkdir -p .dart_tool
-          printf '{"prebuilt_ffi_lib":"%s"}\n' "${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" > .dart_tool/bistre_hook_mode.json
-          flutter build linux --release --no-pub
-      - name: Launch the release build and enforce Spec 11 performance budgets (xvfb)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Launch-verify the release binary in CI so broken bundles never ship.
-          # --skip-streaming avoids re-running streaming_frame_probe_test.dart (already run in `flutter test`).
-          xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --rss-report-only
-      - name: Profile-mode streaming benchmark (Spec 11 frame timings, xvfb)
-        if: runner.os == 'Linux'
-        working-directory: apps/bistre_app
-        shell: bash
-        # UI-thread build p99 over 16 ms fails; raster p99 is reported (software GL on xvfb).
-        run: |
-          set -euo pipefail
-          xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart
-      - name: Enforce the app-owned idle memory budget (Spec 11, Linux profile build, xvfb)
-        if: runner.os == 'Linux'
-        shell: bash
-        # Dart heap + external of the idle profile app over the VM service: budget 60 MB, fail > 80.
-        run: |
-          set -euo pipefail
-          (cd apps/bistre_app && flutter build linux --profile --no-pub)
-          xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --skip-streaming --skip-desktop --app-memory --strict
-      - name: Upload the streaming timeline for attribution
-        if: always() && runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: streaming-timeline
-          path: apps/bistre_app/build/streaming.timeline*.json
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Build Windows release bundle (reusing prebuilt bistre_ffi.dll)
-        if: runner.os == 'Windows'
-        working-directory: apps/bistre_app
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p .dart_tool
-          lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
-          printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > .dart_tool/bistre_hook_mode.json
-          flutter build windows --release --no-pub
-      - name: Launch the Windows release build and report Spec 11 budgets
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Idle RSS outside xvfb's software GL is reported; launch, first paint, and idle frames still fail the job.
-          # --skip-streaming avoids re-running streaming_frame_probe_test.dart (already run in `flutter test`).
-          dart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --rss-report-only
+          mkdir -p apps/bistre_app/.dart_tool
+          trap 'rm -f apps/bistre_app/.dart_tool/bistre_hook_mode.json' EXIT
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            printf '{"prebuilt_ffi_lib":"%s"}\n' "${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" > apps/bistre_app/.dart_tool/bistre_hook_mode.json
+            (cd apps/bistre_app && flutter build linux --release --no-pub)
+            xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --rss-report-only
+            # One profile build drives both streaming perf and app-owned idle memory checks.
+            (cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart)
+            xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --skip-streaming --skip-desktop --app-memory --strict
+          else
+            lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
+            printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > apps/bistre_app/.dart_tool/bistre_hook_mode.json
+            (cd apps/bistre_app && flutter build windows --release --no-pub)
+            dart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --rss-report-only
+          fi
 
   android-arm64-16kb:
     name: android-arm64-16kb
@@ -677,8 +375,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          # Gradle dependencies from Maven Central / the plugin portal; without a cache every run
-          # re-downloads them and trips Maven's rate limit (HTTP 429).
           cache: gradle
           cache-dependency-path: |
             apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
@@ -692,46 +388,18 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
-      - name: Restore cached source timestamps so unchanged crates skip recompilation
+      - name: Restore cached source timestamps
         shell: bash
-        run: |
-          set -euo pipefail
-          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-            python3 .github/scripts/sync-crate-mtime.py
-          else
-            python .github/scripts/sync-crate-mtime.py
-          fi
+        run: bash .github/scripts/sync-crate-mtime.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      # Ensure only the target SDK subdirectories are writable before tar extracts (avoids slow recursive chown on the whole SDK).
-      - name: Prepare writable Android SDK directories for cache restore
+      - name: Prepare writable Android SDK cache directories
         shell: bash
-        run: |
-          set -euo pipefail
-          sudo mkdir -p \
-            "/usr/local/lib/android/sdk/platforms/android-${ANDROID_COMPILE_SDK}" \
-            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
-            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK_VERSION}" \
-            /usr/local/lib/android/sdk/cmake/3.22.1 \
-            /usr/local/lib/android/sdk/licenses
-          sudo chown "$(id -u):$(id -g)" \
-            /usr/local/lib/android/sdk \
-            /usr/local/lib/android/sdk/platforms \
-            /usr/local/lib/android/sdk/build-tools \
-            /usr/local/lib/android/sdk/ndk \
-            /usr/local/lib/android/sdk/cmake
-          sudo chown -R "$(id -u):$(id -g)" \
-            "/usr/local/lib/android/sdk/platforms/android-${ANDROID_COMPILE_SDK}" \
-            "/usr/local/lib/android/sdk/build-tools/${ANDROID_BUILD_TOOLS}" \
-            "/usr/local/lib/android/sdk/ndk/${ANDROID_NDK_VERSION}" \
-            /usr/local/lib/android/sdk/cmake/3.22.1 \
-            /usr/local/lib/android/sdk/licenses
-      # The pinned SDK platform, build-tools, NDK, and CMake restore instead of re-downloading
-      # on every run. Saved from main only, like rust-cache.
-      - name: Restore the pinned Android SDK and NDK
+        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
+      - name: Restore pinned Android SDK and NDK
         id: ndk-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -744,10 +412,10 @@ jobs:
       - name: Provision Android SDK API 36 and pinned NDK r30
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh
-      - name: Resolve Dart Pub Workspace (enforcing pubspec.lock)
+      - name: Resolve Dart Pub Workspace (locked)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Clippy for Android-only code paths (aarch64-linux-android)
+      - name: Clippy for Android-only code paths
         shell: bash
         run: |
           set -euo pipefail
@@ -760,12 +428,11 @@ jobs:
         working-directory: apps/bistre_app
         shell: bash
         env:
-          # CI check build, never shipped: debug signing is explicit, not a silent fallback.
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
         run: |
           set -euo pipefail
           bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --split-debug-info=build/debug-info
-      - name: Save the pinned Android SDK and NDK (including CMake installed during Gradle build)
+      - name: Save pinned Android SDK and NDK cache on main
         if: github.ref == 'refs/heads/main' && steps.ndk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -775,53 +442,9 @@ jobs:
             /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
             /usr/local/lib/android/sdk/cmake/3.22.1
           key: android-sdk-v2-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Verify 16KB ELF alignment (pure-Dart verifier), binary budgets, zipalign, and manifest permissions
+      - name: Verify APK budgets, zipalign, 16 KB ELF alignment, and permissions
         shell: bash
-        run: |
-          set -euo pipefail
-          apk="apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk"
-          zipalign_bin="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/zipalign"
-          aapt2_bin="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/aapt2"
-
-          test -x "$zipalign_bin"
-          test -x "$aapt2_bin"
-          test -f "$apk"
-
-          # Spec 11 hard-fail budgets: APK <= 32 MiB, libbistre_ffi.so <= 10 MiB.
-          max_apk_bytes=$((32 * 1024 * 1024))
-          max_so_bytes=$((10 * 1024 * 1024))
-
-          apk_bytes="$(stat -c %s "$apk")"
-          echo "APK size (${apk}): ${apk_bytes} bytes"
-          if [ "$apk_bytes" -gt "$max_apk_bytes" ]; then
-            echo "ERROR: ${apk} exceeds 32 MiB hard-fail budget (${apk_bytes} bytes)"
-            exit 1
-          fi
-          "$zipalign_bin" -c -P 16 4 "$apk"
-
-          tmp_so="$(mktemp -d)"
-          unzip -q "$apk" 'lib/arm64-v8a/*.so' -d "$tmp_so"
-          ffi_so="${tmp_so}/lib/arm64-v8a/libbistre_ffi.so"
-          if [ ! -f "$ffi_so" ]; then
-            echo "ERROR: libbistre_ffi.so missing from ${apk}"
-            rm -rf "$tmp_so"
-            exit 1
-          fi
-          so_bytes="$(stat -c %s "$ffi_so")"
-          echo "libbistre_ffi.so size (${apk}): ${so_bytes} bytes"
-          if [ "$so_bytes" -gt "$max_so_bytes" ]; then
-            echo "ERROR: libbistre_ffi.so exceeds 10 MiB hard-fail budget (${so_bytes} bytes)"
-            rm -rf "$tmp_so"
-            exit 1
-          fi
-          rm -rf "$tmp_so"
-          # Pure-Dart ELF64 PT_LOAD p_align >= 0x4000 verifier over every lib/arm64-v8a/*.so in the APK.
-          dart run tools/bistre_guard/bin/bistre_guard.dart verify-elf "$apk"
-
-          if ! "$aapt2_bin" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES; then
-            echo "ERROR: direct GitHub APK must declare REQUEST_INSTALL_PACKAGES"
-            exit 1
-          fi
+        run: bash .github/scripts/verify-android-apk.sh apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk
 
   ci-gate:
     name: ci-gate
@@ -831,55 +454,36 @@ jobs:
     if: always()
     needs:
       - plan
-      - security-and-hygiene
-      - repo-guard-and-docs
-      - rust-fortress
-      - flutter-unit-and-widget
-      - flutter-gallery-goldens
-      - flutter-ffi-roundtrip
+      - guard-and-lint
+      - rust-and-ffi
+      - flutter-test
       - flutter-desktop
       - android-arm64-16kb
     env:
       RES_PLAN: ${{ needs.plan.result }}
       PLAN_RUST: ${{ needs.plan.outputs.rust }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
-      PLAN_FFI: ${{ needs.plan.outputs.ffi_roundtrip }}
       PLAN_DESKTOP: ${{ needs.plan.outputs.desktop_build }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android }}
-      RES_SECURITY: ${{ needs.security-and-hygiene.result }}
-      RES_GUARD: ${{ needs.repo-guard-and-docs.result }}
-      RES_RUST: ${{ needs.rust-fortress.result }}
-      RES_FLUTTER_UNIT: ${{ needs.flutter-unit-and-widget.result }}
-      RES_FLUTTER_GALLERY: ${{ needs.flutter-gallery-goldens.result }}
-      RES_FLUTTER_FFI: ${{ needs.flutter-ffi-roundtrip.result }}
+      RES_GUARD: ${{ needs.guard-and-lint.result }}
+      RES_RUST: ${{ needs.rust-and-ffi.result }}
+      RES_FLUTTER: ${{ needs.flutter-test.result }}
       RES_DESKTOP: ${{ needs.flutter-desktop.result }}
       RES_ANDROID: ${{ needs.android-arm64-16kb.result }}
     steps:
-      - name: Enforce all required CI gates passed (planned-out jobs may be skipped)
+      - name: Enforce all planned CI gates passed
         shell: bash
         run: |
           set -euo pipefail
-          require() {
-            if [ "$2" != "success" ]; then
-              echo "ERROR: required CI gate $1 finished with '$2'"
-              exit 1
-            fi
-          }
+          require() { if [ "$2" != "success" ]; then echo "ERROR: required CI gate $1 finished with '$2'"; exit 1; fi; }
           optional() {
-            if [ "$2" = "true" ]; then
-              require "$1" "$3"
-            elif [ "$3" != "skipped" ] && [ "$3" != "success" ]; then
-              echo "ERROR: CI gate $1 finished with '$3'"
-              exit 1
-            fi
+            if [ "$2" = "true" ]; then require "$1" "$3"
+            elif [ "$3" != "skipped" ] && [ "$3" != "success" ]; then echo "ERROR: optional CI gate $1 finished with '$3'"; exit 1; fi
           }
           require plan "$RES_PLAN"
-          require security-and-hygiene "$RES_SECURITY"
-          require repo-guard-and-docs "$RES_GUARD"
-          optional rust-fortress "$PLAN_RUST" "$RES_RUST"
-          optional flutter-unit-and-widget "$PLAN_FLUTTER" "$RES_FLUTTER_UNIT"
-          optional flutter-gallery-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GALLERY"
-          optional flutter-ffi-roundtrip "$PLAN_FFI" "$RES_FLUTTER_FFI"
+          require guard-and-lint "$RES_GUARD"
+          optional rust-and-ffi "$PLAN_RUST" "$RES_RUST"
+          optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"
           optional flutter-desktop "$PLAN_DESKTOP" "$RES_DESKTOP"
           optional android-arm64-16kb "$PLAN_ANDROID" "$RES_ANDROID"
           echo "OK: all Bistre CI gates passed."

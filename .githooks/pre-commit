@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
 # Bistre pre-commit hook (install with `just install-hooks`).
+# Runs fast local hygiene checks; use `./scripts/agent-check.sh` for the full deterministic gate.
 #
 # Git for Windows prepends /usr/bin and /mingw64/bin to PATH inside hooks. /usr/bin/link.exe is
 # GNU coreutils `link`, which shadows the MSVC linker and breaks every Cargo link step. Move those

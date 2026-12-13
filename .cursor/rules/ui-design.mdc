@@ -1,0 +1,6 @@
+---
+description: Route Bistre UI and styling edits to skills/ui-design/SKILL.md, DESIGN.md, docs/design/design.md, and .agents/skills/fullstack-architect/SKILL.md
+globs: ["apps/bistre_app/lib/**/*.dart", "docs/design/**", "assets/**"]
+alwaysApply: false
+---
+Read and follow `skills/ui-design/SKILL.md`, `DESIGN.md`, `docs/design/design.md`, and `.agents/skills/fullstack-architect/SKILL.md` before editing UI code.
