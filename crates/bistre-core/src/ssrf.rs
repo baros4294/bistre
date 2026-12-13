@@ -443,4 +443,20 @@ mod tests {
         let named = transport.get("http://localhost:9/", 1024).await;
         assert!(named.is_err());
     }
+
+    proptest::proptest! {
+        #[test]
+        fn rfc1918_and_link_local_ipv4_are_never_public(
+            a in 0_u8..=255,
+            b in 0_u8..=255,
+            c in 0_u8..=255,
+        ) {
+            assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(10, a, b, c))));
+            assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(127, a, b, c))));
+            assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(169, 254, b, c))));
+            assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(192, 168, b, c))));
+            let mapped = Ipv4Addr::new(10, a, b, c).to_ipv6_mapped();
+            assert!(!is_public_ip(IpAddr::V6(mapped)));
+        }
+    }
 }
