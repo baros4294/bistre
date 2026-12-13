@@ -44,7 +44,7 @@ pub struct McpRegistryPage {
 }
 
 /// Searches the registry for `query` (empty lists everything), newest versions only.
-pub async fn search_registry(
+pub(crate) async fn search_registry(
     web: &PublicWebTransport,
     query: &str,
     cursor: Option<&str>,
@@ -74,7 +74,7 @@ pub async fn search_registry(
 }
 
 /// Parses one registry response; a body that is not the registry's shape is an error.
-pub fn parse_registry_page(body: &[u8]) -> BistreResult<McpRegistryPage> {
+pub(crate) fn parse_registry_page(body: &[u8]) -> BistreResult<McpRegistryPage> {
     let bad = || BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_registry");
     let root: Value = serde_json::from_slice(body).map_err(|_| bad())?;
     let servers = root

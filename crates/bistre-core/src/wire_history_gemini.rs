@@ -28,7 +28,8 @@ use crate::wire_history::{
 /// Builds Google Gemini Interactions API (`/v1beta/interactions`) input in the native steps-based
 /// `step_list` format (`user_input`, `thought`, `function_call`, `function_result`, `model_output`)
 /// with Files API URIs and verified thought signatures.
-pub fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
+#[cfg(test)]
+pub(crate) fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
@@ -505,7 +506,8 @@ fn own_pictures<S: std::hash::BuildHasher>(
 
 /// Builds Google Gemini `generateContent` (`contents`) turns with `file_data`, `inline_data`,
 /// verified `thoughtSignature`, and `functionCall` / `functionResponse`.
-pub fn build_gemini_generate_contents_with_ctx<S: std::hash::BuildHasher>(
+#[cfg(test)]
+pub(crate) fn build_gemini_generate_contents_with_ctx<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,

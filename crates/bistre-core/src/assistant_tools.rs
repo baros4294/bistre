@@ -146,13 +146,13 @@ mod tests {
             "Researcher",
             "",
             "",
-            bistre_protocol::ThreadMode::Chat,
+            bistre_protocol::ThreadMode::Act,
             "RS",
         )?;
         let thread = storage.create_thread(
             None,
             "Test",
-            bistre_protocol::ThreadMode::Chat,
+            bistre_protocol::ThreadMode::Act,
             None,
             Some(&asst.id),
         )?;
@@ -169,7 +169,7 @@ mod tests {
         let catalog = crate::agent_tools::resolve_active_tool_catalog(
             &storage,
             Some(&thread.id),
-            bistre_protocol::ThreadMode::Chat,
+            bistre_protocol::ThreadMode::Act,
         )?;
         assert_eq!(catalog.trust_preset, TrustPreset::UnchainedSandbox);
         assert_eq!(catalog.web_search_endpoint.as_deref(), Some("duckduckgo"));

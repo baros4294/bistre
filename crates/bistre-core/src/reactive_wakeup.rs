@@ -146,21 +146,19 @@ pub(crate) async fn resolve_turn_continuation(
     reactive_wakeups: &mut u32,
     goal_complete_offered: bool,
     abnormal_stop: bool,
+    persistent_mode: bool,
 ) -> (Steering, bool) {
     // 1. User steering takes priority over background tasks and goal checks.
     match storage.list_pending_steering(thread_id) {
         Ok(pending) if !pending.is_empty() => {
-            let st = take_steering(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                parent_id,
-                step_index,
-                total_cost,
+            let policy = crate::goal::GoalCheckPolicy {
                 goal_complete_offered,
                 abnormal_stop,
-                true,
+                has_active_tasks: true,
+                persistent_mode,
+            };
+            let st = take_steering(
+                storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
             );
             return (st, false);
         }
@@ -257,18 +255,14 @@ pub(crate) async fn resolve_turn_continuation(
     }
 
     // 4. Zero active non-daemon tasks: evaluate late steering or goal_check rehook.
-    let has_active = services.bg_tasks.has_active_non_daemon_tasks(thread_id);
-    let st = take_steering(
-        storage,
-        events_tx,
-        thread_id,
-        run_id,
-        parent_id,
-        step_index,
-        total_cost,
+    let policy = crate::goal::GoalCheckPolicy {
         goal_complete_offered,
         abnormal_stop,
-        has_active,
+        has_active_tasks: services.bg_tasks.has_active_non_daemon_tasks(thread_id),
+        persistent_mode,
+    };
+    let st = take_steering(
+        storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
     );
     (st, false)
 }
@@ -397,7 +391,7 @@ mod tests {
         let Ok(storage) = StorageHandle::open(dir.path().join("bistre.sqlite")) else {
             return;
         };
-        let Ok(thread) = storage.create_thread(None, "bg", ThreadMode::Code, None, None) else {
+        let Ok(thread) = storage.create_thread(None, "bg", ThreadMode::Act, None, None) else {
             return;
         };
         let (tx, _rx) = broadcast::channel::<EngineEvent>(32);
@@ -479,7 +473,7 @@ mod tests {
         let Ok(storage) = StorageHandle::open(dir.path().join("bistre.sqlite")) else {
             return;
         };
-        let Ok(thread) = storage.create_thread(None, "goal", ThreadMode::Code, None, None) else {
+        let Ok(thread) = storage.create_thread(None, "goal", ThreadMode::Act, None, None) else {
             return;
         };
         let Ok(user) = storage.append_node(

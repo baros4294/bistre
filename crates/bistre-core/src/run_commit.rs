@@ -48,6 +48,11 @@ pub(crate) fn commit_assistant_reply(
                 .then(|| rid.clone()),
             store_enabled: args.store_enabled,
         });
+    let truncated = matches!(res.finish, Some(crate::finish::FinishKind::Length));
+    let thinking_only_stop = res.full_text.trim().is_empty()
+        && res.tool_calls.is_empty()
+        && res.media.is_empty()
+        && !res.thinking_text.trim().is_empty();
     let mut meta_obj = serde_json::json!({
         "provider_id": args.provider.id,
         "provider_name": args.provider.name,
@@ -55,7 +60,8 @@ pub(crate) fn commit_assistant_reply(
         "model_id": args.model,
         "request_id": args.request_id,
         "cancelled": res.cancelled,
-        "interrupted": res.interrupted,
+        "interrupted": res.interrupted || thinking_only_stop,
+        "truncated": truncated,
         "run_id": args.run_id,
         "origin": args.origin,
     });

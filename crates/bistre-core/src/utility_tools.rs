@@ -14,12 +14,12 @@ const MAX_ASK_OPTIONS: usize = 4;
 const MAX_OPTION_CHARS: usize = 120;
 
 /// What the model reads back after `ask_user`; the run then ends until the user writes.
-pub const ASK_USER_RESULT: &str =
+pub(crate) const ASK_USER_RESULT: &str =
     "The user sees your question. Their answer arrives as their next message.";
 
 /// Collects all active built-in, workspace, skill, memory, and computer-use schemas
 /// for one run step (split out of `agent_tools.rs`).
-pub fn collect_builtin_schemas<S: std::hash::BuildHasher>(
+pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     storage: &StorageHandle,
     thread_mode: ThreadMode,
     has_workspace: bool,
@@ -129,7 +129,7 @@ fn ask_user_schema() -> Value {
 }
 
 /// Dispatches `ask_user`.
-pub fn dispatch(tool_name: &str, args: &Value) -> BistreResult<ToolExecutionOutput> {
+pub(crate) fn dispatch(tool_name: &str, args: &Value) -> BistreResult<ToolExecutionOutput> {
     match tool_name {
         "ask_user" => ask_user(args),
         _ => Err(BistreError::with_detail(

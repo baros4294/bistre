@@ -4,7 +4,7 @@
 use bistre_protocol::ReasoningEffort;
 
 /// Standard slider stops, lowest first. `Adaptive` and `Custom` are outside this bitset.
-pub const EFFORT_LEVELS: [ReasoningEffort; 7] = [
+pub(crate) const EFFORT_LEVELS: [ReasoningEffort; 7] = [
     ReasoningEffort::Off,
     ReasoningEffort::Minimal,
     ReasoningEffort::Low,
@@ -17,11 +17,11 @@ pub const EFFORT_LEVELS: [ReasoningEffort; 7] = [
 /// A compact bitset of [`EFFORT_LEVELS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct EffortSet(u8);
+pub(crate) struct EffortSet(u8);
 
 impl EffortSet {
     /// Every standard level.
-    pub const ALL: Self = Self(0b111_1111);
+    pub(crate) const ALL: Self = Self(0b111_1111);
 
     const fn bit(level: &ReasoningEffort) -> u8 {
         match level {
@@ -38,7 +38,7 @@ impl EffortSet {
 
     /// The standard level a catalog name means (`none`, `off`, `minimal`, `low`, ... `max`).
     #[must_use]
-    pub fn level_of(name: &str) -> Option<ReasoningEffort> {
+    pub(crate) fn level_of(name: &str) -> Option<ReasoningEffort> {
         let norm = name.trim().to_ascii_lowercase();
         let level = if norm == "none" {
             ReasoningEffort::Off
@@ -48,26 +48,26 @@ impl EffortSet {
         (Self::bit(&level) != 0).then_some(level)
     }
 
-    pub fn insert(&mut self, level: &ReasoningEffort) {
+    pub(crate) fn insert(&mut self, level: &ReasoningEffort) {
         self.0 |= Self::bit(level);
     }
 
-    pub fn remove(&mut self, level: &ReasoningEffort) {
+    pub(crate) fn remove(&mut self, level: &ReasoningEffort) {
         self.0 &= !Self::bit(level);
     }
 
     #[must_use]
-    pub const fn contains(self, level: &ReasoningEffort) -> bool {
+    pub(crate) const fn contains(self, level: &ReasoningEffort) -> bool {
         self.0 & Self::bit(level) != 0
     }
 
     #[must_use]
-    pub const fn is_empty(self) -> bool {
+    pub(crate) const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
     /// The standard levels in the set, lowest first.
-    pub fn levels(self) -> impl Iterator<Item = ReasoningEffort> {
+    pub(crate) fn levels(self) -> impl Iterator<Item = ReasoningEffort> {
         EFFORT_LEVELS.into_iter().filter(move |l| self.contains(l))
     }
 }

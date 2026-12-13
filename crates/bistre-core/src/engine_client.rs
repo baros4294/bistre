@@ -238,6 +238,12 @@ pub trait EngineClient: Send + Sync {
         user_node_id: String,
         guidance: String,
     ) -> BoxFuture<'_, BistreResult<String>>;
+    /// Continues an incomplete or interrupted assistant reply directly without adding a user bubble.
+    fn continue_turn(
+        &self,
+        thread_id: String,
+        assistant_node_id: String,
+    ) -> BoxFuture<'_, BistreResult<String>>;
     /// Drafts the user's next message, following `note` when given; nothing is saved.
     fn draft_next_message(
         &self,

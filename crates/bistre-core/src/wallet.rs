@@ -11,7 +11,7 @@ use bistre_storage::StorageHandle;
 
 /// An outstanding spend reservation for one paid request.
 #[derive(Debug)]
-pub struct SpendReservation {
+pub(crate) struct SpendReservation {
     storage: Arc<StorageHandle>,
     id: Option<String>,
 }
@@ -20,7 +20,7 @@ impl SpendReservation {
     /// Checks the daily ceiling (settled + reserved spend since `since_unix_ms`) and the
     /// per-chat cap (the chat's whole ledger spend), then reserves `estimate`. Fails closed: any
     /// storage error denies the request. Books the spend as chat use.
-    pub fn reserve(
+    pub(crate) fn reserve(
         storage: &Arc<StorageHandle>,
         thread_id: Option<String>,
         provider_id: String,
@@ -48,7 +48,7 @@ impl SpendReservation {
         clippy::too_many_arguments,
         reason = "one reservation needs every ledger dimension at once"
     )]
-    pub fn reserve_with_chat_cap(
+    pub(crate) fn reserve_with_chat_cap(
         storage: &Arc<StorageHandle>,
         thread_id: Option<String>,
         provider_id: String,
@@ -76,7 +76,7 @@ impl SpendReservation {
     }
 
     /// Replaces the reservation with the exact cost of the finished request.
-    pub fn settle(
+    pub(crate) fn settle(
         self,
         cost: MoneyMicros,
         input_tokens: u64,
@@ -87,7 +87,7 @@ impl SpendReservation {
     }
 
     /// Replaces the reservation with the exact cost and deduplicates by provider `request_id`.
-    pub fn settle_for_request(
+    pub(crate) fn settle_for_request(
         mut self,
         request_id: Option<String>,
         cost: MoneyMicros,
@@ -126,7 +126,7 @@ impl Drop for SpendReservation {
 /// the Chat Completions usage chunk), so a stopped or broken stream carries none. A sent request
 /// is never free: when the provider reported nothing, bill the reserved input estimate plus the
 /// output counted locally. Returns the usage and whether it was estimated.
-pub fn billable_usage(
+pub(crate) fn billable_usage(
     reported: &UsageMetrics,
     estimated_input_tokens: u64,
     counted_output_tokens: u64,

@@ -85,13 +85,13 @@ async fn a_chat_in_a_project_sends_its_instructions_and_uses_its_folder() -> Tes
     let catalog = crate::agent_tools::resolve_active_tool_catalog(
         &chat.engine.storage,
         Some(&chat.thread_id),
-        ThreadMode::Code,
+        ThreadMode::Act,
     )?;
     assert_eq!(catalog.workspace_root.as_deref(), Some(folder.path()));
     let outside = crate::agent_tools::resolve_active_tool_catalog(
         &chat.engine.storage,
         None,
-        ThreadMode::Code,
+        ThreadMode::Act,
     )?;
     assert_eq!(outside.workspace_root.as_deref(), Some(open.path()));
 

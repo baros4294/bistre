@@ -5,7 +5,10 @@ use bistre_protocol::{ProviderDialect, ProviderModelInfo, UsageMetrics};
 use serde_json::Value;
 
 /// Parses live `/models` JSON across Big 3 + `OpenAI`-compatible/Ollama endpoints.
-pub fn parse_models_payload(dialect: ProviderDialect, body: &Value) -> Vec<ProviderModelInfo> {
+pub(crate) fn parse_models_payload(
+    dialect: ProviderDialect,
+    body: &Value,
+) -> Vec<ProviderModelInfo> {
     let mut out = Vec::new();
 
     match dialect {
@@ -66,13 +69,14 @@ pub fn parse_models_payload(dialect: ProviderDialect, body: &Value) -> Vec<Provi
 }
 
 /// Extracts incremental text delta (or non-streaming plain-JSON reply text) across all 4 dialects.
-pub fn extract_sse_delta(dialect: ProviderDialect, json_str: &str) -> Option<String> {
+#[cfg(test)]
+pub(crate) fn extract_sse_delta(dialect: ProviderDialect, json_str: &str) -> Option<String> {
     let val: Value = serde_json::from_str(json_str).ok()?;
     delta_of_frame(dialect, &val)
 }
 
 /// The same, on a frame already parsed once.
-pub fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
+pub(crate) fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
     match dialect {
         ProviderDialect::OpenAi => {
             if val.get("type").and_then(Value::as_str) == Some("response.output_text.delta")
@@ -248,13 +252,17 @@ fn extract_openai_chat_delta(val: &Value) -> Option<String> {
 
 /// Extracts incremental reasoning/thinking deltas across `OpenAI` Responses, Anthropic, Gemini,
 /// and `OpenAI`-compatible reasoning models.
-pub fn extract_sse_thinking_delta(dialect: ProviderDialect, json_str: &str) -> Option<String> {
+#[cfg(test)]
+pub(crate) fn extract_sse_thinking_delta(
+    dialect: ProviderDialect,
+    json_str: &str,
+) -> Option<String> {
     let val: Value = serde_json::from_str(json_str).ok()?;
     thinking_delta_of_frame(dialect, &val)
 }
 
 /// The same, on a frame already parsed once.
-pub fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
+pub(crate) fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<String> {
     match dialect {
         ProviderDialect::OpenAi => {
             let kind = val.get("type").and_then(Value::as_str);
@@ -488,14 +496,19 @@ fn merge_openai_usage_block(u: &Value, usage: &mut UsageMetrics) {
 }
 
 /// Extracts exact integer token counts from SSE lifecycle frames across all 4 supported dialects.
-pub fn merge_sse_usage(dialect: ProviderDialect, json_str: &str, usage: &mut UsageMetrics) {
+#[cfg(test)]
+pub(crate) fn merge_sse_usage(dialect: ProviderDialect, json_str: &str, usage: &mut UsageMetrics) {
     if let Ok(val) = serde_json::from_str::<Value>(json_str) {
         merge_usage_of_frame(dialect, &val, usage);
     }
 }
 
 /// The same, on a frame already parsed once.
-pub fn merge_usage_of_frame(dialect: ProviderDialect, val: &Value, usage: &mut UsageMetrics) {
+pub(crate) fn merge_usage_of_frame(
+    dialect: ProviderDialect,
+    val: &Value,
+    usage: &mut UsageMetrics,
+) {
     match dialect {
         ProviderDialect::OpenAi => {
             if let Some(tier) = val
@@ -628,7 +641,8 @@ fn merge_gemini_usage_frame(val: &Value, usage: &mut UsageMetrics) {
 }
 
 /// Returns `true` when `payload` is the dialect's end-of-reply marker.
-pub fn is_terminal_event(dialect: ProviderDialect, payload: &str) -> bool {
+#[cfg(test)]
+pub(crate) fn is_terminal_event(dialect: ProviderDialect, payload: &str) -> bool {
     if payload.trim() == "[DONE]" {
         return true;
     }
@@ -636,7 +650,7 @@ pub fn is_terminal_event(dialect: ProviderDialect, payload: &str) -> bool {
 }
 
 /// The same, on a frame already parsed once.
-pub fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
+pub(crate) fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
     let chat_finished = || {
         val.get("choices")
             .and_then(|c| c.get(0))

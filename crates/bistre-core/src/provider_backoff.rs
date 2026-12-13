@@ -10,13 +10,13 @@ use std::time::{Duration, Instant};
 const MAX_TRACKED_PROVIDERS: usize = 256;
 
 #[derive(Debug, Default)]
-pub struct ProviderBackoff {
+pub(crate) struct ProviderBackoff {
     not_before: Mutex<HashMap<String, Instant>>,
 }
 
 impl ProviderBackoff {
     /// Records that `provider_id` should not be sent to for `wait`, from `now`.
-    pub fn note(&self, provider_id: &str, now: Instant, wait: Duration) {
+    pub(crate) fn note(&self, provider_id: &str, now: Instant, wait: Duration) {
         let until = now + wait;
         let mut map = bistre_protocol::lock_or_recover(&self.not_before, "provider_backoff");
         map.retain(|_, t| *t > now);
@@ -30,7 +30,7 @@ impl ProviderBackoff {
     }
 
     /// How long a new request to `provider_id` should wait, if at all.
-    pub fn remaining(&self, provider_id: &str, now: Instant) -> Option<Duration> {
+    pub(crate) fn remaining(&self, provider_id: &str, now: Instant) -> Option<Duration> {
         let map = bistre_protocol::lock_or_recover(&self.not_before, "provider_backoff");
         map.get(provider_id)
             .and_then(|t| t.checked_duration_since(now))
@@ -38,7 +38,7 @@ impl ProviderBackoff {
     }
 
     /// `Retry now`: the user asked to send again at once.
-    pub fn clear(&self, provider_id: &str) {
+    pub(crate) fn clear(&self, provider_id: &str) {
         bistre_protocol::lock_or_recover(&self.not_before, "provider_backoff").remove(provider_id);
     }
 }

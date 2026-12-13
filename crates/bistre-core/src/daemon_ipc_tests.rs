@@ -176,7 +176,7 @@ async fn calls_cross_the_connection_with_their_values_and_errors() -> TestResult
         .create_thread(
             None,
             "Over the pipe".to_owned(),
-            ThreadMode::Chat,
+            ThreadMode::Act,
             None,
             None,
         )

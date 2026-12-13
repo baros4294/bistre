@@ -931,7 +931,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bg.sqlite"))?;
         let thread =
-            storage.create_thread(None, "bg", bistre_protocol::ThreadMode::Chat, None, None)?;
+            storage.create_thread(None, "bg", bistre_protocol::ThreadMode::Act, None, None)?;
         let (tx, _rx) = broadcast::channel(32);
         let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -960,7 +960,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bg2.sqlite"))?;
         let thread =
-            storage.create_thread(None, "bg2", bistre_protocol::ThreadMode::Chat, None, None)?;
+            storage.create_thread(None, "bg2", bistre_protocol::ThreadMode::Act, None, None)?;
         let (tx, _rx) = broadcast::channel(32);
         let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
         let cancel = Arc::new(AtomicBool::new(false));

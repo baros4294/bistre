@@ -14,18 +14,18 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 /// Exact offline BPE token count (`o200k_base` default) for compaction and prompt budgets.
-pub fn estimate_tokens_for_text(text: &str) -> u64 {
+pub(crate) fn estimate_tokens_for_text(text: &str) -> u64 {
     crate::tokenizer::count_tokens(text)
 }
 
 /// Exact offline BPE token count (`o200k_base` universal tokenizer).
-pub fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
+pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
     crate::tokenizer::count_tokens(text)
 }
 
 /// Counts total context tokens across system prompt and active branch history using the
 /// universal embedded BPE tokenizer.
-pub fn estimate_branch_tokens_for_model(
+pub(crate) fn estimate_branch_tokens_for_model(
     system_prompt: &str,
     history: &[NodeRecord],
     _model_id: Option<&str>,
@@ -84,12 +84,12 @@ fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
 
 /// The lowest and highest fill (percent of the context window) the user may pick for auto
 /// compaction; the highest still leaves room for the reply.
-pub const AUTO_COMPACT_MIN_PERCENT: u8 = 50;
-pub const AUTO_COMPACT_MAX_PERCENT: u8 = 95;
+pub(crate) const AUTO_COMPACT_MIN_PERCENT: u8 = 50;
+pub(crate) const AUTO_COMPACT_MAX_PERCENT: u8 = 95;
 
 /// The share of the context window kept free when a run shortens the chat once a request
 /// would fill `at_percent` of it (Settings), clamped to the allowed range.
-pub const fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
+pub(crate) const fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
     let at = if at_percent < AUTO_COMPACT_MIN_PERCENT {
         AUTO_COMPACT_MIN_PERCENT
     } else if at_percent > AUTO_COMPACT_MAX_PERCENT {
@@ -102,7 +102,7 @@ pub const fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
 
 /// Returns `true` when estimated tokens cross the configurable compaction reserve threshold
 /// (e.g., `reserve_percent = 20` triggers compaction once 80% of `context_window_tokens` is full).
-pub fn should_auto_compact(
+pub(crate) fn should_auto_compact(
     estimated_tokens: u64,
     context_window_tokens: u64,
     reserve_percent: u8,
@@ -122,7 +122,7 @@ pub fn should_auto_compact(
 /// Projects raw branch ancestry into the effective prompt window, honoring:
 /// 1. Any user-pinned **Fixed Context Start** node (`pinned_start_node_id`), AND
 /// 2. The latest active `NodeRole::CompactionSummary` node (sending `[CompactionSummary]` + kept suffix).
-pub fn project_effective_history(
+pub(crate) fn project_effective_history(
     branch: &[NodeRecord],
     pinned_start_node_id: Option<&str>,
 ) -> Vec<NodeRecord> {
@@ -143,7 +143,7 @@ pub fn project_effective_history(
 /// The messages the latest summary stands in for: on the branch from the context-start pin,
 /// every message before the summary's first kept one. Their full text stays saved; the prompt
 /// carries only the summary. Empty when nothing is condensed.
-pub fn condensed_messages(
+pub(crate) fn condensed_messages(
     branch: &[NodeRecord],
     pinned_start_node_id: Option<&str>,
 ) -> Vec<NodeRecord> {
@@ -160,7 +160,7 @@ pub fn condensed_messages(
 
 /// Whether a summary leads the history about to be sent. Role alternation may have merged it
 /// with the next user message, so its `compaction` mark counts as well as its role.
-pub fn history_opens_with_summary(history: &[NodeRecord]) -> bool {
+pub(crate) fn history_opens_with_summary(history: &[NodeRecord]) -> bool {
     history.first().is_some_and(|n| {
         n.role == NodeRole::CompactionSummary
             || n.provider_meta_json
@@ -206,21 +206,19 @@ const fn replay_role(role: NodeRole) -> Option<bool> {
 }
 
 /// Batch size for quantized tool-output compaction on low-cache-price cloud APIs (`c <= 0.25`).
-pub const TOOL_COMPACTION_STEP_QUANTUM: usize = 16;
+pub(crate) const TOOL_COMPACTION_STEP_QUANTUM: usize = 16;
 /// Faster batch quantum for uncached / local endpoints (`c > 0.25`) where prefix rewrites are cheap.
-pub const TOOL_COMPACTION_LOCAL_QUANTUM: usize = 8;
+pub(crate) const TOOL_COMPACTION_LOCAL_QUANTUM: usize = 8;
 /// Default token budget retained verbatim at the tail during compaction (`OpenCode` V2 / LCM).
-pub const DEFAULT_KEEP_RECENT_TOKENS: u64 = 15_000;
-/// Maximum total bytes of retained historical image payloads before evicting oldest images.
-pub const MAX_RETAINED_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+pub(crate) const DEFAULT_KEEP_RECENT_TOKENS: u64 = 15_000;
 
 /// Character budget for cross-provider reasoning handoff (head + tail, never opaque signatures).
-pub const MAX_CROSS_PROVIDER_REASONING_CHARS: usize = 8_000;
+pub(crate) const MAX_CROSS_PROVIDER_REASONING_CHARS: usize = 8_000;
 
 /// Closed-form prefix-cache break-even test (`arXiv:2611.22238`):
 /// returns `true` only when `R * c * B > (1 - c) * S`, where `c = cache_ratio_permille / 1000`.
 #[must_use]
-pub fn cache_break_even_allows(
+pub(crate) fn cache_break_even_allows(
     removed_tokens: u64,
     suffix_tokens: u64,
     remaining_turns_est: u64,
@@ -243,7 +241,7 @@ pub fn cache_break_even_allows(
 
 /// Compacts stale `NodeRole::Tool` outputs in discrete 16-step batches (head + tail + dedup)
 /// so the shared prompt-cache prefix stays byte-identical across 15 consecutive tool turns.
-pub fn compact_tool_outputs_quantized(
+pub(crate) fn compact_tool_outputs_quantized(
     history: &[NodeRecord],
     max_tool_chars: usize,
 ) -> Vec<NodeRecord> {
@@ -253,7 +251,7 @@ pub fn compact_tool_outputs_quantized(
 /// Tier-1 deterministic chunked deduplication + head/tail observation masking.
 /// Uses `K = 16` for discounted cloud caches (`c <= 0.25`) and `K = 8` for uncached/local
 /// endpoints (`c > 0.25`), and verifies [`cache_break_even_allows`] unless `force_chunk` is set.
-pub fn compact_tool_outputs_cache_aware(
+pub(crate) fn compact_tool_outputs_cache_aware(
     history: &[NodeRecord],
     max_tool_chars: usize,
     cache_ratio_permille: u64,
@@ -368,7 +366,7 @@ fn is_superseded_read<'a>(
 /// Formats reasoning text for replay when switching providers or wire dialects: preserves up to
 /// [`MAX_CROSS_PROVIDER_REASONING_CHARS`] (head + tail) and never forwards opaque signatures.
 #[must_use]
-pub fn format_cross_provider_reasoning_handoff(reasoning: &str) -> String {
+pub(crate) fn format_cross_provider_reasoning_handoff(reasoning: &str) -> String {
     let trimmed = reasoning.trim();
     let char_count = trimmed.chars().count();
     if char_count <= MAX_CROSS_PROVIDER_REASONING_CHARS {
@@ -408,7 +406,8 @@ fn merge_node_attachments(prev: &mut NodeRecord, next: &NodeRecord) {
 /// `CompactionSummary` + `User`, preserving all attachments!) and removes trailing assistant turns
 /// so providers never receive consecutive `"user"` turns or an assistant-tailed history.
 /// Never merges across a `NodeRole::Tool` boundary so `tool_use` -> `tool_result` pairs stay intact.
-pub fn enforce_role_alternation(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
+#[cfg(test)]
+pub(crate) fn enforce_role_alternation(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
     enforce_role_alternation_with(history, false)
 }
 
@@ -421,7 +420,7 @@ fn assistant_has_tool_calls(node: &NodeRecord) -> bool {
 
 /// [`enforce_role_alternation`], optionally keeping a trailing assistant turn: resuming a
 /// paused turn (Anthropic `pause_turn`) sends that turn back as-is so the model continues it.
-pub fn enforce_role_alternation_with(
+pub(crate) fn enforce_role_alternation_with(
     history: Vec<NodeRecord>,
     keep_assistant_tail: bool,
 ) -> Vec<NodeRecord> {
@@ -463,7 +462,7 @@ pub fn enforce_role_alternation_with(
 /// Finds the split index in `regular` preserving up to `keep_recent_tokens` at the tail while
 /// never separating an assistant `tool_calls` turn from its paired `NodeRole::Tool` results.
 #[must_use]
-pub fn split_branch_by_keep_tokens(
+pub(crate) fn split_branch_by_keep_tokens(
     regular: &[&NodeRecord],
     keep_recent_tokens: u64,
 ) -> Option<usize> {
@@ -492,7 +491,7 @@ pub fn split_branch_by_keep_tokens(
 /// Creates a hierarchical, reversible `CompactionSummary` DAG node retaining `keep_recent_tokens`
 /// verbatim and recording full provenance (`summary_level`, `child_summary_ids`, `covered_span`,
 /// `touched_files`, `blob_refs`).
-pub fn create_hierarchical_compaction(
+pub(crate) fn create_hierarchical_compaction(
     storage: &StorageHandle,
     thread_id: &str,
     branch: &[NodeRecord],
@@ -634,7 +633,7 @@ fn append_provenance_footer(
 }
 
 /// Creates a deterministic local reversible `CompactionSummary` DAG node without deleting prior nodes.
-pub fn create_reversible_compaction(
+pub(crate) fn create_reversible_compaction(
     storage: &StorageHandle,
     thread_id: &str,
     branch: &[NodeRecord],
@@ -695,7 +694,7 @@ pub fn create_reversible_compaction(
 }
 
 /// Reverts a reversible `CompactionSummary` node, restoring 100% of original history cleanly.
-pub fn undo_compaction(
+pub(crate) fn undo_compaction(
     storage: &StorageHandle,
     thread_id: &str,
     compaction_node_id: &str,
@@ -756,7 +755,7 @@ pub(crate) fn synthesize_local_summary(nodes: &[&NodeRecord]) -> String {
 /// keeping at most `max_recent_images` most-recent image-bearing user/tool turns so long
 /// multimodal chats do not exhaust context windows.
 #[must_use]
-pub fn plan_image_retention(
+pub(crate) fn plan_image_retention(
     history: &[NodeRecord],
     max_recent_images: usize,
 ) -> std::collections::HashSet<String> {

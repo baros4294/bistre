@@ -37,10 +37,10 @@ impl StreamTerminal {
 }
 
 /// Longest provider-written error detail kept.
-pub const MAX_REASON_CHARS: usize = 200;
+pub(crate) const MAX_REASON_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FinishKind {
+pub(crate) enum FinishKind {
     /// A normal end of the reply.
     Stop,
     /// The reply asked for tools (another step follows).
@@ -59,7 +59,7 @@ pub enum FinishKind {
 
 /// The provider's own words about an error, bounded and stripped of control characters and of
 /// the `;` and `=` separators diagnostic details use.
-pub fn sanitize_reason(raw: &str) -> String {
+pub(crate) fn sanitize_reason(raw: &str) -> String {
     raw.chars()
         .filter(|c| !c.is_control())
         .map(|c| if matches!(c, ';' | '=') { ',' } else { c })
@@ -71,7 +71,7 @@ pub fn sanitize_reason(raw: &str) -> String {
 }
 
 /// The human message of a provider error body, if it has one.
-pub fn provider_reason(body: &str) -> Option<String> {
+pub(crate) fn provider_reason(body: &str) -> Option<String> {
     let val: Value = serde_json::from_str(body.trim()).ok()?;
     let msg = val
         .pointer("/error/message")
@@ -139,7 +139,7 @@ fn from_gemini_reason(reason: &str) -> Option<FinishKind> {
 }
 
 /// The finish this frame reports, if it is a terminal (or error) frame.
-pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKind> {
+pub(crate) fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKind> {
     // A plain JSON error body (often with HTTP 200) in any dialect.
     if let Some(err) = val.get("error").filter(|e| e.is_object())
         && val

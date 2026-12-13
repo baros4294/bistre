@@ -15,15 +15,15 @@ use std::time::Duration;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 /// Idle timeout before the first byte (slow-first-token reasoning models).
-pub const INITIAL_LINE_TIMEOUT: Duration = Duration::from_secs(300);
+pub(crate) const INITIAL_LINE_TIMEOUT: Duration = Duration::from_secs(300);
 /// Idle timeout between chunks once streaming started.
-pub const STREAMING_LINE_TIMEOUT: Duration = Duration::from_secs(90);
+pub(crate) const STREAMING_LINE_TIMEOUT: Duration = Duration::from_secs(90);
 /// Maximum buffered, not-yet-dispatched bytes.
-pub const MAX_SSE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_SSE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 
 /// Incremental Server-Sent Events framer.
 #[derive(Debug, Default)]
-pub struct SseFramer {
+pub(crate) struct SseFramer {
     utf8_carry: Vec<u8>,
     pending: String,
     data_lines: Vec<String>,
@@ -43,7 +43,7 @@ fn is_complete_json(text: &str) -> bool {
 }
 
 impl SseFramer {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
@@ -56,7 +56,7 @@ impl SseFramer {
     }
 
     /// Feeds network bytes and returns every dispatchable `data` payload.
-    pub fn push_bytes(&mut self, bytes: &[u8]) -> BistreResult<Vec<String>> {
+    pub(crate) fn push_bytes(&mut self, bytes: &[u8]) -> BistreResult<Vec<String>> {
         self.utf8_carry.extend_from_slice(bytes);
         self.drain_valid_utf8();
         if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
@@ -77,7 +77,7 @@ impl SseFramer {
     }
 
     /// Flushes at EOF: a pending frame without its blank line, or the plain-JSON fallback body.
-    pub fn finish(&mut self) -> Vec<String> {
+    pub(crate) fn finish(&mut self) -> Vec<String> {
         if !self.utf8_carry.is_empty() {
             let lossy = String::from_utf8_lossy(&self.utf8_carry).into_owned();
             self.pending.push_str(&lossy);
@@ -220,17 +220,18 @@ impl SseFramer {
 /// A delta ending in `\r` is held back until the next delta shows whether it was `\r\n`, so the
 /// emitted text grows monotonically and never contains a stray `\r`.
 #[derive(Debug, Default)]
-pub struct StreamingTextBuffer {
+pub(crate) struct StreamingTextBuffer {
     held_cr: bool,
 }
 
 impl StreamingTextBuffer {
-    pub fn new() -> Self {
+    #[cfg(test)]
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Returns the normalized text that is safe to emit now.
-    pub fn push(&mut self, delta: &str) -> String {
+    pub(crate) fn push(&mut self, delta: &str) -> String {
         let mut out = String::with_capacity(delta.len() + 1);
         let mut chars = delta.chars().peekable();
         if self.held_cr {
@@ -258,7 +259,7 @@ impl StreamingTextBuffer {
     }
 
     /// Flushes a held `\r` at end of stream.
-    pub fn finish(&mut self) -> String {
+    pub(crate) fn finish(&mut self) -> String {
         if self.held_cr {
             self.held_cr = false;
             "\n".to_owned()

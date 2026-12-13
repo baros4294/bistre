@@ -29,7 +29,7 @@ fn fetch_headers() -> HeaderMap {
 
 /// Fetches a public HTTP(S) URL through `PublicWebTransport` (public-IP pinning, validated
 /// redirects, streamed body cap) and returns clean Markdown or text.
-pub async fn tool_web_fetch(
+pub(crate) async fn tool_web_fetch(
     web: &crate::ssrf::PublicWebTransport,
     url: &str,
 ) -> BistreResult<ToolExecutionOutput> {
@@ -123,7 +123,7 @@ pub(crate) fn truncate_head_tail(text: String, max_bytes: usize, net_truncated: 
 
 /// Searches the public web (or a user-configured loopback SearXNG/custom endpoint) via
 /// `web_search::execute_search` (free keyless universal cascade by default, zero API keys required).
-pub async fn tool_web_search_with_endpoint(
+pub(crate) async fn tool_web_search_with_endpoint(
     web: &crate::ssrf::PublicWebTransport,
     query: &str,
     max_results: usize,

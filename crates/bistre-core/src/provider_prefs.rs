@@ -15,7 +15,7 @@ use crate::registry::{Modality, ModalitySet, ModelRates, parse_decimal_scaled};
 
 /// Per-model limits, output modality, and USD/1M price overrides saved under `provider.adv:<id>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ModelOverride {
+pub(crate) struct ModelOverride {
     pub context_tokens: Option<u32>,
     pub max_output_tokens: Option<u32>,
     pub input_per_mtok: Option<i64>,
@@ -77,7 +77,7 @@ impl ModelOverride {
     /// overrides (`image`/`video`/`audio`) synthesize modality-only rates whose media price
     /// fields stay `None` so Wallet Shield still fails closed under a cap.
     #[must_use]
-    pub fn apply_to_rates(&self, base: Option<ModelRates>) -> Option<ModelRates> {
+    pub(crate) fn apply_to_rates(&self, base: Option<ModelRates>) -> Option<ModelRates> {
         let mut rates = match base {
             Some(r) => r,
             None => {
@@ -135,7 +135,7 @@ impl ModelOverride {
     reason = "Independent per-provider wire-feature flags persisted in kv_meta JSON."
 )]
 #[derive(Debug, Clone)]
-pub struct ProviderAdvancedPrefs {
+pub(crate) struct ProviderAdvancedPrefs {
     /// The wire format a Custom provider speaks (Advanced > API format); `None` keeps
     /// OpenAI-compatible Chat Completions.
     pub custom_dialect: Option<bistre_protocol::ProviderDialect>,
@@ -198,7 +198,7 @@ fn endpoint_path(raw: &str) -> Option<String> {
 
 impl ProviderAdvancedPrefs {
     /// `provider` as it is called: a Custom provider speaks its chosen API format.
-    pub fn speaking(
+    pub(crate) fn speaking(
         &self,
         provider: &bistre_protocol::ProviderProfile,
     ) -> bistre_protocol::ProviderProfile {
@@ -213,7 +213,11 @@ impl ProviderAdvancedPrefs {
 
     /// Registry rates for `model` overlaid with any per-model override saved for this provider.
     #[must_use]
-    pub fn resolve_rates(&self, model: &str, base: Option<ModelRates>) -> Option<ModelRates> {
+    pub(crate) fn resolve_rates(
+        &self,
+        model: &str,
+        base: Option<ModelRates>,
+    ) -> Option<ModelRates> {
         match self.model_overrides.get(model) {
             Some(ov) => ov.apply_to_rates(base),
             None => base,
@@ -222,7 +226,7 @@ impl ProviderAdvancedPrefs {
 
     /// Effective conversation limit for `model`: per-model override wins over the registry.
     #[must_use]
-    pub fn context_tokens(&self, model: &str, base: Option<ModelRates>) -> Option<u32> {
+    pub(crate) fn context_tokens(&self, model: &str, base: Option<ModelRates>) -> Option<u32> {
         self.model_overrides
             .get(model)
             .and_then(|ov| ov.context_tokens)
@@ -231,7 +235,7 @@ impl ProviderAdvancedPrefs {
 
     /// Effective reply-token override for `model`, when set in Per-Model Settings.
     #[must_use]
-    pub fn max_output_tokens(&self, model: &str) -> Option<u32> {
+    pub(crate) fn max_output_tokens(&self, model: &str) -> Option<u32> {
         self.model_overrides
             .get(model)
             .and_then(|ov| ov.max_output_tokens)
@@ -240,7 +244,11 @@ impl ProviderAdvancedPrefs {
     /// Effective output modalities for `model`: per-model `outputKind` override wins over the
     /// catalog even when prices are unset (preserving fail-closed text pricing).
     #[must_use]
-    pub fn output_modalities(&self, model: &str, base: Option<ModelRates>) -> Option<ModalitySet> {
+    pub(crate) fn output_modalities(
+        &self,
+        model: &str,
+        base: Option<ModelRates>,
+    ) -> Option<ModalitySet> {
         self.model_overrides
             .get(model)
             .and_then(|ov| ov.output_modalities)
@@ -252,20 +260,20 @@ impl ProviderAdvancedPrefs {
 /// interactions): the one decision the request, chaining, and the saved reply share.
 /// Private requests (Safety & Budget, on by default) never store; otherwise the provider's
 /// Allow server-side storage switch (its Advanced settings) decides.
-pub fn stores_on_server(private_requests: bool, server_storage: bool) -> bool {
+pub(crate) fn stores_on_server(private_requests: bool, server_storage: bool) -> bool {
     !private_requests && server_storage
 }
 
 /// Parsed `provider.overrides:<id>` custom headers & body fields.
 #[derive(Debug, Default, Clone)]
-pub struct ProviderRequestOverrides {
+pub(crate) struct ProviderRequestOverrides {
     pub headers: Vec<crate::custom_headers::CustomHeader>,
     pub body_fields: Option<Map<String, Value>>,
 }
 
 /// Parsed `settings.default_models` slot routing configuration.
 #[derive(Debug, Clone)]
-pub struct DefaultModelsPrefs {
+pub(crate) struct DefaultModelsPrefs {
     pub global_provider_id: String,
     pub global_model_id: String,
     pub title_follow_global: bool,
@@ -316,7 +324,10 @@ const CUSTOM_DIALECTS: [(&str, bistre_protocol::ProviderDialect); 3] = [
 ];
 
 /// Loads `provider.adv:<provider_id>` from SQLite `kv_meta`, falling back to safe defaults.
-pub fn load_provider_advanced(storage: &StorageHandle, provider_id: &str) -> ProviderAdvancedPrefs {
+pub(crate) fn load_provider_advanced(
+    storage: &StorageHandle,
+    provider_id: &str,
+) -> ProviderAdvancedPrefs {
     let key = format!("provider.adv:{provider_id}");
     let Ok(Some(raw)) = storage.get_kv_meta(&key) else {
         return ProviderAdvancedPrefs::default();
@@ -386,7 +397,7 @@ pub fn load_provider_advanced(storage: &StorageHandle, provider_id: &str) -> Pro
 ///
 /// Fails closed: an unreadable entry or any invalid header or body is an error that
 /// stops the request, never a silently dropped header.
-pub fn load_provider_overrides(
+pub(crate) fn load_provider_overrides(
     storage: &StorageHandle,
     provider_id: &str,
 ) -> BistreResult<ProviderRequestOverrides> {
@@ -412,7 +423,7 @@ pub fn load_provider_overrides(
 
 /// Validates and stores custom headers and body fields for `provider_id`, bound to the
 /// provider's current origin. An invalid header or body is refused before anything is saved.
-pub fn save_provider_overrides(
+pub(crate) fn save_provider_overrides(
     storage: &StorageHandle,
     provider_id: &str,
     base_url: &str,
@@ -434,7 +445,7 @@ pub fn save_provider_overrides(
 
 /// Clears saved custom headers (body fields stay) when a provider's origin changes, so
 /// headers meant for one server are never sent to another.
-pub fn drop_headers_if_origin_changed(
+pub(crate) fn drop_headers_if_origin_changed(
     storage: &StorageHandle,
     provider_id: &str,
     new_base_url: &str,
@@ -464,7 +475,7 @@ pub fn drop_headers_if_origin_changed(
     Ok(true)
 }
 /// Loads `settings.default_models` from SQLite `kv_meta`.
-pub fn load_default_models(storage: &StorageHandle) -> DefaultModelsPrefs {
+pub(crate) fn load_default_models(storage: &StorageHandle) -> DefaultModelsPrefs {
     let Ok(Some(raw)) = storage.get_kv_meta("settings.default_models") else {
         return DefaultModelsPrefs::default();
     };
@@ -514,7 +525,7 @@ pub fn load_default_models(storage: &StorageHandle) -> DefaultModelsPrefs {
 /// Fails closed: a storage error or a value that is not a whole, non-negative number of
 /// micro-USD is an error that denies the paid request, never "no cap". An empty value means no
 /// cap; `0` is a cap of zero.
-pub fn load_thread_spend_limit(
+pub(crate) fn load_thread_spend_limit(
     storage: &StorageHandle,
     thread_id: &str,
 ) -> BistreResult<Option<MoneyMicros>> {
@@ -536,7 +547,10 @@ pub fn load_thread_spend_limit(
     }
 }
 /// Loads optional per-thread assistant reply prefill (`kv_meta["thread_reply_prefill:<thread_id>"]`).
-pub fn load_thread_reply_prefill(storage: &StorageHandle, thread_id: &str) -> Option<String> {
+pub(crate) fn load_thread_reply_prefill(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> Option<String> {
     let key = format!("thread_reply_prefill:{thread_id}");
     match storage.get_kv_meta(&key) {
         Ok(v) => v.filter(|s| !s.trim().is_empty()),
@@ -548,14 +562,14 @@ pub fn load_thread_reply_prefill(storage: &StorageHandle, thread_id: &str) -> Op
 }
 
 /// Prefix for portable provider share codes (`ai-provider:v1:<base64url JSON>`).
-pub const PROVIDER_SHARE_PREFIX: &str = "ai-provider:v1:";
+pub(crate) const PROVIDER_SHARE_PREFIX: &str = "ai-provider:v1:";
 const MAX_PROVIDER_SHARE_BYTES: usize = 16 * 1024;
 
 /// Portable provider configuration payload for `ai-provider:v1:` import/export.
 /// API keys are excluded by default (`api_key: None`) unless explicitly opted in by the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderSharePayload {
+pub(crate) struct ProviderSharePayload {
     pub name: String,
     pub dialect: String,
     pub base_url: String,
@@ -573,7 +587,7 @@ pub struct ProviderSharePayload {
 
 /// Encodes a provider profile and its advanced settings as an `ai-provider:v1:` share code.
 /// Pass `include_api_key = None` (default) to exclude credentials.
-pub fn export_provider_share_code(
+pub(crate) fn export_provider_share_code(
     profile: &bistre_protocol::ProviderProfile,
     adv: &ProviderAdvancedPrefs,
     include_api_key: Option<&str>,
@@ -608,7 +622,7 @@ pub fn export_provider_share_code(
 
 /// Decodes and validates an `ai-provider:v1:` share code (fail closed on bad prefix, oversized
 /// payload, or non-HTTP(S) base URL).
-pub fn import_provider_share_code(raw: &str) -> BistreResult<ProviderSharePayload> {
+pub(crate) fn import_provider_share_code(raw: &str) -> BistreResult<ProviderSharePayload> {
     use base64::Engine as _;
     let clean = raw.trim();
     if clean.len() > MAX_PROVIDER_SHARE_BYTES {

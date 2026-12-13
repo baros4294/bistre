@@ -9,11 +9,11 @@ use bistre_storage::StorageHandle;
 use crate::{BoxFuture, InProcessEngine};
 
 /// Most projects one data folder keeps.
-pub const MAX_PROJECTS: usize = 200;
+pub(crate) const MAX_PROJECTS: usize = 200;
 /// Longest project name, in characters.
-pub const MAX_PROJECT_NAME_CHARS: usize = 120;
+pub(crate) const MAX_PROJECT_NAME_CHARS: usize = 120;
 /// Longest project instructions, in characters.
-pub const MAX_PROJECT_INSTRUCTIONS_CHARS: usize = 16_000;
+pub(crate) const MAX_PROJECT_INSTRUCTIONS_CHARS: usize = 16_000;
 
 fn invalid(detail: &'static str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::InvalidInput, detail)

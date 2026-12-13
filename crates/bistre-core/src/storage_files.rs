@@ -66,7 +66,7 @@ fn categorize_rel_path(rel_path: &str) -> &'static str {
 }
 
 /// Walks `data_dir` (bounded depth <= 3, <= 512 entries) and returns file entries sorted by size desc.
-pub fn list_storage_files(data_dir: &Path) -> BistreResult<Vec<StorageFileEntry>> {
+pub(crate) fn list_storage_files(data_dir: &Path) -> Vec<StorageFileEntry> {
     let mut entries = Vec::new();
     walk_bounded(data_dir, data_dir, 0, &mut entries);
     entries.sort_by(|a, b| {
@@ -74,7 +74,7 @@ pub fn list_storage_files(data_dir: &Path) -> BistreResult<Vec<StorageFileEntry>
             .cmp(&a.size_bytes)
             .then_with(|| a.rel_path.cmp(&b.rel_path))
     });
-    Ok(entries)
+    entries
 }
 
 fn walk_bounded(root: &Path, dir: &Path, depth: u8, out: &mut Vec<StorageFileEntry>) {
@@ -119,7 +119,7 @@ fn walk_bounded(root: &Path, dir: &Path, depth: u8, out: &mut Vec<StorageFileEnt
 }
 
 /// Deletes a single non-protected file strictly inside `data_dir`.
-pub fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResult<bool> {
+pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResult<bool> {
     let raw = rel_path.trim().replace('\\', "/");
     if raw.is_empty() || raw.starts_with('/') || raw.contains(':') || is_windows_unc_path(&raw) {
         return Err(BistreError::with_detail(
@@ -180,7 +180,10 @@ fn is_stale_update(rel_path: &str) -> bool {
 }
 
 /// Removes unreferenced attachment blobs and stale temporary/staged files, returning bytes freed.
-pub fn clean_unused_storage_files(data_dir: &Path, storage: &StorageHandle) -> BistreResult<u64> {
+pub(crate) fn clean_unused_storage_files(
+    data_dir: &Path,
+    storage: &StorageHandle,
+) -> BistreResult<u64> {
     let mut referenced_attachments: HashSet<String> = HashSet::new();
     let threads = storage.list_threads(None)?;
     for thread in threads {
@@ -193,7 +196,7 @@ pub fn clean_unused_storage_files(data_dir: &Path, storage: &StorageHandle) -> B
     }
 
     let mut freed = 0_u64;
-    let files = list_storage_files(data_dir)?;
+    let files = list_storage_files(data_dir);
     for entry in files {
         if !entry.deletable {
             continue;
@@ -275,7 +278,7 @@ fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
 }
 
 /// Exports every thread and its message tree as a portable JSON archive.
-pub fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<String> {
+pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<String> {
     let threads = storage.list_threads(None)?;
     let mut exported = Vec::with_capacity(threads.len());
     for thread in threads {
@@ -310,7 +313,7 @@ pub fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<String> 
 }
 
 /// Imports threads from either a `ChatArchiveBundle` JSON (all chats) or a single-thread export JSON.
-pub fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreResult<u32> {
+pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreResult<u32> {
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -380,12 +383,12 @@ pub fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreRes
 
 /// Exports all non-provider user settings as a portable v2 JSON bundle (excluding provider
 /// rows, API keys, URLs, and vault secrets).
-pub fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
+pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
     crate::settings_bundle::export_settings_json(storage)
 }
 
 /// Imports user settings JSON safely (supports v2 bundles and legacy v1 flat `AppSettings`).
-pub fn import_settings_json(
+pub(crate) fn import_settings_json(
     storage: &StorageHandle,
     raw_json: &str,
     allow_loosening: bool,
@@ -395,7 +398,10 @@ pub fn import_settings_json(
 
 /// Resets all non-provider user settings and app skills to defaults while keeping chats and
 /// configured providers intact.
-pub fn reset_user_settings(storage: &StorageHandle, data_dir: &Path) -> BistreResult<AppSettings> {
+pub(crate) fn reset_user_settings(
+    storage: &StorageHandle,
+    data_dir: &Path,
+) -> BistreResult<AppSettings> {
     crate::settings_bundle::reset_user_settings(storage, data_dir)
 }
 #[cfg(test)]
@@ -437,7 +443,7 @@ mod tests {
         std::fs::write(dir.path().join("vault.bin"), b"secret")?;
         std::fs::write(dir.path().join("cache.tmp"), b"temp")?;
 
-        let files = list_storage_files(dir.path())?;
+        let files = list_storage_files(dir.path());
         for protected in [
             "bistre.sqlite",
             "bistre.sqlite-wal",
@@ -463,7 +469,7 @@ mod tests {
     fn export_import_preserves_sanitized_metadata() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
-        let thread = storage.create_thread(None, "Meta", ThreadMode::Chat, None, None)?;
+        let thread = storage.create_thread(None, "Meta", ThreadMode::Act, None, None)?;
         let meta = serde_json::json!({
             "thinking_text": "step 1",
             "signature": "opaque_sig_must_not_export",

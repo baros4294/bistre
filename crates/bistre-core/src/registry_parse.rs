@@ -227,7 +227,7 @@ struct LiteSpec {
 }
 
 /// Parses one source's raw JSON; an unreadable list yields none.
-pub fn parse_source(source: &str, body: &[u8]) -> Vec<CatalogEntry> {
+pub(crate) fn parse_source(source: &str, body: &[u8]) -> Vec<CatalogEntry> {
     let parsed = match source {
         "openrouter" => parse_openrouter(body),
         "openrouter_videos" => parse_openrouter_videos(body),

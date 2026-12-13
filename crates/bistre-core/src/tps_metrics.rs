@@ -200,7 +200,7 @@ pub(crate) fn compute_tps_breakdown(
 }
 
 /// Writes usage, cost, and refined token-speed timing metadata onto an assistant node's map.
-pub fn insert_stream_usage_meta(
+pub(crate) fn insert_stream_usage_meta(
     map: &mut serde_json::Map<String, Value>,
     dialect: ProviderDialect,
     outcome: &StreamOutcome,

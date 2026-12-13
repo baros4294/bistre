@@ -5,10 +5,10 @@
 //! `OggS`, FLAC `fLaC`, Matroska/WebM `\x1a\x45\xdf\xa3`, PDF `%PDF-`).
 
 /// How many leading bytes the sniffer looks at.
-pub const SNIFF_BYTES: usize = 512;
+pub(crate) const SNIFF_BYTES: usize = 512;
 
 /// The type a file's leading bytes declare, if they carry a known signature.
-pub fn sniff(head: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff(head: &[u8]) -> Option<&'static str> {
     let starts = |sig: &[u8]| head.starts_with(sig);
     if starts(b"\x89PNG\r\n\x1a\n") {
         return Some("image/png");
@@ -62,7 +62,7 @@ pub fn sniff(head: &[u8]) -> Option<&'static str> {
 
 /// Whether the leading bytes read as text: valid UTF-8 (a cut final character allowed) with no
 /// NUL or other binary control bytes.
-pub fn looks_like_text(head: &[u8]) -> bool {
+pub(crate) fn looks_like_text(head: &[u8]) -> bool {
     let valid = match std::str::from_utf8(head) {
         Ok(_) => true,
         Err(e) => e.error_len().is_none(),

@@ -13,9 +13,9 @@ use serde_json::{Value, json};
 use crate::mcp_era::complete_result;
 
 /// The extension every modern request declares in `clientCapabilities.extensions`.
-pub const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
+pub(crate) const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
 /// Longest Bistre follows one task before cancelling it.
-pub const MAX_TASK_WAIT: Duration = Duration::from_mins(30);
+pub(crate) const MAX_TASK_WAIT: Duration = Duration::from_mins(30);
 /// Poll interval when the server suggests none.
 const DEFAULT_POLL: Duration = Duration::from_secs(1);
 /// Bounds on a server's `pollIntervalMs`, so a task is neither hammered nor forgotten.
@@ -30,7 +30,7 @@ fn task_error(detail: &'static str) -> BistreError {
 
 /// How a `tools/call` was answered.
 #[derive(Debug, PartialEq)]
-pub enum CallAnswer<'a> {
+pub(crate) enum CallAnswer<'a> {
     /// The tool's result.
     Result(&'a Value),
     /// A task to poll, first after `poll`.
@@ -38,7 +38,7 @@ pub enum CallAnswer<'a> {
 }
 
 /// Reads a `tools/call` response: the complete result, or a task handle.
-pub fn read_call_answer(resp: &Value) -> BistreResult<CallAnswer<'_>> {
+pub(crate) fn read_call_answer(resp: &Value) -> BistreResult<CallAnswer<'_>> {
     let result = resp.get("result");
     if result
         .and_then(|r| r.get("resultType"))
@@ -99,7 +99,7 @@ fn read_task_state(resp: &Value) -> BistreResult<TaskState> {
 
 /// One request to the server that runs the task (`tasks/get`, `tasks/cancel`), on the
 /// transport and session the call used.
-pub trait TaskRpc {
+pub(crate) trait TaskRpc {
     fn call(
         &mut self,
         method: &'static str,
@@ -111,7 +111,7 @@ pub trait TaskRpc {
 /// (clamped to 250 ms to 10 s) for at most `max_wait`; a task that needs input or outlives
 /// `max_wait` is cancelled (best effort) and fails. A dropped future (a stopped run) stops
 /// polling; the server's task then expires by its own TTL.
-pub async fn await_task(
+pub(crate) async fn await_task(
     rpc: &mut impl TaskRpc,
     task_id: &str,
     first_poll: Duration,

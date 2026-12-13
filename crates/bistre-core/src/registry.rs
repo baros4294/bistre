@@ -26,22 +26,22 @@ use std::time::{Duration, Instant};
 use bistre_protocol::{MoneyMicros, ProviderDialect, ProviderProfile};
 use tokio::sync::watch;
 
-pub use crate::registry_parse::parse_source;
+pub(crate) use crate::registry_parse::parse_source;
 use crate::ssrf::PublicWebTransport;
 
 /// Freshness window for a successful sync.
-pub const REGISTRY_TTL: Duration = Duration::from_hours(24);
+pub(crate) const REGISTRY_TTL: Duration = Duration::from_hours(24);
 /// Version of the on-disk price cache; a different version is ignored and rebuilt.
-pub const PRICE_CACHE_FORMAT: u32 = 9;
+pub(crate) const PRICE_CACHE_FORMAT: u32 = 9;
 /// Cooldown after a sync that yielded no rates.
-pub const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_secs(60);
+pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_secs(60);
 /// Maximum wait for one model's rate.
-pub const REGISTRY_MODEL_WAIT: Duration = Duration::from_millis(2_500);
+pub(crate) const REGISTRY_MODEL_WAIT: Duration = Duration::from_millis(2_500);
 const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
 
 /// Ordered catalog sources: (name, URL). `output_modalities=all` lists image, video, speech,
 /// and transcription models too (the bare list holds text models only).
-pub const PRICING_SOURCES: [(&str, &str); 4] = [
+pub(crate) const PRICING_SOURCES: [(&str, &str); 4] = [
     (
         "openrouter",
         "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -134,7 +134,7 @@ impl<'a> FromIterator<&'a str> for ModalitySet {
 /// limits, and modalities of one model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub struct ModelRates {
+pub(crate) struct ModelRates {
     pub input_per_mtok: i64,
     pub output_per_mtok: i64,
     /// Cached-input (cache read) rate when the source reports one.
@@ -206,15 +206,16 @@ impl ModelRates {
     }
 
     /// Whether the model writes text (an unknown model is treated as a text model).
+    #[cfg(test)]
     #[must_use]
-    pub fn writes_text(&self) -> bool {
+    pub(crate) fn writes_text(&self) -> bool {
         self.output_modalities
             .is_none_or(|m| m.contains(Modality::Text))
     }
 
     /// Micro-USD for `images` generated images, when the catalog prices images.
     #[must_use]
-    pub fn image_cost(&self, images: u32) -> Option<MoneyMicros> {
+    pub(crate) fn image_cost(&self, images: u32) -> Option<MoneyMicros> {
         self.per_image_micros
             .map(|p| MoneyMicros::from_micros(p.saturating_mul(i64::from(images))))
     }
@@ -222,7 +223,7 @@ impl ModelRates {
     /// The most one video can cost: the dearest per-second rate times the chosen length,
     /// else the longest one.
     #[must_use]
-    pub fn video_cost_for(&self, seconds: Option<u32>) -> Option<MoneyMicros> {
+    pub(crate) fn video_cost_for(&self, seconds: Option<u32>) -> Option<MoneyMicros> {
         let per_second = self.per_video_second_micros?;
         let seconds = seconds.or(self.max_video_seconds)?;
         Some(MoneyMicros::from_micros(
@@ -233,7 +234,7 @@ impl ModelRates {
     /// Micro-USD to read `chars` characters aloud. A per-token price is applied per character,
     /// an upper bound (a token is at least one character).
     #[must_use]
-    pub fn speech_cost(&self, chars: u64) -> Option<MoneyMicros> {
+    pub(crate) fn speech_cost(&self, chars: u64) -> Option<MoneyMicros> {
         let rate = self
             .per_mchar_micros
             .or(Some(self.input_per_mtok))
@@ -266,7 +267,7 @@ impl ModelRates {
     /// - `OpenAI`, Gemini, and `CustomOpenAi` report `input_tokens` **inclusive** of cached tokens.
     /// - Gemini thinking tokens are billed as output on top of `output_tokens`.
     /// - An unknown cache-read rate bills cached tokens at the full input rate (an upper bound).
-    pub fn cost_for_dialect(
+    pub(crate) fn cost_for_dialect(
         &self,
         dialect: ProviderDialect,
         usage: &bistre_protocol::UsageMetrics,
@@ -349,7 +350,7 @@ impl ModelRates {
 }
 /// Parses a decimal (`"0.000000075"`, `"7.5e-8"`, `"2.5"`) times `10^scale` into an integer,
 /// truncating below one unit. Returns `None` for negatives, NaN-like text, or overflow.
-pub fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
+pub(crate) fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
     let t = text.trim();
     if t.is_empty() || t.starts_with('-') {
         return None;
@@ -400,7 +401,7 @@ pub fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
 
 /// One model as one source lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CatalogEntry {
+pub(crate) struct CatalogEntry {
     /// The provider the source lists it under (`openrouter`, `openai`, `azure`), if any.
     pub namespace: Option<String>,
     pub id: String,
@@ -409,13 +410,13 @@ pub struct CatalogEntry {
 }
 
 /// Most values kept per media choice list.
-pub const MAX_MEDIA_CHOICES: usize = 32;
+pub(crate) const MAX_MEDIA_CHOICES: usize = 32;
 
 /// What a media model lets the user pick, as the catalog lists it. Empty means the model
 /// offers no choice the catalog names (the provider's default applies).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub struct ModelExtras {
+pub(crate) struct ModelExtras {
     /// The first voice the source names for a speech model.
     pub voice: Option<String>,
     /// Picture shapes (`16:9`, `9:19.5`); `auto` is left out (it is the default).
@@ -453,16 +454,16 @@ impl ModelExtras {
 /// else the second-to-last label of its API host (`api.deepseek.com` → `deepseek`), which
 /// matches a namespace exactly or as `<label>_...` (`api.together.xyz` → `together_ai`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CatalogScope {
+pub(crate) struct CatalogScope {
     label: Option<String>,
 }
 
 impl CatalogScope {
     /// No provider: plain and maker ids only.
-    pub const ANY: Self = Self { label: None };
+    pub(crate) const ANY: Self = Self { label: None };
 
     #[must_use]
-    pub fn of(provider: &ProviderProfile) -> Self {
+    pub(crate) fn of(provider: &ProviderProfile) -> Self {
         if provider.dialect == ProviderDialect::GoogleGemini {
             return Self {
                 label: Some("gemini".to_owned()),
@@ -494,21 +495,13 @@ const ANY_SHORT: &str = "~";
 
 /// Immutable snapshot of known models.
 #[derive(Debug, Clone, Default)]
-pub struct RateTable {
+pub(crate) struct RateTable {
     rates: HashMap<String, ModelRates>,
     extras: HashMap<String, ModelExtras>,
     namespaces: BTreeSet<String>,
 }
 
 impl RateTable {
-    pub fn len(&self) -> usize {
-        self.rates.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rates.is_empty()
-    }
-
     fn put(&mut self, key: String, rates: &ModelRates) {
         self.rates
             .entry(key)
@@ -522,7 +515,7 @@ impl RateTable {
     /// the maker's id without its `vendor/` prefix (from `OpenRouter`, whose ids are
     /// `maker/model` at the maker's price, and from unprefixed `LiteLLM` ids, which are the
     /// makers' own APIs), and `~<id without prefix>` from any source as the last resort.
-    pub fn merge_gaps(&mut self, entries: Vec<CatalogEntry>) {
+    pub(crate) fn merge_gaps(&mut self, entries: Vec<CatalogEntry>) {
         for entry in entries {
             let full = normalize_id(&entry.id);
             let short = short_id(&full).to_owned();
@@ -564,7 +557,7 @@ impl RateTable {
     /// known price: syncs only filled gaps); ids no source returned this time keep their
     /// old price, so one failed source does not lose prices.
     #[must_use]
-    pub fn refreshed_from(&self, fresh: &Self) -> Self {
+    pub(crate) fn refreshed_from(&self, fresh: &Self) -> Self {
         let mut next = fresh.clone();
         for (id, old) in &self.rates {
             next.rates.entry(id.clone()).or_insert(*old);
@@ -590,7 +583,7 @@ impl RateTable {
 
     /// The scoped entry first, then the plain id, the maker's id, and the last resort; each
     /// later match only fills fields the earlier one lacks.
-    pub fn lookup(&self, scope: &CatalogScope, model: &str) -> Option<ModelRates> {
+    pub(crate) fn lookup(&self, scope: &CatalogScope, model: &str) -> Option<ModelRates> {
         let full = normalize_id(model);
         let short = short_id(&full);
         let mut keys = Vec::with_capacity(5);
@@ -615,7 +608,7 @@ impl RateTable {
 
     /// The voice and media choices the catalog lists for `model` (by its id, else the
     /// maker's id without prefix).
-    pub fn extras(&self, model: &str) -> Option<&ModelExtras> {
+    pub(crate) fn extras(&self, model: &str) -> Option<&ModelExtras> {
         let full = normalize_id(model);
         self.extras
             .get(&full)
@@ -623,7 +616,7 @@ impl RateTable {
     }
 
     /// The first voice the catalog names for a speech model.
-    pub fn voice(&self, model: &str) -> Option<&str> {
+    pub(crate) fn voice(&self, model: &str) -> Option<&str> {
         self.extras(model)?.voice.as_deref()
     }
 }
@@ -636,7 +629,7 @@ struct SyncClock {
 
 /// Process-wide single-flight pricing registry.
 #[derive(Debug)]
-pub struct PricingRegistry {
+pub(crate) struct PricingRegistry {
     table_tx: watch::Sender<Arc<RateTable>>,
     syncing: AtomicBool,
     clock: Mutex<SyncClock>,
@@ -670,7 +663,7 @@ impl Default for PricingRegistry {
 }
 
 impl PricingRegistry {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (table_tx, _) = watch::channel(Arc::new(RateTable::default()));
         Self {
             table_tx,
@@ -683,7 +676,7 @@ impl PricingRegistry {
 
     /// A registry backed by an on-disk cache: a fresh cache (same format, under 24 h old)
     /// is loaded immediately and counts as the last successful sync.
-    pub fn with_cache(path: PathBuf) -> Self {
+    pub(crate) fn with_cache(path: PathBuf) -> Self {
         let mut registry = Self::new();
         let cache = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice::<PriceCache>(&bytes)
@@ -737,12 +730,13 @@ impl PricingRegistry {
     }
 
     /// Current snapshot (never blocks).
-    pub fn snapshot(&self) -> Arc<RateTable> {
+    pub(crate) fn snapshot(&self) -> Arc<RateTable> {
         Arc::clone(&self.table_tx.borrow())
     }
 
     /// Publishes a merged snapshot (used by the sync task and tests).
-    pub fn publish(&self, entries: Vec<CatalogEntry>) {
+    #[cfg(test)]
+    pub(crate) fn publish(&self, entries: Vec<CatalogEntry>) {
         let mut next = (*self.snapshot()).clone();
         next.merge_gaps(entries);
         self.table_tx.send_replace(Arc::new(next));
@@ -760,14 +754,14 @@ impl PricingRegistry {
     }
 
     /// Starts one detached background sync when stale (single-flight; returns immediately).
-    pub fn ensure_fresh(self: &Arc<Self>, web: &PublicWebTransport) {
+    pub(crate) fn ensure_fresh(self: &Arc<Self>, web: &PublicWebTransport) {
         if self.sync_due() {
             self.start_sync(web);
         }
     }
 
     /// Starts a sync now regardless of age (the user's "Update prices now").
-    pub fn force_refresh(self: &Arc<Self>, web: &PublicWebTransport) {
+    pub(crate) fn force_refresh(self: &Arc<Self>, web: &PublicWebTransport) {
         self.start_sync(web);
     }
 
@@ -827,7 +821,7 @@ impl PricingRegistry {
 
     /// Stops a running refresh and waits until it has ended. The cache write has no await
     /// point, so a stop never cuts it in half.
-    pub async fn stop_sync(&self) {
+    pub(crate) async fn stop_sync(&self) {
         let task = lock_or_recover(&self.sync_task, "sync_task").take();
         if let Some(task) = task {
             task.abort();
@@ -843,7 +837,7 @@ impl PricingRegistry {
 
     /// Rate for `model` as `scope`'s provider serves it, waiting up to
     /// [`REGISTRY_MODEL_WAIT`] for an in-flight sync to publish it.
-    pub async fn rates_for(&self, scope: &CatalogScope, model: &str) -> Option<ModelRates> {
+    pub(crate) async fn rates_for(&self, scope: &CatalogScope, model: &str) -> Option<ModelRates> {
         let mut rx = self.table_tx.subscribe();
         if let Some(r) = rx.borrow().lookup(scope, model) {
             return Some(r);

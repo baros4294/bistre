@@ -36,16 +36,16 @@ pub(crate) enum LiveOutbound {
 
 /// Manages active bidirectional Live Voice WebSocket sessions cleanly with bounded channels.
 #[derive(Debug, Default)]
-pub struct LiveVoiceManager {
+pub(crate) struct LiveVoiceManager {
     sessions: Mutex<HashMap<String, mpsc::Sender<LiveOutbound>>>,
 }
 
 impl LiveVoiceManager {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn start_session(
+    pub(crate) fn start_session(
         self: &Arc<Self>,
         provider: ProviderProfile,
         keys: KeyRing,
@@ -108,7 +108,7 @@ impl LiveVoiceManager {
         Ok(session_id)
     }
 
-    pub fn send_pcm_chunk(&self, session_id: &str, pcm_base64: String) -> BistreResult<()> {
+    pub(crate) fn send_pcm_chunk(&self, session_id: &str, pcm_base64: String) -> BistreResult<()> {
         let tx = lock_or_recover(&self.sessions, "live_voice_sessions")
             .get(session_id)
             .cloned()
@@ -124,7 +124,7 @@ impl LiveVoiceManager {
         Ok(())
     }
 
-    pub fn stop_session(&self, session_id: &str) {
+    pub(crate) fn stop_session(&self, session_id: &str) {
         if let Some(tx) = lock_or_recover(&self.sessions, "live_voice_sessions").remove(session_id)
             && tx.try_send(LiveOutbound::Close).is_err()
         {
@@ -132,7 +132,7 @@ impl LiveVoiceManager {
         }
     }
 
-    pub fn stop_all(&self) {
+    pub(crate) fn stop_all(&self) {
         let all: Vec<_> = lock_or_recover(&self.sessions, "live_voice_sessions")
             .drain()
             .collect();

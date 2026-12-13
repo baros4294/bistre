@@ -18,19 +18,22 @@ use crate::hooks::HookEventKind;
 
 /// Pending live tool-approval waiters. Keyed by thread, run, and call id: the same provider
 /// call id appears in many runs (an empty id becomes `call_0` everywhere).
-pub type PendingApprovalMap = Arc<Mutex<HashMap<ApprovalKey, PendingApproval>>>;
+pub(crate) type PendingApprovalMap = Arc<Mutex<HashMap<ApprovalKey, PendingApproval>>>;
 
 /// One paused tool call: where the decision goes, and the `ToolApprovalRequested` event that
 /// asked for it, so an app that missed the event (lagged events, a reopened window) can show
 /// it again.
 #[derive(Debug)]
-pub struct PendingApproval {
+pub(crate) struct PendingApproval {
     pub(crate) reply: oneshot::Sender<ToolApprovalDecision>,
     pub(crate) request: EngineEvent,
 }
 
 /// Ensures `broker` is invalidated whenever workspace or tool permissions change.
-pub fn invalidate_broker_on_policy_change(broker: &crate::approval::ToolApprovalBroker, key: &str) {
+pub(crate) fn invalidate_broker_on_policy_change(
+    broker: &crate::approval::ToolApprovalBroker,
+    key: &str,
+) {
     if matches!(
         key,
         "agent.workspace_root"
@@ -45,7 +48,7 @@ pub fn invalidate_broker_on_policy_change(broker: &crate::approval::ToolApproval
 }
 
 /// The approval requests still waiting for the user, oldest run first.
-pub fn pending_approval_requests(pending: &PendingApprovalMap) -> Vec<EngineEvent> {
+pub(crate) fn pending_approval_requests(pending: &PendingApprovalMap) -> Vec<EngineEvent> {
     let map = lock_or_recover(pending, "pending_approvals");
     let mut waiting: Vec<(&ApprovalKey, &EngineEvent)> =
         map.iter().map(|(key, p)| (key, &p.request)).collect();
@@ -53,10 +56,10 @@ pub fn pending_approval_requests(pending: &PendingApprovalMap) -> Vec<EngineEven
     waiting.into_iter().map(|(_, ev)| ev.clone()).collect()
 }
 /// Chat grants and per-run denials remembered across tool calls.
-pub type ThreadAutoApprovals = Arc<Mutex<ApprovalMemory>>;
+pub(crate) type ThreadAutoApprovals = Arc<Mutex<ApprovalMemory>>;
 
 /// Most chat grants plus run denials remembered at once; beyond this, calls simply ask again.
-pub const MAX_APPROVAL_MEMORY: usize = 1024;
+pub(crate) const MAX_APPROVAL_MEMORY: usize = 1024;
 
 /// What "Approve for this chat" and "Deny" leave behind.
 ///
@@ -64,7 +67,7 @@ pub const MAX_APPROVAL_MEMORY: usize = 1024;
 /// Tier-0 read tool is granted for any arguments. A denial covers the exact call for the rest
 /// of its run, so the model cannot ask the same thing again and again.
 #[derive(Debug, Default)]
-pub struct ApprovalMemory {
+pub(crate) struct ApprovalMemory {
     grants: HashSet<ChatGrant>,
     denials: HashSet<RunDenial>,
 }
@@ -132,7 +135,13 @@ impl ApprovalMemory {
 
     /// Remembers "Approve for this chat". Returns `false` when memory is full (the call is
     /// still approved once; the next identical call asks again).
-    pub fn grant(&mut self, thread_id: &str, tool: &str, args: &Value, risk: ToolRiskTier) -> bool {
+    pub(crate) fn grant(
+        &mut self,
+        thread_id: &str,
+        tool: &str,
+        args: &Value,
+        risk: ToolRiskTier,
+    ) -> bool {
         if self.is_full() {
             return false;
         }
@@ -159,7 +168,7 @@ impl ApprovalMemory {
     }
 
     /// Whether a chat grant covers this exact or scoped call.
-    pub fn is_granted(&self, thread_id: &str, tool: &str, args: &Value) -> bool {
+    pub(crate) fn is_granted(&self, thread_id: &str, tool: &str, args: &Value) -> bool {
         let scoped_hit = grant_scope(tool, args).is_some_and(|scope| {
             self.grants.contains(&ChatGrant::Scoped {
                 thread_id: thread_id.to_owned(),
@@ -180,7 +189,7 @@ impl ApprovalMemory {
     }
 
     /// Remembers a denial of this exact call for the rest of `run_id`.
-    pub fn deny(&mut self, run_id: &str, tool: &str, args: &Value) {
+    pub(crate) fn deny(&mut self, run_id: &str, tool: &str, args: &Value) {
         if self.is_full() {
             return;
         }
@@ -192,7 +201,7 @@ impl ApprovalMemory {
     }
 
     /// Whether this exact call was already denied in `run_id`.
-    pub fn was_denied(&self, run_id: &str, tool: &str, args: &Value) -> bool {
+    pub(crate) fn was_denied(&self, run_id: &str, tool: &str, args: &Value) -> bool {
         self.denials.contains(&RunDenial {
             run_id: run_id.to_owned(),
             tool: tool.to_owned(),
@@ -201,12 +210,12 @@ impl ApprovalMemory {
     }
 
     /// Forgets the denials of a finished run.
-    pub fn end_run(&mut self, run_id: &str) {
+    pub(crate) fn end_run(&mut self, run_id: &str) {
         self.denials.retain(|d| d.run_id != run_id);
     }
 
     /// Forgets every grant of a deleted chat.
-    pub fn forget_thread(&mut self, thread_id: &str) {
+    pub(crate) fn forget_thread(&mut self, thread_id: &str) {
         self.grants.retain(|g| match g {
             ChatGrant::ExactCall { thread_id: t, .. }
             | ChatGrant::Scoped { thread_id: t, .. }
@@ -398,15 +407,19 @@ pub(crate) async fn run_end_hooks_for_thread(
 }
 
 /// Identifies one paused tool call.
+#[expect(
+    clippy::struct_field_names,
+    reason = "Explicit thread/run/call identifiers prevent parameter-order mixups."
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ApprovalKey {
+pub(crate) struct ApprovalKey {
     pub thread_id: String,
     pub run_id: String,
     pub call_id: String,
 }
 
 /// Delivers a user approval decision to a paused tool call waiter. Returns `true` if a waiter existed.
-pub fn deliver_tool_approval(
+pub(crate) fn deliver_tool_approval(
     pending: &PendingApprovalMap,
     key: &ApprovalKey,
     decision: ToolApprovalDecision,

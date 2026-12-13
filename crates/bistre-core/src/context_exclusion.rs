@@ -8,14 +8,14 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, Node
 use bistre_storage::StorageHandle;
 
 /// Most messages one chat can leave out.
-pub const MAX_EXCLUDED_MESSAGES: usize = 512;
+pub(crate) const MAX_EXCLUDED_MESSAGES: usize = 512;
 
 /// The `kv_meta` key prefix; the chat id follows.
 pub(crate) const KEY_PREFIX: &str = "thread_excluded:";
 
 /// The ids of the chat's left-out messages, in the order they were left out. A stored value
 /// that does not parse is an error: a run never sends a message the user left out.
-pub fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec<String>> {
+pub(crate) fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec<String>> {
     let Some(raw) = storage.get_kv_meta(&format!("{KEY_PREFIX}{thread_id}"))? else {
         return Ok(Vec::new());
     };
@@ -25,7 +25,7 @@ pub fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec<String
 
 /// Leaves `node_id` out of the context (`excluded`) or brings it back, and returns the new
 /// list. Only a user message or a reply on the chat can be left out.
-pub fn set(
+pub(crate) fn set(
     storage: &StorageHandle,
     thread_id: &str,
     node_id: &str,
@@ -123,7 +123,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("ex.sqlite"))?;
         let thread =
-            storage.create_thread(None, "Ex", bistre_protocol::ThreadMode::Chat, None, None)?;
+            storage.create_thread(None, "Ex", bistre_protocol::ThreadMode::Act, None, None)?;
         let tid = thread.id;
         let user = storage.append_node(tid.clone(), None, NodeRole::User, "Hi".to_owned(), None)?;
         let tool = storage.append_node(

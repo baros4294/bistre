@@ -3,8 +3,8 @@
 
 use super::{
     AgentRunUpdate, Arc, BistreError, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
-    NodeRole, ProviderProfile, RunStatus, RunStepKind, StorageHandle, StreamChunk, SystemTime,
-    ThreadMode, ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
+    NodeRole, ProviderProfile, RunStepKind, StorageHandle, StreamChunk, SystemTime, ThreadMode,
+    ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
 };
 use crate::events::{emit, emit_logged, note_write};
 use crate::wallet;
@@ -129,7 +129,7 @@ pub(crate) fn load_turn_context_with(
     let history = project_turn_history(storage, thread_id, parent_id, resume_paused)?;
     let mode = storage
         .get_thread(thread_id)?
-        .map_or(ThreadMode::Chat, |t| t.mode);
+        .map_or(ThreadMode::Act, |t| t.mode);
     let mut prompt = system_prompt.to_owned();
     crate::projects::append_project_instructions(storage, thread_id, &mut prompt)?;
     // Reads AGENTS.md and walks SKILL.md files: off the worker a reply may stream on.
@@ -606,9 +606,7 @@ pub(crate) fn take_steering(
     parent_id: String,
     step_index: &mut u32,
     total_cost: MoneyMicros,
-    goal_complete_offered: bool,
-    abnormal_stop: bool,
-    has_active_tasks: bool,
+    policy: crate::goal::GoalCheckPolicy,
 ) -> Steering {
     let pending_steers = match storage.drain_pending_steering(thread_id.to_owned()) {
         Ok(steers) => steers,
@@ -632,15 +630,9 @@ pub(crate) fn take_steering(
         total_cost,
     };
     if pending_steers.is_empty() {
-        return match crate::goal::check_due_with_policy(
-            storage,
-            thread_id,
-            &parent_id,
-            goal_complete_offered,
-            abnormal_stop,
-            has_active_tasks,
-        ) {
-            Ok(Some(check_num)) => {
+        return match crate::goal::check_due_with_persistence(storage, thread_id, &parent_id, policy)
+        {
+            Ok(crate::goal::CheckAction::GoalCheck(check_num)) => {
                 crate::goal::update_live_status(
                     storage,
                     events_tx,
@@ -656,7 +648,11 @@ pub(crate) fn take_steering(
                     step_index,
                 )
             }
-            Ok(None) => Steering::Done,
+            Ok(crate::goal::CheckAction::GoalExhausted) => {
+                crate::goal::mark_stopped_if_open(storage, events_tx, thread_id);
+                Steering::Done
+            }
+            Ok(crate::goal::CheckAction::None) => Steering::Done,
             Err(err) => {
                 tracing::warn!(key = err.key.as_key(), "goal check skipped; the run ends");
                 Steering::Done
@@ -815,35 +811,28 @@ impl RunTurn<'_> {
     }
 }
 
-/// Saves the run's final state (cancelled, failed with `failed_key`, or completed) and tells
-/// the app; a failed write is reported, and startup reconciliation repairs it.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The run loop's final state, handed over as it ends."
-)]
+/// Saves the run's exhaustive final disposition and updates any open goal to `Stopped` when the
+/// run did not complete cleanly.
 pub(crate) fn finish_run(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
-    cancelled: bool,
-    failed_key: Option<String>,
+    disposition: &crate::continuation::RunDisposition,
     step_index: u32,
     total_cost: MoneyMicros,
 ) {
-    let final_status = if cancelled {
-        RunStatus::Cancelled
-    } else if failed_key.is_some() {
-        RunStatus::Failed
-    } else {
-        RunStatus::Completed
-    };
+    let final_status = disposition.run_status();
+    let error_key = disposition.error_key();
+    if disposition.is_stopped_or_failed() {
+        crate::goal::mark_stopped_if_open(storage, events_tx, thread_id);
+    }
     crate::diag_log::record(
-        if failed_key.is_some() { "warn" } else { "info" },
+        if error_key.is_some() { "warn" } else { "info" },
         "run",
         &format!(
             "finished status={final_status:?} steps={step_index} failed_key={}",
-            failed_key.as_deref().unwrap_or("none")
+            error_key.as_deref().unwrap_or("none")
         ),
     );
     let final_update = storage.update_agent_run(
@@ -853,7 +842,7 @@ pub(crate) fn finish_run(
             step_index: Some(step_index),
             partial_text_buffer: Some(String::new()),
             cost_micros: Some(total_cost),
-            error_key: Some(failed_key),
+            error_key: Some(error_key),
             ..AgentRunUpdate::default()
         },
     );
@@ -910,9 +899,8 @@ pub(crate) async fn try_run_media_route(
         rates,
     };
     let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
-    finish_run(
-        storage, events_tx, thread_id, run_id, cancelled, failed_key, 0, cost,
-    );
+    let disposition = crate::continuation::RunDisposition::classify(cancelled, failed_key, None);
+    finish_run(storage, events_tx, thread_id, run_id, &disposition, 0, cost);
     Some(cancelled)
 }
 

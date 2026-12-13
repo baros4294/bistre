@@ -36,7 +36,7 @@ async fn the_app_starts_the_daemon_uses_it_and_the_daemon_leaves_when_idle() -> 
         .create_thread(
             None,
             "Via the daemon".to_owned(),
-            ThreadMode::Chat,
+            ThreadMode::Act,
             None,
             None,
         )

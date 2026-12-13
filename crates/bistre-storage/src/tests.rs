@@ -24,7 +24,7 @@ fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResul
     let thread = storage.create_thread(
         None,
         "Vietnamese & Arabic Folio",
-        ThreadMode::Code,
+        ThreadMode::Act,
         Some("code"),
         Some("bistre_craftsman"),
     )?;
@@ -145,7 +145,7 @@ fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestR
     assert_eq!(storage.list_assistants()?.len(), 1);
 
     let newer =
-        storage.create_thread(None, "Newer Thread", ThreadMode::Code, Some("coding"), None)?;
+        storage.create_thread(None, "Newer Thread", ThreadMode::Act, Some("coding"), None)?;
 
     // Pin legacy thread and verify it sorts above newer thread.
     let pinned = Some(storage.update_thread(
@@ -250,7 +250,7 @@ fn node_delete_export_and_daily_wallet_spend_work_atomically() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("ops.sqlite"))?;
 
-    let thread = storage.create_thread(None, "Architecture notes", ThreadMode::Chat, None, None)?;
+    let thread = storage.create_thread(None, "Architecture notes", ThreadMode::Act, None, None)?;
 
     let n1 = storage.append_node(
         thread.id.clone(),
@@ -317,7 +317,7 @@ fn default_assistant_and_crud_invariants() -> TestResult {
         "Architect",
         "System Design Reviewer",
         "Critique boundaries sharply.",
-        ThreadMode::Code,
+        ThreadMode::Act,
         "AR",
     )?;
     {
@@ -346,13 +346,13 @@ fn schema_v6_durable_runs_and_steering_queue() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("v6a.sqlite"))?;
 
-    let thread = storage.create_thread(None, "Long Horizon", ThreadMode::Code, None, None)?;
+    let thread = storage.create_thread(None, "Long Horizon", ThreadMode::Act, None, None)?;
 
     let run = storage.create_agent_run(CreateAgentRunParams {
         thread_id: thread.id.clone(),
         parent_run_id: None,
         root_node_id: None,
-        mode: ThreadMode::Code,
+        mode: ThreadMode::Act,
         max_steps: 25,
         unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
         worktree_path: None,
@@ -406,7 +406,7 @@ fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("v6b.sqlite"))?;
 
-    let thread = storage.create_thread(None, "Checkpoints", ThreadMode::Code, None, None)?;
+    let thread = storage.create_thread(None, "Checkpoints", ThreadMode::Act, None, None)?;
 
     assert!(
         storage
@@ -446,7 +446,7 @@ fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
                 assistant_id: DEFAULT_ASSISTANT_ID.to_owned(),
                 schedule_expr: "0 3 * * *".to_owned(),
                 prompt: "Run checks".to_owned(),
-                mode: ThreadMode::Code,
+                mode: ThreadMode::Act,
                 unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
                 use_worktree: true,
                 enabled: true,
@@ -613,8 +613,8 @@ fn a_reservation_that_would_exceed_the_ceiling_is_refused() -> TestResult {
 fn a_chat_cap_counts_the_chats_ledger_spend_and_the_estimate() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
-    let thread = storage.create_thread(None, "capped", ThreadMode::Chat, None, None)?;
-    let other = storage.create_thread(None, "other", ThreadMode::Chat, None, None)?;
+    let thread = storage.create_thread(None, "capped", ThreadMode::Act, None, None)?;
+    let other = storage.create_thread(None, "other", ThreadMode::Act, None, None)?;
     storage.record_wallet_entry_with_usage(
         Some(thread.id.clone()),
         "p".to_owned(),
@@ -735,7 +735,7 @@ fn settled_spend_is_summed_per_purpose_and_reservations_are_left_out() -> TestRe
     );
     assert_eq!(storage.wallet_usage_by_purpose(i64::MAX)?, Vec::new());
     // One chat's spend counts its settled rows only.
-    let thread = storage.create_thread(None, "spend", ThreadMode::Chat, None, None)?;
+    let thread = storage.create_thread(None, "spend", ThreadMode::Act, None, None)?;
     storage.record_wallet_entry_with_usage(
         Some(thread.id.clone()),
         "p".to_owned(),
@@ -823,7 +823,7 @@ fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestRes
 fn assistant_emoji_icon_preserves_utf8_and_rejects_control_or_oversize() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("emoji.db"))?;
-    let a = storage.create_assistant("Owl", "Helper", "Be brief.", ThreadMode::Chat, "OW")?;
+    let a = storage.create_assistant("Owl", "Helper", "Be brief.", ThreadMode::Act, "OW")?;
     let updated = storage.update_assistant(
         a.id.clone(),
         AssistantPatch {

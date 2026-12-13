@@ -269,7 +269,7 @@ impl InProcessEngine {
         Ok(reset)
     }
 
-    pub(crate) fn list_storage_files_inner(&self) -> BistreResult<Vec<StorageFileEntry>> {
+    pub(crate) fn list_storage_files_inner(&self) -> Vec<StorageFileEntry> {
         storage_files::list_storage_files(&self.data_dir)
     }
 

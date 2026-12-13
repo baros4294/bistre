@@ -30,7 +30,7 @@ use crate::error_policy::{
 use crate::registry::ModelRates;
 use crate::replay_policy::ReplayContext;
 use crate::sse::{INITIAL_LINE_TIMEOUT, STREAMING_LINE_TIMEOUT, SseFramer};
-pub use crate::wire_stream::StreamOutcome;
+pub(crate) use crate::wire_stream::StreamOutcome;
 use crate::wire_stream::StreamState;
 
 /// Optional per-request extensions: replay policy context, active wire tools, stateful chaining
@@ -40,7 +40,7 @@ use crate::wire_stream::StreamState;
     reason = "Independent per-request wire flags forwarded from provider advanced settings."
 )]
 #[derive(Debug, Default, Clone)]
-pub struct StreamRequestOptions<'a> {
+pub(crate) struct StreamRequestOptions<'a> {
     pub replay_ctx: Option<&'a ReplayContext>,
     pub tools_wire: Option<&'a [Value]>,
     pub previous_server_id: Option<&'a str>,
@@ -100,11 +100,11 @@ pub struct StreamRequestOptions<'a> {
     pub flatten_tool_history: bool,
 }
 
-pub use crate::tps_metrics::insert_stream_usage_meta;
+pub(crate) use crate::tps_metrics::insert_stream_usage_meta;
 
 /// Exact integer micro-USD cost from live registry rates (zero floats, zero hardcoded rates).
 /// Loopback inference is free; an unpriced model is `None` (unknown, never guessed).
-pub fn estimate_cost_micros(
+pub(crate) fn estimate_cost_micros(
     provider: &ProviderProfile,
     rates: Option<ModelRates>,
     usage: &UsageMetrics,
@@ -128,7 +128,7 @@ pub fn estimate_cost_micros(
 static CRYPTO_PROVIDER_INIT: OnceLock<()> = OnceLock::new();
 
 /// Ensures the `rustls` `ring` crypto provider is installed once before constructing `reqwest::Client`.
-pub fn ensure_tls_provider() {
+pub(crate) fn ensure_tls_provider() {
     CRYPTO_PROVIDER_INIT.get_or_init(|| {
         // `Err` only means another provider was installed first, which is equally valid.
         if rustls::crypto::ring::default_provider()
@@ -141,13 +141,13 @@ pub fn ensure_tls_provider() {
 }
 
 /// Builds the shared provider `reqwest::Client` (see [`crate::http_clients::provider_client`]).
-pub fn build_http_client() -> BistreResult<reqwest::Client> {
+pub(crate) fn build_http_client() -> BistreResult<reqwest::Client> {
     crate::http_clients::provider_client()
 }
 
 /// How the API key travels (Advanced > Authentication).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum AuthMode {
+pub(crate) enum AuthMode {
     /// The dialect's own header (`Authorization: Bearer`, `x-api-key`, `x-goog-api-key`).
     #[default]
     Native,
@@ -159,7 +159,7 @@ pub enum AuthMode {
 
 /// One credential-free outbound request; auth is attached per attempt by [`dispatch`].
 #[derive(Debug, Clone)]
-pub struct WireRequest {
+pub(crate) struct WireRequest {
     pub dialect: ProviderDialect,
     pub method: reqwest::Method,
     pub url: String,
@@ -216,7 +216,7 @@ fn build_attempt_request(
 
 /// The single provider dispatch path: key rotation + failover, surgical heal ladder, downgrade,
 /// and typed failures carrying server retry hints.
-pub async fn dispatch(
+pub(crate) async fn dispatch(
     client: &reqwest::Client,
     wire: WireRequest,
     keys: &KeyRing,
@@ -362,7 +362,7 @@ fn models_path(provider: &ProviderProfile, keys: &KeyRing) -> &'static str {
 
 /// Fetches live models directly from the configured provider endpoint (zero hardcoded model tables),
 /// rotating keys with instant failover and using the provider's chosen [`AuthMode`].
-pub async fn fetch_models_with_auth(
+pub(crate) async fn fetch_models_with_auth(
     client: &reqwest::Client,
     provider: &ProviderProfile,
     keys: &KeyRing,
@@ -439,11 +439,12 @@ where
 
 /// Streams a completion across all Big 3 + Custom dialects with full native multimodal,
 /// PDF, Office document, audio, video, and plain-text attachment wire encoding.
+#[cfg(test)]
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
 )]
-pub async fn stream_completion_with_attachments<F, T>(
+pub(crate) async fn stream_completion_with_attachments<F, T>(
     client: &reqwest::Client,
     provider: &ProviderProfile,
     keys: &KeyRing,
@@ -494,7 +495,7 @@ where
     clippy::too_many_lines,
     reason = "Single linear SSE transport, preupload, cancellation, and cleanup lifecycle."
 )]
-pub async fn stream_completion_with_options<F, T>(
+pub(crate) async fn stream_completion_with_options<F, T>(
     client: &reqwest::Client,
     provider: &ProviderProfile,
     keys: &KeyRing,
@@ -891,7 +892,7 @@ where
 }
 
 /// How often an in-flight request re-checks its Stop flag (cancel latency bound).
-pub const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(50);
+pub(crate) const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Resolves once `flag` is set. Only awaited while a request is in flight, never while idle.
 /// Bumped each time the app comes back to the foreground or the system wakes.
@@ -906,7 +907,7 @@ const RESUME_STALL_AFTER: Duration = Duration::from_millis(500);
 
 /// The app came back (or the system woke); streams silent for longer than
 /// [`RESUME_STALL_AFTER`] end now instead of waiting out their idle timeout.
-pub fn note_app_resumed() {
+pub(crate) fn note_app_resumed() {
     RESUME_EPOCH.fetch_add(1, Ordering::SeqCst);
 }
 
@@ -923,7 +924,7 @@ async fn stalled_across_resume(seen_epoch: u64, last_byte: std::time::Instant) {
     }
 }
 
-pub async fn until_cancelled(flag: &AtomicBool) {
+pub(crate) async fn until_cancelled(flag: &AtomicBool) {
     while !flag.load(Ordering::SeqCst) {
         tokio::time::sleep(CANCEL_POLL_INTERVAL).await;
     }
@@ -942,10 +943,13 @@ fn check_captive_portal(resp: &reqwest::Response) -> BistreResult<()> {
     Ok(())
 }
 
-pub use crate::request_body::{build_stream_request, build_stream_request_full};
-pub use crate::wire_parse::{
+#[cfg(test)]
+pub(crate) use crate::request_body::build_stream_request;
+pub(crate) use crate::request_body::build_stream_request_full;
+pub(crate) use crate::wire_parse::parse_models_payload;
+#[cfg(test)]
+pub(crate) use crate::wire_parse::{
     extract_sse_delta, extract_sse_thinking_delta, is_terminal_event, merge_sse_usage,
-    parse_models_payload,
 };
 
 #[cfg(test)]

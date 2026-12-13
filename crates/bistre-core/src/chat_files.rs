@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// Most messages with files one list reads (the newest).
 const MAX_FILE_MESSAGES: usize = 500;
 /// Most files one list holds.
-pub const MAX_CHAT_FILES: usize = 500;
+pub(crate) const MAX_CHAT_FILES: usize = 500;
 
 /// One file of a chat and the message it came with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,7 +27,7 @@ pub struct ChatFile {
 
 /// The chat's files, newest first; a file sent again (an edited message keeps its files)
 /// shows once, at its newest message.
-pub fn list(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec<ChatFile>> {
+pub(crate) fn list(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec<ChatFile>> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for node in storage.list_nodes_with_files(thread_id, MAX_FILE_MESSAGES)? {
@@ -79,7 +79,7 @@ mod tests {
         let dir = tempdir()?;
         let storage = StorageHandle::open(dir.path().join("f.sqlite"))?;
         let t =
-            storage.create_thread(None, "Files", bistre_protocol::ThreadMode::Chat, None, None)?;
+            storage.create_thread(None, "Files", bistre_protocol::ThreadMode::Act, None, None)?;
         let ask = storage.append_node(
             t.id.clone(),
             None,

@@ -12,7 +12,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect,
 use serde_json::{Value, json};
 
 use crate::credentials::{KeyRing, apply_auth_header, resolve_base_url};
-pub use crate::live_voice::LiveVoiceManager;
+pub(crate) use crate::live_voice::LiveVoiceManager;
 
 const MAX_TTS_TEXT_CHARS: usize = 8_000;
 const MAX_TTS_AUDIO_BYTES: usize = 24 * 1024 * 1024;
@@ -20,7 +20,7 @@ pub(crate) const MAX_WS_FRAME_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const LIVE_VOICE_CHANNEL_CAP: usize = 64;
 
 /// Wraps raw 16-bit signed little-endian mono PCM into a valid 44-byte RIFF/WAVE container.
-pub fn wrap_pcm16_as_wav(pcm: &[u8], sample_rate_hz: u32) -> Vec<u8> {
+pub(crate) fn wrap_pcm16_as_wav(pcm: &[u8], sample_rate_hz: u32) -> Vec<u8> {
     let data_len = u32::try_from(pcm.len()).unwrap_or(u32::MAX - 36);
     let byte_rate = sample_rate_hz.saturating_mul(2);
     let mut wav = Vec::with_capacity(44 + pcm.len());
@@ -43,7 +43,7 @@ pub fn wrap_pcm16_as_wav(pcm: &[u8], sample_rate_hz: u32) -> Vec<u8> {
 
 /// Synthesizes spoken audio (WAV bytes) for `text` using the provider's native TTS endpoint.
 /// `voice` when one is named, else the provider's own default voice.
-pub fn voice_or_default(dialect: ProviderDialect, voice: &str) -> &str {
+pub(crate) fn voice_or_default(dialect: ProviderDialect, voice: &str) -> &str {
     match voice.trim() {
         "" => match dialect {
             ProviderDialect::GoogleGemini => "Kore",
@@ -53,7 +53,7 @@ pub fn voice_or_default(dialect: ProviderDialect, voice: &str) -> &str {
     }
 }
 
-pub async fn synthesize_speech(
+pub(crate) async fn synthesize_speech(
     http: &reqwest::Client,
     provider: &ProviderProfile,
     keys: &KeyRing,

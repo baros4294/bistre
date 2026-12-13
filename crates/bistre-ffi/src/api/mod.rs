@@ -166,6 +166,7 @@ pub struct FfiAppSettings {
     pub pricing_auto_refresh: bool,
     pub user_display_name: String,
     pub auto_compact_at_percent: u8,
+    pub persistent_mode: bool,
 }
 
 /// Thin FFI DTO mirror of `ThreadSummary`.
@@ -203,6 +204,10 @@ pub struct FfiNodeRecord {
     pub created_at_ms: i64,
     /// Files sent with this message, parsed once in core from its metadata.
     pub attachments: Vec<FfiNodeAttachment>,
+    /// True when the reply stream ended early (`eof_without_finish` or thinking-only cutoff).
+    pub interrupted: bool,
+    /// True when the reply stopped at the model's output length limit (`FinishKind::Length`).
+    pub truncated: bool,
 }
 
 /// One file sent with a message. `blob_rel_path` is relative to the data directory.
@@ -861,6 +866,7 @@ pub async fn save_settings(settings: FfiAppSettings) -> Result<FfiAppSettings, S
             pricing_auto_refresh: settings.pricing_auto_refresh,
             user_display_name: settings.user_display_name,
             auto_compact_at_percent: settings.auto_compact_at_percent,
+            persistent_mode: settings.persistent_mode,
         })
         .await
         .map_err(crate::dto_mapping::ffi_err)?;

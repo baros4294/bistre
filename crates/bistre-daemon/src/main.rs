@@ -83,7 +83,7 @@ fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()
         let thread = storage.create_thread(
             None,
             &format!("Synthetic chat {i:03}"),
-            ThreadMode::Chat,
+            ThreadMode::Act,
             None,
             None,
         )?;
@@ -717,7 +717,7 @@ mod housekeeping_tests {
             assistant_id: "default_assistant".to_owned(),
             schedule_expr: "0 3 * * *".to_owned(),
             prompt: "x".to_owned(),
-            mode: ThreadMode::Chat,
+            mode: ThreadMode::Act,
             unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
             use_worktree: false,
             enabled: true,

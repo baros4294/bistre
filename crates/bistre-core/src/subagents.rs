@@ -15,7 +15,7 @@ const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Isolated workspace handle created for a background subagent run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SubagentSandbox {
+pub(crate) struct SubagentSandbox {
     pub sandbox_id: String,
     pub source_root: String,
     pub sandbox_path: String,
@@ -25,7 +25,7 @@ pub struct SubagentSandbox {
 /// Prepares an isolated sandbox directory for a background subagent under `scratch_parent`:
 /// - Uses `git worktree add --detach` when `source_root` is a valid Git repository and `git` is available.
 /// - Falls back deterministically to a clean filtered directory copy on non-git folders or Android.
-pub async fn prepare_worktree_sandbox(
+pub(crate) async fn prepare_worktree_sandbox(
     source_root: &Path,
     scratch_parent: &Path,
 ) -> BistreResult<SubagentSandbox> {
@@ -75,7 +75,7 @@ pub async fn prepare_worktree_sandbox(
 }
 
 /// Cleans up a subagent sandbox cleanly (pruning `git worktree` registration if used).
-pub async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> BistreResult<()> {
+pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> BistreResult<()> {
     let target = PathBuf::from(&sandbox.sandbox_path);
     if sandbox.used_git_worktree {
         let mut cmd = no_window_command("git");
@@ -141,12 +141,12 @@ fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResult<()> {
 }
 
 /// Upper bound on a subagent summary returned to its parent run (`4 KiB`).
-pub const MAX_SUBAGENT_SUMMARY_BYTES: usize = 4 * 1024;
+pub(crate) const MAX_SUBAGENT_SUMMARY_BYTES: usize = 4 * 1024;
 
 /// Bounds a subagent summary to [`MAX_SUBAGENT_SUMMARY_BYTES`] on a UTF-8 char boundary so a
 /// subagent can never flood its parent context window.
 #[must_use]
-pub fn cap_subagent_summary(raw: &str) -> String {
+pub(crate) fn cap_subagent_summary(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.len() <= MAX_SUBAGENT_SUMMARY_BYTES {
         return trimmed.to_owned();

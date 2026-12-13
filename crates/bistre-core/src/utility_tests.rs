@@ -67,7 +67,7 @@ async fn gemini_engine_with_thread(
         )
         .await?;
     let thread = engine
-        .create_thread(None, "New chat".to_owned(), ThreadMode::Chat, None, None)
+        .create_thread(None, "New chat".to_owned(), ThreadMode::Act, None, None)
         .await?;
     engine
         .update_thread(

@@ -29,7 +29,7 @@ fn bpe_passes() -> u64 {
 
 /// Counts exact tokens in `text` using the universal `o200k_base` 200k multilingual BPE tokenizer.
 #[must_use]
-pub fn count_tokens(text: &str) -> u64 {
+pub(crate) fn count_tokens(text: &str) -> u64 {
     if text.is_empty() {
         return 0;
     }

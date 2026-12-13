@@ -29,13 +29,47 @@ pub const MAX_GOAL_CHECKS: usize = 3;
 pub const MAX_CONFIGURABLE_GOAL_CHECKS: u32 = 10;
 /// The node metadata mark of a work check.
 pub const GOAL_CHECK_MARK: &str = "goal_check";
+/// The `kv_meta` key prefix for per-thread Persistent Mode override (`"1"` or `"0"`).
+pub const PERSISTENT_KEY_PREFIX: &str = "thread_persistent:";
 
 const fn default_max_checks() -> u32 {
     3
 }
 
-/// The user turn a work check sends.
+/// The user turn a work check sends for an explicit open goal.
 pub(crate) const GOAL_CHECK_PROMPT: &str = "The goal is still open. Compare the work so far with the goal. If any part is unfinished or unchecked, continue it now. If every part is done and checked, call `goal_complete`.";
+
+/// Whether Persistent Mode is active for `thread_id` (per-thread override in `kv_meta`, falling
+/// back to global `AppSettings.persistent_mode`, default `true`).
+#[must_use]
+pub fn is_persistent_mode(storage: &StorageHandle, thread_id: &str) -> bool {
+    let key = format!("{PERSISTENT_KEY_PREFIX}{thread_id}");
+    match storage.get_kv_meta(&key) {
+        Ok(Some(raw)) => match raw.trim() {
+            "0" | "false" => return false,
+            "1" | "true" => return true,
+            _ => {}
+        },
+        Ok(None) => {}
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                thread_id,
+                "persistent mode override unreadable; falling back to global setting"
+            );
+        }
+    }
+    match storage.load_settings() {
+        Ok(settings) => settings.persistent_mode,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "settings unreadable for persistent mode; defaulting to false fail-closed"
+            );
+            false
+        }
+    }
+}
 
 /// The goal set for one chat (strictly distinct from `todo_write` working checklists).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +226,15 @@ pub(crate) fn update_live_status(
     }
 }
 
+/// Persists `GoalStatus::Stopped` if an open goal exists when a run stops without completing it.
+pub(crate) fn mark_stopped_if_open(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+) {
+    update_live_status(storage, events_tx, thread_id, GoalStatus::Stopped, None);
+}
+
 /// The open goal that runs work toward: set and not complete.
 fn open_goal(storage: &StorageHandle, thread_id: &str, _mode: ThreadMode) -> Option<ThreadGoal> {
     match load(storage, thread_id) {
@@ -314,8 +357,71 @@ fn is_check(node: &NodeRecord) -> bool {
         .is_some_and(|v| v.get(GOAL_CHECK_MARK) == Some(&Value::Bool(true)))
 }
 
+/// Decision returned by [`check_due_with_persistence`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CheckAction {
+    /// No follow-up check needed.
+    None,
+    /// Open pinned goal needs work check `check_num`.
+    GoalCheck(u32),
+    /// Open pinned goal exhausted `max_checks`; mark stopped.
+    GoalExhausted,
+}
+
+/// Policy inputs for deciding whether an open goal gets a work check after a turn.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Four independent policy gates for post-turn goal verification."
+)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GoalCheckPolicy {
+    pub(crate) goal_complete_offered: bool,
+    pub(crate) abnormal_stop: bool,
+    pub(crate) has_active_tasks: bool,
+    pub(crate) persistent_mode: bool,
+}
+
+/// Evaluates whether a finished turn needs an open-goal verification check under Persistent Mode.
+/// Incurs zero extra LLM calls when no explicit goal is open or Persistent Mode is disabled.
+pub(crate) fn check_due_with_persistence(
+    storage: &StorageHandle,
+    thread_id: &str,
+    leaf_id: &str,
+    policy: GoalCheckPolicy,
+) -> BistreResult<CheckAction> {
+    if !policy.persistent_mode || policy.abnormal_stop || policy.has_active_tasks {
+        return Ok(CheckAction::None);
+    }
+    let mode = storage
+        .get_thread(thread_id)?
+        .map_or(ThreadMode::Act, |t| t.mode);
+    if let Some(goal) = open_goal(storage, thread_id, mode) {
+        if !policy.goal_complete_offered {
+            return Ok(CheckAction::None);
+        }
+        let branch = storage.list_branch(thread_id, leaf_id)?;
+        let checks = branch
+            .iter()
+            .rev()
+            .filter(|n| n.role == NodeRole::User)
+            .take_while(|n| is_check(n))
+            .count();
+        let max_checks = usize::try_from(goal.max_checks.clamp(1, MAX_CONFIGURABLE_GOAL_CHECKS))
+            .unwrap_or(MAX_GOAL_CHECKS);
+        return if checks < max_checks {
+            Ok(CheckAction::GoalCheck(
+                u32::try_from(checks.saturating_add(1)).unwrap_or(1),
+            ))
+        } else {
+            Ok(CheckAction::GoalExhausted)
+        };
+    }
+    Ok(CheckAction::None)
+}
+
 /// Whether the reply that ends the branch at `leaf_id` gets a work check, respecting
 /// effective tool availability, abnormal stops, active background tasks, and `goal.max_checks`.
+#[cfg(test)]
 pub(crate) fn check_due_with_policy(
     storage: &StorageHandle,
     thread_id: &str,
@@ -324,28 +430,19 @@ pub(crate) fn check_due_with_policy(
     abnormal_stop: bool,
     has_active_tasks: bool,
 ) -> BistreResult<Option<u32>> {
-    if !goal_complete_offered || abnormal_stop || has_active_tasks {
-        return Ok(None);
-    }
-    let mode = storage
-        .get_thread(thread_id)?
-        .map_or(ThreadMode::Chat, |t| t.mode);
-    let Some(goal) = open_goal(storage, thread_id, mode) else {
-        return Ok(None);
-    };
-    let branch = storage.list_branch(thread_id, leaf_id)?;
-    let checks = branch
-        .iter()
-        .rev()
-        .filter(|n| n.role == NodeRole::User)
-        .take_while(|n| is_check(n))
-        .count();
-    let max_checks = usize::try_from(goal.max_checks.clamp(1, MAX_CONFIGURABLE_GOAL_CHECKS))
-        .unwrap_or(MAX_GOAL_CHECKS);
-    if checks < max_checks {
-        Ok(Some(u32::try_from(checks.saturating_add(1)).unwrap_or(1)))
-    } else {
-        Ok(None)
+    match check_due_with_persistence(
+        storage,
+        thread_id,
+        leaf_id,
+        GoalCheckPolicy {
+            goal_complete_offered,
+            abnormal_stop,
+            has_active_tasks,
+            persistent_mode: true,
+        },
+    )? {
+        CheckAction::GoalCheck(n) => Ok(Some(n)),
+        _ => Ok(None),
     }
 }
 
@@ -415,7 +512,7 @@ mod tests {
         let (_dir, storage) = storage()?;
         set_objective(&storage, "t1", "Port the tests")?;
         let mut prompt = "Base".to_owned();
-        append_prompt(&storage, "t1", ThreadMode::Chat, &mut prompt);
+        append_prompt(&storage, "t1", ThreadMode::Act, &mut prompt);
         assert!(prompt.starts_with("Base\n\n[Goal for this chat]\nPort the tests\n"));
         dispatch(
             &storage,
@@ -423,7 +520,7 @@ mod tests {
             &json!({ "summary": "a", "verification": "b" }),
         )?;
         let mut closed = String::new();
-        append_prompt(&storage, "t1", ThreadMode::Chat, &mut closed);
+        append_prompt(&storage, "t1", ThreadMode::Act, &mut closed);
         assert_eq!(closed, "");
         Ok(())
     }
@@ -433,7 +530,7 @@ mod tests {
     #[test]
     fn work_checks_are_bounded_per_user_message() -> Result<(), Box<dyn std::error::Error>> {
         let (_dir, storage) = storage()?;
-        let thread = storage.create_thread(None, "Goal", ThreadMode::Chat, None, None)?;
+        let thread = storage.create_thread(None, "Goal", ThreadMode::Act, None, None)?;
         let tid = thread.id.as_str();
         let mut leaf = storage
             .append_node(tid.to_owned(), None, NodeRole::User, "Go".to_owned(), None)?

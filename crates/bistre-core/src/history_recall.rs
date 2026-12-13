@@ -13,9 +13,9 @@ use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::tools::ToolExecutionOutput;
 
 /// Searches the messages the latest summary condensed.
-pub const SEARCH: &str = "history_search";
+pub(crate) const SEARCH: &str = "history_search";
 /// Opens one saved message of the branch in full, in parts.
-pub const OPEN: &str = "history_open";
+pub(crate) const OPEN: &str = "history_open";
 
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_MATCHES: usize = 20;
@@ -25,7 +25,7 @@ const MAX_STEP_LABEL_CHARS: usize = 80;
 
 /// Adds both tools, in name order, when the history about to be sent opens with a summary and
 /// tools are on. A tool the user turned off stays out.
-pub fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
+pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
     if catalog.trust_preset == TrustPreset::Off
         || !crate::compaction::history_opens_with_summary(history)
     {
@@ -72,7 +72,7 @@ fn open_schema() -> Value {
 }
 
 /// Runs `history_search` or `history_open` on the chat's active branch.
-pub fn dispatch(
+pub(crate) fn dispatch(
     storage: &StorageHandle,
     thread_id: &str,
     tool_name: &str,
@@ -307,7 +307,7 @@ mod tests {
         storage: &StorageHandle,
         turns: usize,
     ) -> Result<(String, Vec<NodeRecord>), Box<dyn std::error::Error>> {
-        let thread = storage.create_thread(None, "t", ThreadMode::Chat, None, None)?;
+        let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
         let mut parent = None;
         for i in 0..turns {
             let q = storage.append_node(
@@ -372,7 +372,7 @@ mod tests {
     fn a_long_message_opens_in_parts() -> TestResult {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("r.db"))?;
-        let thread = storage.create_thread(None, "t", ThreadMode::Chat, None, None)?;
+        let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
         let long = "é".repeat(MAX_OPEN_CHARS + 10);
         let node = storage.append_node(thread.id.clone(), None, NodeRole::Tool, long, None)?;
         let first = dispatch(&storage, &thread.id, OPEN, &json!({ "id": node.id }))?.output_text;
