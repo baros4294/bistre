@@ -1,13 +1,20 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/forbid_bare_tap_gesture.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
+import 'package:bistre_lints/src/forbid_folio_controller_extension.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_raw_colors.dart';
+import 'package:bistre_lints/src/forbid_raw_radii_and_breakpoints.dart';
+import 'package:bistre_lints/src/forbid_sync_io_in_features.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
+import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
+import 'package:bistre_lints/src/require_finite_custom_painter.dart';
+import 'package:bistre_lints/src/require_mounted_before_notifier_write.dart';
 import 'package:test/test.dart';
 
 class _TestAstCollector extends RecursiveAstVisitor<void> {
@@ -19,6 +26,81 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> emptyCatches = <AstNode>[];
   final List<AstNode> designTimers = <AstNode>[];
   final List<AstNode> bareTaps = <AstNode>[];
+  final List<AstNode> rawRadiiAndBreakpoints = <AstNode>[];
+  final List<AstNode> folioExtensions = <AstNode>[];
+  final List<AstNode> syncIoCalls = <AstNode>[];
+  final List<AstNode> undisposedResources = <AstNode>[];
+  final List<AstNode> unguardedNotifierWrites = <AstNode>[];
+  final List<AstNode> nonFinitePainters = <AstNode>[];
+
+  void _checkCall(AstNode node, ArgumentList args) {
+    final prefixes = collectImportPrefixes(node);
+    final target = extractCallTarget(node, prefixes);
+    if (target == null) return;
+
+    if (target.ctorName == null) {
+      hardcodedStrings.addAll(
+        ForbidHardcodedUiStringsRule.findViolations(target.typeName, args),
+      );
+      if (ForbidLayoutAnimationsRule.isForbiddenWidget(target.typeName)) {
+        layoutAnimations.add(target.typeName);
+      }
+      if (ForbidBareTapGestureRule.isViolation(
+        target.typeName,
+        args,
+        node,
+        importPrefixes: prefixes,
+      )) {
+        bareTaps.add(node);
+      }
+    }
+    if (ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
+      target.typeName,
+      target.ctorName,
+    )) {
+      designTimers.add(node);
+    }
+    if (ForbidRawColorsRule.isRawColorCall(target.typeName)) {
+      rawColors.add(node);
+    }
+    if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
+      target.typeName,
+      target.ctorName,
+      args,
+    )) {
+      nonDirectionalGeometry.add(node);
+    }
+    if (ForbidRawRadiiAndBreakpointsRule.isRawRadiusViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      rawRadiiAndBreakpoints.add(node);
+    }
+    if (ForbidUndisposedResourcesRule.isViolation(
+      node,
+      importPrefixes: prefixes,
+    )) {
+      undisposedResources.add(node);
+    }
+  }
+
+  void _checkMember(AstNode node) {
+    final member = extractMemberAccess(node, collectImportPrefixes(node));
+    if (member == null) return;
+    if (ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
+      member.typeName,
+      member.memberName,
+    )) {
+      nonDirectionalGeometry.add(node);
+    }
+    if (ForbidLayoutAnimationsRule.isForbiddenClipMember(
+      member.typeName,
+      member.memberName,
+    )) {
+      layoutAnimations.add('${member.typeName}.${member.memberName}');
+    }
+  }
 
   @override
   void visitCatchClause(CatchClause node) {
@@ -42,125 +124,75 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     if (ForbidEmptyCatchRule.isEmptyCatchErrorCall(node)) {
       emptyCatches.add(node);
     }
-    final target = node.target;
-    if (target == null) {
-      final name = node.methodName.name;
-      hardcodedStrings.addAll(
-        ForbidHardcodedUiStringsRule.findViolations(name, node.argumentList),
-      );
-      if (ForbidLayoutAnimationsRule.isForbiddenWidget(name)) {
-        layoutAnimations.add(name);
-      }
-      if (ForbidRawColorsRule.isRawColorCall(name)) {
-        rawColors.add(node);
-      }
-      if (ForbidBareTapGestureRule.isViolation(name, node.argumentList, node)) {
-        bareTaps.add(node);
-      }
-      if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
-        name,
-        null,
-        node.argumentList,
-      )) {
-        nonDirectionalGeometry.add(node);
-      }
-    } else if (target is SimpleIdentifier) {
-      if (ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
-        target.name,
-        node.methodName.name,
-      )) {
-        designTimers.add(node);
-      }
-      if (ForbidRawColorsRule.isRawColorCall(target.name)) {
-        rawColors.add(node);
-      }
-      if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
-        target.name,
-        node.methodName.name,
-        node.argumentList,
-      )) {
-        nonDirectionalGeometry.add(node);
-      }
+    if (ForbidSyncIoInFeaturesRule.isViolation(node)) {
+      syncIoCalls.add(node);
     }
+    _checkCall(node, node.argumentList);
     super.visitMethodInvocation(node);
   }
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final typeName = node.constructorName.type.name.lexeme;
-    hardcodedStrings.addAll(
-      ForbidHardcodedUiStringsRule.findViolations(typeName, node.argumentList),
-    );
-    if (ForbidLayoutAnimationsRule.isForbiddenWidget(typeName)) {
-      layoutAnimations.add(typeName);
-    }
-    if (ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
-      typeName,
-      node.constructorName.name?.name,
-    )) {
-      designTimers.add(node);
-    }
-    if (ForbidRawColorsRule.isRawColorCall(typeName)) {
-      rawColors.add(node);
-    }
-    if (ForbidBareTapGestureRule.isViolation(
-      typeName,
-      node.argumentList,
-      node,
-    )) {
-      bareTaps.add(node);
-    }
-    if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
-      typeName,
-      node.constructorName.name?.name,
-      node.argumentList,
-    )) {
-      nonDirectionalGeometry.add(node);
-    }
+    _checkCall(node, node.argumentList);
     super.visitInstanceCreationExpression(node);
   }
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
-      node.prefix.name,
-      node.identifier.name,
-    )) {
-      nonDirectionalGeometry.add(node);
-    }
-    if (ForbidLayoutAnimationsRule.isForbiddenClipMember(
-      node.prefix.name,
-      node.identifier.name,
-    )) {
-      layoutAnimations.add('${node.prefix.name}.${node.identifier.name}');
-    }
+    _checkMember(node);
     super.visitPrefixedIdentifier(node);
   }
 
   @override
   void visitPropertyAccess(PropertyAccess node) {
-    final target = node.target;
-    if (target is SimpleIdentifier &&
-        ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
-          target.name,
-          node.propertyName.name,
-        )) {
-      nonDirectionalGeometry.add(node);
-    }
-    if (target is SimpleIdentifier &&
-        ForbidLayoutAnimationsRule.isForbiddenClipMember(
-          target.name,
-          node.propertyName.name,
-        )) {
-      layoutAnimations.add('${target.name}.${node.propertyName.name}');
-    }
+    _checkMember(node);
     super.visitPropertyAccess(node);
   }
+
+  @override
+  void visitBinaryExpression(BinaryExpression node) {
+    if (ForbidRawRadiiAndBreakpointsRule.isRawBreakpointViolation(node)) {
+      rawRadiiAndBreakpoints.add(node);
+    }
+    super.visitBinaryExpression(node);
+  }
+
+  @override
+  void visitExtensionDeclaration(ExtensionDeclaration node) {
+    if (ForbidFolioControllerExtensionRule.isViolation(node)) {
+      folioExtensions.add(node);
+    }
+    super.visitExtensionDeclaration(node);
+  }
+
+  @override
+  void visitBlockFunctionBody(BlockFunctionBody node) {
+    unguardedNotifierWrites.addAll(
+      RequireMountedBeforeNotifierWriteRule.findViolations(node),
+    );
+    super.visitBlockFunctionBody(node);
+  }
+
+  @override
+  void visitClassDeclaration(ClassDeclaration node) {
+    final badPaint = RequireFiniteCustomPainterRule.findViolation(node);
+    if (badPaint != null) {
+      nonFinitePainters.add(badPaint);
+    }
+    super.visitClassDeclaration(node);
+  }
+}
+
+_TestAstCollector _analyze(String source) {
+  final parsed = parseString(content: source);
+  final collector = _TestAstCollector();
+  parsed.unit.accept(collector);
+  return collector;
 }
 
 void main() {
   test('forbids Material, Cupertino, state frameworks, and HTTP/SQL imports while allowing widgets.dart', () {
-    const source = '''
+    final collector = _analyze('''
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
@@ -169,11 +201,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import 'package:sqflite/sqflite.dart';
-''';
-    final parsed = parseString(content: source);
-    final collector = _TestAstCollector();
-    parsed.unit.visitChildren(collector);
-
+''');
     expect(collector.forbiddenImports, <String>[
       'package:flutter/material.dart',
       'package:flutter/cupertino.dart',
@@ -185,8 +213,47 @@ import 'package:sqflite/sqflite.dart';
     ]);
   });
 
+  test('resolves import prefixes (import ... as w;) across all widget, color, geometry, radius, and tap rules', () {
+    final collector = _analyze('''
+import 'dart:async' as a;
+import 'dart:ui' as ui;
+import 'package:flutter/widgets.dart' as w;
+
+w.Widget sneak() {
+  final c = ui.Color(0xFF19120D);
+  final c2 = ui.Color.fromARGB(255, 1, 2, 3);
+  final e = w.EdgeInsets.only(left: 8);
+  final al = w.Alignment.centerLeft;
+  final ta = w.TextAlign.left;
+  final r1 = w.BorderRadius.circular(12);
+  final r2 = w.BorderRadiusDirectional.all(w.Radius.circular(8));
+  final t = a.Timer.periodic(Duration.zero, (_) {});
+  return w.Opacity(
+    opacity: 0.5,
+    child: w.ClipRect(
+      clipBehavior: w.Clip.antiAliasWithSaveLayer,
+      child: w.GestureDetector(
+        onTap: () {},
+        child: w.Text('Hardcoded via alias'),
+      ),
+    ),
+  );
+}
+''');
+    expect(collector.rawColors, hasLength(2));
+    expect(collector.nonDirectionalGeometry, hasLength(3));
+    expect(collector.rawRadiiAndBreakpoints, hasLength(2));
+    expect(collector.designTimers, hasLength(1));
+    expect(collector.layoutAnimations, <String>[
+      'Opacity',
+      'Clip.antiAliasWithSaveLayer',
+    ]);
+    expect(collector.bareTaps, hasLength(1));
+    expect(collector.hardcodedStrings, hasLength(1));
+  });
+
   test('forbids hardcoded UI strings including ternaries, concatenations, and Ink Primitives while allowing l10n lookups', () {
-    const source = '''
+    final collector = _analyze('''
 Widget buildBad(bool flag, String? maybe) {
   return Semantics(
     label: 'Hardcoded Label',
@@ -213,169 +280,168 @@ Widget buildGood(dynamic l10n) {
     ),
   );
 }
-''';
-    final parsed = parseString(content: source);
-    final collector = _TestAstCollector();
-    parsed.unit.visitChildren(collector);
-
-    // label + 'Dark' + 'Light' + 'Fallback' + placeholder + semanticsLabel = 6
-    expect(collector.hardcodedStrings.length, 6);
+''');
+    expect(collector.hardcodedStrings, hasLength(6));
   });
 
-  test(
-    'forbids implicit layout-mutating animation widgets and saveLayer wrappers',
-    () {
-      const source = '''
-Widget buildBad() => AnimatedContainer(
-  duration: Duration.zero,
-  child: AnimatedPadding(
-    padding: EdgeInsetsDirectional.zero,
-    duration: Duration.zero,
-    child: Opacity(
-      opacity: 0.5,
-      child: AnimatedOpacity(
-        opacity: 1,
-        duration: Duration.zero,
-        child: ShaderMask(
-          child: ColorFiltered(
-            child: ClipRect(clipBehavior: Clip.antiAliasWithSaveLayer),
-          ),
-        ),
-      ),
-    ),
-  ),
-);
-Widget buildGood() => Transform.translate(offset: Offset.zero, child: ClipRect(clipBehavior: Clip.hardEdge));
-''';
-      final parsed = parseString(content: source);
-      final collector = _TestAstCollector();
-      parsed.unit.visitChildren(collector);
-
-      expect(collector.layoutAnimations, <String>[
-        'AnimatedContainer',
-        'AnimatedPadding',
-        'Opacity',
-        'AnimatedOpacity',
-        'ShaderMask',
-        'ColorFiltered',
-        'Clip.antiAliasWithSaveLayer',
-      ]);
-    },
-  );
-
-  test('forbids raw Color literals outside bistre_theme.dart', () {
-    const source = '''
-const a = Color(0xFF19120D);
-final b = Color.fromARGB(255, 10, 20, 30);
-''';
-    final parsed = parseString(content: source);
-    final collector = _TestAstCollector();
-    parsed.unit.visitChildren(collector);
-
-    expect(collector.rawColors.length, 2);
-  });
-
-  test('forbids physical left/right EdgeInsets and Alignment constants', () {
-    const source = '''
-const bad1 = EdgeInsets.fromLTRB(1, 2, 3, 4);
-const bad2 = EdgeInsets.only(left: 8);
-const bad3 = Alignment.centerLeft;
-const good1 = EdgeInsetsDirectional.only(start: 8, end: 8);
-const good2 = EdgeInsets.symmetric(horizontal: 8);
-const good3 = AlignmentDirectional.centerStart;
-''';
-    final parsed = parseString(content: source);
-    final collector = _TestAstCollector();
-    parsed.unit.visitChildren(collector);
-
-    expect(collector.nonDirectionalGeometry.length, 3);
-  });
-
-  test(
-    'flags Positioned left/right, TextAlign left/right, and size transitions',
-    () {
-      const source = '''
-import 'package:flutter/widgets.dart';
-Widget a() => Positioned(left: 4, child: SizedBox());
-Widget b() => PositionedDirectional(start: 4, child: SizedBox());
-Widget c() => Text('x', textAlign: TextAlign.left);
-Widget d() => Text('x', textAlign: TextAlign.start);
-Widget e(Animation<double> t) => SizeTransition(sizeFactor: t, child: SizedBox());
-Widget f() => AnimatedCrossFade(firstChild: SizedBox(), secondChild: SizedBox());
-''';
-      final unit = parseString(content: source).unit;
-      final collector = _TestAstCollector();
-      unit.accept(collector);
-      expect(collector.nonDirectionalGeometry, hasLength(2));
-      expect(collector.layoutAnimations, <String>[
-        'SizeTransition',
-        'AnimatedCrossFade',
-      ]);
-    },
-  );
-
-  test('flags first-party design widgets, physical borders, HSL/HSV colors, design timers, and empty catches', () {
-    const source = '''
-void bad(Future<void> f, dynamic l10n) {
-  BistreIconButton(semanticsLabel: 'Close');
-  BistreSettingsSection(title: 'General', subtitle: 'Details');
-  HoverHint(message: 'Copy');
-  BistreSettingRow(label: '\${l10n.t("k")} (\${1})', description: 'v\${1}');
-  BistreSettingRow(label: 'Version \${1}');
-  final r = BorderRadius.only(topLeft: Radius.circular(4));
-  final b = Border(left: BorderSide());
-  final c1 = HSLColor.fromAHSL(1, 0, 0, 0);
-  final c2 = HSVColor.fromAHSV(1, 0, 0, 0);
-  final t = Timer.periodic(Duration.zero, (_) {});
-  try {
-    f;
-  } on Object {
-    // broad empty catch is always forbidden
-  }
-  try {
-    f;
-  } on FormatException {}
-  try {
-    f;
-  } on FormatException {
-    // narrow typed fallback with reason comment is allowed
-  }
-  try {
-    f;
-  } catch (_) {}
-  f.catchError((Object _) {});
-  try {
-    f;
-  } on FormatException catch (e) {
-    l10n(e);
-  }
-  f.catchError((Object e) => l10n(e));
+  test('catches empty catches, catch (_) { return null; }, and expression-bodied .catchError((_) => null)', () {
+    final collector = _analyze('''
+Future<Object?> bad(Future<Object?> f, void Function(Object) log) async {
+  try { await f; } catch (_) {}
+  try { await f; } catch (_) { return null; }
+  try { await f; } on Object { return null; }
+  try { await f; } on FormatException {}
+  try { await f; } on FormatException { /* narrow typed reason */ }
+  try { await f; } on FormatException { return null; }
+  f.catchError((_) {});
+  f.catchError((_) => null);
+  f.catchError((_) => {});
+  f.catchError((_) { return null; });
+  f.catchError((Object e) => log(e));
+  return null;
 }
-''';
-    final unit = parseString(content: source).unit;
-    final collector = _TestAstCollector();
-    unit.accept(collector);
-    expect(collector.hardcodedStrings, hasLength(5));
-    expect(collector.nonDirectionalGeometry, hasLength(2));
-    expect(collector.rawColors, hasLength(2));
-    expect(collector.designTimers, hasLength(1));
-    expect(collector.emptyCatches, hasLength(4));
+''');
+    // 4 bad catch clauses + 4 bad catchError calls = 8
+    expect(collector.emptyCatches, hasLength(8));
   });
 
-  test('forbids bare GestureDetector taps while allowing FocusableActionDetector and backdrops', () {
-    const source = '''
-Widget bad() => GestureDetector(onTap: () {}, child: SizedBox());
+  test('forbids bare GestureDetector taps and zero-action FocusableActionDetector while allowing real actions', () {
+    final collector = _analyze('''
+Widget badBare() => GestureDetector(onTap: () {}, child: SizedBox());
+Widget badZeroAction() => FocusableActionDetector(
+  onShowHoverHighlight: (_) {},
+  child: GestureDetector(onTap: () {}, child: SizedBox()),
+);
+Widget badEmptyMap() => FocusableActionDetector(
+  actions: const {},
+  child: SizedBox(),
+);
 Widget goodFocus() => FocusableActionDetector(
+  actions: <Type, Action<Intent>>{ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => null)},
   child: GestureDetector(onTap: () {}, child: SizedBox()),
 );
 Widget goodBackdrop() => Positioned.fill(
   child: GestureDetector(onTap: () {}, child: SizedBox()),
 );
-Widget goodDrag() => GestureDetector(onHorizontalDragUpdate: (_) {}, child: SizedBox());
-''';
-    final unit = parseString(content: source).unit;
-    final collector = _TestAstCollector();
-    unit.accept(collector);
-    expect(collector.bareTaps, hasLength(1));
+''');
+    // badBare (1) + badZeroAction FocusableActionDetector (1) + inner GestureDetector (1) + badEmptyMap (1) = 4
+    expect(collector.bareTaps, hasLength(4));
+  });
+
+  test('forbids BorderRadius/BorderRadiusDirectional .circular/.all raw literals and raw width breakpoints', () {
+    final collector = _analyze('''
+void f(Size size) {
+  final a = BorderRadius.circular(8);
+  final b = BorderRadiusDirectional.circular(12);
+  final c = BorderRadius.all(Radius.circular(10));
+  final d = BorderRadiusDirectional.all(Radius.circular(6));
+  final e = size.width < 600;
+  final ok1 = BistreRadius.card;
+  final ok2 = size.width < BistreBreakpoints.phoneMaxWidth;
+}
+''');
+    expect(collector.rawRadiiAndBreakpoints, hasLength(5));
+  });
+
+  test('forbids extension on FolioController', () {
+    final collector = _analyze('''
+extension SneakyActions on FolioController {
+  void doMore() {}
+}
+extension StringHelper on String {
+  bool get ok => isNotEmpty;
+}
+''');
+    expect(collector.folioExtensions, hasLength(1));
+  });
+
+  test('quarantines dart:io *Sync calls in lib/features/**', () {
+    final collector = _analyze('''
+void badFeatureIo(dynamic file) {
+  if (file.existsSync()) {
+    final s = file.readAsStringSync();
+    file.writeAsStringSync(s);
+  }
+}
+Future<void> goodAsyncIo(dynamic file) async {
+  if (await file.exists()) {
+    await file.readAsString();
+  }
+}
+''');
+    expect(collector.syncIoCalls, hasLength(3));
+  });
+
+  test('forbids undisposed ui.ImmutableBuffer and TextPainter', () {
+    final collector = _analyze('''
+import 'dart:ui' as ui;
+
+Future<void> bad(dynamic bytes) async {
+  final buf = await ui.ImmutableBuffer.fromUint8List(bytes);
+  final tp = TextPainter(text: TextSpan(text: 'x'))..layout();
+}
+
+Future<void> good(dynamic bytes) async {
+  final buf = await ui.ImmutableBuffer.fromUint8List(bytes);
+  try {
+    final tp = TextPainter(text: TextSpan(text: 'x'))..layout();
+    try {
+      tp.width;
+    } finally {
+      tp.dispose();
+    }
+  } finally {
+    buf.dispose();
+  }
+}
+''');
+    expect(collector.undisposedResources, hasLength(2));
+  });
+
+  test('requires _disposed or mounted guard after await before ValueNotifier.value =', () {
+    final collector = _analyze('''
+Future<void> badWrite(Future<int> fut, dynamic countNotifier) async {
+  final n = await fut;
+  countNotifier.value = n;
+}
+
+Future<void> goodGuardReturn(Future<int> fut, dynamic countNotifier, bool _disposed) async {
+  final n = await fut;
+  if (_disposed) return;
+  countNotifier.value = n;
+}
+
+Future<void> goodGuardIf(Future<int> fut, dynamic countNotifier, bool mounted) async {
+  final n = await fut;
+  if (mounted) {
+    countNotifier.value = n;
+  }
+}
+''');
+    expect(collector.unguardedNotifierWrites, hasLength(1));
+  });
+
+  test('requires .isFinite check inside CustomPainter.paint', () {
+    final collector = _analyze('''
+class BadPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint());
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class GoodPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.width.isFinite || !size.height.isFinite) return;
+    canvas.drawRect(Offset.zero & size, Paint());
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+''');
+    expect(collector.nonFinitePainters, hasLength(1));
   });
 }

@@ -7,6 +7,7 @@ members = [
   "crates/bistre-core",
   "crates/bistre-ffi",
   "crates/bistre-daemon",
+  "tools/bistre-lint-ast",
 ]
 
 [workspace.package]
@@ -122,6 +123,9 @@ try_err = "deny"
 unneeded_field_pattern = "deny"
 verbose_file_reads = "deny"
 cognitive_complexity = "deny"
+string_slice = "deny"
+indexing_slicing = "deny"
+filetype_is_file = "deny"
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
@@ -143,6 +147,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+
+[profile.dev.package.bistre-lint-ast]
+opt-level = 2
 
 [profile.release]
 lto = false

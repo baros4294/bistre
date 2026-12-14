@@ -38,6 +38,6 @@ Take the first option that completely solves the root requirement:
 
 ## Verification Check
 
-- Run `./scripts/agent-check.sh` (or `--fast` while iterating, then full before finishing) and confirm zero new static-analysis warnings or dead code.
+- Run `just check-all` (or `just check-fast` while iterating, then full before finishing) and confirm zero new static-analysis warnings or dead code.
 - Add or update at least one focused test for every new branch, loop, parser, or stateful behavior, and verify the test fails when the fix is absent.
 - Inspect `git diff --stat` and `git diff` to confirm zero unrelated edits or dead code before finishing, then update `state/SESSION_STATE.md`.

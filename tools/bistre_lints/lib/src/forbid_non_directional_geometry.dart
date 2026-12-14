@@ -4,6 +4,7 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Mechanically enforces design.md Section 7 / AGENTS.md Section 8:
@@ -58,12 +59,10 @@ class ForbidNonDirectionalGeometryRule extends AnalysisRule {
     bool hasNamed(Set<String> names) => args.arguments.any(
       (arg) => arg is NamedArgument && names.contains(arg.name.lexeme),
     );
-    // `Positioned(left:/right:)` and `Border(left:/right:)` pin physical sides.
     if ((typeName == 'Positioned' || typeName == 'Border') &&
         constructorName == null) {
       return hasNamed(const <String>{'left', 'right'});
     }
-    // `BorderRadius.only(topLeft:/topRight:/bottomLeft:/bottomRight:)` pins physical corners.
     if (typeName == 'BorderRadius' && constructorName == 'only') {
       return hasNamed(const <String>{
         'topLeft',
@@ -83,7 +82,6 @@ class ForbidNonDirectionalGeometryRule extends AnalysisRule {
   /// Pure helper for checking `Alignment.<constant>` / `TextAlign.<left|right>`.
   static bool isForbiddenAlignmentMember(String targetName, String memberName) {
     if (targetName == 'TextAlign') {
-      // `start`/`end` follow the text direction; `left`/`right` do not.
       return memberName == 'left' || memberName == 'right';
     }
     return targetName == 'Alignment' &&
@@ -96,59 +94,40 @@ class _DirectionalGeometryVisitor extends SimpleAstVisitor<void> {
 
   final AnalysisRule rule;
 
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final typeName = node.constructorName.type.name.lexeme;
-    final ctorName = node.constructorName.name?.name;
-    if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
-      typeName,
-      ctorName,
-      node.argumentList,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final target = node.target;
-    // `Positioned(left: ...)` parses as a method call when the type is not resolved yet.
-    final forbidden = target == null
-        ? ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
-            node.methodName.name,
-            null,
-            node.argumentList,
-          )
-        : target is SimpleIdentifier &&
-              ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
-                target.name,
-                node.methodName.name,
-                node.argumentList,
-              );
-    if (forbidden) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
-      node.prefix.name,
-      node.identifier.name,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitPropertyAccess(PropertyAccess node) {
-    final target = node.target;
-    if (target is SimpleIdentifier &&
-        ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
-          target.name,
-          node.propertyName.name,
+  void _checkCall(AstNode node, ArgumentList args) {
+    final target = extractCallTarget(node, collectImportPrefixes(node));
+    if (target != null &&
+        ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
+          target.typeName,
+          target.ctorName,
+          args,
         )) {
       rule.reportAtNode(node);
     }
   }
+
+  void _checkMember(AstNode node) {
+    final member = extractMemberAccess(node, collectImportPrefixes(node));
+    if (member != null &&
+        ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
+          member.typeName,
+          member.memberName,
+        )) {
+      rule.reportAtNode(node);
+    }
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) =>
+      _checkCall(node, node.argumentList);
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) =>
+      _checkCall(node, node.argumentList);
+
+  @override
+  void visitPrefixedIdentifier(PrefixedIdentifier node) => _checkMember(node);
+
+  @override
+  void visitPropertyAccess(PropertyAccess node) => _checkMember(node);
 }

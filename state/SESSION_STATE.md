@@ -4,16 +4,13 @@ Updated: 2026-12-14
 Branch: `main`
 
 ## Current Milestone
-Releasing Bistre `v2.5.0` from master handoff Waves W0–W7:
-- W0 (`24a042b`): External brand scrub across 21 files + `THIRD_PARTY_NOTICES.md`.
-- W1 (`6ee64f8`): Unified tokens (`BistreBreakpoints`, `BistreRadius`), shared UI primitives, dead-code pruning, `TermuxBridge`/`CrashRecorder`/`bistre-crypto` hardening.
-- W2 (`e91c75b`): Child-env scrubbing, 42-entry `BLOCKED_OPEN_EXTENSIONS` parity, `grant_scope`/symlink/vault hardening, `catch_unwind`, raw-radius/breakpoint AST lint.
-- W3 (`5db6e5d`): OKLCH/APCA/CVD palette solver + High Contrast, 120 Hz streaming Markdown fast paths, EN/VI/AR `FuzzySearchIndex`.
-- W4 (`228816d`): 4-profile haptics, A11y/RTL fixes, 6-form Arabic CLDR plurals, Android/Windows/Linux OS parity.
-- W5 (`e387b53`): Salience compaction, frozen-prefix KV-cache fixes, Schema v15 `agent_run_chunks` + `StreamingWalCheckpointer`, 24/8/2 MiB `UnifiedMobileCacheManager` & `AdaptiveThreadWindowLoader`.
-- W6 (`c623ce3`): `tokio::sync::watch` cancellation (zero busy polling), `reqwest` gzip/brotli + HTTP/2 keepalive, Android AOT profiles (`profileinstaller:1.4.0`), Dart/Kotlin leak fixes, `TickerMode` background pause.
-- W7 (`683b227`): Selective CI planner (`ci_planner.py`), layered rust-cache policies, Linux AppStream metadata, SSRF proptest.
+Session 2A complete: zero-bypass anti-AI-slop local guard built ahead of Sessions 2B–2E.
+- Unified AOT `bistre_guard` binary (`just guard`, ~5.9s warm) folding in `bistre_i18n` and `scripts/agent-check.sh` (deleted; `AGENT_ALLOW_GATE_EDIT` permanently banned).
+- `.guard/policy.lock.json` locks SHA-256 hashes of all 69 guard/lint/hook/config files + numeric/shrinking ratchets (`max_files_per_dir=25`, `max_file_lines=450`, `AGENTS.md<=70`, root `.md` allowlist, 9 pre-2B AST baseline entries); interactive human TTY `just policy-rehash` only.
+- `tools/bistre-lint-ast` (`syn`) replaces `rustProdPart()` truncation and `isRustTestModule()` heuristics and enforces all 6 Rust AST safety/perf checks.
+- Hardened `clippy.toml`, `Cargo.toml`, `deny.toml`, and all 13 `bistre_lints` rules (import-prefix resolution, silent catch/catchError, zero-action `FocusableActionDetector`, `BorderRadiusDirectional`/`.all`, `FolioController` extensions, feature `*Sync` I/O, undisposed resources, async `ValueNotifier` lifecycle, `CustomPainter.paint` `.isFinite`).
+- Fixed `legacyPartOfAllowlist` (pruned 6 stale/non-part-of entries + fail on drift) and `dead_code_audit.dart` (removed nonexistent `bistre_app.dart`, added non-widget classes, fixed self-matching basename bug).
+- `.githooks/pre-commit` inspects staged index blobs only; `.githooks/pre-push` enforces `just check-all`, mandatory real FFI test on `crates/**` changes, and HMAC-SHA256 tree-SHA receipt.
 
 ## Next Actions
-1. Run full local verification (`just check-all`, `just dead-code --strict`, `just ui-gallery`).
-2. Commit `v2.5.0` release prep, push `main`, and verify GitHub CI -> `release-tag.yml` -> GitHub Release `v2.5.0`.
+1. Proceed to Sessions 2B–2E under the active zero-bypass guard, burning down the pre-2B shrinking allowlists.

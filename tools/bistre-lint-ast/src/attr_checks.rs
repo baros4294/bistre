@@ -1,0 +1,224 @@
+//! Attribute suppression and `LazyLock` helper analysis for `bistre-lint-ast`.
+
+use std::collections::BTreeSet;
+
+use quote::ToTokens;
+use syn::spanned::Spanned;
+use syn::visit::{self, Visit};
+use syn::{Attribute, Expr, ExprCall, ExprMethodCall, ItemStatic};
+
+use crate::checks::{
+    FORBIDDEN_ALLOW_ONLY_LINTS, FORBIDDEN_SUPPRESSED_LINTS, has_cfg_test, path_to_string,
+};
+use crate::{AUDITED_UNSAFE_FILES, Finding};
+
+struct CallTracker<'a> {
+    private_fns: &'a BTreeSet<String>,
+    in_lazy: bool,
+    called_in_lazy: BTreeSet<String>,
+    called_outside_lazy: BTreeSet<String>,
+}
+
+impl<'ast> Visit<'ast> for CallTracker<'_> {
+    fn visit_item_static(&mut self, node: &'ast ItemStatic) {
+        let prev = self.in_lazy;
+        let ty_str = node.ty.to_token_stream().to_string();
+        if ty_str.contains("LazyLock") || ty_str.contains("OnceLock") {
+            self.in_lazy = true;
+        }
+        visit::visit_item_static(self, node);
+        self.in_lazy = prev;
+    }
+
+    fn visit_expr_call(&mut self, node: &'ast ExprCall) {
+        if let Expr::Path(ep) = &*node.func {
+            let name = path_to_string(&ep.path);
+            if name.ends_with("LazyLock::new") || name.ends_with("OnceLock::get_or_init") {
+                let prev = self.in_lazy;
+                self.in_lazy = true;
+                visit::visit_expr_call(self, node);
+                self.in_lazy = prev;
+                return;
+            }
+            if self.private_fns.contains(&name) {
+                if self.in_lazy {
+                    self.called_in_lazy.insert(name);
+                } else {
+                    self.called_outside_lazy.insert(name);
+                }
+            }
+        }
+        visit::visit_expr_call(self, node);
+    }
+
+    fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
+        if node.method == "get_or_init" {
+            let prev = self.in_lazy;
+            self.in_lazy = true;
+            visit::visit_expr_method_call(self, node);
+            self.in_lazy = prev;
+            return;
+        }
+        visit::visit_expr_method_call(self, node);
+    }
+}
+
+/// Finds private helper functions in the file that are ONLY called inside `LazyLock::new(...)`
+/// or `OnceLock::get_or_init(...)` initializers (e.g. `static_re` / `compile_static_regex`).
+pub(crate) fn collect_lazylock_only_helpers(ast: &syn::File) -> BTreeSet<String> {
+    let mut private_fns: BTreeSet<String> = BTreeSet::new();
+    for item in &ast.items {
+        if let syn::Item::Fn(f) = item
+            && matches!(f.vis, syn::Visibility::Inherited)
+            && !has_cfg_test(&f.attrs)
+        {
+            private_fns.insert(f.sig.ident.to_string());
+        }
+    }
+    if private_fns.is_empty() {
+        return BTreeSet::new();
+    }
+
+    let mut tracker = CallTracker {
+        private_fns: &private_fns,
+        in_lazy: false,
+        called_in_lazy: BTreeSet::new(),
+        called_outside_lazy: BTreeSet::new(),
+    };
+    tracker.visit_file(ast);
+    tracker
+        .called_in_lazy
+        .difference(&tracker.called_outside_lazy)
+        .cloned()
+        .collect()
+}
+
+/// Inspects any `#[...]` / `#![...]` attribute for banned lint suppressions.
+/// `allow_frb_mod_attr` is ONLY true on `pub mod frb_generated;` inside `crates/bistre-ffi/src/lib.rs`.
+pub(crate) fn check_attribute(
+    rel: &str,
+    attr: &Attribute,
+    allow_frb_mod_attr: bool,
+    findings: &mut Vec<Finding>,
+) {
+    if allow_frb_mod_attr {
+        return;
+    }
+    let line = attr.span().start().line;
+    let path_str = path_to_string(attr.path());
+
+    if path_str == "cfg_attr" {
+        check_cfg_attr(rel, attr, line, findings);
+        return;
+    }
+
+    if path_str == "allow" || path_str == "expect" {
+        check_lint_meta_list(rel, attr, &path_str, line, findings);
+    }
+}
+
+fn check_cfg_attr(rel: &str, attr: &Attribute, line: usize, findings: &mut Vec<Finding>) {
+    let mut first = true;
+    let mut found_suppression = false;
+    let _parsed = attr.parse_nested_meta(|meta| {
+        if first {
+            first = false;
+            if meta.input.peek(syn::token::Paren) {
+                let _nested = meta.parse_nested_meta(|_| Ok(()));
+            } else if meta.input.peek(syn::Token![=]) {
+                let _lit = meta
+                    .value()
+                    .and_then(syn::parse::ParseBuffer::parse::<syn::Lit>);
+            }
+            return Ok(());
+        }
+        let name = path_to_string(&meta.path);
+        if name == "allow" || name == "expect" || name == "cfg_attr" {
+            found_suppression = true;
+        }
+        if meta.input.peek(syn::token::Paren) {
+            let _nested = meta.parse_nested_meta(|_| Ok(()));
+        }
+        Ok(())
+    });
+
+    if !found_suppression {
+        let compact = attr.meta.to_token_stream().to_string().replace(' ', "");
+        if compact.contains(",allow(") || compact.contains(",expect(") {
+            found_suppression = true;
+        }
+    }
+
+    if found_suppression {
+        findings.push(Finding::error(
+            rel,
+            line,
+            "rust-lint-bypass",
+            "`cfg_attr(..., allow/expect(...))` conditional lint suppression is forbidden.",
+            "Fix the underlying lint instead of hiding it behind cfg_attr.",
+        ));
+    }
+}
+
+fn check_lint_meta_list(
+    rel: &str,
+    attr: &Attribute,
+    kind: &str,
+    line: usize,
+    findings: &mut Vec<Finding>,
+) {
+    let mut lint_names: Vec<String> = Vec::new();
+    let _parsed = attr.parse_nested_meta(|meta| {
+        let name = path_to_string(&meta.path);
+        if name == "reason" {
+            let _lit = meta
+                .value()
+                .and_then(syn::parse::ParseBuffer::parse::<syn::Lit>);
+            return Ok(());
+        }
+        lint_names.push(name);
+        Ok(())
+    });
+
+    for lint in lint_names {
+        if lint == "unsafe_code" {
+            if kind == "allow" {
+                findings.push(Finding::error(
+                    rel,
+                    line,
+                    "rust-lint-bypass",
+                    "Raw `allow(unsafe_code)` is forbidden; only audited shims may use `expect(unsafe_code, reason = ...)`.",
+                    "Remove unsafe code or isolate it to an audited shim with an audited expect reason.",
+                ));
+            } else if !AUDITED_UNSAFE_FILES.contains(&rel) {
+                findings.push(Finding::error(
+                    rel,
+                    line,
+                    "rust-lint-bypass",
+                    "`expect(unsafe_code)` is forbidden outside the audited unsafe shim allowlist.",
+                    "Move OS FFI shims into an audited unsafe module or use safe Rust.",
+                ));
+            }
+            continue;
+        }
+
+        if FORBIDDEN_SUPPRESSED_LINTS.contains(&lint.as_str())
+            || (kind == "allow" && FORBIDDEN_ALLOW_ONLY_LINTS.contains(&lint.as_str()))
+        {
+            let rule = if lint == "clippy::not_unsafe_ptr_arg_deref" {
+                "ffi-safety"
+            } else {
+                "rust-lint-bypass"
+            };
+            findings.push(Finding::error(
+                rel,
+                line,
+                rule,
+                format!(
+                    "`#[{kind}({lint})]` suppresses a mandatory Rust safety or anti-slop lint."
+                ),
+                format!("Remove `#[{kind}({lint})]` and fix the underlying issue."),
+            ));
+        }
+    }
+}

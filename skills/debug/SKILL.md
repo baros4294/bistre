@@ -33,4 +33,4 @@ writes:
 ## Verification Check
 
 - Confirm the new regression test fails without the fix and passes with the fix.
-- Run `./scripts/agent-check.sh` and the full affected test suite to confirm zero regressions or new warnings.
+- Run `just check-all` and the full affected test suite to confirm zero regressions or new warnings.

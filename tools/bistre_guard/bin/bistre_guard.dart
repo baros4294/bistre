@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_guard/app_memory.dart';
@@ -6,42 +7,121 @@ import 'package:bistre_guard/bistre_guard.dart';
 import 'package:bistre_guard/check_all.dart';
 import 'package:bistre_guard/dead_code_audit.dart';
 import 'package:bistre_guard/elf_verify.dart';
+import 'package:bistre_guard/git_hooks.dart';
+import 'package:bistre_guard/guard_violation.dart';
 import 'package:bistre_guard/ledger.dart';
 import 'package:bistre_guard/perf_runner.dart';
+import 'package:bistre_guard/policy_lock.dart';
 import 'package:bistre_guard/storage_qc.dart';
+import 'package:bistre_i18n/bistre_i18n.dart';
 
 const String _usage = '''
-Usage: dart run tools/bistre_guard/bin/bistre_guard.dart [command]
+Usage: bistre_guard [command] [flags]
 
 Commands:
-  (none)               Run all repository guards
-  check-all            Run fast gates in parallel, then locked Rust/Flutter tests, then record ledger
-  dead-code [--strict] Scan for unused public Rust items and unused L10nKey entries (--strict fails on any hit)
-  disk                 Report workspace build-cache usage against Spec 11 budgets
-  prune                Non-destructively prune stale Cargo/Flutter caches and oversized logs
-  status               Show storage warnings and files not yet verified by a green run
-  affected [--run]     Print (or run) the just recipes affected by unverified files
-  record               Record current file fingerprints after a green verification run
-  locked <cmd> [args]  Run a heavy command under the single-run lock, then enforce budgets
-  smoke                Build bistre-daemon (debug) and run the CI smoke check
-  verify-elf <path>    Verify 16 KiB PT_LOAD alignment of a .so, directory, or APK
+  (none) [--format jsonl]  Run all repository guards (policy lock, syn AST, i18n, ratchets, hygiene, CI security)
+  check-all [--fast]       Run full verification suite (or --fast static/lint/guard/dead-code gate)
+  check-fast               Alias for `check-all --fast`
+  i18n-check               Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated assets
+  i18n-gen                 Regenerate typed Dart L10nKey enum and compact bundled locale assets
+  policy-verify            Verify .guard/policy.lock.json SHA-256 hashes and numeric ratchets
+  policy-rehash            Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
+  pre-commit [--format jsonl]
+                           Verify staged git index blobs only (<3s, never reads dirty working tree)
+  pre-push                 Run full check-all, mandatory real FFI test on crates/** changes, and tree-SHA receipt
+  verify-receipt [--require-ffi]
+                           Verify the signed HMAC-SHA256 tree-SHA receipt against HEAD^{tree}
+  dead-code [--strict]     Scan for unused public Rust items, Dart files/classes, and L10nKey entries
+  disk                     Report workspace build-cache usage against Spec 11 budgets
+  prune                    Non-destructively prune stale Cargo/Flutter caches and oversized logs
+  status                   Show storage warnings and files not yet verified by a green run
+  affected [--run]         Print (or run) the just recipes affected by unverified files
+  record                   Record current file fingerprints after a green verification run
+  locked <cmd> [args]      Run a heavy command under the single-run lock, then enforce budgets
+  smoke                    Build bistre-daemon (debug) and run the CI smoke check
+  verify-elf <path>        Verify 16 KiB PT_LOAD alignment of a .so, directory, or APK
   perf [--android] [--skip-desktop] [--skip-streaming] [--app-memory] [--strict]
        [--rss-report-only]
-                       Streaming frame probe + 300-chat desktop cold start / idle RSS
-                       (--strict: a section that cannot run, e.g. the app never starts, fails;
-                        --rss-report-only: idle RSS is reported, not failed, for software-GL
-                        runners such as xvfb, Spec 11 section 5;
-                        --app-memory: Dart heap + external of the idle profile build, budgeted)
+                           Streaming frame probe + 300-chat desktop cold start / idle RSS
 ''';
+
+bool _wantsJsonl(List<String> args) {
+  final idx = args.indexOf('--format');
+  return (idx != -1 && idx + 1 < args.length && args[idx + 1] == 'jsonl') ||
+      args.contains('--format=jsonl');
+}
 
 Future<void> main(List<String> args) async {
   final repoRoot = _findRepoRoot(Directory.current);
-  final command = args.isEmpty ? '' : args.first;
+  final jsonl = _wantsJsonl(args);
+  final command = args.isEmpty || args.first.startsWith('--') ? '' : args.first;
   switch (command) {
     case '':
-      _runGuards(repoRoot);
+      _runGuards(repoRoot, jsonl: jsonl);
     case 'check-all':
-      exitCode = await runFastCheckAll(repoRoot);
+      exitCode = args.contains('--fast')
+          ? await runFastGate(repoRoot)
+          : await runFastCheckAll(repoRoot);
+    case 'check-fast':
+      exitCode = await runFastGate(repoRoot);
+    case 'i18n-check':
+      exitCode = _runI18nCheck(repoRoot, jsonl: jsonl);
+    case 'i18n-gen':
+      generateL10nArtifacts(
+        catalogDir: Directory('${repoRoot.path}/l10n/catalog'),
+        dartOutFile: File(
+          '${repoRoot.path}/apps/bistre_app/lib/l10n/l10n_keys.g.dart',
+        ),
+        assetOutDir: Directory('${repoRoot.path}/apps/bistre_app/assets/l10n'),
+      );
+      stdout.writeln(
+        'GENERATED: apps/bistre_app/lib/l10n/l10n_keys.g.dart and apps/bistre_app/assets/l10n',
+      );
+    case 'policy-verify':
+      final errors = <String>[];
+      checkPolicyLock(repoRoot, workspaceFiles(repoRoot), errors);
+      if (errors.isNotEmpty) {
+        for (final err in errors) {
+          final v = GuardViolation.fromLegacyError(err);
+          if (jsonl) {
+            stdout.writeln(v.toJsonLine());
+          } else {
+            stderr.writeln('POLICY ERROR: ${v.formatHuman()}');
+          }
+        }
+        exitCode = 1;
+        return;
+      }
+      stdout.writeln('OK: $policyLockRelPath verified.');
+    case 'policy-rehash':
+      exitCode = runInteractivePolicyRehash(repoRoot, workspaceFiles(repoRoot));
+    case 'pre-commit':
+      exitCode = await runPreCommit(repoRoot, jsonl: jsonl);
+    case 'pre-push':
+      final refLines = <String>[];
+      if (!stdin.hasTerminal) {
+        final raw = await stdin.transform(utf8.decoder).join();
+        refLines.addAll(raw.split('\n').where((l) => l.trim().isNotEmpty));
+      }
+      exitCode = await runPrePush(repoRoot, refLines);
+    case 'verify-receipt':
+      final head = readGitHeadTree(repoRoot);
+      if (head == null) {
+        stderr.writeln('ERROR: could not resolve git HEAD^{tree}.');
+        exitCode = 1;
+        return;
+      }
+      final err = verifyVerificationReceipt(
+        repoRoot,
+        expectedTreeSha: head.treeSha,
+        requireFfiTested: args.contains('--require-ffi'),
+      );
+      if (err != null) {
+        stderr.writeln('RECEIPT ERROR: $err');
+        exitCode = 1;
+        return;
+      }
+      stdout.writeln('OK: receipt verified for tree ${head.treeSha}.');
     case 'dead-code':
       exitCode = _runDeadCodeAudit(repoRoot, strict: args.contains('--strict'));
     case 'clean-gallery':
@@ -122,6 +202,28 @@ Future<void> main(List<String> args) async {
   }
 }
 
+int _runI18nCheck(Directory repoRoot, {required bool jsonl}) {
+  final errors = <String>[];
+  checkI18nInGuard(repoRoot, errors);
+  if (errors.isNotEmpty) {
+    for (final err in errors) {
+      final v = GuardViolation.fromLegacyError(err);
+      if (jsonl) {
+        stdout.writeln(v.toJsonLine());
+      } else {
+        stderr.writeln('ERROR: $err');
+      }
+    }
+    return 1;
+  }
+  if (!jsonl) {
+    stdout.writeln(
+      'OK: all ICU localization catalogs, Rust DiagnosticKey parity, and generated assets passed validation.',
+    );
+  }
+  return 0;
+}
+
 Future<int> _perf(
   Directory repoRoot, {
   required bool android,
@@ -162,21 +264,29 @@ Future<int> _perf(
   return metrics.any((m) => m.failed) ? 1 : 0;
 }
 
-void _runGuards(Directory repoRoot) {
+void _runGuards(Directory repoRoot, {required bool jsonl}) {
   final result = runRepoGuards(repoRoot);
   if (!result.isValid) {
-    for (final err in result.errors) {
-      stderr.writeln('GUARD ERROR: $err');
+    if (jsonl) {
+      for (final v in result.violations) {
+        stdout.writeln(v.toJsonLine());
+      }
+    } else {
+      for (final v in result.violations) {
+        stderr.writeln('GUARD ERROR: ${v.formatHuman()}');
+      }
+      stderr.writeln(
+        '\nFAILED: ${result.violations.length} repository rigor violation(s) detected.',
+      );
     }
-    stderr.writeln(
-      '\nFAILED: ${result.errors.length} repository rigor violation(s) detected.',
-    );
     exitCode = 1;
     return;
   }
-  stdout.writeln(
-    'OK: all Bistre code hygiene, documentation integrity, version parity, and CI security guards passed.',
-  );
+  if (!jsonl) {
+    stdout.writeln(
+      'OK: all Bistre policy-lock, syn AST, i18n, ratchet, hygiene, doc, version, and CI guards passed.',
+    );
+  }
 }
 
 int _runDeadCodeAudit(Directory repoRoot, {required bool strict}) {
@@ -186,7 +296,7 @@ int _runDeadCodeAudit(Directory repoRoot, {required bool strict}) {
   }
   stdout.writeln(
     dead.isEmpty
-        ? 'OK: zero unused public Rust items or L10nKey entries found.'
+        ? 'OK: zero unused public Rust items, Dart files/classes, or L10nKey entries found.'
         : 'Found ${dead.length} unused public symbol(s) / L10nKey entry(ies).',
   );
   return strict && dead.isNotEmpty ? 1 : 0;

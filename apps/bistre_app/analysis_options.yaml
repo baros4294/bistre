@@ -4,4 +4,16 @@ analyzer:
     - android/**
     - windows/**
     - linux/**
+    - lib/l10n/l10n_keys.g.dart
+    - lib/bridge/frb_generated.dart
+    - lib/bridge/frb_generated.io.dart
+    - lib/bridge/frb_generated.web.dart
+    - lib/bridge/api.dart
+    - lib/bridge/api/chat.dart
+    - lib/bridge/api/harness.dart
+    - lib/bridge/api/library.dart
+    - lib/bridge/api/media.dart
+    - lib/bridge/api/projects.dart
+    - lib/bridge/api/providers.dart
+    - lib/bridge/api/runs.dart
 include: ../../analysis_options.yaml

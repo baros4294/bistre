@@ -18,7 +18,7 @@ writes:
 2. Audit test strength against self-verification gaming:
    - Confirm tests assert observable outputs, state transitions, and boundary/failure conditions (null/empty, bounds, invalid input, permission/concurrency checks), never just "runs without throwing."
    - For every newly authored or modified test, prove it catches faults by confirming it fails on unpatched code, an explicit negative case, or a targeted mutation.
-3. Run deterministic gates in order via `./scripts/agent-check.sh`:
+3. Run deterministic gates in order via `just check-fast` / `just check-all`:
    - Static checks (format, `bistre_guard`, `bistre_i18n`, `dead-code --strict`, `cargo clippy -D warnings`, `flutter analyze` + `bistre_lints`, `cargo-deny`).
    - Targeted unit and integration tests for modified modules.
    - Broader regression suite (`just check-all`) plus `just ui-gallery` and PNG review when UI files changed.

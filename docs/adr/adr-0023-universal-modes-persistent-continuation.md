@@ -37,4 +37,4 @@
 - Users can always resume any incomplete reply in one tap without losing prior thoughts.
 - Mode selection is universal across coding, writing, and research workflows.
 - Rust wire-level tests in `crates/bistre-core/src/egress_tests.rs` verify auto-continuation, effort step-down, `RunStatus::Incomplete`, `continue_turn` thought-tail replay without duplicate user nodes, zero extra calls on single-turn Q&A, and legacy mode alias parsing.
-- `just check-all` and `./scripts/agent-check.sh` enforce zero dead code, zero error silencing, and full Flutter/Rust parity.
+- `just check-all` and `just guard` enforce zero dead code, zero error silencing, and full Flutter/Rust parity.

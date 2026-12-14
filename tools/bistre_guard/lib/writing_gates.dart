@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'generated_files.dart';
+
 /// Structural document budgets, factual writing hygiene (no slop words or chrome emoji),
 /// and filename conventions. Pure cosmetic Markdown styling checks and the 10,000-char
 /// character counter were retired in favor of structural line/invariant limits.
@@ -63,7 +65,7 @@ const Set<String> _binaryExts = <String>{
 };
 
 bool _isProse(String rel) {
-  if (_selfFiles.contains(rel)) return false;
+  if (_selfFiles.contains(rel) || isExactGeneratedFile(rel)) return false;
   if (rel.contains('/fixtures/') || rel.endsWith('.lock')) return false;
   if (rel.endsWith('verification-metadata.xml')) return false;
   final dot = rel.lastIndexOf('.');
@@ -82,17 +84,22 @@ void checkProse(Directory root, List<String> files, List<String> errors) {
       // Not UTF-8 text (a binary without a known extension): nothing to read.
       continue;
     }
+    final hasSlop = slopWords.hasMatch(text);
+    final hasHighCodeUnit = text.codeUnits.any((cu) => cu >= 0x2600);
+    if (!hasSlop && !hasHighCodeUnit) continue;
     final lines = text.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       final at = '$rel:${i + 1}';
-      final slop = slopWords.firstMatch(line);
-      if (slop != null) {
-        errors.add(
-          '[writing] $at uses "${slop.group(0)}"; say what it does instead.',
-        );
+      if (hasSlop) {
+        final slop = slopWords.firstMatch(line);
+        if (slop != null) {
+          errors.add(
+            '[writing] $at uses "${slop.group(0)}"; say what it does instead.',
+          );
+        }
       }
-      if (line.runes.any(_isEmoji)) {
+      if (hasHighCodeUnit && line.runes.any(_isEmoji)) {
         errors.add('[writing] $at has an emoji; use words.');
       }
     }
@@ -185,7 +192,7 @@ void checkExternalInspirationMentions(
     '.md', '.json', '.toml', '.yaml', '.yml', '.txt',
   };
   for (final rel in files) {
-    if (allowlisted.contains(rel)) continue;
+    if (allowlisted.contains(rel) || isExactGeneratedFile(rel)) continue;
     if (!textExts.any(rel.endsWith)) continue;
     final f = File('${root.path}/$rel');
     if (!f.existsSync()) continue;
@@ -195,6 +202,7 @@ void checkExternalInspirationMentions(
     } on FileSystemException {
       continue;
     }
+    if (!externalInspirationBrands.hasMatch(text)) continue;
     final lines = text.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final m = externalInspirationBrands.firstMatch(lines[i]);

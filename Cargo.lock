@@ -318,6 +318,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bistre-lint-ast"
+version = "2.5.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bistre-protocol"
 version = "2.5.0"
 dependencies = [

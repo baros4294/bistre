@@ -25,7 +25,7 @@ writes:
    - All 5 required interaction states (default, loading, empty, error, success).
 3. Edit one semantic block or component at a time; compose strictly from Bistre's 10 Ink Primitives (`apps/bistre_app/lib/design/ink_primitives.dart`) and `BistreThemeData` tokens without reskinning untouched surfaces.
 4. Enforce keyboard focus (`FocusableActionDetector` / `PressableArea` / `EngravedButton` / `BistreIconButton`, never bare `GestureDetector` taps), 40 px desktop / 48 dp touch targets (`TapTargetExpander`), directional geometry only, ambient Reduce motion, and `TextEditingController` IME safety.
-5. Run `flutter test`, `./scripts/agent-check.sh`, and `just ui-gallery`, then inspect the generated PNGs across phone, desktop, light, dark, 200% text, and RTL.
+5. Run `flutter test`, `just check-all`, and `just ui-gallery`, then inspect the generated PNGs across phone, desktop, light, dark, 200% text, and RTL.
 
 ## Safety Guardrails
 

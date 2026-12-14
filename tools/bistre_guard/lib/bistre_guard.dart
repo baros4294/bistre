@@ -1,13 +1,26 @@
 import 'dart:io';
 
+import 'package:bistre_i18n/bistre_i18n.dart';
+
+import 'generated_files.dart';
+import 'guard_violation.dart';
 import 'ledger.dart' show listWorkspaceFiles;
+import 'policy_lock.dart';
+import 'rust_ast_gate.dart';
 import 'static_gates.dart';
 
 /// Aggregated report from all Bistre repository rigor checks.
 class GuardResult {
-  const GuardResult(this.errors);
+  GuardResult(this.errors, {List<GuardViolation>? violations})
+    : violations =
+          violations ??
+          <GuardViolation>[
+            for (final err in errors) GuardViolation.fromLegacyError(err),
+          ];
+
   final List<String> errors;
-  bool get isValid => errors.isEmpty;
+  final List<GuardViolation> violations;
+  bool get isValid => errors.isEmpty && violations.isEmpty;
 }
 
 /// Canonical 10 Ink Primitives budget locked by `docs/design/design.md` & `ADR-0011`.
@@ -59,17 +72,82 @@ List<String> workspaceFiles(Directory repoRoot) {
   }
 }
 
-/// Runs the complete mechanical anti-slop, doc-integrity, version-sync, and CI-security suite.
-GuardResult runRepoGuards(Directory repoRoot, {List<String>? files}) {
+/// Runs the complete mechanical anti-slop, policy-lock, syn AST, i18n, doc-integrity,
+/// version-sync, monotonic-ratchet, and CI-security suite.
+GuardResult runRepoGuards(
+  Directory repoRoot, {
+  List<String>? files,
+  bool includePolicyLock = true,
+  bool includeRustAst = true,
+  bool includeI18n = true,
+}) {
   final errors = <String>[];
+  final violations = <GuardViolation>[];
   final tracked = files ?? workspaceFiles(repoRoot);
+  if (includePolicyLock) {
+    checkPolicyLock(repoRoot, tracked, errors);
+  }
+  checkMonotonicRatchets(repoRoot, tracked, errors);
+  checkGeneratedFileHeaders(repoRoot, tracked, errors);
   runStaticGates(repoRoot, tracked, errors);
   checkMarkdownLinks(repoRoot, errors);
   checkDocPathsAndIndexes(repoRoot, errors);
   checkCodeHygiene(repoRoot, errors, files: tracked);
   checkToolchainAndVersionSync(repoRoot, errors);
   checkWorkflowSecurity(repoRoot, errors);
-  return GuardResult(errors);
+  if (includeI18n) {
+    checkI18nInGuard(repoRoot, errors);
+  }
+  for (final e in errors) {
+    violations.add(GuardViolation.fromLegacyError(e));
+  }
+  if (includeRustAst) {
+    final astViolations = runRustAstGate(repoRoot, tracked);
+    for (final v in astViolations) {
+      violations.add(v);
+      errors.add(v.formatHuman());
+    }
+  }
+  return GuardResult(errors, violations: violations);
+}
+
+/// Runs `bistre_i18n` catalog, Rust `DiagnosticKey` parity, and generated-asset sync checks in-process.
+void checkI18nInGuard(Directory repoRoot, List<String> errors) {
+  final catalogDir = Directory('${repoRoot.path}/l10n/catalog');
+  if (!catalogDir.existsSync()) return;
+  final res = validateCatalogDirectory(
+    catalogDir,
+    rustProtocolFile: File(
+      '${repoRoot.path}/crates/bistre-protocol/src/lib.rs',
+    ),
+    dartOutFile: File(
+      '${repoRoot.path}/apps/bistre_app/lib/l10n/l10n_keys.g.dart',
+    ),
+    assetOutDir: Directory('${repoRoot.path}/apps/bistre_app/assets/l10n'),
+  );
+  for (final err in res.errors) {
+    errors.add(err.startsWith('[') ? err : '[i18n] $err');
+  }
+}
+
+/// Fast staged-blob hygiene check used by `.githooks/pre-commit` on materialized staged files.
+void checkStagedBlobsHygiene(
+  Directory stageRoot,
+  List<String> stagedFiles,
+  List<String> errors,
+) {
+  checkEncodingHygiene(stageRoot, stagedFiles, errors);
+  checkSecretsAndArtifacts(stageRoot, stagedFiles, errors);
+  checkProcessSpawnAndMmap(stageRoot, stagedFiles, errors);
+  checkErrorSilencing(stageRoot, stagedFiles, errors);
+  checkNoTestRetries(stageRoot, stagedFiles, errors);
+  checkNoSilentRustSkips(stageRoot, stagedFiles, errors);
+  checkCodeHygiene(
+    stageRoot,
+    errors,
+    files: stagedFiles,
+    checkWorkspaceManifests: false,
+  );
 }
 
 /// 1. Verify every relative Markdown link in repository documentation resolves on disk.
@@ -272,11 +350,18 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
     }
   }
 
-  // Verify every registered bistre_lints rule is explicitly enabled in root analysis_options.yaml.
+  // Verify every registered bistre_lints rule is BOTH enabled in analysis_options.yaml
+  // AND imported in tools/bistre_lints/test/bistre_lints_test.dart.
   final lintsDir = Directory('${repoRoot.path}/tools/bistre_lints/lib/src');
   final analysisOpts = File('${repoRoot.path}/analysis_options.yaml');
+  final lintsTestFile = File(
+    '${repoRoot.path}/tools/bistre_lints/test/bistre_lints_test.dart',
+  );
   if (lintsDir.existsSync() && analysisOpts.existsSync()) {
     final optsText = analysisOpts.readAsStringSync();
+    final testText = lintsTestFile.existsSync()
+        ? lintsTestFile.readAsStringSync()
+        : '';
     final ruleNamePattern = RegExp(r"'(bistre_[a-z0-9_]+)'");
     for (final entity in lintsDir.listSync().whereType<File>()) {
       if (!entity.path.endsWith('.dart')) continue;
@@ -289,6 +374,13 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
       ).hasMatch(optsText)) {
         errors.add(
           '[lint-config] analysis_options.yaml does not enable registered rule `$ruleName`.',
+        );
+      }
+      final fileName = entity.uri.pathSegments.last;
+      if (lintsTestFile.existsSync() &&
+          !testText.contains('package:bistre_lints/src/$fileName')) {
+        errors.add(
+          '[lint-config] tools/bistre_lints/test/bistre_lints_test.dart does not import and test `$fileName` (`$ruleName`).',
         );
       }
     }
@@ -310,6 +402,7 @@ void checkCodeHygiene(
   Directory repoRoot,
   List<String> errors, {
   List<String>? files,
+  bool checkWorkspaceManifests = true,
 }) {
   // Construct marker regex dynamically so this file does not match its own scan.
   final slopCommentPattern = RegExp(
@@ -320,8 +413,15 @@ void checkCodeHygiene(
     'CK|XX'
     r'X)\b',
   );
+  final forbiddenEnvBypass = const <String>[
+    'AGENT_',
+    'ALLOW_',
+    'GATE_',
+    'EDIT',
+  ].join();
   final dartBypassPattern = RegExp(
-    r'//\s*ignore(?:_for_file)?:[^\n]*(?:\bbistre_|\bdead_code\b|\bunused_element\b'
+    r'//\s*ignore(?:_for_file)?:(?:[^\n]*,\s*|\s*)(?:\btype\s*=\s*lint\b|\ball\b'
+    r'|\bbistre_|\bdead_code\b|\bunused_element\b'
     r'|\bunused_field\b|\bunused_import\b|\bunused_local_variable\b'
     r'|\bunawaited_futures\b|\bdiscarded_futures\b|\bcancel_subscriptions\b'
     r'|\bclose_sinks\b|\bavoid_dynamic_calls\b|\bavoid_print\b'
@@ -330,17 +430,25 @@ void checkCodeHygiene(
     r'|\buse_build_context_synchronously\b)',
   );
   final rustBypassPattern = RegExp(
-    r'#!?\[\s*(?:allow|expect)\s*\([^)]*(?:clippy::unwrap_used|clippy::expect_used'
+    r'#!?\[\s*(?:allow|expect)\s*\([^)]*(?:clippy::all\b|clippy::pedantic\b'
+    r'|\bwarnings\b|clippy::not_unsafe_ptr_arg_deref\b'
+    r'|clippy::unwrap_used|clippy::expect_used'
     r'|clippy::panic|clippy::todo|clippy::unimplemented|clippy::exit'
     r'|clippy::mem_forget|\bdead_code\b|\bunused_imports\b|\bunused_variables\b'
     r'|\bunused_mut\b|\bunused_must_use\b|\bunused_assignments\b'
-    r'|\bunreachable_code\b|\bunreachable_patterns\b|\bunreachable_pub\b)',
+    r'|\bunreachable_code\b|\bunreachable_patterns\b|\bunreachable_pub\b)'
+    r'|#!?\[\s*allow\s*\([^)]*clippy::disallowed_methods\b'
+    r'|#!?\[\s*cfg_attr\s*\([^)]*,\s*(?:allow|expect)\s*\(',
   );
   final rustUnsafeAllowPattern = RegExp(
     r'#!?\[\s*allow\s*\([^)]*\bunsafe_code\b',
   );
   final rustUnsafeExpectPattern = RegExp(
     r'#!?\[\s*expect\s*\([^)]*\bunsafe_code\b',
+  );
+  // Narrow allowance ONLY for the attribute directly above `pub mod frb_generated;` in bistre-ffi/src/lib.rs.
+  final frbModAttrPattern = RegExp(
+    r'#\[allow\([\s\S]*?\)\]\s*pub mod frb_generated;',
   );
 
   const slopExts = <String>{
@@ -349,25 +457,29 @@ void checkCodeHygiene(
   };
 
   for (final rel in files ?? workspaceFiles(repoRoot)) {
-    if (_isIgnoredBuildPath(rel) ||
-        rel.endsWith('.g.dart') ||
-        rel.endsWith('frb_generated.rs') ||
-        rel.contains('frb_generated.') ||
-        rel == 'apps/bistre_app/lib/bridge/api.dart' ||
-        rel.startsWith('apps/bistre_app/lib/bridge/api/')) {
+    if (_isIgnoredBuildPath(rel) || isExactGeneratedFile(rel)) {
       continue;
     }
     final dot = rel.lastIndexOf('.');
     final ext = dot < 0 ? '' : rel.substring(dot).toLowerCase();
-    if (!slopExts.contains(ext)) continue;
+    if (!slopExts.contains(ext) && rel != 'justfile') continue;
 
     final entity = File('${repoRoot.path}/$rel');
     if (!entity.existsSync()) continue;
     final content = entity.readAsStringSync();
-    final lines = content.split('\n');
 
     if (rel != 'tools/bistre_guard/lib/bistre_guard.dart' &&
-        !rel.startsWith('tools/bistre_guard/test/')) {
+        !rel.startsWith('tools/bistre_guard/test/') &&
+        content.contains(forbiddenEnvBypass)) {
+      errors.add(
+        '[policy-lock] $rel:1 reintroduces permanently banned env-var gate bypass `$forbiddenEnvBypass`.',
+      );
+    }
+
+    if (rel != 'tools/bistre_guard/lib/bistre_guard.dart' &&
+        !rel.startsWith('tools/bistre_guard/test/') &&
+        slopCommentPattern.hasMatch(content)) {
+      final lines = content.split('\n');
       for (var i = 0; i < lines.length; i++) {
         if (slopCommentPattern.hasMatch(lines[i])) {
           errors.add(
@@ -383,22 +495,25 @@ void checkCodeHygiene(
         !rel.startsWith('tools/bistre_lints/test/') &&
         dartBypassPattern.hasMatch(content)) {
       errors.add(
-        '[lint-bypass] $rel suppresses a mandatory bistre_* or safety/dead-code Dart analyzer rule.',
+        '[lint-bypass] $rel suppresses a mandatory bistre_* or safety/dead-code Dart analyzer rule (or broad type=lint/all).',
       );
     }
 
-    if (ext == '.rs' && rel != 'crates/bistre-ffi/src/lib.rs') {
-      if (rustBypassPattern.hasMatch(content)) {
+    if (ext == '.rs' && !rel.startsWith('tools/bistre-lint-ast/src/tests.rs')) {
+      final scannedRust = rel == 'crates/bistre-ffi/src/lib.rs'
+          ? content.replaceFirst(frbModAttrPattern, 'pub mod frb_generated;')
+          : content;
+      if (rustBypassPattern.hasMatch(scannedRust)) {
         errors.add(
-          '[lint-bypass] $rel suppresses a forbidden Rust safety or dead-code lint.',
+          '[lint-bypass] $rel suppresses a forbidden Rust safety or dead-code lint (broad/cfg_attr/safety).',
         );
       }
-      if (rustUnsafeAllowPattern.hasMatch(content)) {
+      if (rustUnsafeAllowPattern.hasMatch(scannedRust)) {
         errors.add(
           '[lint-bypass] $rel uses #[allow(unsafe_code)]; only audited shims may use #[expect(unsafe_code, reason = ...)].',
         );
       }
-      if (rustUnsafeExpectPattern.hasMatch(content) &&
+      if (rustUnsafeExpectPattern.hasMatch(scannedRust) &&
           !auditedUnsafeFiles.contains(rel)) {
         errors.add(
           '[lint-bypass] $rel uses #[expect(unsafe_code)] outside the audited unsafe shim allowlist.',
@@ -426,6 +541,8 @@ void checkCodeHygiene(
       }
     }
   }
+
+  if (!checkWorkspaceManifests) return;
 
   // Verify every Rust crate inherits workspace lints.
   final cratesDir = Directory('${repoRoot.path}/crates');

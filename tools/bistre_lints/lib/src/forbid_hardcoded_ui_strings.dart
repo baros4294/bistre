@@ -5,11 +5,12 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Mechanically enforces Spec 09 / ADR-0007: zero hardcoded UI strings in Bistre widgets.
-/// Recursively inspects conditional (`?:`) and binary (`+`, `??`) expressions so ternary or
-/// concatenation tricks cannot bypass localization enforcement.
+/// Resolves import prefixes (`import '...' as w;`) and recursively inspects conditional (`?:`)
+/// and binary (`+`, `??`) expressions.
 class ForbidHardcodedUiStringsRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_hardcoded_ui_strings',
@@ -75,7 +76,7 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
     registry.addMethodInvocation(this, visitor);
   }
 
-  /// Inspects an AST argument list for forbidden raw string literals (used by both plugin and unit tests).
+  /// Inspects an AST argument list for forbidden raw string literals.
   static List<AstNode> findViolations(
     String constructorName,
     ArgumentList args,
@@ -170,26 +171,22 @@ class _HardcodedStringVisitor extends SimpleAstVisitor<void> {
 
   final AnalysisRule rule;
 
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final name = node.constructorName.type.name.lexeme;
+  void _checkCall(AstNode node, ArgumentList args) {
+    final target = extractCallTarget(node, collectImportPrefixes(node));
+    if (target == null || target.ctorName != null) return;
     for (final v in ForbidHardcodedUiStringsRule.findViolations(
-      name,
-      node.argumentList,
+      target.typeName,
+      args,
     )) {
       rule.reportAtNode(v);
     }
   }
 
   @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (node.target != null) return;
-    final name = node.methodName.name;
-    for (final v in ForbidHardcodedUiStringsRule.findViolations(
-      name,
-      node.argumentList,
-    )) {
-      rule.reportAtNode(v);
-    }
-  }
+  void visitInstanceCreationExpression(InstanceCreationExpression node) =>
+      _checkCall(node, node.argumentList);
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) =>
+      _checkCall(node, node.argumentList);
 }

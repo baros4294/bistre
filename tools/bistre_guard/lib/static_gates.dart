@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'generated_files.dart';
 import 'quality_gates.dart';
 import 'writing_gates.dart';
 
@@ -101,11 +102,7 @@ void runStaticGates(
   runQualityGates(repoRoot, workspaceFiles, errors);
 }
 
-bool _isGenerated(String rel) =>
-    rel.endsWith('.g.dart') ||
-    rel.contains('frb_generated') ||
-    rel == 'apps/bistre_app/lib/bridge/api.dart' ||
-    rel.startsWith('apps/bistre_app/lib/bridge/api/');
+bool _isGenerated(String rel) => isExactGeneratedFile(rel);
 
 String _read(Directory root, String rel) =>
     File('${root.path}/$rel').readAsStringSync();
@@ -335,6 +332,7 @@ void checkHardcodedModelsAndBrands(
   List<String> files,
   List<String> errors,
 ) {
+  final brandPattern = RegExp('\\b(${bannedBrands.join('|')})\\b');
   for (final rel in files) {
     final isRuntimeRust =
         rel.startsWith('crates/') &&
@@ -353,18 +351,21 @@ void checkHardcodedModelsAndBrands(
     if (isRuntimeRust) {
       content = isRustTestModule(root, rel) ? '' : rustProdPart(content);
     }
+    final hasModel = !isAndroid && hardcodedModelPattern.hasMatch(content);
+    final hasBrand = brandPattern.hasMatch(content);
+    if (!hasModel && !hasBrand) continue;
     final lines = content.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
-      if (!isAndroid && hardcodedModelPattern.hasMatch(line)) {
+      if (hasModel && hardcodedModelPattern.hasMatch(line)) {
         errors.add(
           '[hardcoded-model] $rel:${i + 1} hardcodes a model ID; read models from the provider registry.',
         );
       }
-      for (final brand in bannedBrands) {
-        if (RegExp('\\b$brand\\b').hasMatch(line)) {
+      if (hasBrand) {
+        for (final m in brandPattern.allMatches(line)) {
           errors.add(
-            '[device-brand] $rel:${i + 1} names OEM brand "$brand"; use generic platform behavior.',
+            '[device-brand] $rel:${i + 1} names OEM brand "${m.group(1)}"; use generic platform behavior.',
           );
         }
       }
@@ -752,12 +753,12 @@ void checkRustFfiCatchUnwind(
 ) {
   final ffiFn = RegExp(r'extern\s+"(?:C|system)"\s+fn\s+([A-Za-z0-9_]+)');
   final rawPtrSuppress = RegExp(
-    r'#\[(?:expect|allow)\(clippy::not_unsafe_ptr_arg_deref\)\]',
+    r'#!?\[\s*(?:expect|allow)\s*\([^)]*\bclippy::not_unsafe_ptr_arg_deref\b',
   );
   for (final rel in files) {
     if (!rel.startsWith('crates/') ||
         !rel.endsWith('.rs') ||
-        rel.contains('frb_generated')) {
+        isExactGeneratedFile(rel)) {
       continue;
     }
     final content = rustProdPart(_read(root, rel));

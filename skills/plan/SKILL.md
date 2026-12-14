@@ -34,4 +34,4 @@ writes:
 ## Verification Check
 
 - Confirm every file in the plan has an explicit reason to change and every caller of modified signatures is listed.
-- Confirm `state/SESSION_STATE.md` contains an executable verification command (`./scripts/agent-check.sh`) before handing off to `skills/implement-refactor/SKILL.md`.
+- Confirm `state/SESSION_STATE.md` contains an executable verification command (`just check-all`) before handing off to `skills/implement-refactor/SKILL.md`.

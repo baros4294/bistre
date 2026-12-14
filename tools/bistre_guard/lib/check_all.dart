@@ -3,6 +3,8 @@ import 'dart:io';
 import 'binary_smoke.dart';
 import 'bistre_guard.dart';
 import 'dead_code_audit.dart';
+import 'git_hooks.dart'
+    show isWorkingTreeClean, readGitHeadTree, writeVerificationReceipt;
 import 'ledger.dart';
 import 'storage_qc.dart';
 
@@ -57,11 +59,6 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
       'tools/bistre_i18n',
       'tools/bistre_guard',
     ]),
-    const _CheckTask('i18n-check', 'dart', <String>[
-      'run',
-      'tools/bistre_i18n/bin/bistre_i18n.dart',
-      'check',
-    ]),
     const _CheckTask('cargo-deny', 'cargo', <String>[
       'deny',
       '--locked',
@@ -69,10 +66,14 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
     ]),
     const _CheckTask('flutter-analyze', 'flutter', <String>[
       'analyze',
+      '--fatal-infos',
+      '--fatal-warnings',
       'apps/bistre_app',
     ]),
     const _CheckTask('dart-analyze', 'dart', <String>[
       'analyze',
+      '--fatal-infos',
+      '--fatal-warnings',
       'tools/bistre_lints',
       'tools/bistre_i18n',
       'tools/bistre_guard',
@@ -189,9 +190,97 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
 
   final fingerprints = fingerprintWorkspace(repoRoot);
   writeLedger(repoRoot, fingerprints);
+  if (isWorkingTreeClean(repoRoot)) {
+    final head = readGitHeadTree(repoRoot);
+    if (head != null) {
+      writeVerificationReceipt(
+        repoRoot,
+        treeSha: head.treeSha,
+        headSha: head.headSha,
+        ffiTested: false,
+      );
+    }
+  }
   stdout.writeln(
     'OK   check-all finished in ${(totalClock.elapsedMilliseconds / 1000).toStringAsFixed(1)} s '
     '(${fingerprints.length} file fingerprints recorded).',
+  );
+  return 0;
+}
+
+/// Fast deterministic static/lint/guard/i18n/dead-code gate (replaces deleted `scripts/agent-check.sh --fast`).
+Future<int> runFastGate(Directory repoRoot) async {
+  final sw = Stopwatch()..start();
+  final files = workspaceFiles(repoRoot);
+  final guardResult = runRepoGuards(repoRoot, files: files);
+  final deadSymbols = scanDeadPublicSymbols(repoRoot, files: files);
+
+  final tasks = <_CheckTask>[
+    const _CheckTask('cargo-fmt', 'cargo', <String>['fmt', '--all', '--check']),
+    const _CheckTask('dart-format', 'dart', <String>[
+      'format',
+      '--output=none',
+      '--set-exit-if-changed',
+      'apps/bistre_app/lib',
+      'apps/bistre_app/test',
+      'apps/bistre_app/hook',
+      'tools/bistre_lints',
+      'tools/bistre_i18n',
+      'tools/bistre_guard',
+    ]),
+    const _CheckTask('flutter-analyze', 'flutter', <String>[
+      'analyze',
+      '--fatal-infos',
+      '--fatal-warnings',
+      'apps/bistre_app',
+    ]),
+    const _CheckTask('dart-analyze', 'dart', <String>[
+      'analyze',
+      '--fatal-infos',
+      '--fatal-warnings',
+      'tools/bistre_lints',
+      'tools/bistre_i18n',
+      'tools/bistre_guard',
+    ]),
+  ];
+
+  final outcomes = await Future.wait(
+    tasks.map((t) => _runBuffered(repoRoot, t)),
+  );
+  var failed = false;
+  if (!guardResult.isValid) {
+    failed = true;
+    stderr.writeln('FAIL guard:');
+    for (final v in guardResult.violations) {
+      stderr.writeln('  GUARD ERROR: ${v.formatHuman()}');
+    }
+  } else {
+    stdout.writeln('OK   guard');
+  }
+  if (deadSymbols.isNotEmpty) {
+    failed = true;
+    stderr.writeln('FAIL dead-code (${deadSymbols.length} unused symbol(s)):');
+    for (final sym in deadSymbols) {
+      stderr.writeln('  DEAD: ${sym.describe()}');
+    }
+  } else {
+    stdout.writeln('OK   dead-code');
+  }
+  for (final o in outcomes) {
+    if (o.exitCode != 0) {
+      failed = true;
+      stderr.writeln(
+        'FAIL ${o.label} (exit ${o.exitCode}, ${o.elapsedMs} ms):',
+      );
+      if (o.output.isNotEmpty) stderr.writeln(o.output);
+    } else {
+      stdout.writeln('OK   ${o.label} (${o.elapsedMs} ms)');
+    }
+  }
+  sw.stop();
+  if (failed) return 1;
+  stdout.writeln(
+    'OK   check-fast finished in ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s.',
   );
   return 0;
 }

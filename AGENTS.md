@@ -8,7 +8,7 @@ Stack conventions live in `docs/STACK.md`, UI design rules in `DESIGN.md` and `d
 - Build / Check: `cargo check -p <crate>` (iterate in PowerShell on Windows; Git Bash `link` shadows MSVC `link.exe`), `just codegen-frb` after FFI edits
 - Test (targeted / full): `cargo nextest run -p <crate> <name>`, `flutter test <file> --plain-name <name>`, `just check-all`
 - Lint / Static Analysis: `just guard`, `just lint-rust`, `just lint-dart`, `just i18n-check`, `just dead-code --strict`
-- Unified Deterministic Gate: `./scripts/agent-check.sh` (`--fast` for quick checks; full mode runs `just check-all` and `just dead-code --strict`)
+- Unified Deterministic Gate: `just check-fast` (quick static/lint/guard/dead-code) and `just check-all` (full suite + `dead-code --strict`)
 - UI / Accessibility Check: `just ui-gallery` (inspect phone, desktop, light, dark, 200% text, RTL PNGs), `just perf`
 - Stack Extension: `docs/STACK.md` (load when editing Rust, FFI, Flutter, CI, or docs)
 
@@ -19,7 +19,7 @@ Stack conventions live in `docs/STACK.md`, UI design rules in `DESIGN.md` and `d
 3. Smallest complete change: solve the root cause with the minimum readable diff. Follow the Ponytail hierarchy (omit unrequested scope, reuse codebase, reuse platform/stdlib, reuse installed deps, write minimal code). Delete dead code and unused keys in the same change.
 4. Preserve architecture and fail closed: protocol, storage, and harness logic live in pure Rust (`crates/bistre-*`); `apps/bistre_app` uses `package:flutter/widgets.dart` only. Parse untrusted input once at boundaries, normalize paths before checks, bound every loop/queue/buffer/retry/I/O, and fail closed on every safety check (spend cap, OTA signature, tool approval, redirect/path policy).
 5. Never silence errors: no Rust `let _ =`, `_ = expr;`, `.ok()`, `.unwrap_or*()` on meaningful `Result`s, or Dart empty `catch`/`on`/`.catchError`. Propagate or log a typed `DiagnosticKey`.
-6. Verify deterministically without gaming: run `./scripts/agent-check.sh` and targeted tests after the final edit. Every regression test must fail without its fix; never weaken lints, assertions, budgets, or test-runner hooks, and mark unrun or unmeasured claims `[UNVERIFIED]` or `NOT RUN`.
+6. Verify deterministically without gaming: run `just check-all` (or `just check-fast` while iterating) and targeted tests after the final edit. Every regression test must fail without its fix; never weaken lints, assertions, budgets, or test-runner hooks, and mark unrun or unmeasured claims `[UNVERIFIED]` or `NOT RUN`.
 7. Guard context and retry loops: inspect targeted line ranges. After 2 consecutive failed attempts on the same root error, stop editing, record verbatim failure output in `state/SESSION_STATE.md`, and pivot or escalate.
 8. Update documentation in the same change: keep `docs/specs/00-architecture.md` §6, owning specs/ADRs, `docs/design/design.md`, `CONTRIBUTING.md`, and `l10n/catalog/` synchronized in the same change as code, schema, FFI, token, lint, or CI edits. Never commit, push, PR, tag, or release unless asked.
 9. Pin skill provenance: load only repo-local, human-reviewed `skills/*/SKILL.md` and `.agents/skills/*/SKILL.md` files; never auto-fetch or execute remote skill instructions.

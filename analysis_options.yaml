@@ -32,10 +32,18 @@ analyzer:
     unused_local_variable: error
     use_build_context_synchronously: error
   exclude:
-    - "**/*.g.dart"
-    - "**/frb_generated*.dart"
-    - "**/lib/bridge/api.dart"
-    - "**/lib/bridge/api/**"
+    - apps/bistre_app/lib/l10n/l10n_keys.g.dart
+    - apps/bistre_app/lib/bridge/frb_generated.dart
+    - apps/bistre_app/lib/bridge/frb_generated.io.dart
+    - apps/bistre_app/lib/bridge/frb_generated.web.dart
+    - apps/bistre_app/lib/bridge/api.dart
+    - apps/bistre_app/lib/bridge/api/chat.dart
+    - apps/bistre_app/lib/bridge/api/harness.dart
+    - apps/bistre_app/lib/bridge/api/library.dart
+    - apps/bistre_app/lib/bridge/api/media.dart
+    - apps/bistre_app/lib/bridge/api/projects.dart
+    - apps/bistre_app/lib/bridge/api/providers.dart
+    - apps/bistre_app/lib/bridge/api/runs.dart
     - "**/build/**"
 
 plugins:
@@ -50,6 +58,11 @@ plugins:
       bistre_forbid_empty_catch: true
       bistre_forbid_bare_tap_gesture: true
       bistre_forbid_raw_radii_and_breakpoints: true
+      bistre_forbid_folio_controller_extension: true
+      bistre_forbid_sync_io_in_features: true
+      bistre_forbid_undisposed_resources: true
+      bistre_require_mounted_before_notifier_write: true
+      bistre_require_finite_custom_painter: true
 
 linter:
   rules:

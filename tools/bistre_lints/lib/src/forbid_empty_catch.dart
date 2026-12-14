@@ -6,12 +6,13 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Mechanically enforces `AGENTS.md` §3: never silence Dart errors with empty
-/// `catch` / `on Type {}` clauses or empty `.catchError((...) {})` handlers.
+/// Mechanically enforces `AGENTS.md` §5: never silence Dart errors with empty
+/// `catch` / `on Type {}` clauses, `catch (_) { return null; }`, or empty / null-returning
+/// `.catchError((_) => null)` handlers.
 class ForbidEmptyCatchRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_empty_catch',
-    'Empty error handler silently discards failures.',
+    'Error handler silently discards failures.',
     correctionMessage:
         'Propagate the error or log it through a named error handler.',
     severity: DiagnosticSeverity.ERROR,
@@ -20,8 +21,7 @@ class ForbidEmptyCatchRule extends AnalysisRule {
   ForbidEmptyCatchRule()
     : super(
         name: 'bistre_forbid_empty_catch',
-        description:
-            'Forbids empty catch / on clauses and empty catchError callbacks.',
+        description: 'Forbids empty or silent null-returning catch/on clauses and catchError callbacks.',
       );
 
   @override
@@ -45,26 +45,62 @@ class ForbidEmptyCatchRule extends AnalysisRule {
     'dynamic',
   };
 
-  /// Pure helper for unit tests and visitor:
-  /// - Any empty untyped `catch` or broad `on Object/Exception/Error/dynamic` is always forbidden.
-  /// - An empty narrow `on SpecificType {}` is forbidden unless it carries an explicit reason comment.
-  static bool isEmptyCatch(CatchClause node) {
-    if (node.body.statements.isNotEmpty) return false;
+  static bool _isBroadOrUntyped(CatchClause node) {
     final onType = node.exceptionType;
     if (onType == null) return true;
     final typeName = onType.toSource().replaceAll('?', '').trim();
-    if (_broadCatchTypes.contains(typeName)) return true;
-    return node.body.rightBracket.precedingComments == null;
+    return _broadCatchTypes.contains(typeName);
   }
 
-  /// Pure helper for unit tests and visitor: true when `.catchError(...)` passes an empty block.
+  static bool _isSilentReturnStatement(Statement stmt) {
+    if (stmt is! ReturnStatement) return false;
+    final expr = stmt.expression;
+    return expr == null || _isSilentExpression(expr);
+  }
+
+  static bool _isSilentExpression(Expression expr) {
+    if (expr is ParenthesizedExpression) {
+      return _isSilentExpression(expr.expression);
+    }
+    if (expr is NullLiteral) return true;
+    if (expr is SetOrMapLiteral && expr.elements.isEmpty) return true;
+    return false;
+  }
+
+  /// Pure helper for unit tests and visitor:
+  /// - Empty untyped `catch` or broad `on Object/Exception/Error/dynamic` is always forbidden.
+  /// - Untyped or broad `catch (_) { return null; }` / `{ return; }` is always forbidden.
+  /// - Empty narrow `on SpecificType {}` is forbidden unless it carries an explicit reason comment.
+  static bool isEmptyCatch(CatchClause node) {
+    final stmts = node.body.statements;
+    final broad = _isBroadOrUntyped(node);
+    if (stmts.isEmpty) {
+      if (broad) return true;
+      return node.body.rightBracket.precedingComments == null;
+    }
+    if (broad && stmts.length == 1 && _isSilentReturnStatement(stmts.first)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Pure helper for unit tests and visitor: true when `.catchError(...)` passes an empty block,
+  /// a `{ return null; }` / `{ return; }` block, or an expression-bodied `(_) => null` / `(_) => {}`.
   static bool isEmptyCatchErrorCall(MethodInvocation node) {
     if (node.methodName.name != 'catchError') return false;
     if (node.argumentList.arguments.isEmpty) return false;
     final first = node.argumentList.arguments.first;
     if (first is! FunctionExpression) return false;
     final body = first.body;
-    return body is BlockFunctionBody && body.block.statements.isEmpty;
+    if (body is BlockFunctionBody) {
+      final stmts = body.block.statements;
+      return stmts.isEmpty ||
+          (stmts.length == 1 && _isSilentReturnStatement(stmts.first));
+    }
+    if (body is ExpressionFunctionBody) {
+      return _isSilentExpression(body.expression);
+    }
+    return false;
   }
 }
 

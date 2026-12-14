@@ -1,19 +1,18 @@
 import 'dart:io';
 
+import 'generated_files.dart';
 import 'static_gates.dart' show isRustTestModule, rustProdPart;
 
 /// Structural engineering gates enforcing Ponytail minimalism, anti-God-Object
 /// boundaries, non-vacuous tests, `shortcut:` format, and UI craft invariants.
 
 /// Current Dart `part of` allowlist under `apps/bistre_app/lib/` (strictly shrinking;
-/// no new `part of` files may be added to dodge modular boundaries).
+/// no new `part of` files may be added to dodge modular boundaries, and stale/non-`part of`
+/// entries hard-fail).
 const Set<String> legacyPartOfAllowlist = <String>{
   'apps/bistre_app/lib/bridge/bistre_engine_gateway.dart',
   'apps/bistre_app/lib/bridge/bistre_engine_mapping.dart',
-  'apps/bistre_app/lib/bridge/bistre_engine_mapping_chat.dart',
-  'apps/bistre_app/lib/bridge/engine_chat_models.dart',
   'apps/bistre_app/lib/bridge/engine_harness_models.dart',
-  'apps/bistre_app/lib/bridge/engine_models.dart',
   'apps/bistre_app/lib/bridge/engine_usage_models.dart',
   'apps/bistre_app/lib/design/bistre_settings_section.dart',
   'apps/bistre_app/lib/design/ink_primitive_painters.dart',
@@ -21,13 +20,10 @@ const Set<String> legacyPartOfAllowlist = <String>{
   'apps/bistre_app/lib/features/chat/folio_composer_parts.dart',
   'apps/bistre_app/lib/features/chat/folio_message_cards.dart',
   'apps/bistre_app/lib/features/chat/folio_passage_item.dart',
-  'apps/bistre_app/lib/features/chat/markdown_block_parser.dart',
   'apps/bistre_app/lib/features/chat/markdown_cards.dart',
   'apps/bistre_app/lib/features/chat/markdown_code_card.dart',
   'apps/bistre_app/lib/features/chat/markdown_inline_helpers.dart',
-  'apps/bistre_app/lib/features/chat/markdown_inline_parser.dart',
   'apps/bistre_app/lib/features/settings/appearance_settings_rows.dart',
-  'apps/bistre_app/lib/features/settings/appearance_theme_customizer.dart',
   'apps/bistre_app/lib/features/settings/providers_settings_rows.dart',
   'apps/bistre_app/lib/features/settings/settings_mobile.dart',
   'apps/bistre_app/lib/features/shell/folio_controller_boot.dart',
@@ -66,28 +62,56 @@ void runQualityGates(
   checkSkillSupplyChain(repoRoot, files, errors);
 }
 
-/// 1. Prevent God-Object sprawl: ban new Dart `part of` escape hatches and ratchet
-/// `FolioController` total LOC and `EngineClient` method count.
+/// 1. Prevent God-Object sprawl: ban new Dart `part of` escape hatches, fail on stale or
+/// non-`part of` entries in [legacyPartOfAllowlist], and ratchet `FolioController` LOC and
+/// `EngineClient` method count.
 void checkArchitectureSprawl(
   Directory root,
   List<String> files,
-  List<String> errors,
-) {
+  List<String> errors, {
+  Set<String>? partOfAllowlistOverride,
+  bool verifyAllowlistIntegrity = true,
+}) {
+  final allowlist = partOfAllowlistOverride ?? legacyPartOfAllowlist;
   var folioControllerLines = 0;
   final partOfDecl = RegExp(r'^part of\s+', multiLine: true);
+  final actualPartOfFiles = <String>{};
+  final fileSet = files.toSet();
   for (final rel in files) {
     if (!rel.startsWith('apps/bistre_app/lib/') || !rel.endsWith('.dart')) {
       continue;
     }
-    if (rel.endsWith('.g.dart') || rel.contains('frb_generated')) continue;
+    if (isExactGeneratedFile(rel)) continue;
     final content = File('${root.path}/$rel').readAsStringSync();
-    if (partOfDecl.hasMatch(content) && !legacyPartOfAllowlist.contains(rel)) {
-      errors.add(
-        '[sprawl] $rel adds a new `part of` file; extract a standalone class or notifier instead.',
-      );
+    if (partOfDecl.hasMatch(content)) {
+      actualPartOfFiles.add(rel);
+      if (!allowlist.contains(rel)) {
+        errors.add(
+          '[sprawl] $rel:1 adds a new `part of` file; extract a standalone class or notifier instead.',
+        );
+      }
     }
     if (rel.startsWith('apps/bistre_app/lib/features/shell/folio_controller')) {
       folioControllerLines += '\n'.allMatches(content).length;
+    }
+  }
+  // Verify allowlist entries exist and are actually `part of` when scanning a real app tree
+  // (or whenever an explicit override is passed in unit tests).
+  final isFullAppTree =
+      partOfAllowlistOverride != null ||
+      fileSet.contains('apps/bistre_app/lib/main.dart');
+  if (verifyAllowlistIntegrity && isFullAppTree) {
+    for (final allowed in allowlist) {
+      final f = File('${root.path}/$allowed');
+      if (!f.existsSync()) {
+        errors.add(
+          '[sprawl] $allowed:1 legacyPartOfAllowlist entry does not exist on disk; remove stale entry.',
+        );
+      } else if (!actualPartOfFiles.contains(allowed)) {
+        errors.add(
+          '[sprawl] $allowed:1 legacyPartOfAllowlist entry is not a `part of` file; remove stale entry.',
+        );
+      }
     }
   }
   if (folioControllerLines > maxFolioControllerLines) {
@@ -190,7 +214,7 @@ void checkExtendedErrorSilencing(
   );
   for (final rel in files) {
     if (!rel.startsWith('crates/') || !rel.endsWith('.rs')) continue;
-    if (rel.contains('frb_generated')) continue;
+    if (isExactGeneratedFile(rel)) continue;
     if (rel.endsWith('/tests.rs') || isRustTestModule(root, rel)) continue;
     final prod = rustProdPart(File('${root.path}/$rel').readAsStringSync());
     for (final m in silencedUnwrapOr.allMatches(prod)) {

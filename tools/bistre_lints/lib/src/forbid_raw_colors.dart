@@ -4,6 +4,7 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Mechanically enforces design.md Section 2 / ADR-0011:
@@ -54,23 +55,16 @@ class _RawColorVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (ForbidRawColorsRule.isRawColorCall(
-      node.constructorName.type.name.lexeme,
-    )) {
+    final target = extractCallTarget(node, collectImportPrefixes(node));
+    if (target != null && ForbidRawColorsRule.isRawColorCall(target.typeName)) {
       rule.reportAtNode(node);
     }
   }
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    final target = node.target;
-    if (target == null &&
-        ForbidRawColorsRule.isRawColorCall(node.methodName.name)) {
-      rule.reportAtNode(node);
-      return;
-    }
-    if (target is SimpleIdentifier &&
-        ForbidRawColorsRule.isRawColorCall(target.name)) {
+    final target = extractCallTarget(node, collectImportPrefixes(node));
+    if (target != null && ForbidRawColorsRule.isRawColorCall(target.typeName)) {
       rule.reportAtNode(node);
     }
   }

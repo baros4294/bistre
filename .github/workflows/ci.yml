@@ -93,6 +93,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Install pinned Rust toolchain for bistre-lint-ast
+        shell: bash
+        run: bash .github/scripts/install-rust.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: rust-ast-lint-v1-ubuntu-24.04
+          cache-workspace-crates: false
+          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
+          cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -101,16 +110,20 @@ jobs:
       - name: Resolve Dart Pub Workspace (locked)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Run repo guards, dead-code audit, i18n check, format, analysis, and tool tests
+      - name: Build bistre-lint-ast & AOT bistre_guard, verify policy lock, guards, dead-code, format, analysis, and tool tests
         shell: bash
         run: |
           set -euo pipefail
-          dart run tools/bistre_guard/bin/bistre_guard.dart
-          dart run tools/bistre_guard/bin/bistre_guard.dart dead-code --strict
-          dart run tools/bistre_i18n/bin/bistre_i18n.dart check
+          cargo build --locked -p bistre-lint-ast
+          cargo test --locked -p bistre-lint-ast
+          mkdir -p .bistre-local/bin
+          dart compile exe tools/bistre_guard/bin/bistre_guard.dart -o .bistre-local/bin/bistre_guard
+          .bistre-local/bin/bistre_guard policy-verify
+          .bistre-local/bin/bistre_guard
+          .bistre-local/bin/bistre_guard dead-code --strict
           dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard
-          flutter analyze apps/bistre_app
-          dart analyze tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+          flutter analyze --fatal-infos --fatal-warnings apps/bistre_app
+          dart analyze --fatal-infos --fatal-warnings tools/bistre_lints tools/bistre_i18n tools/bistre_guard
           dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
       - if: needs.plan.outputs.security == 'true'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'bistre_guard.dart' show workspaceFiles;
+import 'generated_files.dart';
 import 'static_gates.dart' show isRustTestModule, rustProdPart;
 
 /// One public symbol, production Dart file, or localization key with zero non-test callers.
@@ -17,7 +18,7 @@ class DeadSymbol {
 }
 
 /// Scans the workspace for unused public Rust items (`pub fn`/`pub struct`/`pub enum`
-/// outside FFI entrypoints), unused Dart production files/widgets in `apps/bistre_app/lib/`,
+/// outside FFI entrypoints), unused Dart production files/classes in `apps/bistre_app/lib/`,
 /// and unused non-diagnostic `L10nKey` enum entries.
 List<DeadSymbol> scanDeadPublicSymbols(
   Directory repoRoot, {
@@ -40,7 +41,7 @@ void _scanUnusedRustPub(
   final extraCallers = StringBuffer();
   for (final rel in files) {
     if (!rel.startsWith('crates/') || !rel.endsWith('.rs')) continue;
-    if (rel.contains('frb_generated')) continue;
+    if (isExactGeneratedFile(rel)) continue;
     if (rel.endsWith('/tests.rs') || isRustTestModule(repoRoot, rel)) continue;
     if (rel.contains('/tests/')) continue;
     final raw = File('${repoRoot.path}/$rel').readAsStringSync();
@@ -78,8 +79,10 @@ void _scanUnusedRustPub(
   }
 }
 
-/// Scans `apps/bistre_app/lib/` for zero-importer production Dart files and zero-caller
-/// public widget classes (`extends StatelessWidget|StatefulWidget`).
+/// Scans `apps/bistre_app/lib/` for:
+/// 1. Zero-importer production Dart files (excluding self-matches — a file mentioning its
+///    own basename in a comment/string never masks it as imported!).
+/// 2. Zero-caller public Dart classes (both widgets AND non-widget classes).
 void _scanUnusedDartProd(
   Directory repoRoot,
   List<String> files,
@@ -90,22 +93,32 @@ void _scanUnusedDartProd(
     if (!rel.startsWith('apps/bistre_app/lib/') || !rel.endsWith('.dart')) {
       continue;
     }
-    if (rel.endsWith('.g.dart') ||
-        rel.contains('frb_generated') ||
-        rel == 'apps/bistre_app/lib/bridge/api.dart' ||
-        rel.startsWith('apps/bistre_app/lib/bridge/api/')) {
-      continue;
-    }
+    if (isExactGeneratedFile(rel)) continue;
     dartFiles[rel] = File('${repoRoot.path}/$rel').readAsStringSync();
   }
   if (dartFiles.isEmpty) return;
 
   final corpus = dartFiles.values.join('\n');
   final partOfPattern = RegExp(r'^part of\s+', multiLine: true);
-  final widgetDecl = RegExp(
-    r'^class\s+([A-Z][A-Za-z0-9_]*)\s+extends\s+(?:StatelessWidget|StatefulWidget)\b',
+  final directivePattern = RegExp(
+    r'''^(?:import|export|part)\s+['"]([^'"]+)['"]''',
     multiLine: true,
   );
+  final classDecl = RegExp(
+    r'^(?:(?:abstract|base|final|interface|sealed|mixin)\s+)*class\s+([A-Z][A-Za-z0-9_]*)\b([^\n{]*)',
+    multiLine: true,
+  );
+
+  // Map referenced basename -> set of files that import/export/part it (never self).
+  final referencedBy = <String, Set<String>>{};
+  for (final entry in dartFiles.entries) {
+    for (final m in directivePattern.allMatches(entry.value)) {
+      final uri = m.group(1)!;
+      final base = uri.split('/').last;
+      referencedBy.putIfAbsent(base, () => <String>{}).add(entry.key);
+    }
+  }
+
   final identCounts = <String, int>{};
   for (final m in RegExp(r'\b[A-Z][A-Za-z0-9_]*\b').allMatches(corpus)) {
     final tok = m.group(0)!;
@@ -115,36 +128,112 @@ void _scanUnusedDartProd(
   for (final entry in dartFiles.entries) {
     final rel = entry.key;
     final content = entry.value;
-    if (rel == 'apps/bistre_app/lib/main.dart' ||
-        rel == 'apps/bistre_app/lib/app/bistre_app.dart') {
+    if (rel == 'apps/bistre_app/lib/main.dart') {
       continue;
     }
     final basename = rel.split('/').last;
-    if (!partOfPattern.hasMatch(content) && !corpus.contains(basename)) {
+    final importers = referencedBy[basename];
+    final hasExternalImporter =
+        importers != null && importers.any((other) => other != rel);
+    if (!partOfPattern.hasMatch(content) && !hasExternalImporter) {
       dead.add(DeadSymbol('dead-dart-file', rel, 1, basename));
       continue;
     }
-    for (final m in widgetDecl.allMatches(content)) {
+
+    for (final m in classDecl.allMatches(content)) {
       final name = m.group(1)!;
       if (name == 'BistreApp') continue;
+      final headerRest = m.group(2) ?? '';
+      final isWidget = RegExp(
+        r'\bextends\s+(?:StatelessWidget|StatefulWidget)\b',
+      ).hasMatch(headerRest);
       final selfHits = RegExp('\\b${RegExp.escape(name)}\\b')
           .allMatches(content)
           .length;
       final externalHits = (identCounts[name] ?? 0) - selfHits;
       if (externalHits > 0) continue;
-      final prefix = content.substring(
-        m.start > 80 ? m.start - 80 : 0,
-        m.start,
-      );
-      final isStateful = m.group(0)!.contains('StatefulWidget');
-      final minDeclHits = isStateful ? 4 : 2;
-      if (prefix.contains('@visibleForTesting') && selfHits > minDeclHits) {
-        continue;
+
+      if (isWidget) {
+        final prefix = content.substring(
+          m.start > 80 ? m.start - 80 : 0,
+          m.start,
+        );
+        final isStateful = headerRest.contains('StatefulWidget');
+        final minDeclHits = isStateful ? 4 : 2;
+        if (prefix.contains('@visibleForTesting') && selfHits > minDeclHits) {
+          continue;
+        }
+        final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
+        dead.add(DeadSymbol('dead-dart-widget', rel, line, name));
+      } else {
+        // Non-widget class: dead if never referenced outside its own class body in this file.
+        final outsideBodyHits = _countReferencesOutsideClassBody(
+          content,
+          m.start,
+          m.end,
+          name,
+        );
+        if (outsideBodyHits == 0) {
+          final line =
+              '\n'.allMatches(content.substring(0, m.start)).length + 1;
+          dead.add(DeadSymbol('dead-dart-class', rel, line, name));
+        }
       }
-      final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
-      dead.add(DeadSymbol('dead-dart-widget', rel, line, name));
     }
   }
+}
+
+int _countReferencesOutsideClassBody(
+  String content,
+  int declStart,
+  int declEnd,
+  String className,
+) {
+  final openBrace = content.indexOf('{', declEnd);
+  if (openBrace < 0) return 0;
+  var depth = 0;
+  var bodyEnd = content.length;
+  var inSingleLineComment = false;
+  var inString = false;
+  var quoteChar = 0;
+  for (var i = openBrace; i < content.length; i++) {
+    final cu = content.codeUnitAt(i);
+    if (inSingleLineComment) {
+      if (cu == 0x0A) inSingleLineComment = false;
+      continue;
+    }
+    if (inString) {
+      if (cu == 0x5C) {
+        i++;
+        continue;
+      }
+      if (cu == quoteChar) inString = false;
+      continue;
+    }
+    if (cu == 0x2F &&
+        i + 1 < content.length &&
+        content.codeUnitAt(i + 1) == 0x2F) {
+      inSingleLineComment = true;
+      i++;
+      continue;
+    }
+    if (cu == 0x27 || cu == 0x22) {
+      inString = true;
+      quoteChar = cu;
+      continue;
+    }
+    if (cu == 0x7B) depth++;
+    if (cu == 0x7D) {
+      depth--;
+      if (depth == 0) {
+        bodyEnd = i + 1;
+        break;
+      }
+    }
+  }
+  final outside =
+      '${content.substring(0, declStart)}\n${content.substring(bodyEnd)}';
+  return RegExp('\\b${RegExp.escape(className)}\\b').allMatches(outside).length;
 }
 
 void _scanUnusedL10nKeys(
@@ -161,7 +250,7 @@ void _scanUnusedL10nKeys(
     if (!rel.startsWith('apps/bistre_app/lib/') || !rel.endsWith('.dart')) {
       continue;
     }
-    if (rel.endsWith('.g.dart')) continue;
+    if (isExactGeneratedFile(rel)) continue;
     dartProd.writeln(File('${repoRoot.path}/$rel').readAsStringSync());
   }
   final corpus = dartProd.toString();
