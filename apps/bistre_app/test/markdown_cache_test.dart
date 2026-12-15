@@ -1,4 +1,4 @@
-import 'package:bistre_app/features/chat/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

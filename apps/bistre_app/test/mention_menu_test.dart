@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

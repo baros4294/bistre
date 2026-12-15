@@ -1,5 +1,5 @@
-import 'package:bistre_app/features/settings/settings_workspace.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Every settings page can be found by the labels on it (Default models and World book

@@ -18,10 +18,10 @@ class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
 
   /// Temporary shrinking pre-2B baseline for legacy unguarded ValueNotifier writes in FolioController parts.
   static const Set<String> _pre2bNotifierWriteAllowlist = <String>{
-    'apps/bistre_app/lib/features/shell/folio_controller_boot.dart',
-    'apps/bistre_app/lib/features/shell/folio_controller_catalog.dart',
-    'apps/bistre_app/lib/features/shell/folio_controller_media.dart',
-    'apps/bistre_app/lib/features/shell/folio_controller_threads.dart',
+    'apps/bistre_app/lib/features/shell/controller/folio_controller_boot.dart',
+    'apps/bistre_app/lib/features/shell/controller/folio_controller_catalog.dart',
+    'apps/bistre_app/lib/features/shell/controller/folio_controller_media.dart',
+    'apps/bistre_app/lib/features/shell/controller/folio_controller_threads.dart',
   };
 
   RequireMountedBeforeNotifierWriteRule()

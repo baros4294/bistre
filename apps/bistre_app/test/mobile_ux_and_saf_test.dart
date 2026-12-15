@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:bistre_app/design/bistre_motion_widgets.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/design/interactive_sidebar_host.dart';
-import 'package:bistre_app/features/settings/provider_subpages.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/motion/interactive_sidebar_host.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';

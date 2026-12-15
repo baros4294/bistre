@@ -23,7 +23,7 @@ class GuardResult {
   bool get isValid => errors.isEmpty && violations.isEmpty;
 }
 
-/// Canonical 10 Ink Primitives budget locked by `docs/design/design.md` & `ADR-0011`.
+/// Canonical 10 Ink Primitives budget locked by `docs/design.md` & `ADR-0011`.
 const Set<String> canonicalInkPrimitives = <String>{
   'BistreScaffold',
   'FolioSurface',
@@ -270,16 +270,13 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
   // Verify concrete backticked repo paths inside high-authority docs and skills exist on disk.
   final checkedDocs = <String>[
     'AGENTS.md',
-    'DESIGN.md',
     'README.md',
     'CONTRIBUTING.md',
     'docs/STACK.md',
-    'docs/DESIGN_TOKENS.md',
-    'docs/design/design.md',
+    'docs/design.md',
   ];
-  for (final skillsRootPath in const <String>['.agents/skills', 'skills']) {
-    final skillsRoot = Directory('${repoRoot.path}/$skillsRootPath');
-    if (!skillsRoot.existsSync()) continue;
+  final skillsRoot = Directory('${repoRoot.path}/.agents/skills');
+  if (skillsRoot.existsSync()) {
     for (final entry in skillsRoot.listSync().whereType<Directory>()) {
       final sf = File('${entry.path}/SKILL.md');
       if (sf.existsSync()) {
@@ -288,7 +285,7 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
     }
   }
   final pathSpanPattern = RegExp(
-    r'`((?:docs|crates|apps|tools|l10n|skills|scripts|state|\.github|\.agents|assets)/[A-Za-z0-9_./\-]+)`',
+    r'`((?:docs|crates|apps|tools|l10n|scripts|\.github|\.agents)/[A-Za-z0-9_./\-]+)`',
   );
   for (final rel in checkedDocs) {
     final f = File('${repoRoot.path}/$rel');
@@ -315,7 +312,7 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
   }
 
   // Reject leftover Flutter/template boilerplate in README files.
-  for (final rel in const <String>['README.md', 'apps/bistre_app/README.md']) {
+  for (final rel in const <String>['README.md']) {
     final f = File('${repoRoot.path}/$rel');
     if (!f.existsSync()) continue;
     final text = f.readAsStringSync();
@@ -331,10 +328,9 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
     }
   }
 
-  // Validate workspace agent skills under .agents/skills/*/SKILL.md and skills/*/SKILL.md carry valid YAML frontmatter.
-  for (final rootName in const <String>['.agents/skills', 'skills']) {
-    final skillsDir = Directory('${repoRoot.path}/$rootName');
-    if (!skillsDir.existsSync()) continue;
+  // Validate workspace agent skills under .agents/skills/*/SKILL.md carry valid YAML frontmatter.
+  final skillsDir = Directory('${repoRoot.path}/.agents/skills');
+  if (skillsDir.existsSync()) {
     for (final entry in skillsDir.listSync().whereType<Directory>()) {
       final skillFile = File('${entry.path}/SKILL.md');
       if (!skillFile.existsSync()) continue;
@@ -483,7 +479,7 @@ void checkCodeHygiene(
       for (var i = 0; i < lines.length; i++) {
         if (slopCommentPattern.hasMatch(lines[i])) {
           errors.add(
-            '[code-slop] $rel:${i + 1} contains unresolved marker comment (resolve or track in tasks.md).',
+            '[code-slop] $rel:${i + 1} contains unresolved marker comment (resolve it before merging).',
           );
         }
       }
@@ -561,7 +557,7 @@ void checkCodeHygiene(
 
   // Enforce exact 10 Ink Primitives budget in ink_primitives.dart.
   final primitivesFile = File(
-    '${repoRoot.path}/apps/bistre_app/lib/design/ink_primitives.dart',
+    '${repoRoot.path}/apps/bistre_app/lib/design/primitives/ink_primitives.dart',
   );
   if (primitivesFile.existsSync()) {
     final text = primitivesFile.readAsStringSync();
@@ -573,12 +569,12 @@ void checkCodeHygiene(
     if (found.length != canonicalInkPrimitives.length ||
         !found.containsAll(canonicalInkPrimitives)) {
       errors.add(
-        '[ui-budget] ink_primitives.dart public widgets $found diverge from the 10 Ink Primitives budget $canonicalInkPrimitives (design.md / ADR-0011).',
+        '[ui-budget] ink_primitives.dart public widgets $found diverge from the 10 Ink Primitives budget $canonicalInkPrimitives (docs/design.md / ADR-0011).',
       );
     }
   } else {
     errors.add(
-      '[ui-budget] Missing apps/bistre_app/lib/design/ink_primitives.dart',
+      '[ui-budget] Missing apps/bistre_app/lib/design/primitives/ink_primitives.dart',
     );
   }
 
@@ -632,6 +628,7 @@ void checkCodeHygiene(
 /// 5. Verify toolchain & SDK versions remain single-source across configs, CI, and docs.
 void checkToolchainAndVersionSync(Directory repoRoot, List<String> errors) {
   final rootToolchain = File('${repoRoot.path}/rust-toolchain.toml');
+  // `native_toolchain_rust` requires `rust-toolchain.toml` directly inside `cratePath`.
   final ffiToolchain = File(
     '${repoRoot.path}/crates/bistre-ffi/rust-toolchain.toml',
   );
@@ -897,7 +894,6 @@ List<File> _collectMarkdownFiles(Directory repoRoot) {
     'README.md',
     'CONTRIBUTING.md',
     'SECURITY.md',
-    'apps/bistre_app/README.md',
   ]) {
     final f = File('${repoRoot.path}/$name');
     if (f.existsSync()) files.add(f);

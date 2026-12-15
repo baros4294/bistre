@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../design/bistre_theme.dart';
+import '../design/theme/bistre_theme.dart';
 
 /// Everything the root `WidgetsApp` and theme depend on. The root listens only to this value
 /// (plus locale), so ordinary controller notifications never rebuild the whole app.

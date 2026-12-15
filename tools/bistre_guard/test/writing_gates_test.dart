@@ -44,11 +44,8 @@ void main() {
       'apps/bistre_app/assets/fonts/Inter-Bold.ttf': '',
       'docs/my notes.md': '',
       'AGENTS.md': '',
-      'CLAUDE.md': '',
-      'DESIGN.md': '',
       'docs/STACK.md': '',
-      'docs/DESIGN_TOKENS.md': '',
-      'state/SESSION_STATE.md': '',
+      'docs/design.md': '',
       'README.md': '',
       'crates/a/Cargo.toml': '',
       'apps/bistre_app/windows/CMakeLists.txt': '',
@@ -66,37 +63,17 @@ void main() {
     expect(errors, hasLength(4), reason: joined);
   });
 
-  test(
-    'structural doc budgets cap AGENTS.md, SESSION_STATE.md, and tasks.md',
-    () {
-      final longAgents = List<String>.generate(
-        maxAgentsLines + 2,
-        (i) => '${i + 1}. Rule $i',
-      ).join('\n');
-      final longState = List<String>.generate(
-        maxSessionStateLines + 1,
-        (i) => 'line $i',
-      ).join('\n');
-      final errors = _run(checkDocBudgets, <String, String>{
-        'AGENTS.md': '$longAgents\n',
-        'state/SESSION_STATE.md': '$longState\n',
-        'tasks.md': '- [ ] open item\n- [v] finished item\n  - done: old evidence\n- [u] needs a device\n',
-      });
-      final joined = errors.join('\n');
-      expect(joined, contains('AGENTS.md has ${maxAgentsLines + 2} lines'));
-      expect(
-        joined,
-        contains('AGENTS.md lists ${maxAgentsLines + 2} numbered'),
-      );
-      expect(
-        joined,
-        contains(
-          'state/SESSION_STATE.md has ${maxSessionStateLines + 1} lines',
-        ),
-      );
-      expect(joined, contains('tasks.md:2 lists finished work'));
-      expect(joined, contains('tasks.md:3 lists finished work'));
-      expect(errors, hasLength(5), reason: joined);
-    },
-  );
+  test('structural doc budgets cap AGENTS.md lines and invariants', () {
+    final longAgents = List<String>.generate(
+      maxAgentsLines + 2,
+      (i) => '${i + 1}. Rule $i',
+    ).join('\n');
+    final errors = _run(checkDocBudgets, <String, String>{
+      'AGENTS.md': '$longAgents\n',
+    });
+    final joined = errors.join('\n');
+    expect(joined, contains('AGENTS.md has ${maxAgentsLines + 2} lines'));
+    expect(joined, contains('AGENTS.md lists ${maxAgentsLines + 2} numbered'));
+    expect(errors, hasLength(2), reason: joined);
+  });
 }

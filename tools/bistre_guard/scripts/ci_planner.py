@@ -34,10 +34,10 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
     "bistre-core": {
         "workspace_deps": ["bistre-protocol", "bistre-crypto", "bistre-storage"],
         "platform_cfg_files": [
-            "crates/bistre-core/src/process_util.rs",
-            "crates/bistre-core/src/vault_key.rs",
-            "crates/bistre-core/src/ota_install.rs",
-            "crates/bistre-core/src/daemon_launch.rs",
+            "crates/bistre-core/src/platform/process_util.rs",
+            "crates/bistre-core/src/platform/vault_key.rs",
+            "crates/bistre-core/src/ota/ota_install.rs",
+            "crates/bistre-core/src/daemon/daemon_launch.rs",
         ],
     },
     "bistre-ffi": {
@@ -108,7 +108,7 @@ def transitive_reverse_crates(start: Set[str], rev: Dict[str, Set[str]]) -> Set[
 
 def is_guarded_doc(path: str) -> bool:
     return (
-        path in ("README.md", "DESIGN.md")
+        path in ("README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/STACK.md", "docs/design.md")
         or path.startswith("docs/specs/")
         or path.startswith("docs/adr/")
     )
@@ -327,8 +327,8 @@ def plan_single_pr(
             has_rust_windows = True
             has_desktop_windows = True
             if flags["touches_android_cfg"] or f in (
-                "crates/bistre-core/src/vault_key.rs",
-                "crates/bistre-core/src/process_util.rs",
+                "crates/bistre-core/src/platform/vault_key.rs",
+                "crates/bistre-core/src/platform/process_util.rs",
                 "crates/bistre-ffi/src/lib.rs",
             ):
                 has_android = True
@@ -350,7 +350,7 @@ def plan_single_pr(
         ):
             has_guard_lint = True
             has_flutter_ui = True
-        if f.startswith("l10n/") or f.startswith("assets/") or f.startswith("design/") or "/features/" in f:
+        if f.startswith("l10n/") or f == "docs/design.md" or "/features/" in f:
             has_flutter_ui = True
             has_guard_lint = True
         if f in (

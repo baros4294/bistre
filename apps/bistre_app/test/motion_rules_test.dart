@@ -1,5 +1,5 @@
-import 'package:bistre_app/design/bistre_motion_widgets.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

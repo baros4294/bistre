@@ -25,11 +25,11 @@ class ForbidUndisposedResourcesRule extends AnalysisRule {
   /// Temporary shrinking pre-2B baseline for legacy undisposed allocations.
   static const Set<String> _pre2bUndisposedAllowlist = <String>{
     'apps/bistre_app/lib/platform/desktop_host.dart',
-    'apps/bistre_app/lib/design/bistre_dropdown.dart',
-    'apps/bistre_app/lib/design/bistre_controls.dart',
-    'apps/bistre_app/lib/features/chat/mermaid_canvas_view.dart',
-    'apps/bistre_app/lib/features/settings/agent_tools_settings_view.dart',
-    'apps/bistre_app/lib/features/settings/shortcuts_settings_view.dart',
+    'apps/bistre_app/lib/design/controls/bistre_dropdown.dart',
+    'apps/bistre_app/lib/design/controls/bistre_controls.dart',
+    'apps/bistre_app/lib/features/chat/markdown/mermaid_canvas_view.dart',
+    'apps/bistre_app/lib/features/settings/agent/agent_tools_settings_view.dart',
+    'apps/bistre_app/lib/features/settings/appearance/shortcuts_settings_view.dart',
   };
 
   ForbidUndisposedResourcesRule()

@@ -1017,5 +1017,5 @@ fn hydrate_run_chunks(conn: &rusqlite::Connection, run: &mut AgentRunRecord) -> 
 mod records;
 
 #[cfg(test)]
-#[path = "harness_tests.rs"]
+#[path = "tests/harness_tests.rs"]
 mod spill_tests;

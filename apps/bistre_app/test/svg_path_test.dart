@@ -1,4 +1,4 @@
-import 'package:bistre_app/features/chat/svg_preview_painter.dart';
+import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

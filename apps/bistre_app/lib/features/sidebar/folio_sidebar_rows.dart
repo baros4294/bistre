@@ -274,7 +274,7 @@ class _ThreadListTileState extends State<_ThreadListTile> {
                     padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
                     child: Row(
                       children: [
-                        // The single bold rubric mark (`docs/design/design.md` §1.1).
+                        // The single bold rubric mark (`docs/design.md` §1.1).
                         if (widget.isSelected)
                           Padding(
                             padding: const EdgeInsetsDirectional.only(end: 8),

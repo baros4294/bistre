@@ -1,16 +1,16 @@
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/bistre_color_picker.dart';
-import 'package:bistre_app/design/bistre_controls.dart';
-import 'package:bistre_app/design/bistre_icons.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/design/disclosure_reveal.dart';
-import 'package:bistre_app/design/ink_primitives.dart';
-import 'package:bistre_app/design/scroll_edge_fade.dart';
-import 'package:bistre_app/features/settings/appearance_settings_view.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
-import 'package:bistre_app/features/shell/model_picker_popover.dart';
+import 'package:bistre_app/design/controls/bistre_color_picker.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/motion/disclosure_reveal.dart';
+import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
+import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';

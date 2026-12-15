@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/bistre_dropdown.dart';
-import 'package:bistre_app/design/bistre_icons.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/design/ink_primitives.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

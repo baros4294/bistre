@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/bistre-icon.svg" width="96" height="96" alt="Bistre icon" />
+  <img src="apps/bistre_app/assets/icons/bistre-icon.svg" width="96" height="96" alt="Bistre icon" />
 </p>
 
 <h1 align="center">Bistre</h1>
@@ -82,7 +82,7 @@ crates/bistre-daemon   Active-scoped desktop daemon (IPC, housekeeping, OS sleep
 
 - Architecture and live implementation status: [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md)
 - Technical specifications: [`docs/specs/`](docs/specs/) · Architecture Decision Records: [`docs/adr/`](docs/adr/)
-- Design system and visual tokens: [`docs/design/design.md`](docs/design/design.md)
+- Design system and visual tokens: [`docs/design.md`](docs/design.md)
 
 ## Quick Start (Development)
 

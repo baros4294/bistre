@@ -7,136 +7,65 @@
 //! - Streams real responses over pure `rustls` + `reqwest 0.13` across Big 3 + Custom dialects (Spec 02).
 
 pub(crate) mod agent;
-pub(crate) mod agent_approvals;
-pub(crate) mod agent_context;
-pub(crate) mod agent_tools;
-pub(crate) mod approval;
-pub(crate) mod assistant_tools;
-pub(crate) mod attachment_upload;
-pub mod attachments;
-pub(crate) mod bg_tasks;
-pub(crate) mod capability_cache;
-mod chat_extras;
-pub(crate) mod chat_files;
-pub(crate) mod compaction;
-pub(crate) mod compaction_salience;
-pub(crate) mod computer_use;
-pub(crate) mod context_breakdown;
-pub(crate) mod context_exclusion;
-pub(crate) mod context_prune;
-pub(crate) mod continuation;
-pub mod credentials;
-pub mod cron;
-pub(crate) mod custom_headers;
-pub mod daemon_launch;
-pub mod daemon_serve;
-mod data_wipe;
-pub(crate) mod delegate;
-pub mod desktop_helpers;
-pub(crate) mod diag_log;
-pub(crate) mod durability;
-pub(crate) mod effort_levels;
-mod engine_grounding;
-pub(crate) mod error_policy;
-mod events;
-pub(crate) mod finish;
-pub(crate) mod fs_tools;
-pub mod goal;
-pub(crate) mod grounding;
-pub(crate) mod harness_prompt;
-pub(crate) mod history_limit;
-pub(crate) mod history_recall;
-pub mod hooks;
-pub(crate) mod http_clients;
-pub(crate) mod import_policy;
-pub mod ipc_client;
-pub(crate) mod live_voice;
-pub(crate) mod long_decode;
+pub(crate) mod catalog;
+pub(crate) mod context;
+pub(crate) mod daemon;
+pub(crate) mod engine;
 pub mod mcp;
-pub(crate) mod mcp_era;
-mod mcp_listen;
-mod mcp_refresh;
-pub(crate) mod mcp_registry;
-pub(crate) mod mcp_stdio;
-pub(crate) mod mcp_tasks;
-pub(crate) mod media_fallback;
-mod media_gen;
-mod media_jobs;
-pub(crate) mod media_pick;
-pub(crate) mod media_wire;
-pub(crate) mod mime_sniff;
-pub mod net;
-mod off_worker;
-pub(crate) mod office_text;
+pub(crate) mod media;
 pub(crate) mod ota;
-pub(crate) mod ota_install;
-pub mod ota_manifest;
-mod paid_tools;
-pub mod power;
-pub mod process_util;
-pub(crate) mod projects;
-pub(crate) mod provider_backoff;
-mod provider_heal;
-pub(crate) mod provider_prefs;
+pub(crate) mod platform;
 pub(crate) mod providers;
-pub(crate) mod raw_exchange;
-pub(crate) mod reactive_wakeup;
-pub(crate) mod reasoning_details;
-pub(crate) mod registry;
-mod registry_parse;
-pub mod replay_policy;
-pub(crate) mod request_body;
-mod run_commit;
-pub(crate) mod settings_bundle;
-mod shell_progress;
-pub(crate) mod skill_install;
-pub mod skills;
-pub(crate) mod sse;
-pub(crate) mod ssrf;
-pub(crate) mod storage_files;
-pub(crate) mod subagents;
-pub(crate) mod tokenizer;
-pub(crate) mod tool_batch;
-pub(crate) mod tool_call_ids;
-mod tool_spill;
-pub(crate) mod tools;
-pub(crate) mod tps_metrics;
-pub mod utility;
-mod utility_chat;
-pub(crate) mod utility_tools;
-pub mod vault_key;
-pub(crate) mod voice;
-pub(crate) mod wallet;
-pub(crate) mod web_search;
-pub(crate) mod web_search_parse;
-pub(crate) mod web_tools;
-pub(crate) mod wire_history;
-mod wire_history_gemini;
-pub(crate) mod wire_parse;
-pub(crate) mod wire_stream;
-mod wire_stream_gemini;
-
-#[cfg(test)]
-mod daemon_ipc_tests;
-#[cfg(test)]
-mod egress_tests;
-mod engine_client;
-mod engine_extras;
-mod engine_impl;
-mod engine_impl_agent;
-pub(crate) mod engine_rpc;
-mod engine_runs;
-#[cfg(test)]
-mod gemini_signature_tests;
-#[cfg(test)]
-mod slot_and_agent_tests;
-#[cfg(test)]
-pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
-mod turn_context;
+pub(crate) mod tools;
+
+pub use agent::{cron, goal, hooks};
+pub use catalog::utility;
+pub use context::replay_policy;
+pub use daemon::{daemon_launch, daemon_serve, ipc_client, power};
+pub use media::attachments;
+#[doc(hidden)]
+pub use ota::release_cli::run_ota_manifest_cli;
+pub use platform::{desktop_helpers, net, process_util, vault_key};
+pub use providers::credentials;
+pub use tools::skills;
+
+pub(crate) use agent::{
+    agent_approvals, agent_context, agent_tools, approval, bg_tasks, delegate, reactive_wakeup,
+    subagents, tool_batch,
+};
+pub(crate) use catalog::{
+    import_policy, projects, registry, registry_parse, settings_bundle, utility_chat, utility_tools,
+};
+pub(crate) use context::{
+    compaction, compaction_salience, context_breakdown, context_exclusion, context_prune,
+    continuation, grounding, harness_prompt, history_limit, history_recall, long_decode,
+    reasoning_details, tokenizer, tps_metrics, turn_context, wire_history, wire_history_gemini,
+};
+pub(crate) use daemon::off_worker;
+pub(crate) use engine::{
+    chat_extras, durability, engine_client, engine_extras, engine_grounding, engine_rpc,
+    engine_runs, events, run_commit, wallet,
+};
+pub(crate) use mcp::{mcp_era, mcp_listen, mcp_refresh, mcp_registry, mcp_stdio, mcp_tasks};
+pub(crate) use media::{
+    attachment_upload, chat_files, live_voice, media_fallback, media_gen, media_jobs, media_pick,
+    media_wire, mime_sniff, office_text, voice,
+};
+pub(crate) use ota::{ota_install, ota_manifest};
+pub(crate) use platform::{data_wipe, diag_log, http_clients, ssrf, storage_files};
+pub(crate) use providers::{
+    capability_cache, custom_headers, effort_levels, error_policy, finish, provider_backoff,
+    provider_heal, provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream,
+    wire_stream_gemini,
+};
 #[cfg(test)]
-mod wallet_flow_tests;
+pub(crate) use tests::{egress_tests, test_support, wallet_flow_tests};
+pub(crate) use tools::{
+    assistant_tools, computer_use, fs_tools, paid_tools, shell_progress, skill_install,
+    tool_call_ids, tool_spill, web_search, web_search_parse, web_tools,
+};
 
 pub use bistre_crypto::VaultKey;
 use bistre_protocol::lock_or_recover;
@@ -989,7 +918,3 @@ impl InProcessEngine {
         self.update_handed_over.load(Ordering::SeqCst)
     }
 }
-#[cfg(test)]
-mod attachment_send_tests;
-#[cfg(test)]
-mod prompt_surface_tests;

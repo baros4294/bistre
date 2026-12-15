@@ -31,7 +31,7 @@ Live usage across desktop and phone surfaces exposed five systemic gaps:
    - Dictation and Live Voice share a bottom-center `FloatingVoicePill` stacked non-overlapping with an icon-only down-arrow `JumpToLatestPill`.
    - `BistreSegmentedControl` measures label widths with `TextPainter`, switching from single-row fit to balanced multi-row wrap (2 to 4 options) or horizontal `ScrollEdgeFade` strip (5+ options) with zero ellipsis truncation, and settings pages use responsive 16 dp phone / 28 dp desktop gutters.
    - Textbox placeholders describe expected input generically without hardcoded vendor, model, or example values.
-- `assets/brand/bistre-icon.svg` centers the book at `(256, 256)`, clips the pen halo inside the page, and reproportions the fountain nib across `.vec`, Windows `.ico`, Linux `.png`/`.svg`, and Android adaptive foregrounds.
+- `apps/bistre_app/assets/icons/bistre-icon.svg` centers the book at `(256, 256)`, clips the pen halo inside the page, and reproportions the fountain nib across `.vec`, Windows `.ico`, Linux `.png`/`.svg`, and Android adaptive foregrounds.
 
 ## Rejected Alternatives
 - Keeping separate tool and thinking cards: fragments multi-step turns and causes vertical clutter.

@@ -14,31 +14,31 @@ const Set<String> legacyPartOfAllowlist = <String>{
   'apps/bistre_app/lib/bridge/bistre_engine_mapping.dart',
   'apps/bistre_app/lib/bridge/engine_harness_models.dart',
   'apps/bistre_app/lib/bridge/engine_usage_models.dart',
-  'apps/bistre_app/lib/design/bistre_settings_section.dart',
-  'apps/bistre_app/lib/design/ink_primitive_painters.dart',
-  'apps/bistre_app/lib/features/chat/activity_timeline_rows.dart',
-  'apps/bistre_app/lib/features/chat/folio_composer_parts.dart',
-  'apps/bistre_app/lib/features/chat/folio_message_cards.dart',
-  'apps/bistre_app/lib/features/chat/folio_passage_item.dart',
-  'apps/bistre_app/lib/features/chat/markdown_cards.dart',
-  'apps/bistre_app/lib/features/chat/markdown_code_card.dart',
-  'apps/bistre_app/lib/features/chat/markdown_inline_helpers.dart',
-  'apps/bistre_app/lib/features/settings/appearance_settings_rows.dart',
-  'apps/bistre_app/lib/features/settings/providers_settings_rows.dart',
-  'apps/bistre_app/lib/features/settings/settings_mobile.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_boot.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_catalog.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_chat.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_extras.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_library.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_media.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_navigation.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_runs.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_session.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_studio.dart',
-  'apps/bistre_app/lib/features/shell/folio_controller_threads.dart',
-  'apps/bistre_app/lib/features/shell/folio_shell_parts.dart',
-  'apps/bistre_app/lib/features/shell/ui_display_prefs.dart',
+  'apps/bistre_app/lib/design/controls/bistre_settings_section.dart',
+  'apps/bistre_app/lib/design/primitives/ink_primitive_painters.dart',
+  'apps/bistre_app/lib/features/chat/composer/folio_composer_parts.dart',
+  'apps/bistre_app/lib/features/chat/feed/folio_message_cards.dart',
+  'apps/bistre_app/lib/features/chat/feed/folio_passage_item.dart',
+  'apps/bistre_app/lib/features/chat/markdown/markdown_cards.dart',
+  'apps/bistre_app/lib/features/chat/markdown/markdown_code_card.dart',
+  'apps/bistre_app/lib/features/chat/markdown/markdown_inline_helpers.dart',
+  'apps/bistre_app/lib/features/chat/timeline/activity_timeline_rows.dart',
+  'apps/bistre_app/lib/features/settings/appearance/appearance_settings_rows.dart',
+  'apps/bistre_app/lib/features/settings/providers/providers_settings_rows.dart',
+  'apps/bistre_app/lib/features/settings/shell/settings_mobile.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_boot.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_catalog.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_chat.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_extras.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_library.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_media.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_navigation.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_runs.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_session.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_studio.dart',
+  'apps/bistre_app/lib/features/shell/controller/folio_controller_threads.dart',
+  'apps/bistre_app/lib/features/shell/controller/ui_display_prefs.dart',
+  'apps/bistre_app/lib/features/shell/screen/folio_shell_parts.dart',
   'apps/bistre_app/lib/features/sidebar/folio_sidebar_projects.dart',
   'apps/bistre_app/lib/features/sidebar/folio_sidebar_rows.dart',
   'apps/bistre_app/lib/platform/desktop_host_helpers.dart',
@@ -91,7 +91,9 @@ void checkArchitectureSprawl(
         );
       }
     }
-    if (rel.startsWith('apps/bistre_app/lib/features/shell/folio_controller')) {
+    if (rel.startsWith(
+      'apps/bistre_app/lib/features/shell/controller/folio_controller',
+    )) {
       folioControllerLines += '\n'.allMatches(content).length;
     }
   }
@@ -121,7 +123,7 @@ void checkArchitectureSprawl(
   }
 
   final clientFile = File(
-    '${root.path}/crates/bistre-core/src/engine_client.rs',
+    '${root.path}/crates/bistre-core/src/engine/engine_client.rs',
   );
   if (clientFile.existsSync()) {
     final text = clientFile.readAsStringSync();
@@ -240,7 +242,7 @@ void checkSkillSupplyChain(
   );
   for (final rel in files) {
     if (!rel.endsWith('/SKILL.md')) continue;
-    if (!rel.startsWith('skills/') && !rel.startsWith('.agents/skills/')) {
+    if (!rel.startsWith('.agents/skills/')) {
       continue;
     }
     final lines = File('${root.path}/$rel').readAsStringSync().split('\n');

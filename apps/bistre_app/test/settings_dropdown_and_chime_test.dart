@@ -1,11 +1,11 @@
 import 'dart:typed_data';
 
-import 'package:bistre_app/design/bistre_controls.dart';
-import 'package:bistre_app/design/label_control_layout.dart';
-import 'package:bistre_app/features/settings/agent_tools_settings_view.dart';
-import 'package:bistre_app/features/settings/auto_compact_row.dart';
-import 'package:bistre_app/features/settings/shortcuts_settings_view.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/layout/label_control_layout.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
 import 'package:flutter/services.dart';

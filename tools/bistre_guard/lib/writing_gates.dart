@@ -12,17 +12,10 @@ const int maxAgentsLines = 70;
 /// Maximum numbered invariants in `AGENTS.md`.
 const int maxAgentsInvariants = 10;
 
-/// Maximum lines allowed in `state/SESSION_STATE.md`.
-const int maxSessionStateLines = 65;
-
 /// Names tools or starter-kit conventions look up exactly; other names are lowercase.
 const Set<String> toolRequiredNames = <String>{
   'AGENTS.md',
-  'CLAUDE.md',
-  'DESIGN.md',
   'STACK.md',
-  'DESIGN_TOKENS.md',
-  'SESSION_STATE.md',
   'README.md',
   'LICENSE',
   'CONTRIBUTING.md',
@@ -126,8 +119,7 @@ void checkFileNames(Directory root, List<String> files, List<String> errors) {
 }
 
 /// Structural doc budgets: `AGENTS.md` <= [maxAgentsLines] lines and <= [maxAgentsInvariants]
-/// numbered invariants, `state/SESSION_STATE.md` <= [maxSessionStateLines] lines, and
-/// `tasks.md` holds open work only.
+/// numbered invariants.
 void checkDocBudgets(Directory root, List<String> files, List<String> errors) {
   final agents = File('${root.path}/AGENTS.md');
   if (agents.existsSync()) {
@@ -144,29 +136,6 @@ void checkDocBudgets(Directory root, List<String> files, List<String> errors) {
       errors.add(
         '[doc-budget] AGENTS.md lists $numbered numbered invariants (> $maxAgentsInvariants).',
       );
-    }
-  }
-
-  final sessionState = File('${root.path}/state/SESSION_STATE.md');
-  if (sessionState.existsSync()) {
-    final lines = sessionState.readAsStringSync().trimRight().split('\n');
-    if (lines.length > maxSessionStateLines) {
-      errors.add(
-        '[doc-budget] state/SESSION_STATE.md has ${lines.length} lines (> $maxSessionStateLines); compact working memory.',
-      );
-    }
-  }
-
-  final tasks = File('${root.path}/tasks.md');
-  if (tasks.existsSync()) {
-    final finished = RegExp(r'^\s*-\s+(\[(v|g)\]|done:)');
-    final lines = tasks.readAsStringSync().split('\n');
-    for (var i = 0; i < lines.length; i++) {
-      if (finished.hasMatch(lines[i])) {
-        errors.add(
-          '[doc-budget] tasks.md:${i + 1} lists finished work; delete it.',
-        );
-      }
     }
   }
 }

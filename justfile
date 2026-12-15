@@ -87,7 +87,7 @@ lint-rust:
   @just _guard locked cargo clippy --locked --workspace --all-targets -- -D warnings
   cargo deny --locked check
 
-# Run Dart static analysis (strict --fatal-infos --fatal-warnings across apps/ and tools/)
+# Run Dart static analysis (strict --fatal-infos --fatal-warnings + all 13 bistre_lints rules across apps/ and tools/)
 lint-dart:
   flutter analyze --fatal-infos --fatal-warnings apps/bistre_app
   dart analyze --fatal-infos --fatal-warnings tools/bistre_lints tools/bistre_i18n tools/bistre_guard

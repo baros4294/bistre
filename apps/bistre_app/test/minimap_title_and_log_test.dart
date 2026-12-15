@@ -1,14 +1,14 @@
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/bistre_icons.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer_notice.dart';
-import 'package:bistre_app/features/chat/message_nav_rail.dart';
-import 'package:bistre_app/features/settings/diagnostic_log_card.dart';
-import 'package:bistre_app/features/settings/settings_workspace.dart';
-import 'package:bistre_app/features/settings/updates_storage_settings_view.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
+import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
+import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';

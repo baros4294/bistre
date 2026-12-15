@@ -1,7 +1,7 @@
-import 'package:bistre_app/design/bistre_safe_area.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/features/settings/settings_workspace.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/design/layout/bistre_safe_area.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';

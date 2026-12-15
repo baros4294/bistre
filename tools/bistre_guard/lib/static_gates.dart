@@ -7,34 +7,23 @@ import 'writing_gates.dart';
 /// Files allowed to construct `Command::new(...)` directly. Every other Rust file must spawn
 /// children through `process_util::no_window_command` so Windows never flashes a console.
 const Set<String> processSpawnAllowlist = <String>{
-  'crates/bistre-core/src/process_util.rs',
+  'crates/bistre-core/src/platform/process_util.rs',
   'crates/bistre-daemon/src/power_linux.rs',
 };
 
-/// Hard cap on any tracked file outside the approved font directory.
 const int maxTrackedFileBytes = 1024 * 1024;
-
-/// Approved directory for OFL font binaries (still budgeted to 2.0 MiB total by Spec 11).
 const String approvedFontDir = 'apps/bistre_app/assets/fonts/';
-
-/// Hard cap on total bundled font bytes across [approvedFontDir] (Spec 11).
 const int maxTotalFontBytes = 2 * 1024 * 1024;
-
-/// Hard cap on total locked Rust crates in `Cargo.lock` (supply-chain & build-time budget).
 const int maxCargoLockPackages = 380;
 
-/// Compiled artifacts that must never be committed.
+/// Compiled artifacts and secret-bearing files that must never be committed.
 const Set<String> bannedArtifactExtensions = <String>{
   '.exe', '.dll', '.so', '.dylib', '.apk', '.aab', '.pdb', '.rlib', //
   '.rmeta', '.jar', '.aot', '.msi', '.o', '.a', '.lib', '.obj',
 };
-
-/// Secret-bearing file types that must never be committed.
 const Set<String> bannedSecretExtensions = <String>{
   '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', //
 };
-
-/// Files whose every line break must be CRLF (Windows tooling requirement).
 const Set<String> crlfExtensions = <String>{'.bat', '.cmd', '.iss', '.rc'};
 
 /// OEM / device brand names banned from runtime code, Android sources, and `README.md`.
@@ -119,21 +108,30 @@ String rustProdPart(String content) {
   return testStart < 0 ? content : content.substring(0, testStart);
 }
 
-/// Split-out unit tests: `src/**/tests.rs` declared by a sibling `#[cfg(test)] mod tests;`,
-/// or `src/**/<name>_tests.rs` declared by `<name>.rs` via `#[path = "<name>_tests.rs"]`.
+/// Split-out unit tests (`src/tests/*.rs`, `src/**/tests.rs`, or sibling `#[path = "*_tests.rs"]`).
 bool isRustTestModule(Directory root, String rel) {
+  final decl = RegExp(r'#\[cfg\(test\)\]\s*mod tests;');
+  final testsIdx = rel.indexOf('/src/tests/');
+  if (testsIdx >= 0) {
+    final lib = File('${root.path}/${rel.substring(0, testsIdx)}/src/lib.rs');
+    if (lib.existsSync() && decl.hasMatch(lib.readAsStringSync())) return true;
+  }
   if (rel.endsWith('_tests.rs')) {
     final slash = rel.lastIndexOf('/');
-    final name = rel.substring(slash + 1, rel.length - '_tests.rs'.length);
-    final parent = File('${root.path}/${rel.substring(0, slash + 1)}$name.rs');
-    return parent.existsSync() &&
-        parent.readAsStringSync().contains('#[path = "${name}_tests.rs"]');
+    final base = rel.substring(slash + 1);
+    final dir = Directory('${root.path}/${rel.substring(0, slash)}');
+    return dir.existsSync() &&
+        dir.listSync().whereType<File>().any(
+          (f) =>
+              f.path.endsWith('.rs') &&
+              f.uri.pathSegments.last != base &&
+              f.readAsStringSync().contains('#[path = "$base"]'),
+        );
   }
   if (!rel.endsWith('/tests.rs')) return false;
   final dir = rel.substring(0, rel.length - 'tests.rs'.length);
-  final decl = RegExp(r'#\[cfg\(test\)\]\s*mod tests;');
-  return <String>['lib.rs', 'main.rs', 'mod.rs'].any((parent) {
-    final f = File('${root.path}/$dir$parent');
+  return <String>['lib.rs', 'main.rs', 'mod.rs'].any((p) {
+    final f = File('${root.path}/$dir$p');
     return f.existsSync() && decl.hasMatch(f.readAsStringSync());
   });
 }
@@ -219,7 +217,7 @@ void checkEncodingHygiene(
   const lfTextExts = <String>{
     '.rs', '.dart', '.md', '.yml', '.yaml', '.toml', '.json', '.kts', '.kt', //
     '.xml', '.properties', '.cpp', '.cc', '.h', '.sh', '.cmake', '.gradle',
-    '.ps1', '.py', '.mdc',
+    '.ps1', '.py',
   };
   const lfExactNames = <String>{
     'justfile',
@@ -525,7 +523,7 @@ void checkSingleVersionSource(Directory root, List<String> errors) {
   final cargo = File('${root.path}/Cargo.toml');
   final pubspec = File('${root.path}/apps/bistre_app/pubspec.yaml');
   final rc = File('${root.path}/apps/bistre_app/windows/runner/runner.rc');
-  final mcp = File('${root.path}/crates/bistre-core/src/mcp.rs');
+  final mcp = File('${root.path}/crates/bistre-core/src/mcp/client.rs');
   if (!cargo.existsSync() || !pubspec.existsSync()) return;
   final workspacePkg = RegExp(r'\[workspace\.package\]([\s\S]*?)(?:\n\[|$)')
       .firstMatch(cargo.readAsStringSync())
@@ -577,7 +575,7 @@ void checkSingleVersionSource(Directory root, List<String> errors) {
     }
     if (RegExp(r'"version"\s*:\s*"[0-9]').hasMatch(text)) {
       errors.add(
-        '[version-sync] crates/bistre-core/src/mcp.rs hardcodes a version literal.',
+        '[version-sync] crates/bistre-core/src/mcp/client.rs hardcodes a version literal.',
       );
     }
   }
@@ -851,21 +849,21 @@ void checkSecurityInvariants(
   List<String> errors,
 ) {
   final procUtilFile = File(
-    '${root.path}/crates/bistre-core/src/process_util.rs',
+    '${root.path}/crates/bistre-core/src/platform/process_util.rs',
   );
   if (procUtilFile.existsSync() &&
       !procUtilFile.readAsStringSync().contains('"BISTRE_VAULT_PASSPHRASE"')) {
     errors.add(
-      '[security] crates/bistre-core/src/process_util.rs: SCRUBBED_ENV_VARS must include BISTRE_VAULT_PASSPHRASE.',
+      '[security] crates/bistre-core/src/platform/process_util.rs: SCRUBBED_ENV_VARS must include BISTRE_VAULT_PASSPHRASE.',
     );
   }
   final storageFile = File(
-    '${root.path}/crates/bistre-core/src/storage_files.rs',
+    '${root.path}/crates/bistre-core/src/platform/storage_files.rs',
   );
   if (storageFile.existsSync() &&
       !storageFile.readAsStringSync().contains('bistre_vault')) {
     errors.add(
-      '[security] crates/bistre-core/src/storage_files.rs: is_protected_file must protect `bistre_vault*` files.',
+      '[security] crates/bistre-core/src/platform/storage_files.rs: is_protected_file must protect `bistre_vault*` files.',
     );
   }
 }
@@ -901,7 +899,7 @@ void checkCrossLanguageSingleSourceSync(
     '${root.path}/apps/bistre_app/windows/runner/flutter_window.cpp',
   );
   final dartTheme = File(
-    '${root.path}/apps/bistre_app/lib/design/bistre_theme.dart',
+    '${root.path}/apps/bistre_app/lib/design/theme/bistre_theme.dart',
   );
   if (winCpp.existsSync() && dartTheme.existsSync()) {
     final cppText = winCpp.readAsStringSync();

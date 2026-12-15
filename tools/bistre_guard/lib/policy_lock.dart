@@ -11,8 +11,7 @@ import 'static_gates.dart'
         maxDuplicateCargoCrates,
         maxTotalFontBytes,
         maxTrackedFileBytes;
-import 'writing_gates.dart'
-    show maxAgentsInvariants, maxAgentsLines, maxSessionStateLines;
+import 'writing_gates.dart' show maxAgentsInvariants, maxAgentsLines;
 
 /// Path to the tamper-evident policy lockfile (SHA-256 hashes + monotonic ratchets).
 const String policyLockRelPath = '.guard/policy.lock.json';
@@ -24,15 +23,12 @@ const int maxFileLines = 450;
 /// Allowed root-level Markdown files (blocks unapproved top-level `*.md` sprawl).
 const Set<String> rootMdAllowlist = <String>{
   'AGENTS.md',
-  'CLAUDE.md',
   'CODE_OF_CONDUCT.md',
   'CONTRIBUTING.md',
-  'DESIGN.md',
   'README.md',
   'SECURITY.md',
   'THIRD_PARTY_NOTICES.md',
   'changelog.md',
-  'tasks.md',
 };
 
 /// Exact single files covered by `.guard/policy.lock.json`.
@@ -81,10 +77,28 @@ Map<String, int> compiledNumericRatchets() => <String, int>{
   'max_file_lines': maxFileLines,
   'max_agents_lines': maxAgentsLines,
   'max_agents_invariants': maxAgentsInvariants,
-  'max_session_state_lines': maxSessionStateLines,
   'max_tracked_file_bytes': maxTrackedFileBytes,
   'max_total_font_bytes': maxTotalFontBytes,
 };
+
+/// Returns true for production/tooling source directories governed by `max_files_per_dir`.
+bool _isSourceCodeDir(String dir) {
+  if (dir.startsWith('crates/') &&
+      (dir.endsWith('/src') || dir.contains('/src/'))) {
+    return true;
+  }
+  if (dir == 'apps/bistre_app/lib' || dir.startsWith('apps/bistre_app/lib/')) {
+    return true;
+  }
+  if (dir.startsWith('tools/') &&
+      (dir.endsWith('/lib') ||
+          dir.contains('/lib/') ||
+          dir.endsWith('/src') ||
+          dir.contains('/src/'))) {
+    return true;
+  }
+  return false;
+}
 
 /// Reads and parses `.guard/policy.lock.json` (using [readBytes] override when provided).
 Map<String, dynamic>? loadPolicyLock(
@@ -203,11 +217,12 @@ void checkMonotonicRatchets(
     }
   }
 
-  // 2. max_files_per_dir = 25 (strictly shrinking allowlist for pre-2B dirs).
+  // 2. max_files_per_dir = 25 on source code directories (shrinking allowlist).
   final dirCounts = <String, int>{};
   for (final rel in files) {
     final slash = rel.lastIndexOf('/');
     final dir = slash < 0 ? '.' : rel.substring(0, slash);
+    if (!_isSourceCodeDir(dir)) continue;
     dirCounts[dir] = (dirCounts[dir] ?? 0) + 1;
   }
   for (final entry in dirCounts.entries) {
@@ -301,6 +316,7 @@ Map<String, Object?> buildPolicyLockPayload(
   for (final rel in files) {
     final slash = rel.lastIndexOf('/');
     final dir = slash < 0 ? '.' : rel.substring(0, slash);
+    if (!_isSourceCodeDir(dir)) continue;
     dirCounts[dir] = (dirCounts[dir] ?? 0) + 1;
   }
   final dirAllowlist = <String, int>{

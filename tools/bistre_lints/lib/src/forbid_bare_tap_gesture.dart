@@ -7,7 +7,7 @@ import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Enforces keyboard focusability on interactive taps (`docs/design/design.md` §7):
+/// Enforces keyboard focusability on interactive taps (`docs/design.md` §7):
 /// - Feature widgets must use `PressableArea`, `EngravedButton`, `BistreIconButton`,
 ///   or wrap `GestureDetector` taps inside a `FocusableActionDetector` with real actions/shortcuts.
 /// - Zero-action `FocusableActionDetector` widgets (missing non-empty `actions:` and `shortcuts:`)
@@ -22,7 +22,7 @@ class ForbidBareTapGestureRule extends AnalysisRule {
 
   /// Temporary shrinking pre-2B baseline for legacy zero-action FocusableActionDetector.
   static const Set<String> _pre2bZeroActionAllowlist = <String>{
-    'apps/bistre_app/lib/features/chat/folio_passage_item.dart',
+    'apps/bistre_app/lib/features/chat/feed/folio_passage_item.dart',
   };
 
   ForbidBareTapGestureRule()

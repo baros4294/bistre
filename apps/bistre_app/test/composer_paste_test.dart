@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';

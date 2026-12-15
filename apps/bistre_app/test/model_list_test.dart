@@ -1,5 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/features/settings/model_picker_field.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

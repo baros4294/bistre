@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:bistre_app/design/ink_primitives.dart';
-import 'package:bistre_app/features/chat/folio_composer.dart';
-import 'package:bistre_app/features/settings/shortcuts_settings_view.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

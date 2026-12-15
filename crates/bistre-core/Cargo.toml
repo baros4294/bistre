@@ -9,6 +9,10 @@ publish = false
 [lints]
 workspace = true
 
+[[bin]]
+name = "ota_manifest"
+path = "src/bin/ota_manifest.rs"
+
 [dependencies]
 bistre-protocol.workspace = true
 bistre-crypto.workspace = true

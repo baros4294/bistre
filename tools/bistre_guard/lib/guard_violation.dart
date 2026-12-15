@@ -89,10 +89,9 @@ String fixHintForRule(String rule) {
     'error-silencing' => 'Propagate errors with `?` or log a typed `DiagnosticKey`; never silence with `let _ =`, `.ok()`, or `unwrap_or*`.',
     'sprawl' => 'Extract a standalone class/notifier instead of adding `part of`, and prune stale entries from `legacyPartOfAllowlist`.',
     'i18n' || 'i18n-sync' || 'rust-parity' => 'Update `l10n/catalog/*.bistre-l10n.json` to match `en` and Rust `DiagnosticKey`, then run `just i18n-gen`.',
-    'code-slop' =>
-      'Resolve the marker comment or track remaining open work in `tasks.md`.',
+    'code-slop' => 'Resolve the marker comment before merging.',
     'doc-link' || 'doc-path' || 'doc-anchor' || 'doc-index' => 'Fix the broken path, heading anchor, or spec/ADR index entry in the same change.',
-    'doc-budget' => 'Keep `AGENTS.md` <= 70 lines (<= 10 invariants) and `state/SESSION_STATE.md` <= 65 lines.',
+    'doc-budget' => 'Keep `AGENTS.md` <= 70 lines (<= 10 invariants).',
     'ci-security' => r'Pin GitHub Actions to 40-char SHAs, pass `${{ ... }}` via `env:`, set `timeout-minutes:`, and keep root permissions read-only.',
     'eol-hygiene' || 'encoding' => 'Save as UTF-8 without BOM using LF line endings (CRLF only for `.bat`/`.cmd`/`.iss`/`.rc`).',
     'generated-integrity' => 'Regenerate with `just codegen-frb` or `just i18n-gen`; never hand-edit generated files.',

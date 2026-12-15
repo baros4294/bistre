@@ -78,7 +78,9 @@ fn bad_unsafe() {}
     Directory('${tmp.path}/apps/bistre_app/lib').createSync(recursive: true);
     File('${tmp.path}/apps/bistre_app/lib/a.dart')
         .writeAsStringSync('// ignore: dead_code\nvoid f() {}\n');
-    File('${tmp.path}/apps/bistre_app/lib/design/ink_primitives.dart')
+    File(
+        '${tmp.path}/apps/bistre_app/lib/design/primitives/ink_primitives.dart',
+      )
       ..parent.createSync(recursive: true)
       ..writeAsStringSync(
         canonicalInkPrimitives

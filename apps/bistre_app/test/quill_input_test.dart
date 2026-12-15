@@ -1,5 +1,5 @@
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/design/ink_primitives.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';

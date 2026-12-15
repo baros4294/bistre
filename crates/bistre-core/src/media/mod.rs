@@ -1,0 +1,12 @@
+pub(crate) mod attachment_upload;
+pub mod attachments;
+pub(crate) mod chat_files;
+pub(crate) mod live_voice;
+pub(crate) mod media_fallback;
+pub(crate) mod media_gen;
+pub(crate) mod media_jobs;
+pub(crate) mod media_pick;
+pub(crate) mod media_wire;
+pub(crate) mod mime_sniff;
+pub(crate) mod office_text;
+pub(crate) mod voice;

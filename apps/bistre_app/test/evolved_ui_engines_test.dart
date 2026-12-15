@@ -1,14 +1,14 @@
 import 'dart:math' as math;
 import 'dart:ui' show Color;
 
-import 'package:bistre_app/design/bistre_perceptual_color.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/design/fuzzy_search.dart';
-import 'package:bistre_app/features/chat/markdown_block_parser.dart';
-import 'package:bistre_app/features/chat/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/markdown_inline_parser.dart';
-import 'package:bistre_app/features/chat/markdown_streaming_fast_paths.dart';
-import 'package:bistre_app/features/chat/streaming_frame_scheduler.dart';
+import 'package:bistre_app/design/layout/fuzzy_search.dart';
+import 'package:bistre_app/design/theme/bistre_perceptual_color.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

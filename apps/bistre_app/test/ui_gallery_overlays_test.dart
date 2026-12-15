@@ -1,12 +1,12 @@
 @Tags(<String>['gallery'])
 library;
 
-import 'package:bistre_app/design/bistre_color_picker.dart';
-import 'package:bistre_app/features/chat/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/context_gauge_ring.dart';
-import 'package:bistre_app/features/chat/folio_composer.dart';
-import 'package:bistre_app/features/chat/thinking_control.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
+import 'package:bistre_app/design/controls/bistre_color_picker.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';

@@ -1,10 +1,10 @@
-import 'package:bistre_app/design/bistre_icons.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/design/context_menu.dart';
-import 'package:bistre_app/design/ink_primitives.dart';
-import 'package:bistre_app/features/chat/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/svg_preview_painter.dart';
+import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';

@@ -45,8 +45,8 @@ class ForbidSyncIoInFeaturesRule extends AnalysisRule {
 
   /// Temporary shrinking pre-2B baseline for legacy sync I/O in FolioController parts.
   static const Set<String> _pre2bSyncIoAllowlist = <String>{
-    'apps/bistre_app/lib/features/shell/folio_controller_studio.dart',
-    'apps/bistre_app/lib/features/shell/folio_controller_extras.dart',
+    'apps/bistre_app/lib/features/shell/controller/folio_controller_studio.dart',
+    'apps/bistre_app/lib/features/shell/controller/folio_controller_extras.dart',
   };
 
   ForbidSyncIoInFeaturesRule()

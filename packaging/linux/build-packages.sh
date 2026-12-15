@@ -35,13 +35,15 @@ mkdir -p \
   "${deb_root}/opt/bistre" \
   "${deb_root}/usr/bin" \
   "${deb_root}/usr/share/applications" \
+  "${deb_root}/usr/share/metainfo" \
   "${deb_root}/usr/share/icons/hicolor/scalable/apps" \
   "${deb_root}/usr/share/icons/hicolor/256x256/apps"
 
 cp -a "${STAGE_DIR}/." "${deb_root}/opt/bistre/"
 ln -s /opt/bistre/bistre_app "${deb_root}/usr/bin/bistre"
-cp apps/bistre_app/linux/assets/bistre.svg "${deb_root}/usr/share/icons/hicolor/scalable/apps/bistre.svg"
+cp apps/bistre_app/assets/icons/bistre-icon.svg "${deb_root}/usr/share/icons/hicolor/scalable/apps/bistre.svg"
 cp apps/bistre_app/linux/assets/bistre.png "${deb_root}/usr/share/icons/hicolor/256x256/apps/bistre.png"
+cp packaging/linux/dev.bistre.bistre_app.metainfo.xml "${deb_root}/usr/share/metainfo/dev.bistre.bistre_app.metainfo.xml"
 
 cat > "${deb_root}/usr/share/applications/bistre.desktop" <<'DESKTOP'
 [Desktop Entry]
@@ -77,10 +79,11 @@ dpkg-deb --build --root-owner-group "$deb_root" "${DIST_DIR}/bistre-${RELEASE_TA
 
 # 3. Universal Linux x86_64 AppImage (checksum-pinned appimagetool 1.9.1)
 appdir="${work_dir}/Bistre.AppDir"
-mkdir -p "${appdir}/usr/bin"
+mkdir -p "${appdir}/usr/bin" "${appdir}/usr/share/metainfo"
 cp -a "${STAGE_DIR}/." "${appdir}/usr/bin/"
 cp apps/bistre_app/linux/assets/bistre.png "${appdir}/bistre.png"
 cp apps/bistre_app/linux/assets/bistre.png "${appdir}/.DirIcon"
+cp packaging/linux/dev.bistre.bistre_app.metainfo.xml "${appdir}/usr/share/metainfo/dev.bistre.bistre_app.metainfo.xml"
 
 cat > "${appdir}/bistre.desktop" <<'DESKTOP'
 [Desktop Entry]
@@ -159,22 +162,26 @@ mkdir -p \
   "%{buildroot}/opt/bistre" \
   "%{buildroot}/usr/bin" \
   "%{buildroot}/usr/share/applications" \
+  "%{buildroot}/usr/share/metainfo" \
   "%{buildroot}/usr/share/icons/hicolor/scalable/apps" \
   "%{buildroot}/usr/share/icons/hicolor/256x256/apps"
 cp -a "${rpm_stage_abs}/." "%{buildroot}/opt/bistre/"
 ln -s /opt/bistre/bistre_app "%{buildroot}/usr/bin/bistre"
-install -m 0644 "${repo_root_abs}/apps/bistre_app/linux/assets/bistre.svg" \
+install -m 0644 "${repo_root_abs}/apps/bistre_app/assets/icons/bistre-icon.svg" \
   "%{buildroot}/usr/share/icons/hicolor/scalable/apps/bistre.svg"
 install -m 0644 "${repo_root_abs}/apps/bistre_app/linux/assets/bistre.png" \
   "%{buildroot}/usr/share/icons/hicolor/256x256/apps/bistre.png"
 install -m 0644 "${deb_root}/usr/share/applications/bistre.desktop" \
   "%{buildroot}/usr/share/applications/bistre.desktop"
+install -m 0644 "${repo_root_abs}/packaging/linux/dev.bistre.bistre_app.metainfo.xml" \
+  "%{buildroot}/usr/share/metainfo/dev.bistre.bistre_app.metainfo.xml"
 
 %files
 %defattr(-,root,root,-)
 /opt/bistre
 /usr/bin/bistre
 /usr/share/applications/bistre.desktop
+/usr/share/metainfo/dev.bistre.bistre_app.metainfo.xml
 /usr/share/icons/hicolor/scalable/apps/bistre.svg
 /usr/share/icons/hicolor/256x256/apps/bistre.png
 SPEC

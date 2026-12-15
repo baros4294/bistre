@@ -458,7 +458,7 @@ const List<String> bannedUiWords = <String>[
   'Quill',
 ];
 
-/// English technical terms with a plain replacement (`docs/design/design.md` §9).
+/// English technical terms with a plain replacement (`docs/design.md` §9).
 const Map<String, String> plainWordGlossary = <String, String>{
   'base url': 'Server URL',
   'endpoint': 'Server URL',

@@ -23,7 +23,7 @@ class ForbidRawRadiiAndBreakpointsRule extends AnalysisRule {
 
   /// Temporary shrinking pre-2B baseline for legacy BorderRadiusDirectional.circular(12).
   static const Set<String> _pre2bRadiiAllowlist = <String>{
-    'apps/bistre_app/lib/features/shell/tab_switcher_modal.dart',
+    'apps/bistre_app/lib/features/shell/chrome/tab_switcher_modal.dart',
   };
 
   ForbidRawRadiiAndBreakpointsRule()

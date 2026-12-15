@@ -1,9 +1,9 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/features/chat/cost_unavailable_button.dart';
-import 'package:bistre_app/features/chat/tool_timeline_view.dart';
-import 'package:bistre_app/features/chat/turn_timeline.dart';
-import 'package:bistre_app/features/chat/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
+import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gallery_harness.dart';
 
-/// Split diff toggle and quiet unavailable-cost popup (Spec 08 §3, `docs/design/design.md` §8).
+/// Split diff toggle and quiet unavailable-cost popup (Spec 08 §3, `docs/design.md` §8).
 void main() {
   const diff =
       '--- a/lib.rs\n+++ b/lib.rs\n@@ -1,3 +1,3 @@\n fn keep() {}\n-let old = 1;\n+let new = 2;\n+let extra = 3;\n tail();';

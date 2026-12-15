@@ -1,8 +1,8 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/features/chat/live_run_status_bar.dart';
-import 'package:bistre_app/features/chat/markdown_folio_view.dart';
-import 'package:bistre_app/features/shell/live_turn_notifier.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
+import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';

@@ -1,25 +1,25 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/bistre_controls.dart';
-import 'package:bistre_app/design/bistre_icons.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/design/disclosure_reveal.dart';
-import 'package:bistre_app/design/hover_hint.dart';
-import 'package:bistre_app/design/ink_primitives.dart';
-import 'package:bistre_app/design/press_feedback.dart';
-import 'package:bistre_app/design/smooth_scroll.dart';
-import 'package:bistre_app/features/chat/activity_timeline_helpers.dart';
-import 'package:bistre_app/features/chat/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/content_direction.dart';
-import 'package:bistre_app/features/chat/context_gauge_ring.dart';
-import 'package:bistre_app/features/chat/folio_message_feed.dart';
-import 'package:bistre_app/features/chat/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/thinking_control.dart';
-import 'package:bistre_app/features/chat/tool_timeline_view.dart';
-import 'package:bistre_app/features/chat/turn_timeline.dart';
-import 'package:bistre_app/features/shell/folio_controller.dart';
-import 'package:bistre_app/features/shell/live_turn_notifier.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/controls/press_feedback.dart';
+import 'package:bistre_app/design/motion/disclosure_reveal.dart';
+import 'package:bistre_app/design/motion/smooth_scroll.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
+import 'package:bistre_app/features/chat/feed/content_direction.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -34,7 +34,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gallery_harness.dart';
 
-/// Regression tests for the v2 anti-pattern audit (`docs/design/design.md` §8). Each one fails
+/// Regression tests for the v2 anti-pattern audit (`docs/design.md` §8). Each one fails
 /// on the pre-fix code: a centered constrained `ListView`, root-notifying stream deltas,
 /// parent-rebuilding hover state, and always-horizontal code fences.
 void main() {

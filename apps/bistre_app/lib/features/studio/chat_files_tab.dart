@@ -3,15 +3,16 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/bistre_dropdown.dart';
-import '../../design/bistre_icons.dart';
-import '../../design/bistre_theme.dart';
-import '../../design/ink_primitives.dart';
-import '../../design/smooth_scroll.dart';
+import '../../design/controls/bistre_dropdown.dart';
+import '../../design/motion/smooth_scroll.dart';
+import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/folio_message_feed.dart' show attachmentIconFor, middleEllipsis;
-import '../shell/folio_controller.dart';
+import '../chat/feed/folio_message_feed.dart'
+    show attachmentIconFor, middleEllipsis;
+import '../shell/controller/folio_controller.dart';
 
 /// Pre-image digest sentinel written by core `fs_write` for newly created workspace files.
 const String kAbsentFileDigest = 'absent';

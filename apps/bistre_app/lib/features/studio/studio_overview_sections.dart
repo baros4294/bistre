@@ -4,13 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/bistre_icons.dart';
-import '../../design/bistre_theme.dart';
-import '../../design/ink_primitives.dart';
-import '../../design/press_feedback.dart';
+import '../../design/controls/press_feedback.dart';
+import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../shell/folio_controller.dart';
+import '../shell/controller/folio_controller.dart';
 
 /// Section header with title and compact count badge for Studio Overview groups.
 class _StudioSectionHeader extends StatelessWidget {

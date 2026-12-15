@@ -18,8 +18,6 @@ mod story;
 #[cfg(test)]
 mod tests;
 mod thread_repo;
-#[cfg(test)]
-mod thread_tests;
 pub mod wal_maintenance;
 mod wallet_repo;
 

@@ -34,7 +34,7 @@ flutter:
     - assets/icons/ui/
     - assets/icons/assistants/
     - assets/icons/labs/
-    # Registered lazily on the first math block (lib/design/math_font_gate.dart).
+    # Registered lazily on the first math block (lib/design/theme/math_font_gate.dart).
     - assets/fonts/noto-sans-math-regular.ttf
   fonts:
     - family: Inter

@@ -32,13 +32,14 @@ List<String> _run(
 void main() {
   test('process-spawn gate rejects raw Command::new outside the helper', () {
     final errors = _run(checkProcessSpawnAndMmap, <String, Object>{
-      'crates/bistre-core/src/tools.rs': 'let c = Command::new("sh");\n',
-      'crates/bistre-core/src/process_util.rs':
+      'crates/bistre-core/src/tools/dispatch.rs':
+          'let c = Command::new("sh");\n',
+      'crates/bistre-core/src/platform/process_util.rs':
           'let c = Command::new(program);\n',
       'crates/bistre-core/src/ok.rs': 'let c = crate::process_util::no_window_command("git");\n// Command::new( in a comment\n',
     });
     expect(errors, hasLength(1));
-    expect(errors.single, contains('tools.rs:1'));
+    expect(errors.single, contains('dispatch.rs:1'));
   });
 
   test(
@@ -193,7 +194,7 @@ void main() {
       'Cargo.toml': '[workspace.package]\nversion = "1.2.3"\n',
       'apps/bistre_app/pubspec.yaml': 'version: 1.2.3+4\n',
       'apps/bistre_app/windows/runner/runner.rc': '#define VERSION_AS_NUMBER FLUTTER_VERSION_MAJOR,FLUTTER_VERSION_MINOR,FLUTTER_VERSION_PATCH,FLUTTER_VERSION_BUILD\r\n#define VERSION_AS_STRING FLUTTER_VERSION\r\nVALUE "ProductName", "Bistre" "\\0"\r\n',
-      'crates/bistre-core/src/mcp.rs':
+      'crates/bistre-core/src/mcp/client.rs':
           '"clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }',
     });
     final goodErrors = <String>[];
@@ -204,7 +205,7 @@ void main() {
       'Cargo.toml': '[workspace.package]\nversion = "1.2.3"\n',
       'apps/bistre_app/pubspec.yaml': 'version: 1.3.0+1\n',
       'apps/bistre_app/windows/runner/runner.rc': '#define VERSION_AS_NUMBER 1,0,0,0\r\nVALUE "ProductName", "bistre_app" "\\0"\r\n',
-      'crates/bistre-core/src/mcp.rs': '"version": "0.1.0"',
+      'crates/bistre-core/src/mcp/client.rs': '"version": "0.1.0"',
     });
     final badErrors = <String>[];
     checkSingleVersionSource(bad.$1, badErrors);
@@ -281,7 +282,7 @@ void main() {
       'Cargo.toml': '[workspace.package]\nversion = "1.2.3-rc.1"\n',
       'apps/bistre_app/pubspec.yaml': 'version: 1.2.3-rc.1+4\n',
       'apps/bistre_app/windows/runner/runner.rc': '#define VERSION_AS_NUMBER FLUTTER_VERSION_MAJOR,FLUTTER_VERSION_MINOR,FLUTTER_VERSION_PATCH,FLUTTER_VERSION_BUILD\r\n#define VERSION_AS_STRING FLUTTER_VERSION\r\nVALUE "ProductName", "Bistre" "\\0"\r\n',
-      'crates/bistre-core/src/mcp.rs':
+      'crates/bistre-core/src/mcp/client.rs':
           '"clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }',
     });
     final preErrors = <String>[];

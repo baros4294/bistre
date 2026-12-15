@@ -1,8 +1,8 @@
-import 'package:bistre_app/design/bistre_selection_controls.dart';
-import 'package:bistre_app/design/bistre_theme.dart';
-import 'package:bistre_app/design/smooth_scroll.dart';
-import 'package:bistre_app/features/chat/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown_folio_view.dart';
+import 'package:bistre_app/design/motion/smooth_scroll.dart';
+import 'package:bistre_app/design/overlays/bistre_selection_controls.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
