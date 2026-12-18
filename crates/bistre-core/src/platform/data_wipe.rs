@@ -27,10 +27,11 @@ fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
 /// whether an erase ran.
 pub(crate) fn run_pending(data_dir: &Path) -> BistreResult<bool> {
     let marker = data_dir.join(WIPE_MARKER);
-    if !marker.exists() {
-        return Ok(false);
+    match std::fs::remove_file(&marker) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(io_err("erase_marker")(err)),
     }
-    std::fs::remove_file(&marker).map_err(io_err("erase_marker"))?;
     let entries = std::fs::read_dir(data_dir).map_err(io_err("erase_list"))?;
     let mut left = 0_usize;
     for entry in entries.take(MAX_TOP_ENTRIES) {
@@ -58,26 +59,32 @@ impl InProcessEngine {
     pub fn request_data_wipe(&self) -> BoxFuture<'_, BistreResult<()>> {
         let marker = self.data_dir.join(WIPE_MARKER);
         Box::pin(crate::off_worker::blocking(move || {
-            std::fs::write(marker, b"").map_err(io_err("erase_request"))
+            bistre_protocol::atomic_write_bytes(&marker, b"").map_err(io_err("erase_request"))
         }))
     }
 
     /// Withdraws a pending erase; returns whether one was pending.
     pub fn cancel_data_wipe(&self) -> BoxFuture<'_, BistreResult<bool>> {
         let marker = self.data_dir.join(WIPE_MARKER);
-        Box::pin(crate::off_worker::blocking(move || {
-            if !marker.exists() {
-                return Ok(false);
-            }
-            std::fs::remove_file(marker).map_err(io_err("erase_cancel"))?;
-            Ok(true)
-        }))
+        Box::pin(crate::off_worker::blocking(
+            move || match std::fs::remove_file(marker) {
+                Ok(()) => Ok(true),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                Err(err) => Err(io_err("erase_cancel")(err)),
+            },
+        ))
     }
 
     /// Whether an erase waits for the next start.
     pub fn data_wipe_pending(&self) -> BoxFuture<'_, BistreResult<bool>> {
         let marker = self.data_dir.join(WIPE_MARKER);
-        Box::pin(crate::off_worker::blocking(move || Ok(marker.exists())))
+        Box::pin(crate::off_worker::blocking(
+            move || match std::fs::symlink_metadata(&marker) {
+                Ok(_) => Ok(true),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                Err(err) => Err(io_err("erase_pending")(err)),
+            },
+        ))
     }
 }
 
@@ -93,14 +100,14 @@ mod tests {
     #[test]
     fn an_erase_runs_once_and_keeps_the_writer_lock() -> TestResult {
         let dir = tempdir()?;
-        std::fs::write(dir.path().join("bistre.sqlite"), b"db")?;
+        bistre_protocol::atomic_write_bytes(&dir.path().join("bistre.sqlite"), b"db")?;
         std::fs::create_dir_all(dir.path().join("attachments"))?;
-        std::fs::write(dir.path().join("attachments").join("a.png"), b"x")?;
-        std::fs::write(dir.path().join(KEPT_LOCK), b"")?;
+        bistre_protocol::atomic_write_bytes(&dir.path().join("attachments").join("a.png"), b"x")?;
+        bistre_protocol::atomic_write_bytes(&dir.path().join(KEPT_LOCK), b"")?;
         assert!(!run_pending(dir.path())?);
-        assert!(dir.path().join("bistre.sqlite").exists());
+        assert!(std::fs::symlink_metadata(dir.path().join("bistre.sqlite")).is_ok());
 
-        std::fs::write(dir.path().join(WIPE_MARKER), b"")?;
+        bistre_protocol::atomic_write_bytes(&dir.path().join(WIPE_MARKER), b"")?;
         assert!(run_pending(dir.path())?);
         let left: Vec<_> = std::fs::read_dir(dir.path())?
             .flatten()

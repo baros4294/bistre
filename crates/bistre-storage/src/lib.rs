@@ -26,6 +26,7 @@ use catalog_repo::normalize_topic;
 use schema::{
     configure_connection, ensure_default_assistant_if_empty, ensure_default_workspace,
     open_writer_connection, run_migrations, run_reclaim_storage, seed_builtin_providers_once,
+    vacuum_into_atomic,
 };
 
 use std::path::{Path, PathBuf};
@@ -405,56 +406,19 @@ impl StorageHandle {
 
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using `VACUUM INTO`.
     pub fn backup_database(&self, dest_path: &Path) -> BistreResult<()> {
-        let dest = dest_path.to_path_buf();
-        if let Some(parent) = dest.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(parent)
-                .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "backup_dir"))?;
-        }
-        // Atomic: snapshot into a unique sibling temp file, fsync, then rename over the
-        // destination. An existing backup is never deleted before the new one is complete.
-        let tmp = dest.with_file_name(format!(
-            ".{}.{}.tmp",
-            dest.file_name()
-                .map_or_else(|| "backup".into(), |n| n.to_string_lossy()),
-            Uuid::now_v7()
-        ));
-        let tmp_str = tmp.to_string_lossy().into_owned();
         // The snapshot comes from its own read-only connection (a consistent WAL read),
         // never the single writer, so runs keep saving while a large backup copies.
         // `query_only` stays off: it would refuse `VACUUM INTO`'s write to the new file.
-        let snapshot = Connection::open_with_flags(
+        let conn = Connection::open_with_flags(
             &self.db_path,
             OpenFlags::SQLITE_OPEN_READ_ONLY
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX
                 | OpenFlags::SQLITE_OPEN_URI,
         )
-        .and_then(|conn| {
-            conn.busy_timeout(std::time::Duration::from_secs(5))?;
-            conn.execute("VACUUM INTO ?1", [&tmp_str])
-        })
-        .map(|_| ())
-        .map_err(map_sqlite_err);
-        let finished = snapshot
-            .and_then(|()| {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(&tmp)
-                    .and_then(|f| f.sync_all())
-                    .map_err(|_| {
-                        BistreError::with_detail(DiagnosticKey::ExportFailed, "backup_sync")
-                    })
-            })
-            .and_then(|()| {
-                std::fs::rename(&tmp, &dest).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::ExportFailed, "backup_rename")
-                })
-            });
-        if finished.is_err() && tmp.exists() && std::fs::remove_file(&tmp).is_err() {
-            tracing::debug!("could not remove partial backup temp file");
-        }
-        finished
+        .map_err(map_sqlite_err)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(map_sqlite_err)?;
+        vacuum_into_atomic(&conn, dest_path, DiagnosticKey::ExportFailed)
     }
 
     /// `reclaim_storage()`: `wal_checkpoint(TRUNCATE)` + `PRAGMA optimize` (also run at shutdown).
@@ -505,7 +469,10 @@ fn clean_opt_string(opt: Option<String>) -> Option<String> {
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
-    val.and_then(|v| u32::try_from(v).ok())
+    match val.map(u32::try_from) {
+        Some(Ok(v)) => Some(v),
+        Some(Err(_)) | None => None,
+    }
 }
 
 fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
@@ -535,11 +502,10 @@ fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
 }
 
 fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_millis()).unwrap_or(i64::MAX),
+        Err(_) => 0,
+    }
 }
 
 /// Joins the single-writer thread; a panic there is reported, never swallowed.

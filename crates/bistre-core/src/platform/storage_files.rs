@@ -18,7 +18,7 @@ use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
 use crate::attachments::parse_node_attachments;
-use crate::import_policy::is_windows_unc_path;
+use crate::net::is_windows_unc_path;
 
 /// Maximum files listed in the Storage File Manager to keep UI snappy.
 const MAX_LISTED_FILES: usize = 512;
@@ -115,8 +115,7 @@ fn walk_bounded(root: &Path, dir: &Path, depth: u8, out: &mut Vec<StorageFileEnt
         let rel_str = rel.to_string_lossy().replace('\\', "/");
         let modified_ms = meta
             .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).map_err(std::io::Error::other))
             .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
         out.push(StorageFileEntry {
             category: categorize_rel_path(&rel_str).to_owned(),
@@ -266,7 +265,9 @@ struct ExportedNodeBundle {
 /// blobs) from `provider_meta_json` while keeping portable thinking text, attachments, and usage.
 fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
     let text = raw?;
-    let mut val = serde_json::from_str::<serde_json::Value>(text).ok()?;
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(text) else {
+        return None;
+    };
     if let Some(obj) = val.as_object_mut() {
         for volatile in [
             "server_state",
@@ -293,7 +294,10 @@ fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
             return None;
         }
     }
-    serde_json::to_string(&val).ok()
+    let Ok(encoded) = serde_json::to_string(&val) else {
+        return None;
+    };
+    Some(encoded)
 }
 
 /// Exports every thread and its message tree as a portable JSON archive.
@@ -435,19 +439,20 @@ mod tests {
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
         let staged = dir.path().join("ota_staging").join("999.0.0");
         std::fs::create_dir_all(&staged)?;
-        std::fs::write(staged.join("payload.bin"), b"signed payload")?;
-        std::fs::write(staged.join("payload.bin.partial"), b"half")?;
+        bistre_protocol::atomic_write_bytes(&staged.join("payload.bin"), b"signed payload")?;
+        bistre_protocol::atomic_write_bytes(&staged.join("payload.bin.partial"), b"half")?;
         let old = dir.path().join("ota_staging").join("0.0.1");
         std::fs::create_dir_all(&old)?;
-        std::fs::write(old.join("payload.bin"), b"installed long ago")?;
+        bistre_protocol::atomic_write_bytes(&old.join("payload.bin"), b"installed long ago")?;
         clean_unused_storage_files(dir.path(), &storage)?;
+        let exists = |p: &Path| std::fs::symlink_metadata(p).is_ok();
         assert!(
-            staged.join("payload.bin").exists(),
+            exists(&staged.join("payload.bin")),
             "the staged update stays"
         );
-        assert!(!staged.join("payload.bin.partial").exists());
+        assert!(!exists(&staged.join("payload.bin.partial")));
         assert!(
-            !old.join("payload.bin").exists(),
+            !exists(&old.join("payload.bin")),
             "an installed version's slot goes"
         );
         Ok(())
@@ -456,11 +461,15 @@ mod tests {
     #[test]
     fn live_sqlite_db_is_never_deletable() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
-        std::fs::write(dir.path().join("bistre.sqlite"), b"sqlite")?;
-        std::fs::write(dir.path().join("bistre.sqlite-wal"), b"wal")?;
-        std::fs::write(dir.path().join("bistre.sqlite-shm"), b"shm")?;
-        std::fs::write(dir.path().join("vault.bin"), b"secret")?;
-        std::fs::write(dir.path().join("cache.tmp"), b"temp")?;
+        for (name, body) in [
+            ("bistre.sqlite", b"sqlite".as_slice()),
+            ("bistre.sqlite-wal", b"wal"),
+            ("bistre.sqlite-shm", b"shm"),
+            ("vault.bin", b"secret"),
+            ("cache.tmp", b"temp"),
+        ] {
+            bistre_protocol::atomic_write_bytes(&dir.path().join(name), body)?;
+        }
 
         let files = list_storage_files(dir.path());
         for protected in [
@@ -472,7 +481,7 @@ mod tests {
             let entry = files
                 .iter()
                 .find(|f| f.rel_path == protected)
-                .ok_or("missing entry")?;
+                .ok_or("missing")?;
             assert!(!entry.deletable, "{protected} must NOT be deletable");
             assert!(delete_storage_file(dir.path(), protected).is_err());
         }
@@ -519,8 +528,8 @@ mod tests {
             .find(|t| t.id != thread.id)
             .ok_or("no imported")?;
         let nodes = storage.list_nodes(&imported.id)?;
-        let restored_meta = nodes[0].provider_meta_json.as_deref().unwrap_or("");
-        assert!(restored_meta.contains("thinking_text"));
+        let first = nodes.first().and_then(|n| n.provider_meta_json.as_deref());
+        assert!(first.unwrap_or("").contains("thinking_text"));
         Ok(())
     }
 
@@ -536,26 +545,23 @@ mod tests {
     #[test]
     fn settings_import_never_loosens_safety_without_confirmation()
     -> Result<(), Box<dyn std::error::Error>> {
+        use bistre_protocol::TrustPreset as P;
         let (_dir, storage) = engine_storage()?;
         let mut current = storage.load_settings()?;
-        current.trust_preset = bistre_protocol::TrustPreset::Strict;
+        current.trust_preset = P::Strict;
         current.wallet_daily_ceiling_micros =
             Some(bistre_protocol::MoneyMicros::from_micros(1_000_000));
         storage.save_settings(current.clone())?;
 
         let mut looser = current.clone();
-        looser.trust_preset = bistre_protocol::TrustPreset::UnchainedSandbox;
+        looser.trust_preset = P::UnchainedSandbox;
         let raw = serde_json::to_string(&looser)?;
+        let res = import_settings_json(&storage, &raw, false);
         assert_eq!(
-            import_settings_json(&storage, &raw, false)
-                .err()
-                .map(|e| e.key),
+            res.err().map(|e| e.key),
             Some(DiagnosticKey::ImportLoosensSafety)
         );
-        assert_eq!(
-            storage.load_settings()?.trust_preset,
-            bistre_protocol::TrustPreset::Strict
-        );
+        assert_eq!(storage.load_settings()?.trust_preset, P::Strict);
 
         let mut uncapped = current.clone();
         uncapped.wallet_daily_ceiling_micros = None;
@@ -563,28 +569,19 @@ mod tests {
         assert!(import_settings_json(&storage, &raw_uncapped, false).is_err());
 
         let mut stricter = current.clone();
-        stricter.trust_preset = bistre_protocol::TrustPreset::Off;
+        stricter.trust_preset = P::Off;
         assert!(import_settings_json(&storage, &serde_json::to_string(&stricter)?, false).is_ok());
 
-        assert!(
-            import_settings_json(&storage, &raw, true).is_ok(),
-            "confirmed import applies"
-        );
-        assert_eq!(
-            storage.load_settings()?.trust_preset,
-            bistre_protocol::TrustPreset::UnchainedSandbox
-        );
+        assert!(import_settings_json(&storage, &raw, true).is_ok());
+        assert_eq!(storage.load_settings()?.trust_preset, P::UnchainedSandbox);
 
         let mut extra: serde_json::Value = serde_json::to_value(&current)?;
         if let Some(obj) = extra.as_object_mut() {
             obj.insert("unknown_switch".to_owned(), serde_json::Value::Bool(true));
         }
-        assert_eq!(
-            import_settings_json(&storage, &extra.to_string(), true)
-                .err()
-                .and_then(|e| e.detail_code),
-            Some("import_unknown_field".to_owned())
-        );
+        let res = import_settings_json(&storage, &extra.to_string(), true);
+        let code = res.err().and_then(|e| e.detail_code);
+        assert_eq!(code.as_deref(), Some("import_unknown_field"));
         Ok(())
     }
 }

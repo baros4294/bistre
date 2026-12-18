@@ -295,7 +295,7 @@ mod tests {
         );
         assert!(body.get("stream_options").is_none());
         assert!(body.get("max_tokens").is_none());
-        assert_eq!(body["max_completion_tokens"], json!(1024));
+        assert_eq!(body.get("max_completion_tokens"), Some(&json!(1024)));
         Ok(())
     }
 }

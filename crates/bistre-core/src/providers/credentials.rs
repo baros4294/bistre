@@ -77,7 +77,11 @@ pub fn key_hint_for(keys: &[Zeroizing<String>]) -> String {
     } else {
         format!(
             "••••{}",
-            chars[chars.len() - 4..].iter().collect::<String>()
+            chars
+                .get(chars.len() - 4..)
+                .unwrap_or(&[])
+                .iter()
+                .collect::<String>()
         )
     };
     if keys.len() > 1 {
@@ -136,8 +140,12 @@ impl KeyRing {
             return Vec::new();
         }
         let start = API_KEY_RR.fetch_add(1, Ordering::Relaxed) % self.keys.len();
-        (0..self.keys.len())
-            .map(|i| self.keys[(start + i) % self.keys.len()].as_str())
+        self.keys
+            .iter()
+            .cycle()
+            .skip(start)
+            .take(self.keys.len())
+            .map(|k| k.as_str())
             .collect()
     }
 }
@@ -247,7 +255,8 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(sorted, vec!["a", "b", "c"]);
         assert_ne!(
-            first[0], second[0],
+            first.first(),
+            second.first(),
             "start key must rotate between requests"
         );
         assert_eq!(KeyRing::default().rotation().len(), 0);

@@ -6,15 +6,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../bridge/api/harness.dart' as harness;
-import '../bridge/api/media.dart' as core;
+import '../bridge/api.dart' as core;
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
+import 'desktop_host_helpers.dart';
 import 'desktop_window_bounds.dart';
 
 export 'desktop_window_bounds.dart';
-
-part 'desktop_host_helpers.dart';
 
 /// Thin native desktop host bridge (`bistre/desktop_host`).
 ///
@@ -382,7 +380,11 @@ class BistreDesktopHost {
     if (Platform.isLinux) {
       // Core runs zenity/kdialog contained, like every other child process.
       try {
-        return await core.linuxPickFolder(title: title);
+        final raw = await core.linuxHostCall(
+          action: 'pick_folder',
+          argsJson: jsonEncode(<String, Object?>{'title': title}),
+        );
+        return jsonDecode(raw) as String?;
       } on Object catch (e) {
         debugPrint('[bistre] non-fatal linux_pick_folder: $e');
         return null;
@@ -433,7 +435,14 @@ class BistreDesktopHost {
     if (Platform.isLinux) {
       // Core runs notify-send contained with suppress-sound:true; Bistre plays its own calm chime.
       try {
-        await core.linuxNotify(title: title, body: body, playSound: false);
+        await core.linuxHostCall(
+          action: 'notify',
+          argsJson: jsonEncode(<String, Object?>{
+            'title': title,
+            'body': body,
+            'play_sound': false,
+          }),
+        );
       } on Object catch (e) {
         debugPrint('[bistre] non-fatal linux_notify: $e');
       }
@@ -481,7 +490,7 @@ class BistreDesktopHost {
 
   /// The XDG autostart entry that starts [executable] at sign-in.
   static String linuxAutostartEntry(String executable) =>
-      _linuxAutostartEntryImpl(executable);
+      linuxAutostartEntryImpl(executable);
 
   /// The tray menu's labels (Open, Quit) in the app's language.
   static Future<void> setTrayLabels({
@@ -490,9 +499,12 @@ class BistreDesktopHost {
   }) async {
     if (Platform.isLinux) {
       try {
-        await harness.setKvMeta(
-          key: 'settings.tray_labels',
-          value: jsonEncode(<String, String>{'open': open, 'quit': quit}),
+        await core.rpcCall(
+          method: 'set_kv_meta',
+          paramsJson: jsonEncode(<Object?>[
+            'settings.tray_labels',
+            jsonEncode(<String, String>{'open': open, 'quit': quit}),
+          ]),
         );
       } on Object catch (e) {
         debugPrint('[bistre] non-fatal linux_tray_labels: $e');
@@ -642,7 +654,10 @@ class BistreDesktopHost {
     }
     if (Platform.isLinux) {
       try {
-        await core.linuxOpenFolder(path: safePath);
+        await core.linuxHostCall(
+          action: 'open_folder',
+          argsJson: jsonEncode(<String, Object?>{'path': safePath}),
+        );
       } on Object catch (e) {
         debugPrint('[bistre] non-fatal linux_open_folder: $e');
       }
@@ -701,7 +716,10 @@ class BistreDesktopHost {
             false;
       }
       if (Platform.isLinux) {
-        await core.linuxOpenWebLink(url: link);
+        await core.linuxHostCall(
+          action: 'open_web_link',
+          argsJson: jsonEncode(<String, Object?>{'url': link}),
+        );
         return true;
       }
     } on PlatformException catch (e) {
@@ -745,7 +763,10 @@ class BistreDesktopHost {
             false;
       }
       if (Platform.isLinux) {
-        await core.linuxOpenFile(path: safePath);
+        await core.linuxHostCall(
+          action: 'open_file',
+          argsJson: jsonEncode(<String, Object?>{'path': safePath}),
+        );
         return true;
       }
     } on PlatformException catch (e) {
@@ -927,24 +948,7 @@ class BistreDesktopHost {
   }
 
   /// Stops any playing sound or video, and OS speech synthesis.
-  static Future<void> stopAudioPlayback() async {
-    if (Platform.isLinux) {
-      try {
-        await core.linuxStopSpeaking();
-      } catch (e) {
-        debugPrint('[bistre] linuxStopSpeaking failed: $e');
-      }
-    }
-    if (Platform.isWindows || Platform.isAndroid || Platform.isLinux) {
-      try {
-        await _channel.invokeMethod<bool>('stopAudioPlayback');
-      } on PlatformException catch (e) {
-        debugPrint('[bistre] stopAudioPlayback failed: ${e.code}');
-      } on MissingPluginException {
-        // Headless test runner without platform channel.
-      }
-    }
-  }
+  static Future<void> stopAudioPlayback() => stopAudioPlaybackImpl(_channel);
 
   /// Registers a listener for 16 kHz 16-bit mono PCM mic chunks (base64) during Live Voice.
   static void attachMicPcmListener(void Function(String pcmBase64) callback) {
@@ -962,56 +966,42 @@ class BistreDesktopHost {
   /// Whether the host platform implements OS speech-to-text dictation.
   static bool get canDictate => Platform.isWindows || Platform.isAndroid;
 
-  static Future<bool> startMicCapture() async {
-    if (!canCaptureMic) return false;
-    try {
-      return await _channel.invokeMethod<bool>('startMicCapture') ?? false;
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
+  static Future<bool> startMicCapture() async =>
+      await invokeVoiceChannel<bool>(
+        _channel,
+        'startMicCapture',
+        supported: canCaptureMic,
+      ) ??
+      false;
 
   static Future<void> stopMicCapture() async {
-    if (!Platform.isWindows) return;
-    try {
-      await _channel.invokeMethod<bool>('stopMicCapture');
-    } on PlatformException {
-      // Non-fatal.
-    } on MissingPluginException {
-      // Non-fatal.
-    }
+    await invokeVoiceChannel<bool>(
+      _channel,
+      'stopMicCapture',
+      supported: Platform.isWindows,
+    );
   }
 
   /// Native OS speech-to-text dictation (Windows SAPI, Android `SpeechRecognizer`).
-  static Future<String?> dictateVoiceOnce() async {
-    if (!canDictate) return null;
-    try {
-      return await _channel.invokeMethod<String>('dictateVoiceOnce');
-    } on PlatformException {
-      return null;
-    } on MissingPluginException {
-      return null;
-    }
-  }
+  static Future<String?> dictateVoiceOnce() => invokeVoiceChannel<String>(
+    _channel,
+    'dictateVoiceOnce',
+    supported: canDictate,
+  );
 
   /// Ends a dictation early so it completes with what was heard so far.
   static Future<void> stopVoiceDictation() async {
-    if (!canDictate) return;
-    try {
-      await _channel.invokeMethod<bool>('stopVoiceDictation');
-    } on PlatformException {
-      // Non-fatal.
-    } on MissingPluginException {
-      // Non-fatal.
-    }
+    await invokeVoiceChannel<bool>(
+      _channel,
+      'stopVoiceDictation',
+      supported: canDictate,
+    );
   }
 
   /// Reads [text] with the system voice (Windows SAPI, Android TextToSpeech, Linux `spd-say` /
   /// `espeak-ng` / `espeak`); returns whether a system voice accepted the utterance.
   static Future<bool> speakTextAloud(String text) =>
-      _speakTextAloudImpl(_channel, text);
+      speakTextAloudImpl(_channel, text);
 
   static const MethodChannel _phoneUseChannel = MethodChannel(
     'bistre/phone_use',
@@ -1021,5 +1011,5 @@ class BistreDesktopHost {
   /// through the native platform bridge and returns `{ok, outputText, imageBase64?}`.
   static Future<Map<String, Object?>> runComputerUseAction(
     Map<String, Object?> action,
-  ) => _runComputerUseActionImpl(_channel, _phoneUseChannel, action);
+  ) => runComputerUseActionImpl(_channel, _phoneUseChannel, action);
 }

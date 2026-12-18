@@ -1,62 +1,27 @@
-part of 'folio_shell_screen.dart';
+import 'dart:async';
 
-class _TogglePaletteIntent extends Intent {
-  const _TogglePaletteIntent();
-}
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-class _NewFolioIntent extends Intent {
-  const _NewFolioIntent();
-}
-
-class _ToggleSidebarIntent extends Intent {
-  const _ToggleSidebarIntent();
-}
-
-class _OpenSettingsIntent extends Intent {
-  const _OpenSettingsIntent();
-}
-
-class _OpenShortcutsIntent extends Intent {
-  const _OpenShortcutsIntent();
-}
-
-class _ToggleSearchIntent extends Intent {
-  const _ToggleSearchIntent();
-}
-
-class _ToggleThemeIntent extends Intent {
-  const _ToggleThemeIntent();
-}
-
-class _ToggleLayoutIntent extends Intent {
-  const _ToggleLayoutIntent();
-}
-
-class _EscapeIntent extends Intent {
-  const _EscapeIntent();
-}
-
-class _JumpPromptIntent extends Intent {
-  const _JumpPromptIntent();
-}
-
-class _StopReplyIntent extends Intent {
-  const _StopReplyIntent();
-}
-
-class _NextTabIntent extends Intent {
-  const _NextTabIntent();
-}
-
-class _PrevTabIntent extends Intent {
-  const _PrevTabIntent();
-}
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/overlays/hover_hint.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/feed/content_direction.dart';
+import '../chrome/inline_title_editor.dart';
+import '../controller/folio_controller.dart';
 
 /// Compact header tab counter badge shown on narrow screens (`TopEditorialBar`,
 /// Compact tab switcher badge shown when `> 1` tab is open or any
 /// background chat is streaming.
-class _CompactTabBadge extends StatefulWidget {
-  const _CompactTabBadge({
+class CompactTabBadge extends StatefulWidget {
+  const CompactTabBadge({
+    super.key,
     required this.count,
     required this.backgroundStreaming,
     required this.reduceMotionOverride,
@@ -71,10 +36,10 @@ class _CompactTabBadge extends StatefulWidget {
   final VoidCallback onPressed;
 
   @override
-  State<_CompactTabBadge> createState() => _CompactTabBadgeState();
+  State<CompactTabBadge> createState() => _CompactTabBadgeState();
 }
 
-class _CompactTabBadgeState extends State<_CompactTabBadge> {
+class _CompactTabBadgeState extends State<CompactTabBadge> {
   bool _focused = false;
   bool _hovered = false;
 
@@ -165,8 +130,8 @@ class _CompactTabBadgeState extends State<_CompactTabBadge> {
   }
 }
 
-class _BootFailedPage extends StatelessWidget {
-  const _BootFailedPage({required this.onRetry, this.diagnosticKey});
+class BootFailedPage extends StatelessWidget {
+  const BootFailedPage({super.key, required this.onRetry, this.diagnosticKey});
 
   final VoidCallback onRetry;
   final String? diagnosticKey;
@@ -227,8 +192,9 @@ class _BootFailedPage extends StatelessWidget {
 
 /// A focusable, labelled header control (title rename, model picker): keyboard Enter/Space
 /// activates it, and a 2 px focus ring appears only for keyboard focus.
-class _HeaderPressable extends StatefulWidget {
-  const _HeaderPressable({
+class HeaderPressable extends StatefulWidget {
+  const HeaderPressable({
+    super.key,
     required this.child,
     required this.semanticsLabel,
     required this.onPressed,
@@ -241,10 +207,10 @@ class _HeaderPressable extends StatefulWidget {
   final MouseCursor cursor;
 
   @override
-  State<_HeaderPressable> createState() => _HeaderPressableState();
+  State<HeaderPressable> createState() => _HeaderPressableState();
 }
 
-class _HeaderPressableState extends State<_HeaderPressable> {
+class _HeaderPressableState extends State<HeaderPressable> {
   bool _focused = false;
 
   @override
@@ -301,8 +267,12 @@ class _HeaderPressableState extends State<_HeaderPressable> {
 
 /// Top OTA banner covering all lifecycle phases: available, downloading (with live progress bar),
 /// verifying, ready to install (one-click Install button), and installing.
-class _UpdateTopBanner extends StatelessWidget {
-  const _UpdateTopBanner({required this.controller, this.suppressed = false});
+class UpdateTopBanner extends StatelessWidget {
+  const UpdateTopBanner({
+    super.key,
+    required this.controller,
+    this.suppressed = false,
+  });
 
   final FolioController controller;
   final bool suppressed;
@@ -405,8 +375,12 @@ class _UpdateTopBanner extends StatelessWidget {
 }
 
 /// Editable chat title with inline Regenerate title and Pin controls in the top header.
-class _HeaderTitleRow extends StatelessWidget {
-  const _HeaderTitleRow({required this.active, required this.controller});
+class HeaderTitleRow extends StatelessWidget {
+  const HeaderTitleRow({
+    super.key,
+    required this.active,
+    required this.controller,
+  });
 
   final EngineThread? active;
   final FolioController controller;
@@ -434,7 +408,7 @@ class _HeaderTitleRow extends StatelessWidget {
           displayBuilder: (context, startEditing) => Flexible(
             child: TapTargetExpander(
               minSize: minTapTarget,
-              child: _HeaderPressable(
+              child: HeaderPressable(
                 semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
                 cursor: SystemMouseCursors.text,
                 onPressed: thread != null ? startEditing : null,

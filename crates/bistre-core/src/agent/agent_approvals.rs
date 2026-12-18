@@ -149,7 +149,9 @@ fn grant_scope(tool: &str, args: &Value) -> Option<String> {
     match tool {
         "web_fetch" => {
             let raw = args.get("url").and_then(Value::as_str)?;
-            let parsed = reqwest::Url::parse(raw.trim()).ok()?;
+            let Ok(parsed) = reqwest::Url::parse(raw.trim()) else {
+                return None;
+            };
             let host = parsed.host_str()?.to_ascii_lowercase();
             let port = parsed.port_or_known_default()?;
             let first_seg = parsed
@@ -426,11 +428,19 @@ pub(crate) async fn run_end_hooks_for_thread(
     last_workspace_root: Option<std::path::PathBuf>,
     failed: bool,
 ) {
-    let hook_ws = last_workspace_root.or_else(|| {
-        crate::projects::workspace_roots_for(storage, Some(thread_id))
-            .ok()
-            .and_then(|roots| roots.into_iter().next())
-    });
+    let hook_ws = match last_workspace_root {
+        Some(ws) => Some(ws),
+        None => match crate::projects::workspace_roots_for(storage, Some(thread_id)) {
+            Ok(roots) => roots.into_iter().next(),
+            Err(err) => {
+                tracing::debug!(
+                    key = err.key.as_key(),
+                    "end-hook workspace roots unreadable"
+                );
+                None
+            }
+        },
+    };
     let Some(ws) = hook_ws.as_deref() else {
         return;
     };
@@ -520,30 +530,16 @@ mod tests {
             grant_scope("shell", &json!({"command": "git status"})),
             Some("git status".to_owned())
         );
-        assert_eq!(
-            grant_scope("shell", &json!({"command": "python -c 'print(1)'"})),
-            None
-        );
-        assert_eq!(
-            grant_scope("shell", &json!({"command": "powershell -c whoami"})),
-            None
-        );
-        assert_eq!(
-            grant_scope("shell", &json!({"command": "git push origin main"})),
-            None
-        );
-        assert_eq!(
-            grant_scope("shell", &json!({"command": "cargo publish"})),
-            None
-        );
-        assert_eq!(
-            grant_scope("shell", &json!({"command": "cargo test && rm -rf /"})),
-            None
-        );
-        assert_eq!(
-            grant_scope("shell", &json!({"command": "cargo --version"})),
-            None
-        );
+        for cmd in [
+            "python -c 'print(1)'",
+            "powershell -c whoami",
+            "git push origin main",
+            "cargo publish",
+            "cargo test && rm -rf /",
+            "cargo --version",
+        ] {
+            assert_eq!(grant_scope("shell", &json!({"command": cmd})), None);
+        }
     }
 
     #[test]

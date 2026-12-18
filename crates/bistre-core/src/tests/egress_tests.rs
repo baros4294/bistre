@@ -339,8 +339,12 @@ async fn reply_sources_are_kept_for_the_chat_and_never_replayed() -> TestResult 
         .list_thread_grounding(chat.thread_id.clone())
         .await?;
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].sources[0].url(), "https://weather.example/today");
-    assert_eq!(listed[0].sources[0].title(), "Weather");
+    let src = listed
+        .first()
+        .and_then(|g| g.sources.first())
+        .ok_or("missing source")?;
+    assert_eq!(src.url(), "https://weather.example/today");
+    assert_eq!(src.title(), "Weather");
 
     let head = chat
         .engine
@@ -473,7 +477,7 @@ async fn a_paused_anthropic_turn_resumes_by_itself() -> TestResult {
     diagnostics_until_finished(&mut rx, &thread_id).await?;
     let seen = server.finish().await;
     assert_eq!(seen.len(), 2, "the paused turn was sent back once");
-    let second = String::from_utf8_lossy(&seen[1].body).into_owned();
+    let second = String::from_utf8_lossy(&seen.get(1).ok_or("second request")?.body).into_owned();
     assert!(
         second.contains("Searching..."),
         "the paused reply is resent: {second}"
@@ -696,7 +700,8 @@ async fn the_default_model_setting_wins_over_the_last_pick() -> TestResult {
     diagnostics_until_finished(&mut rx, &thread.id).await?;
     let seen = default.finish().await;
     assert_eq!(seen.len(), 1, "the default provider got the request");
-    assert!(String::from_utf8_lossy(&seen[0].body).contains("\"model\":\"d\""));
+    let first = seen.first().ok_or("first request")?;
+    assert!(String::from_utf8_lossy(&first.body).contains("\"model\":\"d\""));
     assert_eq!(picked.finish().await.len(), 0);
     Ok(())
 }
@@ -730,7 +735,11 @@ async fn provider_advanced_model_overrides_feed_limits() -> TestResult {
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
     let body: serde_json::Value = serde_json::from_slice(&seen.first().ok_or("no request")?.body)?;
-    assert_eq!(body["max_tokens"], 1234, "{body}");
+    assert_eq!(
+        body.get("max_tokens"),
+        Some(&serde_json::json!(1234)),
+        "{body}"
+    );
     let breakdown = chat
         .engine
         .context_breakdown(chat.thread_id.clone(), user_node.id.clone(), String::new())
@@ -771,11 +780,9 @@ async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResu
             },
             extras: crate::registry::ModelExtras::default(),
         }]);
+    let key = format!("provider.adv:{}", chat.provider_id);
     chat.engine
-        .set_kv_meta(
-            format!("provider.adv:{}", chat.provider_id),
-            serde_json::json!({ "defaultThinkingEffort": "max" }).to_string(),
-        )
+        .set_kv_meta(key, r#"{"defaultThinkingEffort":"max"}"#.to_owned())
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
@@ -785,7 +792,11 @@ async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResu
     let seen = server.finish().await;
     let body: serde_json::Value = serde_json::from_slice(&seen.first().ok_or("no request")?.body)?;
     // User-selected or provider-default effort passes verbatim without silent catalog clamping.
-    assert_eq!(body["reasoning_effort"], "max", "{body}");
+    assert_eq!(
+        body.get("reasoning_effort"),
+        Some(&serde_json::json!("max")),
+        "{body}"
+    );
     Ok(())
 }
 
@@ -794,11 +805,9 @@ async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResu
 async fn provider_advanced_default_thinking_effort_reaches_the_wire() -> TestResult {
     let server = MockServer::start(vec![chat_reply("ok")]).await?;
     let chat = local_chat(&server).await?;
+    let key = format!("provider.adv:{}", chat.provider_id);
     chat.engine
-        .set_kv_meta(
-            format!("provider.adv:{}", chat.provider_id),
-            serde_json::json!({ "defaultThinkingEffort": "high" }).to_string(),
-        )
+        .set_kv_meta(key, r#"{"defaultThinkingEffort":"high"}"#.to_owned())
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
@@ -807,7 +816,11 @@ async fn provider_advanced_default_thinking_effort_reaches_the_wire() -> TestRes
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
     let body: serde_json::Value = serde_json::from_slice(&seen.first().ok_or("no request")?.body)?;
-    assert_eq!(body["reasoning_effort"], "high", "{body}");
+    assert_eq!(
+        body.get("reasoning_effort"),
+        Some(&serde_json::json!("high")),
+        "{body}"
+    );
     Ok(())
 }
 
@@ -820,25 +833,19 @@ async fn provider_advanced_fetch_models_uses_auth_mode_and_custom_dialect() -> T
     )])
     .await?;
     let chat = local_chat(&server).await?;
-    chat.engine
-        .set_kv_meta(
-            format!("provider.adv:{}", chat.provider_id),
-            serde_json::json!({
-                "customDialect": "anthropic_messages",
-                "authHeaderMode": "query_param"
-            })
-            .to_string(),
-        )
-        .await?;
+    let key = format!("provider.adv:{}", chat.provider_id);
+    let adv = r#"{"customDialect":"anthropic_messages","authHeaderMode":"query_param"}"#;
+    chat.engine.set_kv_meta(key, adv.to_owned()).await?;
     let models = chat.engine.fetch_provider_models(chat.provider_id).await?;
     assert_eq!(models.len(), 1);
-    assert_eq!(models[0].id, "m1");
+    assert_eq!(models.first().map(|m| m.id.as_str()), Some("m1"));
     let seen = server.finish().await;
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].path, "/v1/models?key=k");
-    assert_eq!(seen[0].header("authorization"), None);
-    assert_eq!(seen[0].header("x-api-key"), None);
-    assert!(seen[0].header("anthropic-version").is_some());
+    let first = seen.first().ok_or("first request")?;
+    assert_eq!(first.path, "/v1/models?key=k");
+    assert_eq!(first.header("authorization"), None);
+    assert_eq!(first.header("x-api-key"), None);
+    assert!(first.header("anthropic-version").is_some());
     Ok(())
 }
 
@@ -850,11 +857,13 @@ fn thinking_only_eof(thought: &str) -> Scripted {
 }
 
 fn node_meta_flag(node: &bistre_protocol::NodeRecord, key: &str) -> bool {
-    node.provider_meta_json
-        .as_deref()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-        .and_then(|v| v.get(key).and_then(serde_json::Value::as_bool))
-        .unwrap_or(false)
+    node.provider_meta_json.as_deref().is_some_and(|raw| {
+        serde_json::from_str::<serde_json::Value>(raw).is_ok_and(|v| {
+            v.get(key)
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+        })
+    })
 }
 
 #[tokio::test]
@@ -866,11 +875,9 @@ async fn thinking_only_eof_auto_continues_steps_down_effort_and_stitches_reply()
     ])
     .await?;
     let chat = local_chat(&server).await?;
+    let key = format!("provider.adv:{}", chat.provider_id);
     chat.engine
-        .set_kv_meta(
-            format!("provider.adv:{}", chat.provider_id),
-            serde_json::json!({ "defaultThinkingEffort": "high" }).to_string(),
-        )
+        .set_kv_meta(key, r#"{"defaultThinkingEffort":"high"}"#.to_owned())
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
@@ -885,18 +892,23 @@ async fn thinking_only_eof_auto_continues_steps_down_effort_and_stitches_reply()
             .any(|(k, _)| *k == DiagnosticKey::ProviderAutoContinuing),
         "expected ProviderAutoContinuing diagnostic: {diags:?}"
     );
-    let body0 = seen[0].body_json()?;
-    let body2 = seen[2].body_json()?;
-    assert_eq!(body0["reasoning_effort"], "high");
-    assert_eq!(body2["reasoning_effort"], "medium");
+    let body0 = seen.first().ok_or("first request")?.body_json()?;
+    let body2 = seen.get(2).ok_or("third request")?.body_json()?;
+    assert_eq!(
+        body0.get("reasoning_effort"),
+        Some(&serde_json::json!("high"))
+    );
+    assert_eq!(
+        body2.get("reasoning_effort"),
+        Some(&serde_json::json!("medium"))
+    );
     let nodes = chat.engine.list_nodes(chat.thread_id.clone()).await?;
     let assistant = nodes
         .iter()
         .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
         .ok_or("missing assistant node")?;
     assert_eq!(assistant.content, "Final complete answer.");
-    assert!(!node_meta_flag(assistant, "interrupted"));
-    assert!(!node_meta_flag(assistant, "truncated"));
+    assert!(!node_meta_flag(assistant, "interrupted") && !node_meta_flag(assistant, "truncated"));
     let runs = chat
         .engine
         .list_agent_runs(Some(chat.thread_id.clone()), false, 5)
@@ -906,6 +918,11 @@ async fn thinking_only_eof_auto_continues_steps_down_effort_and_stitches_reply()
         Some(bistre_protocol::RunStatus::Completed)
     );
     Ok(())
+}
+
+fn last_asst(ns: &[bistre_protocol::NodeRecord]) -> Option<&bistre_protocol::NodeRecord> {
+    ns.iter()
+        .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
 }
 
 #[tokio::test]
@@ -927,51 +944,31 @@ async fn incomplete_turn_when_persistent_off_marks_incomplete_and_continue_turn_
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
 
-    let runs_after_first = chat
-        .engine
-        .list_agent_runs(Some(chat.thread_id.clone()), false, 5)
-        .await?;
-    assert_eq!(
-        runs_after_first.first().map(|r| r.status),
-        Some(bistre_protocol::RunStatus::Incomplete)
-    );
-    let nodes_before = chat.engine.list_nodes(chat.thread_id.clone()).await?;
-    let user_count_before = nodes_before
-        .iter()
-        .filter(|n| n.role == bistre_protocol::NodeRole::User)
-        .count();
-    let incomplete_node = nodes_before
-        .iter()
-        .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
-        .ok_or("missing incomplete assistant node")?;
-    assert!(node_meta_flag(incomplete_node, "interrupted"));
-    assert_eq!(incomplete_node.content, "");
+    let (eng, tid) = (&chat.engine, &chat.thread_id);
+    let runs = eng.list_agent_runs(Some(tid.clone()), false, 5).await?;
+    let st = runs.first().map(|r| r.status);
+    assert_eq!(st, Some(bistre_protocol::RunStatus::Incomplete));
+    let user_n = |ns: &[bistre_protocol::NodeRecord]| {
+        ns.iter()
+            .filter(|n| n.role == bistre_protocol::NodeRole::User)
+            .count()
+    };
+    let nodes_before = eng.list_nodes(tid.clone()).await?;
+    let user_count_before = user_n(&nodes_before);
+    let incomplete_node = last_asst(&nodes_before).ok_or("missing incomplete assistant")?;
+    assert!(node_meta_flag(incomplete_node, "interrupted") && incomplete_node.content.is_empty());
 
-    chat.engine
-        .continue_turn(chat.thread_id.clone(), incomplete_node.id.clone())
+    eng.continue_turn(tid.clone(), incomplete_node.id.clone())
         .await?;
-    diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
+    diagnostics_until_finished(&mut rx, tid).await?;
 
     let seen = server.finish().await;
     assert_eq!(seen.len(), 2);
-    let second_wire = String::from_utf8_lossy(&seen[1].body);
-    assert!(
-        second_wire.contains("Working through step 1 carefully."),
-        "continue_turn must pass prior thought tail: {second_wire}"
-    );
-    let nodes_after = chat.engine.list_nodes(chat.thread_id.clone()).await?;
-    let user_count_after = nodes_after
-        .iter()
-        .filter(|n| n.role == bistre_protocol::NodeRole::User)
-        .count();
-    assert_eq!(
-        user_count_before, user_count_after,
-        "continue_turn must not append a duplicate user node"
-    );
-    let final_node = nodes_after
-        .iter()
-        .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
-        .ok_or("missing final assistant node")?;
+    let second_wire = String::from_utf8_lossy(&seen.get(1).ok_or("second request")?.body);
+    assert!(second_wire.contains("Working through step 1 carefully."));
+    let nodes_after = eng.list_nodes(tid.clone()).await?;
+    assert_eq!(user_count_before, user_n(&nodes_after));
+    let final_node = last_asst(&nodes_after).ok_or("missing final assistant")?;
     assert_eq!(final_node.content, "Resumed cleanly from thought tail.");
     assert!(!node_meta_flag(final_node, "interrupted"));
     Ok(())

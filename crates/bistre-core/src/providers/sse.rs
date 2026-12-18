@@ -106,7 +106,9 @@ impl SseFramer {
                 }
                 Err(err) => {
                     let valid_up_to = err.valid_up_to();
-                    if let Ok(prefix) = core::str::from_utf8(&self.utf8_carry[..valid_up_to]) {
+                    if let Some(raw_prefix) = self.utf8_carry.get(..valid_up_to)
+                        && let Ok(prefix) = core::str::from_utf8(raw_prefix)
+                    {
                         self.pending.push_str(prefix);
                     }
                     self.utf8_carry.drain(..valid_up_to);
@@ -141,11 +143,14 @@ impl SseFramer {
             self.scanned.min(bytes.len())
         };
         while cursor < bytes.len() {
-            let Some(rel_idx) = pending[search_from..].find(['\n', '\r']) else {
+            let Some(rel_idx) = pending
+                .get(search_from..)
+                .and_then(|s| s.find(['\n', '\r']))
+            else {
                 break;
             };
             let idx = search_from + rel_idx;
-            let is_cr = bytes[idx] == b'\r';
+            let is_cr = bytes.get(idx) == Some(&b'\r');
             if is_cr && idx + 1 == bytes.len() && !at_eof {
                 // Hold back a trailing `\r`: the matching `\n` may arrive in the next chunk.
                 break;
@@ -155,13 +160,17 @@ impl SseFramer {
             } else {
                 1
             };
-            let line = &pending[cursor..idx];
-            self.handle_line(line, out);
+            if let Some(line) = pending.get(cursor..idx) {
+                self.handle_line(line, out);
+            }
             cursor = idx + terminator_len;
             search_from = cursor;
         }
-        if at_eof && cursor < bytes.len() {
-            self.handle_line(&pending[cursor..], out);
+        if at_eof
+            && cursor < bytes.len()
+            && let Some(tail) = pending.get(cursor..)
+        {
+            self.handle_line(tail, out);
             cursor = bytes.len();
         }
         // What is left has no line ending, except perhaps one held-back trailing `\r`.
@@ -309,7 +318,7 @@ mod tests {
         }
         let got = framer.push_bytes(b"\n\n")?;
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].len(), 16 * 1024 * 1024);
+        assert_eq!(got.first().map(String::len), Some(16 * 1024 * 1024));
         Ok(())
     }
 
@@ -345,7 +354,7 @@ mod tests {
     fn plain_json_body_fallback_when_stream_is_ignored() {
         let got = frames(&[b"{\"choices\":[{\"message\":", b"{\"content\":\"hi\"}}]}\n"]);
         assert_eq!(got.len(), 1);
-        assert!(got[0].contains("\"hi\""));
+        assert!(got.first().is_some_and(|s| s.contains("\"hi\"")));
     }
 
     #[test]
@@ -386,10 +395,14 @@ mod tests {
             let mut pieces: Vec<&[u8]> = Vec::new();
             let mut start = 0;
             for p in points {
-                pieces.push(&bytes[start..p]);
+                if let Some(slice) = bytes.get(start..p) {
+                    pieces.push(slice);
+                }
                 start = p;
             }
-            pieces.push(&bytes[start..]);
+            if let Some(tail) = bytes.get(start..) {
+                pieces.push(tail);
+            }
             proptest::prop_assert_eq!(frames(&pieces), whole.clone());
             proptest::prop_assert_eq!(whole.len(), events.len());
         }

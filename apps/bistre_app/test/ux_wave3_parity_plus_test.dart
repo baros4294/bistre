@@ -2,7 +2,7 @@ import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
-import 'package:bistre_app/design/motion/sidebar_slide_reveal.dart';
+import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/motion/smooth_scroll.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -377,39 +377,40 @@ void main() {
   );
 
   testWidgets(
-    'SmoothScrollController preserves momentum across consecutive wheel ticks',
+    'BistreScrollBehavior preserves momentum across consecutive wheel ticks',
     (tester) async {
-      final scroll = SmoothScrollController();
+      final scroll = ScrollController();
       addTearDown(scroll.dispose);
-
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: SizedBox(
-            width: 400,
-            height: 300,
-            child: ListView.builder(
-              controller: scroll,
-              itemCount: 80,
-              itemExtent: 48,
-              itemBuilder: (_, i) => Text('Row $i'),
+          child: ScrollConfiguration(
+            behavior: const BistreScrollBehavior(),
+            child: SizedBox(
+              width: 400,
+              height: 300,
+              child: ListView.builder(
+                controller: scroll,
+                itemCount: 80,
+                itemExtent: 48,
+                itemBuilder: (_, i) => Text('Row $i'),
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-
       final center = tester.getCenter(find.byType(ListView));
-      tester.binding.handlePointerEvent(
-        PointerScrollEvent(position: center, scrollDelta: const Offset(0, 100)),
-      );
-      await tester.pump(const Duration(milliseconds: 16));
-      tester.binding.handlePointerEvent(
-        PointerScrollEvent(position: center, scrollDelta: const Offset(0, 100)),
-      );
-      await tester.pump(const Duration(milliseconds: 16));
+      for (var i = 0; i < 2; i++) {
+        tester.binding.handlePointerEvent(
+          PointerScrollEvent(
+            position: center,
+            scrollDelta: const Offset(0, 100),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       await tester.pumpAndSettle();
-
       expect(scroll.offset, greaterThan(120));
     },
   );
@@ -442,7 +443,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-
       expect(find.text('Synthetic Chat 299'), findsOneWidget);
       expect(find.text('Synthetic Chat 0'), findsNothing);
     },

@@ -484,9 +484,12 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
 
     // Expect 4 nodes: User(initial) -> Assistant(turn 0) -> User(steered) -> Assistant(turn 1).
     let nodes = engine.list_nodes(thread.id.clone()).await?;
-    assert_eq!(nodes.len(), 4);
-    assert_eq!(nodes[2].content, "Also make it concise");
-    assert_eq!(nodes[3].content, "Turn 1 complete");
+    let texts: Vec<&str> = nodes.iter().map(|n| n.content.as_str()).collect();
+    assert_eq!(texts.len(), 4);
+    assert_eq!(
+        texts.get(2..),
+        Some(["Also make it concise", "Turn 1 complete"].as_slice())
+    );
 
     // Verify power lease returned cleanly to idle (`active_run_count == 0`).
     let pstatus = Some(engine.power_guard_status().await?);
@@ -510,22 +513,20 @@ async fn tool_approval_permits_bind_arguments_and_trust_preset_off_hides_tools()
     let other_args =
         serde_json::json!({"path": "b.txt", "start_line": 1, "end_line": 1, "replacement": "x"});
     let permit = broker.issue("t", "edit", &other_args);
-    let mismatched = broker.claim(&permit, "t", "edit", &edit_args);
-    assert_eq!(
-        mismatched.err().map(|e| e.key),
-        Some(DiagnosticKey::ToolApprovalRequired)
-    );
+    let mismatched = broker
+        .claim(&permit, "t", "edit", &edit_args)
+        .err()
+        .map(|e| e.key);
+    assert_eq!(mismatched, Some(DiagnosticKey::ToolApprovalRequired));
 
     // A matching permit succeeds once and rejects replay.
     let ok_permit = broker.issue("t", "edit", &edit_args);
     assert!(broker.claim(&ok_permit, "t", "edit", &edit_args).is_ok());
-    assert_eq!(
-        broker
-            .claim(&ok_permit, "t", "edit", &edit_args)
-            .err()
-            .map(|e| e.key),
-        Some(DiagnosticKey::ToolApprovalRequired)
-    );
+    let replay = broker
+        .claim(&ok_permit, "t", "edit", &edit_args)
+        .err()
+        .map(|e| e.key);
+    assert_eq!(replay, Some(DiagnosticKey::ToolApprovalRequired));
 
     // Off preset yields an empty tool catalog.
     let mut settings = engine.load_settings().await?;
@@ -617,10 +618,8 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
                 .as_deref()
                 .is_some_and(|m| m.contains("\"goal_check\":true"))
     }));
-    assert_eq!(
-        nodes.last().map(|n| n.content.clone()),
-        Some(format!("Step {}", turns - 1))
-    );
+    let last = nodes.last().map(|n| n.content.clone());
+    assert_eq!(last, Some(format!("Step {}", turns - 1)));
     engine.shutdown().await?;
     Ok(())
 }

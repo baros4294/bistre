@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter_test/flutter_test.dart';
 

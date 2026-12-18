@@ -5,9 +5,9 @@ use crate::{
     AttachmentInput, BistreResult, BoxFuture, CronJobRecord, CursorEventRecord, DraftRecord,
     EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
     PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
-    ProviderProfile, RunStepRecord, SearchHit, SignedPackManifest, SteeringMessage,
-    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
-    UpdateCheckResult, WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills,
+    ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
+    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, UpdateCheckResult,
+    WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills,
 };
 
 /// Unified engine boundary implemented by:
@@ -326,13 +326,6 @@ pub trait EngineClient: Send + Sync {
         thread_id: Option<String>,
         limit: u32,
     ) -> BoxFuture<'_, BistreResult<Vec<SearchHit>>>;
-    fn verify_data_pack(
-        &self,
-        public_key_b64: String,
-        manifest_bytes: Vec<u8>,
-        manifest_sig_text: String,
-        pack_payload: Vec<u8>,
-    ) -> BoxFuture<'_, BistreResult<SignedPackManifest>>;
     fn list_agent_runs(
         &self,
         thread_id: Option<String>,

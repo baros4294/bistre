@@ -243,13 +243,16 @@ mod tests {
 
         let tick = ck.on_tick(250.0);
         assert_eq!(tick.len(), 1);
-        assert_eq!(tick[0].run_id, "r2");
-        assert_eq!(tick[0].kind, ChunkKind::Thinking);
-        assert_eq!(tick[0].seq, 0);
+        assert_eq!(tick.first().map(|t| t.run_id.as_str()), Some("r2"));
+        assert_eq!(tick.first().map(|t| t.kind), Some(ChunkKind::Thinking));
+        assert_eq!(tick.first().map(|t| t.seq), Some(0));
 
         let (tail, fin) = ck.finish("r1", ChunkKind::Text, 260.0);
         assert!(tail.is_none());
         assert_eq!(fin.len(), 1);
-        assert_eq!(fin[0].payload, "hello\nworld");
+        assert_eq!(
+            fin.first().map(|f| f.payload.as_str()),
+            Some("hello\nworld")
+        );
     }
 }

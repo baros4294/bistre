@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -8,6 +9,58 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../studio/runs_dock_panel.dart';
+
+/// Accessible keyboard + touch tap surface for borderless activity timeline disclosure rows.
+class ActivityRowTap extends StatelessWidget {
+  const ActivityRowTap({
+    super.key,
+    required this.semanticsLabel,
+    required this.onPressed,
+    required this.child,
+    this.toggled,
+  });
+
+  final String semanticsLabel;
+  final VoidCallback? onPressed;
+  final Widget child;
+  final bool? toggled;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onPressed == null) return child;
+    return TapTargetExpander(
+      minSize: minTapTarget,
+      child: Semantics(
+        button: true,
+        toggled: toggled,
+        label: semanticsLabel,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                onPressed?.call();
+                return null;
+              },
+            ),
+          },
+          child: DefaultSelectionStyle.merge(
+            mouseCursor: MouseCursor.defer,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onPressed,
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Compact expandable `{count} Sources` drawer placed directly beneath an assistant reply
 /// when built-in `web_fetch`/`web_search` or provider-native grounding supplied web sources.

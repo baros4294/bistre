@@ -1,4 +1,9 @@
-part of 'bistre_controls.dart';
+import 'package:flutter/widgets.dart';
+
+import '../layout/label_control_layout.dart';
+import '../primitives/bistre_icons.dart';
+import '../primitives/ink_primitives.dart';
+import '../theme/bistre_theme.dart';
 
 /// Responsive horizontal page padding for settings views: `16 dp` on phones (`< 720 dp`) so
 /// segmented controls and input rows keep generous breathing room, `28 dp` on desktop.

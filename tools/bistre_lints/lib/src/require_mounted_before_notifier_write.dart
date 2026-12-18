@@ -16,13 +16,8 @@ class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
     severity: DiagnosticSeverity.ERROR,
   );
 
-  /// Temporary shrinking pre-2B baseline for legacy unguarded ValueNotifier writes in FolioController parts.
-  static const Set<String> _pre2bNotifierWriteAllowlist = <String>{
-    'apps/bistre_app/lib/features/shell/controller/folio_controller_boot.dart',
-    'apps/bistre_app/lib/features/shell/controller/folio_controller_catalog.dart',
-    'apps/bistre_app/lib/features/shell/controller/folio_controller_media.dart',
-    'apps/bistre_app/lib/features/shell/controller/folio_controller_threads.dart',
-  };
+  /// Legacy unguarded ValueNotifier writes allowlist (fully drained in Session 2C).
+  static const Set<String> _pre2bNotifierWriteAllowlist = <String>{};
 
   RequireMountedBeforeNotifierWriteRule()
     : super(

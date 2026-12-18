@@ -7,13 +7,6 @@ const Set<String> exactGeneratedDartPaths = <String>{
   'apps/bistre_app/lib/bridge/frb_generated.io.dart',
   'apps/bistre_app/lib/bridge/frb_generated.web.dart',
   'apps/bistre_app/lib/bridge/api.dart',
-  'apps/bistre_app/lib/bridge/api/chat.dart',
-  'apps/bistre_app/lib/bridge/api/harness.dart',
-  'apps/bistre_app/lib/bridge/api/library.dart',
-  'apps/bistre_app/lib/bridge/api/media.dart',
-  'apps/bistre_app/lib/bridge/api/projects.dart',
-  'apps/bistre_app/lib/bridge/api/providers.dart',
-  'apps/bistre_app/lib/bridge/api/runs.dart',
 };
 
 String normalizedRulePath(RuleContext context) =>
@@ -69,13 +62,9 @@ bool isCatchEnforcedFile(RuleContext context) {
   return path.contains('/apps/bistre_app/') || path.contains('/tools/');
 }
 
-/// True for `apps/bistre_app/lib/design/theme/bistre_theme.dart` or its perceptual color solver modules.
-bool isThemeFile(RuleContext context) {
-  final p = normalizedRulePath(context);
-  return p.endsWith('/lib/design/theme/bistre_theme.dart') ||
-      p.endsWith('/lib/design/theme/bistre_perceptual_color.dart') ||
-      p.endsWith('/lib/design/theme/bistre_palette_solver.dart');
-}
+/// True for `apps/bistre_app/lib/design/theme/bistre_theme.dart`.
+bool isThemeFile(RuleContext context) =>
+    normalizedRulePath(context).endsWith('/lib/design/theme/bistre_theme.dart');
 
 /// True for `apps/bistre_app/lib/platform/desktop_window_bounds.dart`.
 bool isWindowBoundsFile(RuleContext context) =>

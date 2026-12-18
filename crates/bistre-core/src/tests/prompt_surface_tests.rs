@@ -107,7 +107,7 @@ fn prompt_surface_prefix_is_pinned_and_stable_per_dialect() -> Result<(), Box<dy
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            std::fs::write(&path, &rendered)?;
+            bistre_protocol::atomic_write_bytes(&path, rendered.as_bytes())?;
         }
         let golden = std::fs::read_to_string(&path)?.replace("\r\n", "\n");
         assert_eq!(
@@ -133,19 +133,23 @@ fn anthropic_cache_breakpoints_are_placed_on_the_wire_body() {
         &[turn("u1", NodeRole::User, "Hello")],
         &catalog,
     );
-    let tools = b["tools"].as_array().cloned().unwrap_or_default();
+    let tools = b
+        .get("tools")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     assert!(tools.len() > 1);
     assert!(
-        tools[..tools.len() - 1]
-            .iter()
-            .all(|t| t.get("cache_control").is_none())
+        tools
+            .split_last()
+            .is_some_and(|(_, init)| init.iter().all(|t| t.get("cache_control").is_none()))
     );
     assert!(
         tools
             .last()
             .is_some_and(|t| t.get("cache_control").is_some())
     );
-    assert!(b["system"][0].get("cache_control").is_some(), "{b}");
+    assert!(b.pointer("/system/0/cache_control").is_some(), "{b}");
 }
 
 /// Default workspace harness prefix (runtime prompt + default workspace schemas) stays minimal;

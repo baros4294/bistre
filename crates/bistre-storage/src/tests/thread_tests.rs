@@ -260,7 +260,8 @@ fn only_a_compaction_summary_can_be_rewritten() -> TestResult {
             .rewrite_compaction_summary(&other.id, &summary.id, "x")
             .is_err()
     );
-    assert_eq!(storage.list_nodes(&thread.id)?[0].content, "hello");
+    let nodes = storage.list_nodes(&thread.id)?;
+    assert_eq!(nodes.first().map(|n| n.content.as_str()), Some("hello"));
     Ok(())
 }
 
@@ -609,22 +610,23 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
     let contents: Vec<&str> = copied.iter().map(|n| n.content.as_str()).collect();
     assert_eq!(contents, vec!["q1", "a1"]);
     assert!(copied.iter().all(|n| n.id != q1.id && n.id != a1.id));
-    assert_eq!(
-        fork.active_head_node_id.as_deref(),
-        Some(copied[1].id.as_str())
-    );
-    assert_eq!(copied[1].parent_id.as_deref(), Some(copied[0].id.as_str()));
-    let meta = copied[1].provider_meta_json.clone().unwrap_or_default();
-    assert!(
-        meta.contains(&copied[0].id) && !meta.contains(&q1.id),
-        "{meta}"
-    );
+    let [c0, c1] = copied.as_slice() else {
+        return Err("expected 2 forked nodes".into());
+    };
+    assert_eq!(fork.active_head_node_id.as_deref(), Some(c1.id.as_str()));
+    assert_eq!(c1.parent_id.as_deref(), Some(c0.id.as_str()));
+    let meta = c1.provider_meta_json.clone().unwrap_or_default();
+    assert!(meta.contains(&c0.id) && !meta.contains(&q1.id), "{meta}");
     let files = storage.list_attachments(&fork.id)?;
     assert_eq!(files.len(), 1);
-    assert_eq!(files[0].node_id.as_deref(), Some(copied[0].id.as_str()));
     assert_eq!(
-        storage.get_kv_meta(&format!("carry:{}", fork.id))?,
-        Some(format!("[\"{}\"]", copied[1].id))
+        files.first().and_then(|f| f.node_id.as_deref()),
+        Some(c0.id.as_str())
+    );
+    let carry_key = format!("carry:{}", fork.id);
+    assert_eq!(
+        storage.get_kv_meta(&carry_key)?,
+        Some(format!("[\"{}\"]", c1.id))
     );
     assert_eq!(storage.get_kv_meta(&format!("stay:{}", fork.id))?, None);
     assert!(storage.fork_thread(&tid, "no-such-node", &[]).is_err());
@@ -641,27 +643,22 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
         .get_thread(&tid)?
         .and_then(|t| t.active_head_node_id);
     assert_eq!(head.as_deref(), Some(a1.id.as_str()));
-    assert!(
-        storage
-            .delete_from_node(tid.clone(), q2.id.clone())
-            .is_err()
-    );
+    assert!(storage.delete_from_node(tid.clone(), q2.id).is_err());
 
     // Clearing keeps the chat and its title, with no messages or message files left.
     storage.clear_thread_messages(tid.clone())?;
-    assert_eq!(storage.list_nodes(&tid)?.len(), 0);
-    assert_eq!(storage.list_attachments(&tid)?.len(), 0);
-    let kept = storage.get_thread(&tid)?;
+    assert!(storage.list_nodes(&tid)?.is_empty() && storage.list_attachments(&tid)?.is_empty());
     assert_eq!(
-        kept.map(|t| (t.title, t.active_head_node_id)),
+        storage
+            .get_thread(&tid)?
+            .map(|t| (t.title, t.active_head_node_id)),
         Some(("Trip".to_owned(), None))
     );
     assert_eq!(storage.list_nodes(&fork.id)?.len(), 2);
     Ok(())
 }
 
-/// A summary opens a new chat with the source's title and settings, its one message the
-/// summary; a blank summary or an unknown chat is refused.
+/// A summary opens a new chat with the source's title and settings, its one message the summary.
 #[test]
 fn a_summary_opens_a_new_chat_with_the_source_settings() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
@@ -675,13 +672,14 @@ fn a_summary_opens_a_new_chat_with_the_source_settings() -> Result<(), Box<dyn s
         ("Plan", ThreadMode::Act)
     );
     let nodes = storage.list_nodes(&resumed.id)?;
-    assert_eq!(nodes.len(), 1);
-    assert_eq!(nodes[0].role, NodeRole::CompactionSummary);
-    assert_eq!(nodes[0].content, "Decisions so far");
+    let [n] = nodes.as_slice() else {
+        return Err("expected 1 summary node".into());
+    };
     assert_eq!(
-        resumed.active_head_node_id.as_deref(),
-        Some(nodes[0].id.as_str())
+        (n.role, n.content.as_str()),
+        (NodeRole::CompactionSummary, "Decisions so far")
     );
+    assert_eq!(resumed.active_head_node_id.as_deref(), Some(n.id.as_str()));
     assert!(storage.resume_from_summary(&source.id, "  ", "{}").is_err());
     assert!(
         storage

@@ -3,7 +3,6 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
-import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';

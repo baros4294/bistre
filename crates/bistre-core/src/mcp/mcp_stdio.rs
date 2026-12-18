@@ -182,9 +182,9 @@ fn persist_mcp_media_blob(
     mime: &str,
     b64: &str,
 ) -> Option<StoredAttachment> {
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(b64.trim())
-        .ok()?;
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
+        return None;
+    };
     if bytes.is_empty() || bytes.len() > 16 * 1024 * 1024 {
         return None;
     }
@@ -224,10 +224,12 @@ impl Drop for StdioMcpProcess {
         else {
             return;
         };
-        let runtime = tokio::runtime::Handle::try_current();
-        let Some(runtime) = runtime.ok().filter(|_| self.graceful) else {
-            containment.kill_tree();
-            return;
+        let runtime = match tokio::runtime::Handle::try_current() {
+            Ok(rt) if self.graceful => rt,
+            _ => {
+                containment.kill_tree();
+                return;
+            }
         };
         // `stdin` closes when this drop returns: the server's signal to exit.
         runtime.spawn(async move {
@@ -317,7 +319,7 @@ impl StdioMcpProcess {
                     "mcp_stdio_line_too_long",
                 ));
             }
-            out.extend_from_slice(&buf[..take]);
+            out.extend_from_slice(buf.get(..take).unwrap_or(buf));
             self.stdout.consume(take);
             if done {
                 out.pop();
@@ -423,12 +425,11 @@ impl StdioMcpProcess {
                 // A message with a `method` is the server's request or notification, never
                 // our response, even when it reuses our id.
                 Ok(val) if val.get("method").is_some() => {
-                    if val["method"] == "notifications/tools/list_changed" {
+                    let method = val.get("method").and_then(Value::as_str);
+                    if method == Some("notifications/tools/list_changed") {
                         crate::mcp_refresh::note_list_changed(&self.server_id);
                     }
-                    if let (Some(req_id), Some(m)) =
-                        (val.get("id"), val.get("method").and_then(Value::as_str))
-                    {
+                    if let (Some(req_id), Some(m)) = (val.get("id"), method) {
                         let m = m.to_owned();
                         self.answer_server_request(&req_id.clone(), &m).await?;
                     }
@@ -648,11 +649,11 @@ async fn session_rpc(
         Err(err) => {
             // A JSON-RPC error answer leaves the session healthy; anything else (crash,
             // timeout, endless line) drops it, killing the process tree.
-            let rpc_answer = err
+            let rpc = err
                 .detail_code
                 .as_deref()
                 .is_some_and(|d| d.starts_with("mcp_rpc_error_"));
-            if !rpc_answer {
+            if !rpc {
                 *guard = None;
             }
             Err(err)
@@ -699,15 +700,8 @@ pub(crate) async fn call_stdio_mcp_tool(
     arguments: &Value,
     data_dir: Option<&Path>,
 ) -> BistreResult<McpToolCallOutput> {
-    let (resp, _negotiated, _quarantined) = session_rpc(
-        server,
-        "tools/call",
-        json!({
-            "name": tool_name,
-            "arguments": arguments,
-        }),
-    )
-    .await?;
+    let args = json!({ "name": tool_name, "arguments": arguments });
+    let (resp, _negotiated, _quarantined) = session_rpc(server, "tools/call", args).await?;
     let result = match crate::mcp_tasks::read_call_answer(&resp)? {
         crate::mcp_tasks::CallAnswer::Result(result) => result.clone(),
         crate::mcp_tasks::CallAnswer::Task { task_id, poll } => {
@@ -746,10 +740,8 @@ mod tests {
         assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(10)).is_ok());
         assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(20)).is_ok());
         let fourth = check_and_record_stdio_start(id, t0 + Duration::from_secs(30));
-        assert_eq!(
-            fourth.err().and_then(|e| e.detail_code),
-            Some("mcp_restart_budget_exhausted".to_owned())
-        );
+        let code = fourth.err().and_then(|e| e.detail_code);
+        assert_eq!(code.as_deref(), Some("mcp_restart_budget_exhausted"));
         // After 10 minutes pass, budget resets cleanly.
         assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(605)).is_ok());
         reset_stdio_restart_budget(id);
@@ -773,7 +765,11 @@ mod tests {
         assert!(!parsed.is_error);
         assert!(parsed.text.contains("Captured viewport"));
         assert_eq!(parsed.media_attachments.len(), 1);
-        assert_eq!(parsed.media_attachments[0].mime_type, "image/png");
+        let first_mime = parsed
+            .media_attachments
+            .first()
+            .map(|a| a.mime_type.as_str());
+        assert_eq!(first_mime, Some("image/png"));
         Ok(())
     }
 }

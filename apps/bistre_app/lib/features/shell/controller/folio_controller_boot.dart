@@ -1,16 +1,32 @@
-part of 'folio_controller.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../platform/crash_recorder.dart';
+import '../../../platform/desktop_host.dart';
+import '../../../platform/font_manager.dart';
+import '../../../platform/host_memory.dart';
+import '../../../platform/power_guard_host.dart';
+import 'folio_controller_base.dart';
+import 'folio_controller_models.dart';
+import 'session_store.dart';
+import 'ui_display_prefs.dart';
 
 /// First load, engine-event subscription, and font hydration of [FolioController].
-extension FolioBootActions on FolioController {
+mixin FolioBootMixin on FolioControllerBase {
   /// Whether the first load finished; the shell shows a plain page until [BootState.ready]
   /// so defaults never flash, and a retry screen on [BootState.failed].
-  BootState get bootState => _bootState;
+  BootState get bootState => session.bootState;
 
   /// Retries a failed first load (the boot screen's "Try again").
   Future<void> retryBootstrap() async {
-    final dir = _bootDataDir;
+    final dir = session.bootDataDir;
     if (dir == null) return;
-    _bootState = BootState.loading;
+    session.bootState = BootState.loading;
     notifyListeners();
     await bootstrap(dir);
   }
@@ -18,11 +34,11 @@ extension FolioBootActions on FolioController {
   /// Subscribes to engine events first, so nothing that happens during startup is missed, and
   /// re-subscribes (bounded) if the stream errors or closes.
   void _subscribeEvents() {
-    unawaited(_eventSub?.cancel());
-    _eventSub = _gateway.subscribeEvents().listen(
+    unawaited(session.eventSub?.cancel());
+    session.eventSub = gateway.subscribeEvents().listen(
       (event) {
-        _eventResubscribesLeft = FolioController._kMaxEventResubscribes;
-        _handleEngineEvent(event);
+        session.eventResubscribesLeft = SessionStore.kMaxEventResubscribes;
+        handleEngineEvent(event);
       },
       onError: _onEventStreamLost,
       onDone: () => _onEventStreamLost(null),
@@ -31,33 +47,33 @@ extension FolioBootActions on FolioController {
 
   void _onEventStreamLost(Object? error) {
     // A stream closed by our own shutdown is not a lost connection: never resubscribe.
-    if (_disposed || _engineShutDown) return;
-    if (_eventResubscribesLeft <= 0) {
-      _lastDiagnosticKey = error == null
+    if (session.disposed || session.engineShutDown) return;
+    if (session.eventResubscribesLeft <= 0) {
+      session.lastDiagnosticKey = error == null
           ? 'diag.runtime.not_initialized'
-          : FolioController.extractDiagnosticKey(error);
+          : FolioControllerBase.extractDiagKey(error);
       notifyListeners();
       return;
     }
     final attempt =
-        FolioController._kMaxEventResubscribes - _eventResubscribesLeft;
-    _eventResubscribesLeft--;
+        SessionStore.kMaxEventResubscribes - session.eventResubscribesLeft;
+    session.eventResubscribesLeft--;
     unawaited(
       Future<void>.delayed(Duration(milliseconds: 250 << attempt), () {
-        if (!_disposed) _subscribeEvents();
+        if (!session.disposed) _subscribeEvents();
       }),
     );
   }
 
   Future<void> bootstrap(String dataDir) async {
-    _bootDataDir = dataDir;
+    session.bootDataDir = dataDir;
     try {
-      _health = await _gateway.init(dataDir);
+      session.health = await gateway.init(dataDir);
       _subscribeEvents();
       // Fire-and-forget: platform probes must never block startup.
       unawaited(
         detectLowMemoryHost().then((low) {
-          if (low && !_disposed) {
+          if (low && !session.disposed) {
             setLowMemoryMode(true);
             PaintingBinding.instance.imageCache.maximumSizeBytes = 8 << 20;
             unawaited(configureGpuResourceCacheCap(lowMemory: true));
@@ -73,43 +89,44 @@ extension FolioBootActions on FolioController {
         rawUiPrefs,
         rawDefaultModels,
       ) = await (
-        _gateway.loadSettings(),
-        _gateway.listProviders(),
-        _gateway.listAssistants(),
-        _gateway.listThreads(),
-        _gateway.getKvMeta(kUiPrefsKvKey),
-        _gateway.getKvMeta('settings.default_models'),
+        gateway.loadSettings(),
+        gateway.listProviders(),
+        gateway.listAssistants(),
+        gateway.listThreads(),
+        gateway.getKvMeta(kUiPrefsKvKey),
+        gateway.getKvMeta('settings.default_models'),
       ).wait;
       // Read before the first chat opens: it decides which chat and default model show on Frame 1.
       try {
         final uiPrefs = rawUiPrefs == null ? null : jsonDecode(rawUiPrefs);
         if (uiPrefs is Map<String, Object?>) {
-          _uiPrefs = UiDisplayPrefs.fromJson(uiPrefs);
+          prefs.uiPrefs = UiDisplayPrefs.fromJson(uiPrefs);
         }
       } on FormatException catch (e) {
-        _noteNonFatal('ui_prefs_at_launch', e);
+        noteNonFatal('ui_prefs_at_launch', e);
       }
       try {
         final dm = rawDefaultModels == null
             ? null
             : jsonDecode(rawDefaultModels);
         if (dm is Map<String, Object?>) {
-          _defaultModels = DefaultModelsConfig.fromJson(dm);
+          catalog.defaultModels = DefaultModelsConfig.fromJson(dm);
         }
       } on FormatException catch (e) {
-        _noteNonFatal('default_models_at_launch', e);
+        noteNonFatal('default_models_at_launch', e);
       }
-      _settings = loadedSettings;
-      _sidebarOpen = _settings.sidebarOpen;
-      sidebarOpenNotifier.value = _sidebarOpen;
-      _onLocaleSynced?.call(_settings.locale);
-      _providers = loadedProviders;
-      _assistants = loadedAssistants;
-      _threads = _withoutPendingDeletes(loadedThreads);
+      if (session.disposed) return;
+      prefs.settings = loadedSettings;
+      prefs.sidebarOpen = prefs.settings.sidebarOpen;
+      sidebarOpenNotifier.value = prefs.sidebarOpen;
+      onLocaleSynced?.call(prefs.settings.locale);
+      catalog.providers = loadedProviders;
+      catalog.assistants = loadedAssistants;
+      threadStore.threads = withoutPendingDeletes(loadedThreads);
 
       if (Platform.isWindows || Platform.isLinux) {
         final savedBounds = DesktopWindowBounds.tryParseJson(
-          _settings.windowBoundsJson,
+          prefs.settings.windowBoundsJson,
         );
         if (savedBounds != null) {
           unawaited(BistreDesktopHost.restoreWindowBounds(savedBounds));
@@ -118,25 +135,25 @@ extension FolioBootActions on FolioController {
 
       // An empty last chat is reused rather than adding another empty one.
       final freshAtLaunch =
-          _uiPrefs.newChatOnLaunch &&
-          _threads.firstOrNull?.activeHeadNodeId != null;
-      if (_threads.isEmpty || freshAtLaunch) {
-        final created = await _gateway.createThread(
-          _defaultThreadTitle,
+          prefs.uiPrefs.newChatOnLaunch &&
+          threadStore.threads.firstOrNull?.activeHeadNodeId != null;
+      if (threadStore.threads.isEmpty || freshAtLaunch) {
+        final created = await gateway.createThread(
+          threadStore.defaultThreadTitle,
           'act',
           topic: 'general',
-          assistantId: _assistants.isEmpty
+          assistantId: catalog.assistants.isEmpty
               ? 'default_assistant'
-              : _assistants.first.id,
+              : catalog.assistants.first.id,
         );
-        _threads = <EngineThread>[created, ..._threads];
+        threadStore.threads = <EngineThread>[created, ...threadStore.threads];
       }
-      await _activateThread(_threads.first);
+      await activateThread(threadStore.threads.first);
 
       // Clear any transient pre-boot diagnostic before painting ready state.
-      _lastDiagnosticKey = null;
-      _lastDiagnosticReason = null;
-      _bootState = BootState.ready;
+      session.lastDiagnosticKey = null;
+      session.lastDiagnosticReason = null;
+      session.bootState = BootState.ready;
       notifyListeners();
 
       unawaited(_hydratePostBootMetadata());
@@ -145,8 +162,8 @@ extension FolioBootActions on FolioController {
       if (dataDir.isNotEmpty && dataDir != 'memory') {
         CrashRecorder.recordSync(dataDir, e, stack);
       }
-      _lastDiagnosticKey = FolioController.extractDiagnosticKey(e);
-      _bootState = BootState.failed;
+      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
+      session.bootState = BootState.failed;
       notifyListeners();
     }
   }
@@ -156,54 +173,51 @@ extension FolioBootActions on FolioController {
   Future<void> _hydratePostBootMetadata() async {
     try {
       final (dailySpend, stats, runs, power, bgTasks) = await (
-        _gateway.getWalletDailySpendMicros(),
-        _gateway.getStorageStats(),
-        _gateway.listAgentRuns(limit: FolioController._kAgentRunsPageLimit),
-        _gateway.powerGuardStatus(),
-        _gateway.listBackgroundTasks(threadId: _activeThread?.id),
+        gateway.getWalletDailySpendMicros(),
+        gateway.getStorageStats(),
+        gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
+        gateway.powerGuardStatus(),
+        gateway.listBackgroundTasks(threadId: threadStore.activeThread?.id),
       ).wait;
-      if (_disposed) return;
+      if (session.disposed) return;
       final changed =
-          dailySpend != _walletDailySpendMicros ||
+          dailySpend != catalog.walletDailySpendMicros ||
           runs.isNotEmpty ||
           bgTasks.isNotEmpty;
-      _walletDailySpendMicros = dailySpend;
-      _storageStats = stats;
-      _agentRuns = runs;
-      _powerStatus = power;
-      _chatState.backgroundTasks = bgTasks;
+      catalog.walletDailySpendMicros = dailySpend;
+      catalog.storageStats = stats;
+      session.agentRuns = runs;
+      session.powerStatus = power;
+      session.chatState.backgroundTasks = bgTasks;
       // Run independent post-boot KV/workspace/font hydrations concurrently instead of
       // paying 6 serial FFI roundtrips after first paint.
       await Future.wait<void>(<Future<void>>[
-        _restoreUnreadDone(),
-        _loadCachedModelsForProviders(),
-        _loadAgentWorkspaceConfig(),
-        _loadExtendedKvPrefs(),
+        restoreUnreadDone(),
+        loadCachedModelsForProviders(),
+        loadAgentWorkspaceConfig(),
+        loadExtendedKvPrefs(),
         loadAllAssistantTools(),
         _hydrateCustomFontsFromSettings(),
       ]);
-      if (_disposed) return;
+      if (session.disposed) return;
       unawaited(refreshLibrary());
-      unawaited(_loadPendingUpdate());
-      unawaited(_restorePendingApprovals());
-      if (_settings.otaAutoCheck && !_disposed) {
+      unawaited(loadPendingUpdate());
+      unawaited(restorePendingApprovals());
+      if (prefs.settings.otaAutoCheck && !session.disposed) {
         unawaited(checkForUpdates(background: true));
       }
       if (BistrePowerGuardHost.isAndroid) {
-        final keepReadyRaw = await _gateway.getKvMeta(
-          'android.keep_ready_in_background',
-        );
-        _chatState.androidKeepReadyInBackground =
-            keepReadyRaw == '1' || keepReadyRaw == 'true';
+        session.chatState.androidKeepReadyInBackground =
+            prefs.settings.androidKeepReady;
         await refreshAndroidHostStates();
-        if (_chatState.androidKeepReadyInBackground) {
-          await _syncAndroidService();
+        if (session.chatState.androidKeepReadyInBackground) {
+          await syncAndroidService();
         }
         BistrePowerGuardHost.attachPowerEventListener((eventKind) {
-          unawaited(_gateway.notifyPowerEvent(eventKind));
+          unawaited(gateway.notifyPowerEvent(eventKind));
         });
       }
-      if (!_disposed && changed) {
+      if (!session.disposed && changed) {
         notifyListeners();
       }
     } catch (e) {
@@ -212,28 +226,28 @@ extension FolioBootActions on FolioController {
   }
 
   Future<void> _hydrateCustomFontsFromSettings() async {
-    if (_settings.proseFontPath.isNotEmpty) {
+    if (prefs.settings.proseFontPath.isNotEmpty) {
       final loaded = await BistreFontManager.loadFontFromFile(
-        _settings.proseFontPath,
-        preferredFamily: _settings.proseFontFamily,
+        prefs.settings.proseFontPath,
+        preferredFamily: prefs.settings.proseFontFamily,
       );
-      _loadedProseFontFamily = loaded ?? BistreTypography.fontProse;
-    } else if (_settings.proseFontFamily.isNotEmpty) {
-      _loadedProseFontFamily = _settings.proseFontFamily;
+      prefs.loadedProseFontFamily = loaded ?? BistreTypography.fontProse;
+    } else if (prefs.settings.proseFontFamily.isNotEmpty) {
+      prefs.loadedProseFontFamily = prefs.settings.proseFontFamily;
     } else {
-      _loadedProseFontFamily = BistreTypography.fontProse;
+      prefs.loadedProseFontFamily = BistreTypography.fontProse;
     }
 
-    if (_settings.monoFontPath.isNotEmpty) {
+    if (prefs.settings.monoFontPath.isNotEmpty) {
       final loaded = await BistreFontManager.loadFontFromFile(
-        _settings.monoFontPath,
-        preferredFamily: _settings.monoFontFamily,
+        prefs.settings.monoFontPath,
+        preferredFamily: prefs.settings.monoFontFamily,
       );
-      _loadedMonoFontFamily = loaded ?? BistreTypography.fontMono;
-    } else if (_settings.monoFontFamily.isNotEmpty) {
-      _loadedMonoFontFamily = _settings.monoFontFamily;
+      prefs.loadedMonoFontFamily = loaded ?? BistreTypography.fontMono;
+    } else if (prefs.settings.monoFontFamily.isNotEmpty) {
+      prefs.loadedMonoFontFamily = prefs.settings.monoFontFamily;
     } else {
-      _loadedMonoFontFamily = BistreTypography.fontMono;
+      prefs.loadedMonoFontFamily = BistreTypography.fontMono;
     }
   }
 
@@ -241,23 +255,23 @@ extension FolioBootActions on FolioController {
   /// down, which checkpoints the WAL and lets cancelled runs record their final state.
   /// Called once on app exit; later calls do nothing.
   Future<void> shutdownEngine() async {
-    if (_engineShutDown) return;
-    _engineShutDown = true;
-    _settingsSaveTimer?.cancel();
-    final unsaved = _pendingQuietSettings;
-    _pendingQuietSettings = null;
+    if (session.engineShutDown) return;
+    session.engineShutDown = true;
+    prefs.settingsSaveTimer?.cancel();
+    final unsaved = prefs.pendingQuietSettings;
+    prefs.pendingQuietSettings = null;
     try {
       await flushPendingDraft();
       await flushPendingDeletes();
       await persistCurrentWindowBounds();
-      if (unsaved != null) await _gateway.saveSettings(unsaved);
+      if (unsaved != null) await gateway.saveSettings(unsaved);
     } catch (e) {
-      _noteNonFatal('shutdown_flush', e);
+      noteNonFatal('shutdown_flush', e);
     }
     try {
-      await _gateway.shutdown();
+      await gateway.shutdown();
     } catch (e) {
-      _noteNonFatal('engine_shutdown', e);
+      noteNonFatal('engine_shutdown', e);
     }
   }
 }

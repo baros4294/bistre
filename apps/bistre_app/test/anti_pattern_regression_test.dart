@@ -656,17 +656,20 @@ void main() {
   testWidgets(
     'a wheel notch glides to its target; trackpad deltas and reduced motion jump',
     (WidgetTester tester) async {
-      final controller = SmoothScrollController();
+      final controller = ScrollController();
       addTearDown(controller.dispose);
       Future<void> pumpList({required bool reduceMotion}) => tester.pumpWidget(
         MediaQuery(
           data: MediaQueryData(disableAnimations: reduceMotion),
           child: Directionality(
             textDirection: TextDirection.ltr,
-            child: ListView.builder(
-              controller: controller,
-              itemCount: 200,
-              itemBuilder: (_, i) => SizedBox(height: 40, child: Text('$i')),
+            child: ScrollConfiguration(
+              behavior: const BistreScrollBehavior(),
+              child: ListView.builder(
+                controller: controller,
+                itemCount: 200,
+                itemBuilder: (_, i) => SizedBox(height: 40, child: Text('$i')),
+              ),
             ),
           ),
         ),
@@ -941,33 +944,29 @@ void main() {
         textDirection: TextDirection.ltr,
         child: BistreTheme(
           data: BistreThemeData.warmSepia,
-          child: Center(
-            child: QuillInput(
-              controller: textCtrl,
-              focusNode: focus,
-              placeholder: 'Message',
-              onSubmitted: () {},
-            ),
+          child: QuillInput(
+            controller: textCtrl,
+            focusNode: focus,
+            placeholder: 'Message',
+            onSubmitted: () {},
           ),
         ),
       ),
     );
     var quillRebuilds = 0;
     final prev = debugOnRebuildDirtyWidget;
-    debugOnRebuildDirtyWidget = (element, builtOnce) {
+    debugOnRebuildDirtyWidget = (element, _) {
       if (element.widget is QuillInput) quillRebuilds++;
     };
     addTearDown(() => debugOnRebuildDirtyWidget = prev);
-
-    textCtrl.text = 'hello world';
-    await tester.pump();
-    textCtrl.text = 'hello world!';
-    await tester.pump();
+    for (final v in const ['hello world', 'hello world!']) {
+      textCtrl.text = v;
+      await tester.pump();
+    }
     expect(quillRebuilds, 0);
   });
 }
 
-bool _endsWithLoneHighSurrogate(String s) {
-  final last = s.codeUnitAt(s.length - 1);
-  return last >= 0xD800 && last <= 0xDBFF;
-}
+bool _endsWithLoneHighSurrogate(String s) =>
+    s.codeUnitAt(s.length - 1) >= 0xD800 &&
+    s.codeUnitAt(s.length - 1) <= 0xDBFF;

@@ -1,0 +1,417 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../app/app_appearance.dart';
+import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
+import '../../../platform/power_guard_host.dart';
+import '../../chat/timeline/tool_timeline_view.dart';
+import 'catalog_store.dart';
+import 'folio_controller_models.dart';
+import 'live_turn_notifier.dart';
+import 'media_voice_store.dart';
+import 'session_store.dart';
+import 'thread_store.dart';
+import 'ui_display_prefs.dart';
+import 'ui_prefs_store.dart';
+
+/// Shared state-store holder and cross-domain contract for `FolioController`.
+///
+/// Domain state lives in five standalone stores:
+/// [session], [threadStore], [catalog], [media], and [prefs].
+abstract class FolioControllerBase extends ChangeNotifier {
+  FolioControllerBase({
+    required this.gateway,
+    required String defaultThreadTitle,
+    this.onLocaleSynced,
+    this.isDevEnvironment = false,
+    this.clock = DateTime.now,
+    String? pendingCrashReport,
+  }) : threadStore = ThreadStore(defaultThreadTitle: defaultThreadTitle),
+       catalog = CatalogStore(),
+       media = MediaVoiceStore() {
+    session = SessionStore(
+      pendingCrashReport: pendingCrashReport,
+      shouldPace: () =>
+          !session.lowMemoryMode && !prefs.settings.reduceMotionOverride,
+    );
+    prefs = UiPrefsStore(computeAppearance: currentAppearance);
+  }
+
+  final BistreEngineGateway gateway;
+  final DateTime Function() clock;
+  final void Function(String locale)? onLocaleSynced;
+  final bool isDevEnvironment;
+
+  late final SessionStore session;
+  final ThreadStore threadStore;
+  final CatalogStore catalog;
+  final MediaVoiceStore media;
+  late final UiPrefsStore prefs;
+
+  DateTime now() => clock();
+  bool get disposed => session.disposed;
+  ValueNotifier<EngineContextBreakdown> get contextBreakdown =>
+      threadStore.contextBreakdown;
+  ValueNotifier<AppAppearance> get appearance => prefs.appearanceNotifier;
+  ValueNotifier<String?> get revealRequest => threadStore.revealRequest;
+  LiveTurnNotifier get liveTurn => session.liveTurn;
+  ValueNotifier<UpdateDownloadProgress?> get updateDownloadProgress =>
+      catalog.updateDownloadProgress;
+  ValueNotifier<int> get voiceState => media.voiceState;
+  ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
+  ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
+  SearchNotifier get search => threadStore.search;
+  ToastNotifier get toast => prefs.toast;
+  ValueNotifier<bool> get draftSavedState => threadStore.draftSavedState;
+
+  void notify() => notifyListeners();
+
+  @override
+  void notifyListeners() {
+    if (session.disposed) return;
+    prefs.syncAppearance();
+    syncContextUsage();
+    super.notifyListeners();
+  }
+
+  void syncContextUsage() {
+    if (session.bootState != BootState.ready) return;
+    final thread = threadStore.activeThread?.id;
+    final leaf = visibleBranchNodes.lastOrNull?.id;
+    final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
+    if (key == threadStore.contextUsageKey) return;
+    threadStore.contextUsageKey = key;
+    final seq = ++threadStore.contextUsageSeq;
+    if (thread == null || leaf == null) {
+      threadStore.contextBreakdown.value = EngineContextBreakdown.empty;
+      return;
+    }
+    unawaited(
+      gateway
+          .contextBreakdown(thread, leaf)
+          .then(
+            (usage) {
+              if (seq != threadStore.contextUsageSeq || session.disposed)
+                return;
+              threadStore.contextBreakdown.value = usage;
+            },
+            onError: (Object e) {
+              if (seq != threadStore.contextUsageSeq || session.disposed)
+                return;
+              threadStore.contextUsageKey = null;
+              noteNonFatal('context_usage', e);
+            },
+          ),
+    );
+  }
+
+  AppAppearance currentAppearance() => AppAppearance(
+    isDark: isDark,
+    themeId: prefs.settings.theme,
+    accentPreset: prefs.settings.accentPreset,
+    customAccentHex: prefs.settings.customAccentHex,
+    typography: resolvedTypography,
+    reducedEffects: session.lowMemoryMode,
+    reduceMotion: prefs.settings.reduceMotionOverride,
+    syntaxThemeId: isDark
+        ? prefs.uiPrefs.codeSyntaxThemeDark
+        : prefs.uiPrefs.codeSyntaxThemeLight,
+    customTheme: prefs.uiPrefs.customTheme,
+  );
+
+  void noteNonFatal(String where, Object error) {
+    final key = extractDiagKey(error);
+    recordUiLog('warn', where, key);
+    debugPrint('[bistre] non-fatal $where: $key');
+  }
+
+  void fail(Object error) {
+    final key = extractDiagKey(error);
+    final detail = extractDiagDetail(error);
+    session.lastDiagnosticKey = key;
+    session.chatState.lastDiagnosticDetail = detail;
+    session.lastDiagnosticReason = extractDiagReason(detail);
+    recordUiLog('error', 'action', '$key ($error)');
+    notify();
+  }
+
+  Future<void> guardVoid(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  void replaceSettings(EngineSettings next) {
+    prefs.settingsSaveTimer?.cancel();
+    prefs.pendingQuietSettings = null;
+    ++prefs.settingsSeq;
+    prefs.settings = next;
+    prefs.sidebarOpen = next.sidebarOpen;
+    prefs.sidebarOpenNotifier.value = next.sidebarOpen;
+  }
+
+  EngineSettings get settings => prefs.settings;
+  UiDisplayPrefs get uiPrefs => prefs.uiPrefs;
+  bool get isDark => BistreThemePreset.isDarkFor(
+    prefs.settings.theme,
+    systemIsDark: prefs.systemIsDark,
+  );
+  BistreTypographyConfig get resolvedTypography => BistreTypographyConfig(
+    proseFontFamily: prefs.loadedProseFontFamily,
+    monoFontFamily: prefs.loadedMonoFontFamily,
+    baseFontSizePx: prefs.settings.fontSizePx.clamp(12, 28).toDouble(),
+    lineHeightFactor: (prefs.settings.lineHeightBps.clamp(13000, 20000)) / 1e4,
+    readingWidthPx: prefs.settings.readingWidthPx.toDouble().clamp(
+      BistreSpacing.readingWidthMin,
+      BistreSpacing.readingWidthMax,
+    ),
+  );
+  List<EngineProvider> get providers => catalog.providers;
+  List<EngineProviderModel> modelsForProvider(String providerId) =>
+      catalog.modelsByProvider[providerId] ?? const <EngineProviderModel>[];
+  List<EngineAssistant> get assistants => catalog.assistants;
+  List<EngineThread> get threads => threadStore.threads;
+  EngineThread? get activeThread => threadStore.activeThread;
+  List<EngineNode> get nodes => threadStore.nodes;
+  String get activeAssistantId =>
+      threadStore.activeThread?.assistantId ?? catalog.activeAssistantId;
+  EngineAssistant? get activeAssistant {
+    final target = activeAssistantId;
+    for (final a in catalog.assistants) {
+      if (a.id == target) return a;
+    }
+    return catalog.assistants.isEmpty ? null : catalog.assistants.first;
+  }
+
+  bool get isStreaming {
+    final active = threadStore.activeThread?.id;
+    return active != null &&
+        (session.liveRuns.containsKey(active) ||
+            session.startingRuns.contains(active));
+  }
+
+  bool get isSwitchingThread => threadStore.switchingToThreadId != null;
+
+  List<EngineNode> get visibleBranchNodes {
+    final ns = threadStore.nodes;
+    if (ns.isEmpty) return const <EngineNode>[];
+    if (identical(threadStore.visibleBranchForNodes, ns) &&
+        threadStore.visibleBranchForVersion ==
+            threadStore.branchSelectionVersion) {
+      return threadStore.visibleBranchCache;
+    }
+    final byParent = threadStore.childrenByParent;
+    final result = <EngineNode>[];
+    String? currentParent;
+    final visited = <String>{};
+    while (true) {
+      final parentKey = currentParent ?? '__root__';
+      final siblings = byParent[parentKey];
+      if (siblings == null || siblings.isEmpty) break;
+      final selected =
+          (threadStore.selectedChildIndex[parentKey] ??
+                  threadStore.defaultChildIndex(parentKey))
+              .clamp(0, siblings.length - 1);
+      final chosen = siblings[selected];
+      if (!visited.add(chosen.id)) break;
+      result.add(chosen);
+      currentParent = chosen.id;
+    }
+    threadStore.visibleBranchForNodes = ns;
+    threadStore.visibleBranchForVersion = threadStore.branchSelectionVersion;
+    return threadStore.visibleBranchCache = List<EngineNode>.unmodifiable(
+      result,
+    );
+  }
+
+  static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
+  static final RegExp _diagDetailRe = RegExp(
+    r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)',
+  );
+  static final RegExp _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
+
+  static String extractDiagKey(Object error) =>
+      _diagKeyRe.firstMatch(error.toString())?.group(0) ??
+      'diag.internal.error';
+
+  static String? extractDiagDetail(Object error) {
+    final match = _diagDetailRe.firstMatch(error.toString());
+    if (match == null) return null;
+    final wrapped = match.group(1) != null || match.group(2)!.endsWith('(');
+    var raw = match.group(3)!.trim();
+    if (wrapped && raw.endsWith(')'))
+      raw = raw.substring(0, raw.length - 1).trim();
+    return raw.isEmpty ? null : raw;
+  }
+
+  static String? extractDiagReason(String? detail) {
+    if (detail == null || detail.isEmpty) return null;
+    final raw = _diagReasonRe.firstMatch(detail)?.group(1)?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  // Cross-mixin contracts.
+  FolioLayoutMode get layoutMode;
+  bool isThreadStreaming(String threadId);
+  bool isDefaultThreadTitle(String title);
+  void selectSiblingNodeById(String parentKey, String nodeId);
+  List<ToolActivityEntry> get toolActivities;
+  EngineProvider? get activeProvider;
+  String get activeModelId;
+  String get workspaceRootPath;
+  List<EngineThread> get openTabs;
+  bool get androidKeepReadyInBackground;
+  AndroidPowerState get androidPowerState;
+  List<EngineBackgroundTask> get backgroundTasks;
+  bool get dictationPaused;
+  bool get liveVoiceHandsFree;
+  String? get lastDiagnosticDetail;
+  List<ComposerAttachment> get attachments;
+  List<EngineCheckpoint> get checkpoints;
+  List<EngineMcpServerConfig> get mcpServers;
+  String get webSearchEndpoint;
+  ({EngineProvider provider, String modelId})? get readAloudModel;
+  String get sideQuestion;
+  String? get sideAnswer;
+
+  Future<bool> refreshAgentRuns();
+  Future<({List<EngineNode> nodes, bool earlier})> loadNodes(
+    String threadId, {
+    int keep = 0,
+  });
+  Future<void> reloadActiveNodes(String threadId);
+  Future<bool> loadEarlierNodes();
+  Future<void> loadEarlierUntil(bool Function() found);
+  Future<void> loadAllEarlierNodes();
+  Future<void> loadProjects();
+  void syncChatFolder();
+  void setLowMemoryMode(bool enabled);
+  Future<void> activateThread(EngineThread thread);
+  void handleEngineEvent(BistreEvent event);
+  bool isStillOn(String threadId, int generation);
+  Future<void> refreshRunsAndPower();
+  Future<void> selectThread(String threadId);
+  Future<void> createNewFolio({
+    String? title,
+    String? assistantId,
+    String? projectId,
+  });
+  Future<bool> enqueueSteeringMessage(String text);
+  Future<void> removeSteeringMessage(String steeringId);
+  Future<void> markThreadViewed(String threadId);
+  Future<void> restoreUnreadDone();
+  Future<void> restorePendingApprovals();
+  Future<void> reconcileLiveRuns();
+  Future<void> syncAndroidService();
+  void swapLiveTurnFor(String? previousThreadId, String nextThreadId);
+  void onRunStarted(String threadId, String nodeId);
+  void onStepCommitted(EngineNode node);
+  void onTextDelta(String threadId, String delta, String nodeId);
+  void onThinkingDelta(String threadId, String delta, String nodeId);
+  bool onRunFinished(String threadId, String nodeId, {required bool cancelled});
+  void recordToolActivityFor(ToolActivityEntry entry);
+  void showToast(
+    L10nKey key, {
+    Map<String, Object?>? args,
+    ToastTone tone = ToastTone.info,
+    Duration? duration,
+    L10nKey? actionKey,
+    VoidCallback? onAction,
+  });
+  void dismissToast();
+  void openSettings([SettingsTab? tab]);
+  Future<void> copyText(String text);
+  Future<void> updateSettings(EngineSettings next, {bool quiet = false});
+  Future<void> persistCurrentWindowBounds();
+  Future<void> refreshPrices();
+  Future<void> checkForUpdates({
+    String? feedUrlOverride,
+    bool background = false,
+  });
+  Future<void> loadPendingUpdate();
+  Future<void> undoDeleteThread(String threadId);
+  Future<void> flushPendingDeletes();
+  List<EngineThread> withoutPendingDeletes(List<EngineThread> threads);
+  Future<int?> fetchModelsForProvider(
+    String providerId, {
+    bool showErrorToast = false,
+  });
+  Future<bool> saveProviderApiKey(String providerId, String rawKey);
+  Future<void> clearProviderApiKey(String providerId);
+  Future<void> loadAgentWorkspaceConfig();
+  Future<void> loadThreadKvExtras(String threadId, int generation);
+  Future<void> flushPendingDraft();
+  Future<bool> submitPassage(String rawText);
+  Future<void> regenerateFromAssistantNode(
+    EngineNode assistantNode, {
+    String guidance = '',
+  });
+  Future<void> updateSearch(String query);
+  Future<void> setWorkspaceRootPath(String path);
+  Future<void> setWebSearchEndpoint(String endpoint);
+  Future<void> addMcpServer(EngineMcpServerConfig server);
+  void closeAttachmentPreview();
+  void closePinnedPanel();
+  void closeTurnDetails();
+  Future<void> refreshChatActionState();
+  Future<void> refreshBackgroundTasks();
+  Future<void> refreshAndroidHostStates();
+  void recordUiLog(String level, String category, String message);
+  void insertDraftText(String text);
+  void focusBranchNode(String targetNodeId);
+  void closeSessionTree();
+  void recordToolActivity(ToolActivityEntry entry);
+  Future<void> refreshChatFiles();
+  Future<void> refreshCheckpoints();
+  Future<void> refreshLibrary();
+  Future<void> loadExtendedKvPrefs();
+  Future<void> refreshThreadGrounding();
+  Future<void> refreshWorkspaceHooks();
+  Future<void> refreshGitBranch();
+  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId);
+  EngineResolvedEndpoint resolveProviderEndpoint(
+    String dialect,
+    String baseUrl,
+  );
+  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false});
+  Future<void> loadCachedModelsForProviders();
+  Future<void> saveCachedModels(
+    String providerId,
+    List<EngineProviderModel> models,
+  );
+  Future<void> loadAllAssistantTools();
+  void handleLiveVoiceStateEvent(LiveVoiceStateEvent event);
+  void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event);
+  void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
+  Future<void> handleHostActionRequested(HostActionRequestedEvent event);
+
+  @override
+  void dispose() {
+    session.disposed = true;
+    BistrePowerGuardHost.detachPowerEventListener();
+    unawaited(flushPendingDraft());
+    prefs.settingsSaveTimer?.cancel();
+    final unsaved = prefs.pendingQuietSettings;
+    if (unsaved != null) unawaited(gateway.saveSettings(unsaved));
+    BistreDesktopHost.detachMicPcmListener();
+    unawaited(BistreDesktopHost.stopMicCapture());
+    final activeVoiceId = media.liveVoiceSessionId;
+    media.liveVoiceSessionId = null;
+    if (activeVoiceId != null)
+      unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
+    unawaited(flushPendingDeletes());
+    session.dispose();
+    threadStore.dispose();
+    catalog.dispose();
+    media.dispose();
+    prefs.dispose();
+    super.dispose();
+  }
+}

@@ -1,10 +1,6 @@
-import 'dart:async';
-
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
-import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -12,14 +8,12 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../feed/plain_preview.dart';
 import '../feed/sent_picture_thumb.dart';
 import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_helpers.dart';
+import 'activity_timeline_rows.dart';
 import 'tool_timeline_view.dart';
 import 'turn_timeline.dart';
-
-part 'activity_timeline_rows.dart';
 
 /// Borderless Thinking + Tool activity timeline (ADR-0022).
 ///
@@ -249,7 +243,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       _userToggled = true;
       _expanded = !open;
     });
-    return _ActivityRowTap(
+    return ActivityRowTap(
       semanticsLabel: label,
       toggled: open,
       onPressed: _hasPendingApproval ? null : toggle,
@@ -531,7 +525,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         }
         if (texts.isNotEmpty) {
           rows.add(
-            _CollapsibleThoughtRow(
+            CollapsibleThoughtRow(
               key: ValueKey<String>(step.id),
               text: texts.join('\n\n'),
               durationMs: durMs,
@@ -563,7 +557,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         }
         if (group.length >= 2) {
           rows.add(
-            _GroupedActionRow(
+            GroupedActionRow(
               key: ValueKey<String>('reads:${group.first.id}:${group.length}'),
               icon: BistreUiIcon.document,
               label: l10n.t(L10nKey.chatPeekQuietReadCount, <String, Object?>{
@@ -593,7 +587,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         }
         if (group.length >= 2) {
           rows.add(
-            _GroupedActionRow(
+            GroupedActionRow(
               key: ValueKey<String>('skills:${group.first.id}:${group.length}'),
               icon: BistreUiIcon.bookOpen,
               label: l10n.t(
@@ -611,7 +605,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       }
 
       rows.add(
-        _ToolTimelineRow(
+        ToolTimelineRow(
           key: ValueKey<String>(toolStep.entry.id),
           entry: toolStep.entry,
           onApproveOnce: widget.onApproveOnce,

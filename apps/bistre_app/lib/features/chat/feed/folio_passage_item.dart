@@ -1,4 +1,26 @@
-part of 'folio_message_feed.dart';
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/formatters.dart';
+import '../../../design/layout/label_control_layout.dart';
+import '../../../design/overlays/context_menu.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/primitives/user_avatar_thumb.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import '../markdown/markdown_folio_view.dart';
+import '../timeline/inline_sources_drawer.dart';
+import '../timeline/turn_timeline.dart';
+import '../timeline/unified_thinking_tool_drawer.dart';
+import 'cost_unavailable_button.dart';
+import 'folio_message_cards.dart';
+import 'sent_picture_thumb.dart';
+import 'usage_details_pill.dart';
 
 /// Longest message you sent that shows in full at once (characters); a longer one opens
 /// with Show more.
@@ -7,8 +29,9 @@ const int kLongMessageChars = 3000;
 /// Height a collapsed long message shows, in logical pixels at 100% text.
 const double kCollapsedMessageHeight = 220;
 
-class _PassageItem extends StatefulWidget {
-  const _PassageItem({
+class PassageItem extends StatefulWidget {
+  const PassageItem({
+    super.key,
     required this.node,
     required this.onOpenAttachment,
     this.attachmentPath,
@@ -115,11 +138,11 @@ class _PassageItem extends StatefulWidget {
   final ValueChanged<int>? onBranchDelta;
 
   @override
-  State<_PassageItem> createState() => _PassageItemState();
+  State<PassageItem> createState() => _PassageItemState();
 }
 
-class _PassageItemState extends State<_PassageItem>
-    with AutomaticKeepAliveClientMixin<_PassageItem> {
+class _PassageItemState extends State<PassageItem>
+    with AutomaticKeepAliveClientMixin<PassageItem> {
   bool _hovered = false;
   bool _focused = false;
 
@@ -360,7 +383,7 @@ class _PassageItemState extends State<_PassageItem>
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(start: 10),
                   child: BistreTheme(
-                    data: _excludedMutedTheme(theme),
+                    data: excludedMutedTheme(theme),
                     child: readBody,
                   ),
                 ),
@@ -549,7 +572,12 @@ class _PassageItemState extends State<_PassageItem>
       child: ContextMenuRegion(
         entries: _editing
             ? const <ContextMenuEntry>[]
-            : _buildPassageMenuEntries(l10n, isAssistant),
+            : buildPassageMenuEntries(
+                w: widget,
+                l10n: l10n,
+                isAssistant: isAssistant,
+                onStartEdit: _startEdit,
+              ),
         child: isTouchPlatform
             ? GestureDetector(
                 onTap: () => setState(() => _revealed = !_revealed),
@@ -618,7 +646,7 @@ class _PassageItemState extends State<_PassageItem>
       'input': usage.inputTokens,
       'output': usage.outputTokens,
       'cost': usage.costMicros > 0
-          ? FolioController.formatMicrosUsd(usage.costMicros, showSubCent: true)
+          ? formatMicrosUsd(usage.costMicros, showSubCent: true)
           : '',
     };
     final hasCost = usage.costMicros > 0;
@@ -861,54 +889,10 @@ class _PassageItemState extends State<_PassageItem>
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (branch != null && widget.onBranchDelta != null) ...[
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.bgSurface,
-                  borderRadius: BistreRadius.full,
-                  border: Border.all(color: theme.borderHairline),
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 3,
-                    vertical: 1,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      BistreIconButton(
-                        icon: BistreUiIcon.chevronStart,
-                        size: 12,
-                        dimension: 22,
-                        semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
-                        onPressed: branch.index > 0
-                            ? () => widget.onBranchDelta!(-1)
-                            : null,
-                      ),
-                      Padding(
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: 3,
-                        ),
-                        child: InkText(
-                          l10n.t(L10nKey.chatBranchIndicator, <String, Object?>{
-                            'current': branch.index + 1,
-                            'total': branch.total,
-                          }),
-                          role: InkTextRole.captionMeta,
-                          color: theme.accentBrass,
-                        ),
-                      ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.chevronEnd,
-                        size: 12,
-                        dimension: 22,
-                        semanticsLabel: l10n.t(L10nKey.chatBranchNext),
-                        onPressed: branch.index + 1 < branch.total
-                            ? () => widget.onBranchDelta!(1)
-                            : null,
-                      ),
-                    ],
-                  ),
-                ),
+              PassageBranchPager(
+                index: branch.index,
+                total: branch.total,
+                onDelta: widget.onBranchDelta!,
               ),
               const SizedBox(width: 6),
             ],

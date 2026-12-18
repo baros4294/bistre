@@ -441,8 +441,10 @@ impl InProcessEngine {
     /// or whose URL origin changed. A list that does not parse removes none.
     fn forget_dropped_tokens(&self, next: &str) {
         let parse = |raw: &str| serde_json::from_str::<Vec<mcp::McpServerConfig>>(raw);
-        let origin_of = |s: &mcp::McpServerConfig| -> Option<(String, String, Option<u16>)> {
-            let parsed = reqwest::Url::parse(s.url.trim()).ok()?;
+        let origin_of = |url: &str| -> Option<(String, String, Option<u16>)> {
+            let Ok(parsed) = reqwest::Url::parse(url.trim()) else {
+                return None;
+            };
             let host = parsed.host_str()?.to_ascii_lowercase();
             Some((
                 parsed.scheme().to_ascii_lowercase(),
@@ -454,10 +456,7 @@ impl InProcessEngine {
             match parse(next) {
                 Ok(servers) => servers
                     .into_iter()
-                    .map(|s| {
-                        let origin = origin_of(&s);
-                        (s.id, origin)
-                    })
+                    .map(|s| (s.id, origin_of(&s.url)))
                     .collect(),
                 Err(err) => {
                     tracing::warn!(%err, "new mcp server list unreadable; tokens kept");
@@ -481,7 +480,7 @@ impl InProcessEngine {
         for server in &previous {
             let keep_token = kept
                 .get(&server.id)
-                .is_some_and(|next_origin| *next_origin == origin_of(server));
+                .is_some_and(|next_origin| *next_origin == origin_of(&server.url));
             if !keep_token && let Err(err) = self.vault.delete(&mcp::bearer_vault_key(&server.id)) {
                 tracing::warn!(key = err.key.as_key(), server = %server.id, "mcp token not removed");
             }

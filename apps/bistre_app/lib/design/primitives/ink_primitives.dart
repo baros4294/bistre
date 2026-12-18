@@ -1,19 +1,33 @@
-import 'dart:async';
-import 'dart:ui' as ui;
-
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:vector_graphics/vector_graphics.dart';
 
 import '../controls/press_feedback.dart';
 import '../overlays/bistre_selection_controls.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_icons.dart' show TapTargetExpander, minTapTarget;
+import 'ink_primitive_painters.dart';
 
-part 'ink_primitive_painters.dart';
+export 'ink_primitive_painters.dart'
+    show BistreIconTintScope, FolioOverlayController, WaxSealStatus;
+
+class QuillSelectionGestureDetectorBuilder
+    extends TextSelectionGestureDetectorBuilder {
+  QuillSelectionGestureDetectorBuilder({
+    required super.delegate,
+    required FocusNode Function() focusNode,
+  }) : _focusNode = focusNode;
+
+  final FocusNode Function() _focusNode;
+
+  @override
+  void onSingleTapUp(TapDragUpDetails details) {
+    super.onSingleTapUp(details);
+    final node = _focusNode();
+    if (!node.hasFocus) node.requestFocus();
+  }
+}
 
 /// 1. `BistreScaffold`: Edge-to-edge inset-safe page shell (Android 15/16 compliant).
 class BistreScaffold extends StatelessWidget {
@@ -396,8 +410,6 @@ class _EngravedButtonState extends State<EngravedButton> {
   }
 }
 
-enum WaxSealStatus { ok, warn, error, neutral }
-
 /// 5. `WaxSealBadge`: Status seal conveying meaning by engraved glyph + text (never color alone).
 class WaxSealBadge extends StatelessWidget {
   const WaxSealBadge({
@@ -437,7 +449,7 @@ class WaxSealBadge extends StatelessWidget {
             children: [
               CustomPaint(
                 size: const Size.square(10),
-                painter: _SealGlyphPainter(color: accent, status: status),
+                painter: SealGlyphPainter(color: accent, status: status),
               ),
               const SizedBox(width: BistreSpacing.s8),
               Flexible(
@@ -504,8 +516,9 @@ class _QuillInputState extends State<QuillInput>
       GlobalKey<EditableTextState>();
   final BistreSelectionControls _selectionControls = BistreSelectionControls();
   late final TextSelectionGestureDetectorBuilder
-  _selectionGestureDetectorBuilder = _QuillSelectionGestureDetectorBuilder(
-    state: this,
+  _selectionGestureDetectorBuilder = QuillSelectionGestureDetectorBuilder(
+    delegate: this,
+    focusNode: () => widget.focusNode,
   );
   bool _focused = false;
   bool _wasEmpty = true;
@@ -817,36 +830,6 @@ class _InkChipState extends State<InkChip> {
   }
 }
 
-/// Overlay controller whose [hide] fades the overlay out over `BistreMotion.leaving` before
-/// removing it (DESIGN §6: overlays never snap shut). [toggle] and Escape go through [hide];
-/// [hideNow] removes it at once. Reduce motion removes it at once too.
-class FolioOverlayController extends OverlayPortalController {
-  _FolioOverlayFadeState? _fade;
-
-  @override
-  void show() {
-    _fade?._resetVisible();
-    super.show();
-  }
-
-  @override
-  void hide() {
-    final fade = _fade;
-    if (fade == null || !isShowing) {
-      super.hide();
-      return;
-    }
-    fade._fadeOut(() {
-      if (isShowing) super.hide();
-    });
-  }
-
-  @override
-  void toggle() => (isShowing && !(_fade?._closing ?? false)) ? hide() : show();
-
-  void hideNow() => super.hide();
-}
-
 /// 9. `FolioOverlay`: `OverlayPortal`-backed modal/popover with Escape dismissal. With a
 /// [FolioOverlayController] it fades out on close.
 class FolioOverlay extends StatelessWidget {
@@ -876,7 +859,7 @@ class FolioOverlay extends StatelessWidget {
           return KeyEventResult.ignored;
         },
         child: switch (controller) {
-          final FolioOverlayController c => _FolioOverlayFade(
+          final FolioOverlayController c => FolioOverlayFade(
             controller: c,
             child: overlayBuilder(ctx),
           ),
@@ -892,7 +875,7 @@ class FolioOverlay extends StatelessWidget {
 /// `.vec` (`vector_graphics`) icons. Draws crisp mathematical vector paths directly at
 /// native display DPR (avoiding `VectorGraphic`'s default low-res raster cache & bilinear blur)
 /// while supporting both monochrome ink tinting and full-color AI lab marks.
-class EngravedIcon extends StatefulWidget {
+class EngravedIcon extends StatelessWidget {
   const EngravedIcon({
     super.key,
     required this.assetPath,
@@ -907,8 +890,13 @@ class EngravedIcon extends StatefulWidget {
   final Color? color;
 
   /// Releases cached exact-DPR tinted icon textures (called on OS memory pressure).
-  static void clearRasterCache() => _VectorPicturePainter.clearRasterCache();
+  static void clearRasterCache() => clearEngravedVectorRasterCache();
 
   @override
-  State<EngravedIcon> createState() => _EngravedIconState();
+  Widget build(BuildContext context) => EngravedVectorPicture(
+    assetPath: assetPath,
+    semanticsLabel: semanticsLabel,
+    size: size,
+    color: color,
+  );
 }

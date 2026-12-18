@@ -1,7 +1,24 @@
-part of 'providers_settings_view.dart';
+import 'dart:async';
 
-class _ProviderListRow extends StatefulWidget {
-  const _ProviderListRow({
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import 'provider_presets.dart';
+import 'provider_share_import.dart';
+
+class ProviderListRow extends StatefulWidget {
+  const ProviderListRow({
+    super.key,
     required this.provider,
     required this.selected,
     required this.isActiveGlobal,
@@ -16,10 +33,10 @@ class _ProviderListRow extends StatefulWidget {
   final bool cardRow;
 
   @override
-  State<_ProviderListRow> createState() => _ProviderListRowState();
+  State<ProviderListRow> createState() => _ProviderListRowState();
 }
 
-class _ProviderListRowState extends State<_ProviderListRow> {
+class _ProviderListRowState extends State<ProviderListRow> {
   bool _hovered = false;
 
   @override
@@ -130,8 +147,9 @@ class _ProviderListRowState extends State<_ProviderListRow> {
   }
 }
 
-class _SelectableModelRow extends StatefulWidget {
-  const _SelectableModelRow({
+class SelectableModelRow extends StatefulWidget {
+  const SelectableModelRow({
+    super.key,
     required this.model,
     required this.selected,
     required this.onTap,
@@ -146,10 +164,10 @@ class _SelectableModelRow extends StatefulWidget {
   final VoidCallback onHide;
 
   @override
-  State<_SelectableModelRow> createState() => _SelectableModelRowState();
+  State<SelectableModelRow> createState() => _SelectableModelRowState();
 }
 
-class _SelectableModelRowState extends State<_SelectableModelRow> {
+class _SelectableModelRowState extends State<SelectableModelRow> {
   bool _hovered = false;
 
   @override
@@ -223,66 +241,137 @@ class _SelectableModelRowState extends State<_SelectableModelRow> {
   }
 }
 
-/// The empty state and the add-a-provider panel of the Providers page.
-extension _ProviderCreateFlow on _ProvidersSettingsViewState {
-  Widget _buildEmptyState(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-      borderRadius: 14,
-      boxShadow: theme.cardShadow,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkText(
-            l10n.t(L10nKey.providerEmptyTitle),
-            role: InkTextRole.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          InkText(
-            l10n.t(L10nKey.providerEmptyBody),
-            role: InkTextRole.bodyCompact,
-            color: theme.inkSecondary,
-          ),
-          const SizedBox(height: BistreSpacing.s16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              EngravedButton(
-                label: l10n.t(L10nKey.providerAddButton),
-                primary: true,
-                leading: BistreIcon(
-                  BistreUiIcon.plus,
-                  size: 14,
-                  color: theme.onAccentWax,
-                ),
-                onPressed: () => _openCreateFlow(kProviderPresets.first),
+/// The empty state of the Providers page.
+Widget buildProviderEmptyState(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required void Function(ProviderPreset tpl) onOpenCreate,
+  required VoidCallback onOpenImport,
+}) {
+  return FolioSurface(
+    tone: FolioTone.elevated,
+    padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
+    borderRadius: 14,
+    boxShadow: theme.cardShadow,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkText(
+          l10n.t(L10nKey.providerEmptyTitle),
+          role: InkTextRole.titleMedium,
+        ),
+        const SizedBox(height: 6),
+        InkText(
+          l10n.t(L10nKey.providerEmptyBody),
+          role: InkTextRole.bodyCompact,
+          color: theme.inkSecondary,
+        ),
+        const SizedBox(height: BistreSpacing.s16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            EngravedButton(
+              label: l10n.t(L10nKey.providerAddButton),
+              primary: true,
+              leading: BistreIcon(
+                BistreUiIcon.plus,
+                size: 14,
+                color: theme.onAccentWax,
               ),
-              EngravedButton(
-                label: l10n.t(L10nKey.providerImportShareCode),
-                leading: BistreIcon(
-                  BistreUiIcon.download,
-                  size: 13,
-                  color: theme.inkSecondary,
-                ),
-                onPressed: _openImportFlow,
+              onPressed: () => onOpenCreate(kProviderPresets.first),
+            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.providerImportShareCode),
+              leading: BistreIcon(
+                BistreUiIcon.download,
+                size: 13,
+                color: theme.inkSecondary,
               ),
-            ],
-          ),
-        ],
-      ),
-    );
+              onPressed: onOpenImport,
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+/// The add-a-provider panel of the Providers page.
+class ProviderCreatePanel extends StatefulWidget {
+  const ProviderCreatePanel({
+    super.key,
+    required this.controller,
+    required this.initialPreset,
+    required this.onCreated,
+    required this.onCancel,
+  });
+
+  final FolioController controller;
+  final ProviderPreset? initialPreset;
+  final ValueChanged<EngineProvider> onCreated;
+  final VoidCallback onCancel;
+
+  @override
+  State<ProviderCreatePanel> createState() => _ProviderCreatePanelState();
+}
+
+class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _urlCtrl = TextEditingController();
+  final TextEditingController _modelCtrl = TextEditingController();
+  final TextEditingController _keyCtrl = TextEditingController();
+  final FocusNode _nameFocus = FocusNode();
+  final FocusNode _urlFocus = FocusNode();
+  final FocusNode _modelFocus = FocusNode();
+  final FocusNode _keyFocus = FocusNode();
+  String _dialect = 'custom_openai';
+  String _iconSlug = 'openai';
+  bool _iconPickerOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _applyPreset(widget.initialPreset);
   }
 
-  Widget _buildCreatePanel(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+  @override
+  void didUpdateWidget(covariant ProviderCreatePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialPreset != widget.initialPreset &&
+        widget.initialPreset != null) {
+      _applyPreset(widget.initialPreset);
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _urlCtrl.dispose();
+    _modelCtrl.dispose();
+    _keyCtrl.dispose();
+    _nameFocus.dispose();
+    _urlFocus.dispose();
+    _modelFocus.dispose();
+    _keyFocus.dispose();
+    super.dispose();
+  }
+
+  void _applyPreset(ProviderPreset? tpl) {
+    _nameCtrl.text = tpl?.name ?? '';
+    _dialect = tpl?.dialect ?? 'custom_openai';
+    _urlCtrl.text =
+        widget.controller.dialectDescriptor(_dialect)?.defaultBaseUrl ?? '';
+    _modelCtrl.clear();
+    _iconSlug = tpl?.iconSlug ?? 'server';
+    _keyCtrl.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -306,8 +395,8 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
           ],
           leadingOf: (tpl, _) => LabIcon(iconSlug: tpl.iconSlug, size: 18),
           isSelected: (tpl) =>
-              _newIconSlug == tpl.iconSlug && _newDialect == tpl.dialect,
-          onSelected: _openCreateFlow,
+              _iconSlug == tpl.iconSlug && _dialect == tpl.dialect,
+          onSelected: (tpl) => setState(() => _applyPreset(tpl)),
         ),
         const SizedBox(height: BistreSpacing.s16),
         BistreSettingsSection(
@@ -317,18 +406,18 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
               trailing: EngravedButton(
                 label: l10n.t(L10nKey.providerIconChange),
                 compact: true,
-                leading: LabIcon(iconSlug: _newIconSlug, size: 15),
+                leading: LabIcon(iconSlug: _iconSlug, size: 15),
                 trailing: BistreIcon(
-                  _newIconPickerOpen
+                  _iconPickerOpen
                       ? BistreUiIcon.chevronUp
                       : BistreUiIcon.chevronDown,
                   size: 12,
                   color: theme.inkMuted,
                 ),
                 onPressed: () =>
-                    _rebuild(() => _newIconPickerOpen = !_newIconPickerOpen),
+                    setState(() => _iconPickerOpen = !_iconPickerOpen),
               ),
-              bottom: _newIconPickerOpen
+              bottom: _iconPickerOpen
                   ? VerticalFuzzyPicker<LabIconEntry>(
                       searchFieldKey: const ValueKey<String>(
                         'provider_create_icon_search',
@@ -341,10 +430,10 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
                       labelOf: (e) => e.displayName,
                       searchFieldsOf: (e) => <String>[e.displayName, e.slug],
                       leadingOf: (e, _) => LabIcon(iconSlug: e.slug, size: 18),
-                      isSelected: (e) => _newIconSlug == e.slug,
-                      onSelected: (e) => _rebuild(() {
-                        _newIconSlug = e.slug;
-                        _newIconPickerOpen = false;
+                      isSelected: (e) => _iconSlug == e.slug,
+                      onSelected: (e) => setState(() {
+                        _iconSlug = e.slug;
+                        _iconPickerOpen = false;
                       }),
                     )
                   : null,
@@ -352,8 +441,8 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
             BistreSettingRow(
               label: l10n.t(L10nKey.providerFieldName),
               bottom: QuillInput(
-                controller: _newNameCtrl,
-                focusNode: _newNameFocus,
+                controller: _nameCtrl,
+                focusNode: _nameFocus,
                 placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
                 maxLines: 1,
                 submitOnEnter: false,
@@ -365,8 +454,8 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
               trailing: BistreDropdown<String>(
                 key: const ValueKey<String>('provider_add_format_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsProviderApiFormat),
-                selected: _newDialect,
-                onSelected: (v) => _rebuild(() => _newDialect = v),
+                selected: _dialect,
+                onSelected: (v) => setState(() => _dialect = v),
                 options: <BistreDropdownOption<String>>[
                   BistreDropdownOption<String>(
                     value: 'openai',
@@ -390,8 +479,8 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
             BistreSettingRow(
               label: l10n.t(L10nKey.providerFieldBaseUrl),
               bottom: QuillInput(
-                controller: _newUrlCtrl,
-                focusNode: _newUrlFocus,
+                controller: _urlCtrl,
+                focusNode: _urlFocus,
                 placeholder: l10n.t(L10nKey.placeholderServerUrl),
                 maxLines: 1,
                 submitOnEnter: false,
@@ -401,8 +490,8 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
             BistreSettingRow(
               label: l10n.t(L10nKey.providerFieldModel),
               bottom: QuillInput(
-                controller: _newModelCtrl,
-                focusNode: _newModelFocus,
+                controller: _modelCtrl,
+                focusNode: _modelFocus,
                 placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
                 maxLines: 1,
                 submitOnEnter: false,
@@ -413,8 +502,8 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
               label: l10n.t(L10nKey.providerFieldApiKey),
               description: l10n.t(L10nKey.providerVaultNote),
               bottom: QuillInput(
-                controller: _newKeyCtrl,
-                focusNode: _newKeyFocus,
+                controller: _keyCtrl,
+                focusNode: _keyFocus,
                 placeholder: l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
                 maxLines: 1,
                 obscureText: true,
@@ -431,15 +520,15 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
                     primary: true,
                     onPressed: () async {
                       final created = await ctrl.createProvider(
-                        name: _newNameCtrl.text,
-                        dialect: _newDialect,
-                        baseUrl: _newUrlCtrl.text,
-                        defaultModel: _newModelCtrl.text,
-                        iconSlug: _newIconSlug,
-                        apiKey: _newKeyCtrl.text,
+                        name: _nameCtrl.text,
+                        dialect: _dialect,
+                        baseUrl: _urlCtrl.text,
+                        defaultModel: _modelCtrl.text,
+                        iconSlug: _iconSlug,
+                        apiKey: _keyCtrl.text,
                       );
                       if (created != null && mounted) {
-                        _rebuild(() => _loadProviderIntoForm(created));
+                        widget.onCreated(created);
                       }
                     },
                   ),
@@ -447,7 +536,7 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
                   if (ctrl.providers.isNotEmpty)
                     EngravedButton(
                       label: l10n.t(L10nKey.threadCancel),
-                      onPressed: () => _rebuild(() => _creating = false),
+                      onPressed: widget.onCancel,
                     ),
                 ],
               ),
@@ -455,211 +544,71 @@ extension _ProviderCreateFlow on _ProvidersSettingsViewState {
           ],
         ),
         const SizedBox(height: BistreSpacing.s16),
-        ProviderShareImportCard(
-          controller: ctrl,
-          onImported: (created) =>
-              _rebuild(() => _loadProviderIntoForm(created)),
-        ),
+        ProviderShareImportCard(controller: ctrl, onImported: widget.onCreated),
       ],
     );
   }
+}
 
-  List<Widget> _buildProviderFooterActions(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    EngineProvider p,
-  ) {
-    return <Widget>[
-      if (p.hasApiKey)
-        BistreSettingRow(
-          label: l10n.t(L10nKey.providerShareWithKey),
-          description: l10n.t(L10nKey.providerShareWithKeyHint),
-          trailing: BistreSwitch(
-            value: _shareWithKey,
-            semanticsLabel: l10n.t(L10nKey.providerShareWithKey),
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onChanged: (v) => _rebuild(() => _shareWithKey = v),
-          ),
-        ),
-      Padding(
-        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        child: BistreActionBar(
-          primary: EngravedButton(
-            label: l10n.t(L10nKey.providerActionSaveConfig),
-            primary: true,
-            onPressed: () async {
-              await ctrl.saveProviderConfig(
-                providerId: p.id,
-                name: _nameCtrl.text.trim(),
-                baseUrl: _baseUrlCtrl.text.trim(),
-                defaultModel: _modelCtrl.text.trim(),
-              );
-            },
-          ),
-          secondary: [
-            EngravedButton(
-              label: l10n.t(L10nKey.providerShareConfig),
-              leading: BistreIcon(
-                BistreUiIcon.copy,
-                size: 13,
-                color: theme.inkSecondary,
-              ),
-              onPressed: () => unawaited(
-                ctrl.copyProviderShareCode(
-                  p,
-                  includeApiKey: _shareWithKey && p.hasApiKey,
-                ),
-              ),
-            ),
-            EngravedButton(
-              label: _confirmDelete
-                  ? l10n.t(L10nKey.providerDeleteConfirm)
-                  : l10n.t(L10nKey.providerDeleteButton),
-              leading: BistreIcon(
-                BistreUiIcon.trash,
-                size: 13,
-                color: theme.statusErr,
-              ),
-              onPressed: () async {
-                if (!_confirmDelete) {
-                  _rebuild(() => _confirmDelete = true);
-                  return;
-                }
-                await ctrl.deleteProvider(p.id);
-                if (mounted) {
-                  _rebuild(() {
-                    _confirmDelete = false;
-                    _selectedId = null;
-                    _mobileShowingDetail = false;
-                    _syncSelection();
-                  });
-                }
-              },
-            ),
-          ],
+List<Widget> buildProviderFooterActions({
+  required BistreThemeData theme,
+  required BistreLocalizationController l10n,
+  required FolioController ctrl,
+  required EngineProvider provider,
+  required bool shareWithKey,
+  required ValueChanged<bool> onShareWithKeyChanged,
+  required bool confirmDelete,
+  required VoidCallback onSave,
+  required VoidCallback onDeletePressed,
+}) {
+  return <Widget>[
+    if (provider.hasApiKey)
+      BistreSettingRow(
+        label: l10n.t(L10nKey.providerShareWithKey),
+        description: l10n.t(L10nKey.providerShareWithKeyHint),
+        trailing: BistreSwitch(
+          value: shareWithKey,
+          semanticsLabel: l10n.t(L10nKey.providerShareWithKey),
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onChanged: onShareWithKeyChanged,
         ),
       ),
-    ];
-  }
-
-  Widget _buildProviderList(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl, {
-    bool phone = false,
-  }) {
-    final activeId = ctrl.activeProvider?.id;
-    final showSearch = !phone || ctrl.providers.length > 3;
-    final addBtn = EngravedButton(
-      label: l10n.t(L10nKey.providerAddButton),
-      primary: !_creating && ctrl.providers.isEmpty,
-      compact: phone,
-      leading: BistreIcon(
-        BistreUiIcon.plus,
-        size: 14,
-        color: (!_creating && ctrl.providers.isEmpty)
-            ? theme.onAccentWax
-            : theme.accentBrass,
-      ),
-      onPressed: () => _openCreateFlow(kProviderPresets.first),
-    );
-    final importBtn = EngravedButton(
-      label: l10n.t(L10nKey.providerImportShareCode),
-      compact: true,
-      leading: BistreIcon(
-        BistreUiIcon.download,
-        size: 13,
-        color: theme.inkSecondary,
-      ),
-      onPressed: _openImportFlow,
-    );
-    final shown = fuzzyFilter<EngineProvider>(
-      ctrl.providers,
-      showSearch ? _providerSearchCtrl.text : '',
-      (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (phone)
-          BistreActionBar(secondary: [addBtn, importBtn])
-        else ...[
-          addBtn,
-          const SizedBox(height: BistreSpacing.s8),
-          importBtn,
-        ],
-        if (showSearch) ...[
-          const SizedBox(height: BistreSpacing.s8),
-          Row(
-            children: [
-              Expanded(
-                child: QuillInput(
-                  key: const ValueKey<String>('providers_sidebar_search'),
-                  controller: _providerSearchCtrl,
-                  focusNode: _providerSearchFocus,
-                  placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
-                  maxLines: 1,
-                  compact: true,
-                  submitOnEnter: false,
-                  onChanged: (_) => _rebuild(() {}),
-                  onSubmitted: () {},
-                ),
+    Padding(
+      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+      child: BistreActionBar(
+        primary: EngravedButton(
+          label: l10n.t(L10nKey.providerActionSaveConfig),
+          primary: true,
+          onPressed: onSave,
+        ),
+        secondary: [
+          EngravedButton(
+            label: l10n.t(L10nKey.providerShareConfig),
+            leading: BistreIcon(
+              BistreUiIcon.copy,
+              size: 13,
+              color: theme.inkSecondary,
+            ),
+            onPressed: () => unawaited(
+              ctrl.copyProviderShareCode(
+                provider,
+                includeApiKey: shareWithKey && provider.hasApiKey,
               ),
-              if (_providerSearchCtrl.text.isNotEmpty) ...[
-                const SizedBox(width: 4),
-                BistreIconButton(
-                  icon: BistreUiIcon.close,
-                  size: 12,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                  onPressed: () => _rebuild(_providerSearchCtrl.clear),
-                ),
-              ],
-            ],
+            ),
+          ),
+          EngravedButton(
+            label: confirmDelete
+                ? l10n.t(L10nKey.providerDeleteConfirm)
+                : l10n.t(L10nKey.providerDeleteButton),
+            leading: BistreIcon(
+              BistreUiIcon.trash,
+              size: 13,
+              color: theme.statusErr,
+            ),
+            onPressed: onDeletePressed,
           ),
         ],
-        const SizedBox(height: BistreSpacing.s12),
-        if (shown.isEmpty && ctrl.providers.isNotEmpty)
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 8,
-              vertical: 10,
-            ),
-            child: InkText(
-              l10n.t(L10nKey.commonNoMatches),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
-          )
-        else if (phone && shown.isNotEmpty)
-          BistreSettingsSection(
-            children: [
-              for (final p in shown)
-                _ProviderListRow(
-                  provider: p,
-                  selected: false,
-                  isActiveGlobal: activeId == p.id && p.isReady,
-                  cardRow: true,
-                  onTap: () => _rebuild(() {
-                    _loadProviderIntoForm(p);
-                    _mobileShowingDetail = true;
-                  }),
-                ),
-            ],
-          )
-        else
-          for (final p in shown) ...[
-            _ProviderListRow(
-              provider: p,
-              selected:
-                  !_creating && _subpage != 'import' && _selectedId == p.id,
-              isActiveGlobal: activeId == p.id && p.isReady,
-              onTap: () => _rebuild(() => _loadProviderIntoForm(p)),
-            ),
-            const SizedBox(height: 4),
-          ],
-      ],
-    );
-  }
+      ),
+    ),
+  ];
 }

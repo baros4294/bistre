@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/formatters.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -31,7 +30,7 @@ class BudgetSafetySettingsView extends StatefulWidget {
 }
 
 class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
-  final SmoothScrollController _scrollCtrl = SmoothScrollController();
+  final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _customAmountCtrl = TextEditingController();
   final FocusNode _customAmountFocus = FocusNode();
   final TextEditingController _chatLimitCtrl = TextEditingController();
@@ -63,14 +62,13 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   void _syncAmountInput() {
     final cap = widget.controller.settings.walletDailyCeilingMicros;
     if (cap != null) {
-      _customAmountCtrl.text = FolioController.formatMicrosUsd(cap)
-          .replaceFirst(r'$', '');
+      _customAmountCtrl.text = formatMicrosUsd(cap, includeSymbol: false);
     } else if (_customAmountCtrl.text.isEmpty) {
       _customAmountCtrl.text = '10.00';
     }
     final chatCap = widget.controller.activeChatSpendLimitMicros;
     _chatLimitCtrl.text = chatCap != null
-        ? FolioController.formatMicrosUsd(chatCap).replaceFirst(r'$', '')
+        ? formatMicrosUsd(chatCap, includeSymbol: false)
         : '';
   }
 
@@ -82,16 +80,14 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     }
     final parsed = FolioController.parseUsdToMicros(text);
     if (parsed == null || parsed <= 0) return;
-    _chatLimitCtrl.text = FolioController.formatMicrosUsd(parsed)
-        .replaceFirst(r'$', '');
+    _chatLimitCtrl.text = formatMicrosUsd(parsed, includeSymbol: false);
     unawaited(widget.controller.setActiveChatSpendLimitMicros(parsed));
   }
 
   void _applyCustomAmount() {
     final parsed = FolioController.parseUsdToMicros(_customAmountCtrl.text);
     if (parsed == null || parsed <= 0) return;
-    _customAmountCtrl.text = FolioController.formatMicrosUsd(parsed)
-        .replaceFirst(r'$', '');
+    _customAmountCtrl.text = formatMicrosUsd(parsed, includeSymbol: false);
     unawaited(
       widget.controller.updateSettings(
         widget.controller.settings.copyWith(walletDailyCeilingMicros: parsed),
@@ -108,16 +104,15 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     final isUnlimited = s.isWalletUnlimited;
     final capMicros = s.walletDailyCeilingMicros;
     if (capMicros != null && !_customAmountFocus.hasFocus) {
-      final synced = FolioController.formatMicrosUsd(capMicros)
-          .replaceFirst(r'$', '');
+      final synced = formatMicrosUsd(capMicros, includeSymbol: false);
       if (_customAmountCtrl.text != synced) {
         _customAmountCtrl.text = synced;
       }
     }
     final dailySpend = ctrl.walletDailySpendMicros;
-    final spentStr = FolioController.formatMicrosUsd(dailySpend);
+    final spentStr = formatMicrosUsd(dailySpend);
     final capStr = capMicros != null
-        ? FolioController.formatMicrosUsd(capMicros)
+        ? formatMicrosUsd(capMicros)
         : l10n.t(L10nKey.settingsBudgetUnlimited);
     final ratio = (capMicros != null && capMicros > 0)
         ? (dailySpend / capMicros).clamp(0.0, 1.0)
@@ -225,9 +220,10 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                         ) ??
                         10000000;
                     final safeCap = parsed > 0 ? parsed : 10000000;
-                    _customAmountCtrl.text = FolioController.formatMicrosUsd(
+                    _customAmountCtrl.text = formatMicrosUsd(
                       safeCap,
-                    ).replaceFirst(r'$', '');
+                      includeSymbol: false,
+                    );
                     unawaited(
                       ctrl.updateSettings(
                         s.copyWith(walletDailyCeilingMicros: safeCap),

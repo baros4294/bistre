@@ -85,10 +85,15 @@ pub(crate) async fn gemini_upload_file_with_store(
     let clean_base = bistre_protocol::ProviderDialect::GoogleGemini.api_root(base);
     let upload_url = format!("{clean_base}/upload/v1beta/files?uploadType=multipart");
     let mut headers = reqwest::header::HeaderMap::new();
-    let content_type =
-        reqwest::header::HeaderValue::from_str(&format!("multipart/related; boundary={boundary}"))
-            .map_err(|err| tracing::warn!(%err, "gemini upload header invalid; falling back"))
-            .ok()?;
+    let content_type = match reqwest::header::HeaderValue::from_str(&format!(
+        "multipart/related; boundary={boundary}"
+    )) {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(%err, "gemini upload header invalid; falling back");
+            return None;
+        }
+    };
     headers.insert(reqwest::header::CONTENT_TYPE, content_type);
     if let Err(err) = apply_auth_header(
         bistre_protocol::ProviderDialect::GoogleGemini,
@@ -99,14 +104,19 @@ pub(crate) async fn gemini_upload_file_with_store(
         return None;
     }
 
-    let resp = client
+    let resp = match client
         .post(&upload_url)
         .headers(headers)
         .body(body)
         .send()
         .await
-        .map_err(|err| tracing::warn!(%err, "gemini files api upload not sent; falling back"))
-        .ok()?;
+    {
+        Ok(r) => r,
+        Err(err) => {
+            tracing::warn!(%err, "gemini files api upload not sent; falling back");
+            return None;
+        }
+    };
     if !resp.status().is_success() {
         tracing::warn!(
             status = resp.status().as_u16(),
@@ -115,11 +125,13 @@ pub(crate) async fn gemini_upload_file_with_store(
         );
         return None;
     }
-    let parsed: Value = resp
-        .json()
-        .await
-        .map_err(|err| tracing::warn!(%err, "gemini files api reply unreadable; falling back"))
-        .ok()?;
+    let parsed: Value = match resp.json().await {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(%err, "gemini files api reply unreadable; falling back");
+            return None;
+        }
+    };
     let uri = parsed
         .pointer("/file/uri")
         .or_else(|| parsed.get("uri"))
@@ -248,11 +260,15 @@ pub async fn upload_provider_file_api(
 
     let url = format!("{}/files", base.trim_end_matches('/'));
     let mut headers = reqwest::header::HeaderMap::new();
-    let ct = reqwest::header::HeaderValue::from_str(&format!(
+    let ct = match reqwest::header::HeaderValue::from_str(&format!(
         "multipart/form-data; boundary={boundary}"
-    ))
-    .map_err(|err| tracing::warn!(%err, "files api upload header invalid; falling back"))
-    .ok()?;
+    )) {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(%err, "files api upload header invalid; falling back");
+            return None;
+        }
+    };
     headers.insert(reqwest::header::CONTENT_TYPE, ct);
     if dialect == bistre_protocol::ProviderDialect::Anthropic {
         headers.insert(
@@ -273,14 +289,13 @@ pub async fn upload_provider_file_api(
         return None;
     }
 
-    let resp = client
-        .post(&url)
-        .headers(headers)
-        .body(body)
-        .send()
-        .await
-        .map_err(|err| tracing::warn!(%err, "provider files api upload not sent"))
-        .ok()?;
+    let resp = match client.post(&url).headers(headers).body(body).send().await {
+        Ok(r) => r,
+        Err(err) => {
+            tracing::warn!(%err, "provider files api upload not sent");
+            return None;
+        }
+    };
     if !resp.status().is_success() {
         tracing::warn!(
             status = resp.status().as_u16(),
@@ -290,11 +305,13 @@ pub async fn upload_provider_file_api(
         );
         return None;
     }
-    let parsed: Value = resp
-        .json()
-        .await
-        .map_err(|err| tracing::warn!(%err, "provider files api reply unreadable"))
-        .ok()?;
+    let parsed: Value = match resp.json().await {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(%err, "provider files api reply unreadable");
+            return None;
+        }
+    };
     let id = parsed
         .get("id")
         .and_then(Value::as_str)

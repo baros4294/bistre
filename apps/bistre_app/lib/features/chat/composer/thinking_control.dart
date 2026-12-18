@@ -10,9 +10,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'composer_phone_controls.dart';
 
-/// `kv_meta` key storing user-disabled thinking slider levels as a JSON string array.
-const String kDisabledThinkingLevelsKvKey = 'settings.disabled_thinking_levels';
-
 /// All slider thinking levels in ascending order (stored keys parsed by `ReasoningEffort::parse`).
 const List<(String, L10nKey)> kThinkingSliderStops = <(String, L10nKey)>[
   ('off', L10nKey.chatEffortOff),

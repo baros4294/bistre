@@ -1,6 +1,8 @@
-part of 'markdown_inline_parser.dart';
+import 'markdown_inline_parser.dart';
 
-int _findClosingBackticks(String text, int start, int count) {
+const int kMaxInlineDepth = 8;
+
+int findClosingBackticks(String text, int start, int count) {
   var i = start;
   final len = text.length;
   while (i < len) {
@@ -18,7 +20,7 @@ int _findClosingBackticks(String text, int start, int count) {
   return -1;
 }
 
-int _findUnescapedClose(String text, int start, String delim) {
+int findUnescapedClose(String text, int start, String delim) {
   var i = start;
   while (i <= text.length - delim.length) {
     if (text.codeUnitAt(i) == 0x5C && !delim.startsWith(r'\')) {
@@ -46,10 +48,11 @@ final RegExp _kCurrencyStart = RegExp(
   '\u2013\u2014'
   r']|[/.][A-Za-z])',
 );
+final RegExp _kMathArithmetic = RegExp(r'^\d[\d.,]*\s*[+*/]\s*\d');
 
 /// Matches an inline `$...$` TeX span starting at [start], rejecting currency like
 /// `$10 to $20`, `$10 - $20`, `$5,000 ($10,000)`, or `$19.99/mo`.
-int _matchSingleDollarMath(String text, int start) {
+int matchSingleDollarMath(String text, int start) {
   final len = text.length;
   if (start + 2 >= len) return -1;
   // Reject opening `$` immediately after a digit (`US$10` / `5$10`).
@@ -91,7 +94,7 @@ bool _isCurrencyExpression(String inner) {
     return false;
   }
   if (_kCurrencyStart.hasMatch(inner)) {
-    if (RegExp(r'^\d[\d.,]*\s*[+*/]\s*\d').hasMatch(inner)) {
+    if (_kMathArithmetic.hasMatch(inner)) {
       return false;
     }
     return true;
@@ -99,8 +102,8 @@ bool _isCurrencyExpression(String inner) {
   return false;
 }
 
-final class _ParsedLink {
-  const _ParsedLink({
+final class ParsedLink {
+  const ParsedLink({
     required this.rawLabel,
     required this.url,
     required this.nextIndex,
@@ -113,13 +116,13 @@ final class _ParsedLink {
   final String? title;
 }
 
-_ParsedLink? _tryParseLinkOrImage(
+ParsedLink? tryParseLinkOrImage(
   String text,
   int openBracket,
   Map<String, MdLinkDef> refs,
   int depth,
 ) {
-  if (depth >= _kMaxInlineDepth) return null;
+  if (depth >= kMaxInlineDepth) return null;
   final closeBracket = _findMatchingBracket(text, openBracket);
   if (closeBracket < 0) return null;
   final rawLabel = text.substring(openBracket + 1, closeBracket);
@@ -129,7 +132,7 @@ _ParsedLink? _tryParseLinkOrImage(
   if (after < text.length && text.codeUnitAt(after) == 0x28 /* ( */ ) {
     final dest = _parseLinkDestination(text, after + 1);
     if (dest != null) {
-      return _ParsedLink(
+      return ParsedLink(
         rawLabel: rawLabel,
         url: dest.$1,
         title: dest.$2,
@@ -146,7 +149,7 @@ _ParsedLink? _tryParseLinkOrImage(
       final key = normalizeLinkLabel(refRaw.isEmpty ? rawLabel : refRaw);
       final def = refs[key];
       if (def != null) {
-        return _ParsedLink(
+        return ParsedLink(
           rawLabel: rawLabel,
           url: def.url,
           title: def.title,
@@ -160,7 +163,7 @@ _ParsedLink? _tryParseLinkOrImage(
   if (refs.isNotEmpty) {
     final def = refs[normalizeLinkLabel(rawLabel)];
     if (def != null) {
-      return _ParsedLink(
+      return ParsedLink(
         rawLabel: rawLabel,
         url: def.url,
         title: def.title,
@@ -186,7 +189,7 @@ int _findMatchingBracket(String text, int openIdx) {
       while (i + ticks < text.length && text.codeUnitAt(i + ticks) == 0x60) {
         ticks++;
       }
-      final close = _findClosingBackticks(text, i + ticks, ticks);
+      final close = findClosingBackticks(text, i + ticks, ticks);
       if (close >= 0) {
         i = close + ticks;
         continue;
@@ -210,7 +213,7 @@ int _findMatchingBracket(String text, int openIdx) {
 (String, String?, int)? _parseLinkDestination(String text, int start) {
   final len = text.length;
   var i = start;
-  while (i < len && _isAsciiWhitespace(text.codeUnitAt(i))) {
+  while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
     i++;
   }
   if (i >= len) return null;
@@ -238,10 +241,10 @@ int _findMatchingBracket(String text, int openIdx) {
     var parenDepth = 0;
     while (i < len) {
       final cu = text.codeUnitAt(i);
-      if (_isAsciiWhitespace(cu)) break;
+      if (isAsciiWhitespace(cu)) break;
       if (cu == 0x5C &&
           i + 1 < len &&
-          _isAsciiPunctuation(text.codeUnitAt(i + 1))) {
+          isAsciiPunctuation(text.codeUnitAt(i + 1))) {
         buf.writeCharCode(text.codeUnitAt(i + 1));
         i += 2;
         continue;
@@ -259,7 +262,7 @@ int _findMatchingBracket(String text, int openIdx) {
     url = buf.toString();
   }
 
-  while (i < len && _isAsciiWhitespace(text.codeUnitAt(i))) {
+  while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
     i++;
   }
   String? title;
@@ -281,7 +284,7 @@ int _findMatchingBracket(String text, int openIdx) {
       if (i >= len || text.codeUnitAt(i) != closeQuote) return null;
       title = titleBuf.toString();
       i++;
-      while (i < len && _isAsciiWhitespace(text.codeUnitAt(i))) {
+      while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
         i++;
       }
     }
@@ -295,8 +298,8 @@ int _findMatchingBracket(String text, int openIdx) {
   );
 }
 
-final class _AngleResult {
-  const _AngleResult(this.node, this.nextIndex);
+final class AngleResult {
+  const AngleResult(this.node, this.nextIndex);
   final MdInline? node;
   final int nextIndex;
 }
@@ -312,7 +315,7 @@ final RegExp _kAngleAutolink = RegExp(
   caseSensitive: false,
 );
 
-_AngleResult? _tryParseAngleConstruct(
+AngleResult? tryParseAngleConstruct(
   String text,
   int start,
   Map<String, MdLinkDef> refs,
@@ -323,12 +326,12 @@ _AngleResult? _tryParseAngleConstruct(
 
   final comment = _kHtmlComment.firstMatch(tail);
   if (comment != null) {
-    return _AngleResult(null, start + comment.end);
+    return AngleResult(null, start + comment.end);
   }
 
   final br = _kBrTag.firstMatch(tail);
   if (br != null) {
-    return _AngleResult(const MdLineBreak(), start + br.end);
+    return AngleResult(const MdLineBreak(), start + br.end);
   }
 
   final auto = _kAngleAutolink.firstMatch(tail);
@@ -337,7 +340,7 @@ _AngleResult? _tryParseAngleConstruct(
     final display = rawUrl.toLowerCase().startsWith('mailto:')
         ? rawUrl.substring(7)
         : rawUrl;
-    return _AngleResult(
+    return AngleResult(
       MdLink(
         children: <MdInline>[MdText(display)],
         url: rawUrl,
@@ -353,10 +356,10 @@ _AngleResult? _tryParseAngleConstruct(
     final inner = paired.group(2)!;
     final nextIdx = start + paired.end;
     return switch (tag) {
-      'sub' => _AngleResult(MdSubscript(decodeHtmlEntities(inner)), nextIdx),
-      'sup' => _AngleResult(MdSuperscript(decodeHtmlEntities(inner)), nextIdx),
-      'code' => _AngleResult(MdCodeSpan(decodeHtmlEntities(inner)), nextIdx),
-      'del' || 's' => _AngleResult(
+      'sub' => AngleResult(MdSubscript(decodeHtmlEntities(inner)), nextIdx),
+      'sup' => AngleResult(MdSuperscript(decodeHtmlEntities(inner)), nextIdx),
+      'code' => AngleResult(MdCodeSpan(decodeHtmlEntities(inner)), nextIdx),
+      'del' || 's' => AngleResult(
         MdStrikethrough(
           parseMarkdownInlines(
             inner,
@@ -367,7 +370,7 @@ _AngleResult? _tryParseAngleConstruct(
         ),
         nextIdx,
       ),
-      'strong' || 'b' => _AngleResult(
+      'strong' || 'b' => AngleResult(
         MdStrong(
           parseMarkdownInlines(
             inner,
@@ -378,7 +381,7 @@ _AngleResult? _tryParseAngleConstruct(
         ),
         nextIdx,
       ),
-      'em' || 'i' => _AngleResult(
+      'em' || 'i' => AngleResult(
         MdEmphasis(
           parseMarkdownInlines(
             inner,
@@ -395,10 +398,10 @@ _AngleResult? _tryParseAngleConstruct(
   return null;
 }
 
-bool _canStartBareUrl(String text, int index) {
+bool canStartBareUrl(String text, int index) {
   if (index == 0) return true;
   final prev = text.codeUnitAt(index - 1);
-  return _isAsciiWhitespace(prev) ||
+  return isAsciiWhitespace(prev) ||
       prev == 0x28 ||
       prev == 0x5B ||
       prev == 0x7B ||
@@ -407,11 +410,11 @@ bool _canStartBareUrl(String text, int index) {
       prev == 0x27;
 }
 
-int _scanBareUrlEnd(String text, int start) {
+int scanBareUrlEnd(String text, int start) {
   var i = start;
   while (i < text.length) {
     final cu = text.codeUnitAt(i);
-    if (_isAsciiWhitespace(cu) || cu == 0x3C || cu == 0x3E || cu == 0x22) {
+    if (isAsciiWhitespace(cu) || cu == 0x3C || cu == 0x3E || cu == 0x22) {
       break;
     }
     i++;
@@ -449,7 +452,7 @@ int _scanBareUrlEnd(String text, int start) {
   return i;
 }
 
-(String, int)? _tryDecodeEntity(String text, int start) {
+(String, int)? tryDecodeEntity(String text, int start) {
   final semi = text.indexOf(';', start + 1);
   if (semi <= start + 1 || semi - start > 12) return null;
   final body = text.substring(start + 1, semi);
@@ -513,7 +516,7 @@ const Map<String, String> _kHtmlEntities = <String, String>{
   'frac34': '\u00BE',
 };
 
-int? _prevRune(String s, int index) {
+int? prevRune(String s, int index) {
   if (index <= 0) return null;
   final lo = s.codeUnitAt(index - 1);
   if (lo >= 0xDC00 && lo <= 0xDFFF && index >= 2) {
@@ -525,7 +528,7 @@ int? _prevRune(String s, int index) {
   return lo;
 }
 
-int? _nextRune(String s, int index) {
+int? nextRune(String s, int index) {
   if (index >= s.length) return null;
   final hi = s.codeUnitAt(index);
   if (hi >= 0xD800 && hi <= 0xDBFF && index + 1 < s.length) {
@@ -537,26 +540,22 @@ int? _nextRune(String s, int index) {
   return hi;
 }
 
-bool _isAsciiWhitespace(int cu) =>
+bool isAsciiWhitespace(int cu) =>
     cu == 0x20 || cu == 0x09 || cu == 0x0A || cu == 0x0D || cu == 0x0C;
 
-bool _isUnicodeWhitespace(int r) =>
-    _isAsciiWhitespace(r) ||
-    r == 0x00A0 ||
-    r == 0x1680 ||
+bool isUnicodeWhitespace(int r) =>
+    isAsciiWhitespace(r) ||
     (r >= 0x2000 && r <= 0x200A) ||
-    r == 0x202F ||
-    r == 0x205F ||
-    r == 0x3000;
+    const <int>{0x00A0, 0x1680, 0x202F, 0x205F, 0x3000}.contains(r);
 
-bool _isAsciiPunctuation(int cu) =>
+bool isAsciiPunctuation(int cu) =>
     (cu >= 0x21 && cu <= 0x2F) ||
     (cu >= 0x3A && cu <= 0x40) ||
     (cu >= 0x5B && cu <= 0x60) ||
     (cu >= 0x7B && cu <= 0x7E);
 
-bool _isUnicodePunctuation(int r) =>
-    _isAsciiPunctuation(r) ||
+bool isUnicodePunctuation(int r) =>
+    isAsciiPunctuation(r) ||
     (r >= 0x00A1 && r <= 0x00BF) ||
     (r >= 0x2010 && r <= 0x2027) ||
     (r >= 0x2030 && r <= 0x205E) ||

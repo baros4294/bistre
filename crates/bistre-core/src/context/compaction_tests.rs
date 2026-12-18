@@ -255,9 +255,10 @@ fn reversible_compaction_and_fixed_context_start_pin_preserve_original_dag() -> 
     }
 
     // Fixed context start pin drops messages before pin #2.
-    let pinned = project_effective_history(&created, Some(&created[2].id));
+    let pin_id = &created.get(2).ok_or("missing created[2]")?.id;
+    let pinned = project_effective_history(&created, Some(pin_id));
     assert_eq!(pinned.len(), 4);
-    assert_eq!(pinned[0].id, created[2].id);
+    assert_eq!(pinned.first().map(|n| n.id.as_str()), Some(pin_id.as_str()));
 
     // Compact keeping 2 recent turns.
     let summary = create_reversible_compaction(&storage, &thread.id, &created, 2, None)?;
@@ -266,7 +267,10 @@ fn reversible_compaction_and_fixed_context_start_pin_preserve_original_dag() -> 
     assert_eq!(all_after.len(), 7);
     let projected = project_effective_history(&all_after, None);
     assert_eq!(projected.len(), 3); // [CompactionSummary, Turn #4, Turn #5]
-    assert_eq!(projected[0].role, NodeRole::CompactionSummary);
+    assert_eq!(
+        projected.first().map(|n| n.role),
+        Some(NodeRole::CompactionSummary)
+    );
 
     // Undo compaction restores all 6 verbatim messages!
     assert!(undo_compaction(&storage, &thread.id, &summary.id).is_ok());
@@ -345,12 +349,15 @@ fn quantized_tool_compaction_rolls_in_16_step_batches() {
     // 18 tool nodes: oldest 16 compact, newest 2 remain verbatim.
     let eighteen: Vec<NodeRecord> = (0..18).map(make_tool).collect();
     let after_18 = compact_tool_outputs_quantized(&eighteen, 100);
-    assert!(
-        after_18[..16]
-            .iter()
+    assert!(after_18.get(..16).is_some_and(|s| {
+        s.iter()
             .all(|n| n.content.contains("[tool output compacted"))
+    }));
+    assert!(
+        after_18
+            .get(16..)
+            .is_some_and(|s| s.iter().all(|n| n.content.len() == 500))
     );
-    assert!(after_18[16..].iter().all(|n| n.content.len() == 500));
 }
 
 #[test]

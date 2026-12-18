@@ -19,8 +19,8 @@ pub(crate) fn sniff(head: &[u8]) -> Option<&'static str> {
     if starts(b"GIF87a") || starts(b"GIF89a") {
         return Some("image/gif");
     }
-    if head.len() >= 12 && &head[..4] == b"RIFF" {
-        match &head[8..12] {
+    if let (Some(b"RIFF"), Some(brand)) = (head.get(..4), head.get(8..12)) {
+        match brand {
             b"WEBP" => return Some("image/webp"),
             b"WAVE" => return Some("audio/wav"),
             _ => {}
@@ -47,8 +47,8 @@ pub(crate) fn sniff(head: &[u8]) -> Option<&'static str> {
     if starts(b"PK\x03\x04") || starts(b"PK\x05\x06") {
         return Some("application/zip");
     }
-    if head.len() >= 12 && &head[4..8] == b"ftyp" {
-        return match &head[8..12] {
+    if let (Some(b"ftyp"), Some(brand)) = (head.get(4..8), head.get(8..12)) {
+        return match brand {
             b"heic" | b"heix" | b"heim" | b"heis" => Some("image/heic"),
             b"mif1" | b"msf1" => Some("image/heif"),
             b"avif" => Some("image/avif"),

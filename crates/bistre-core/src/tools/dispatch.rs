@@ -4,7 +4,7 @@
 
 use bistre_protocol::lock_or_recover;
 use std::collections::VecDeque;
-use std::io::Write;
+use std::io::{BufRead as _, BufReader, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -14,9 +14,6 @@ use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use globset::Glob;
-use grep_regex::RegexMatcherBuilder;
-use grep_searcher::Searcher;
-use grep_searcher::sinks::UTF8;
 use ignore::WalkBuilder;
 use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
 use serde::{Deserialize, Serialize};
@@ -292,7 +289,8 @@ pub(crate) fn is_forbidden_secret_path(raw: &str) -> bool {
 /// Computes an 8-character lowercase `blake3` hex anchor hash for a line slice.
 pub(crate) fn line_range_blake3(slice: &str) -> String {
     let hex = blake3::hash(slice.as_bytes()).to_hex();
-    hex.as_str()[..8].to_owned()
+    let s = hex.as_str();
+    s.get(..8).unwrap_or(s).to_owned()
 }
 
 /// Computes the full lowercase `blake3` hex digest for arbitrary bytes.
@@ -300,68 +298,51 @@ pub(crate) fn bytes_blake3(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().as_str().to_owned()
 }
 
+fn tool_schema(name: &str, description: &str, properties: &Value, required: &[&str]) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "parameters": { "type": "object", "properties": properties, "required": required }
+    })
+}
+
 /// Deterministically sorted JSON tool schemas (alphabetical by name) for LLM prompt-cache stability.
 pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
     let mut tools = vec![
-        json!({
-            "name": "glob",
-            "description": "Find workspace files matching a glob pattern.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "pattern": { "type": "string" }
-                },
-                "required": ["pattern"]
-            }
-        }),
-        json!({
-            "name": "grep",
-            "description": "Search workspace text files with regex.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "pattern": { "type": "string" },
-                    "subpath": { "type": "string" }
-                },
-                "required": ["pattern"]
-            }
-        }),
-        json!({
-            "name": "read",
-            "description": "Read a workspace file (numbered lines), list a folder, or open a thread spill `blob:<name>`.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" },
-                    "start_line": { "type": "integer" },
-                    "end_line": { "type": "integer" }
-                },
-                "required": ["path"]
-            }
-        }),
-        json!({
-            "name": "web_fetch",
-            "description": "Fetch a public HTTP/HTTPS URL as clean Markdown or text.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "url": { "type": "string" }
-                },
-                "required": ["url"]
-            }
-        }),
-        json!({
-            "name": "web_search",
-            "description": "Search the public web and return ranked results.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": { "type": "string" },
-                    "max_results": { "type": "integer" }
-                },
-                "required": ["query"]
-            }
-        }),
+        tool_schema(
+            "glob",
+            "Find workspace files matching a glob pattern.",
+            &json!({ "pattern": { "type": "string" } }),
+            &["pattern"],
+        ),
+        tool_schema(
+            "grep",
+            "Search workspace text files with regex.",
+            &json!({ "pattern": { "type": "string" }, "subpath": { "type": "string" } }),
+            &["pattern"],
+        ),
+        tool_schema(
+            "read",
+            "Read a workspace file (numbered lines), list a folder, or open a thread spill `blob:<name>`.",
+            &json!({
+                "path": { "type": "string" },
+                "start_line": { "type": "integer" },
+                "end_line": { "type": "integer" }
+            }),
+            &["path"],
+        ),
+        tool_schema(
+            "web_fetch",
+            "Fetch a public HTTP/HTTPS URL as clean Markdown or text.",
+            &json!({ "url": { "type": "string" } }),
+            &["url"],
+        ),
+        tool_schema(
+            "web_search",
+            "Search the public web and return ranked results.",
+            &json!({ "query": { "type": "string" }, "max_results": { "type": "integer" } }),
+            &["query"],
+        ),
     ];
 
     if include_write_tools {
@@ -379,45 +360,39 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
 
 fn write_tool_schemas() -> Vec<Value> {
     vec![
-        json!({
-            "name": "edit",
-            "description": "Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" },
-                    "target": { "type": "string" },
-                    "replacement": { "type": "string" },
-                    "replace_all": { "type": "boolean" },
-                    "edits": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "target": { "type": "string" },
-                                "replacement": { "type": "string" }
-                            },
-                            "required": ["target", "replacement"]
-                        }
+        tool_schema(
+            "edit",
+            "Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.",
+            &json!({
+                "path": { "type": "string" },
+                "target": { "type": "string" },
+                "replacement": { "type": "string" },
+                "replace_all": { "type": "boolean" },
+                "edits": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "target": { "type": "string" },
+                            "replacement": { "type": "string" }
+                        },
+                        "required": ["target", "replacement"]
                     }
-                },
-                "required": ["path"]
-            }
-        }),
-        json!({
-            "name": "shell",
-            "description": "Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "command": { "type": "string" },
-                    "timeout_secs": { "type": "integer" },
-                    "background": { "type": "boolean" },
-                    "is_daemon": { "type": "boolean" }
-                },
-                "required": ["command"]
-            }
-        }),
+                }
+            }),
+            &["path"],
+        ),
+        tool_schema(
+            "shell",
+            "Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.",
+            &json!({
+                "command": { "type": "string" },
+                "timeout_secs": { "type": "integer" },
+                "background": { "type": "boolean" },
+                "is_daemon": { "type": "boolean" }
+            }),
+            &["command"],
+        ),
     ]
 }
 
@@ -520,9 +495,8 @@ pub(crate) fn tool_read_with_media(
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
     let from = start_line.unwrap_or(1).max(1);
-    let to = end_line
-        .unwrap_or(total.min(from.saturating_add(399)))
-        .min(total);
+    let cap = total.min(from.saturating_add(399));
+    let to = end_line.unwrap_or(cap).min(total);
 
     let mut out = String::new();
     push_line(
@@ -530,8 +504,10 @@ pub(crate) fn tool_read_with_media(
         format_args!("# {trimmed} (lines {from}..={to} of {total})"),
     );
 
-    if from <= to && !lines.is_empty() {
-        for (offset, line) in lines[(from - 1)..to].iter().enumerate() {
+    if from <= to
+        && let Some(window) = lines.get((from - 1)..to)
+    {
+        for (offset, line) in window.iter().enumerate() {
             let line_no = from + offset;
             if line.len() > MAX_READ_LINE_BYTES {
                 let cut = line.floor_char_boundary(MAX_READ_LINE_BYTES);
@@ -539,7 +515,7 @@ pub(crate) fn tool_read_with_media(
                     &mut out,
                     format_args!(
                         "{line_no}: {} [...line truncated: {} bytes total]",
-                        &line[..cut],
+                        line.get(..cut).unwrap_or(line),
                         line.len()
                     ),
                 );
@@ -566,17 +542,8 @@ pub(crate) fn tool_read_with_media(
         }
     }
 
-    Ok(ToolExecutionOutput {
-        tool_name: "read".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("read {trimmed} L{from}-{to} ({total} lines)"),
-        output_text: out,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    })
+    let summary = format!("read {trimmed} L{from}-{to} ({total} lines)");
+    Ok(read_only_output("read", summary, out, started))
 }
 
 fn build_image_read_output(
@@ -586,26 +553,15 @@ fn build_image_read_output(
     raw: &[u8],
     started: Instant,
 ) -> BistreResult<ToolExecutionOutput> {
-    let name = Path::new(rel_path)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(rel_path)
-        .to_owned();
+    let file = Path::new(rel_path).file_name().and_then(|n| n.to_str());
+    let name = file.unwrap_or(rel_path).to_owned();
     let att = crate::attachments::store_attachment_bytes(data_dir, name, mime.to_owned(), raw)?;
-    Ok(ToolExecutionOutput {
-        tool_name: "read".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("read {rel_path} ({mime}, {} bytes)", raw.len()),
-        output_text: format!(
-            "# {rel_path} ({mime}, {} bytes)\nImage loaded for inspection.",
-            raw.len()
-        ),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: vec![att],
-    })
+    let len = raw.len();
+    let summary = format!("read {rel_path} ({mime}, {len} bytes)");
+    let text = format!("# {rel_path} ({mime}, {len} bytes)\nImage loaded for inspection.");
+    let mut out = read_only_output("read", summary, text, started);
+    out.media_attachments = vec![att];
+    Ok(out)
 }
 
 /// Capability-scoped hash-anchored workspace file edit with pre-image SQLite checkpoint & unified diff.
@@ -817,10 +773,11 @@ pub(crate) fn atomic_write_in_dir(dir: &Dir, rel_path: &str, bytes: &[u8]) -> Bi
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+    let tmp_name = format!(".{file_name}.{}.bistre.tmp", uuid::Uuid::now_v7().simple());
     let tmp_rel = if parent.as_os_str().is_empty() {
-        PathBuf::from(format!(".{file_name}.bistre.tmp"))
+        PathBuf::from(tmp_name)
     } else {
-        parent.join(format!(".{file_name}.bistre.tmp"))
+        parent.join(tmp_name)
     };
 
     let mut tmp = dir
@@ -895,7 +852,73 @@ fn canonical_workspace_subpath(
     Ok(canon_target)
 }
 
-/// Zero-fork in-process ripgrep search across workspace files honoring `.gitignore`.
+fn grep_file_lines(
+    path: &Path,
+    rel: &str,
+    matcher: &regex::Regex,
+    hits: &mut Vec<String>,
+    total_bytes: &mut usize,
+    capped: &mut bool,
+) -> std::io::Result<()> {
+    let mut reader = BufReader::new(std::fs::File::open(path)?);
+    let mut raw = Vec::new();
+    let mut line_num: usize = 0;
+    loop {
+        raw.clear();
+        // Skip EOF and binary files (ripgrep NUL-byte heuristic).
+        if reader.read_until(b'\n', &mut raw)? == 0 || raw.contains(&0) {
+            break;
+        }
+        line_num = line_num.saturating_add(1);
+        let Ok(line) = std::str::from_utf8(&raw) else {
+            continue;
+        };
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if !matcher.is_match(trimmed) {
+            continue;
+        }
+        if hits.len() >= MAX_GREP_MATCHES || *total_bytes >= MAX_TOOL_OUTPUT_BYTES {
+            *capped = true;
+            break;
+        }
+        let clipped = if trimmed.chars().count() > MAX_GREP_LINE_CHARS {
+            format!(
+                "{} [clipped]",
+                trimmed
+                    .chars()
+                    .take(MAX_GREP_LINE_CHARS)
+                    .collect::<String>()
+            )
+        } else {
+            trimmed.to_owned()
+        };
+        let formatted = format!("{rel}:{line_num}: {clipped}");
+        *total_bytes = total_bytes.saturating_add(formatted.len());
+        hits.push(formatted);
+    }
+    Ok(())
+}
+
+fn read_only_output(
+    tool_name: &str,
+    summary: String,
+    output_text: String,
+    started: Instant,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput {
+        tool_name: tool_name.to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary,
+        output_text,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
+        media_attachments: Vec::new(),
+    }
+}
+
+/// Zero-fork in-process workspace search honoring `.gitignore`.
 pub(crate) fn tool_grep(
     workspace_root: &Path,
     pattern: &str,
@@ -905,12 +928,16 @@ pub(crate) fn tool_grep(
     let search_root = canonical_workspace_subpath(workspace_root, subpath)?;
     let canon_root =
         std::fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
-    let matcher = RegexMatcherBuilder::new()
-        .line_terminator(Some(b'\n'))
-        .build(pattern)
+    if pattern.len() > 1024 {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_grep_regex",
+        ));
+    }
+    let matcher: regex::Regex = pattern
+        .parse()
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_grep_regex"))?;
 
-    let mut searcher = Searcher::new();
     let mut hits = Vec::new();
     let mut total_bytes: usize = 0;
     let mut visited_entries: usize = 0;
@@ -931,7 +958,10 @@ pub(crate) fn tool_grep(
             capped = true;
             break;
         }
-        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+        if !entry
+            .file_type()
+            .is_some_and(|ft| !ft.is_dir() && !ft.is_symlink())
+        {
             continue;
         }
         let path = entry.path();
@@ -944,26 +974,13 @@ pub(crate) fn tool_grep(
         if is_forbidden_secret_path(&rel) {
             continue;
         }
-        if let Err(err) = searcher.search_path(
-            &matcher,
+        if let Err(err) = grep_file_lines(
             path,
-            UTF8(|line_num, line| {
-                if hits.len() < MAX_GREP_MATCHES && total_bytes < MAX_TOOL_OUTPUT_BYTES {
-                    let trimmed = line.trim_end();
-                    let clipped: String = if trimmed.chars().count() > MAX_GREP_LINE_CHARS {
-                        let head: String = trimmed.chars().take(MAX_GREP_LINE_CHARS).collect();
-                        format!("{head} [clipped]")
-                    } else {
-                        trimmed.to_owned()
-                    };
-                    let formatted = format!("{rel}:{line_num}: {clipped}");
-                    total_bytes = total_bytes.saturating_add(formatted.len());
-                    hits.push(formatted);
-                } else {
-                    capped = true;
-                }
-                Ok(hits.len() < MAX_GREP_MATCHES && total_bytes < MAX_TOOL_OUTPUT_BYTES)
-            }),
+            &rel,
+            &matcher,
+            &mut hits,
+            &mut total_bytes,
+            &mut capped,
         ) {
             tracing::debug!(%err, path = %rel, "grep skipped an unreadable file");
         }
@@ -987,17 +1004,8 @@ pub(crate) fn tool_grep(
         output_text
             .push_str("\n[search bounded by workspace walk limit; narrow the path or pattern]");
     }
-    Ok(ToolExecutionOutput {
-        tool_name: "grep".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("grep `{pattern}` ({count} matches)"),
-        output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    })
+    let summary = format!("grep `{pattern}` ({count} matches)");
+    Ok(read_only_output("grep", summary, output_text, started))
 }
 
 /// Zero-fork in-process workspace glob matcher honoring `.gitignore`.
@@ -1020,7 +1028,7 @@ pub(crate) fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<To
             bounded = true;
             break;
         }
-        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+        if !entry.metadata().is_ok_and(|m| m.is_file()) {
             continue;
         }
         let rel = entry
@@ -1050,17 +1058,8 @@ pub(crate) fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<To
         }
         output_text.push_str("[glob bounded by workspace walk limit; narrow the pattern]");
     }
-    Ok(ToolExecutionOutput {
-        tool_name: "glob".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("glob `{pattern}` ({count} files)"),
-        output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    })
+    let summary = format!("glob `{pattern}` ({count} files)");
+    Ok(read_only_output("glob", summary, output_text, started))
 }
 
 /// Computes a pure-Rust unified diff via `imara-diff 0.2`.

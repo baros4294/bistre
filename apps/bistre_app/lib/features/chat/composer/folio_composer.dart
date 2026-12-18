@@ -7,7 +7,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -20,14 +19,11 @@ import 'composer_asides.dart';
 import 'composer_folder_button.dart';
 import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
-import 'composer_toolbar_layout.dart';
 import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
 import 'context_gauge_ring.dart';
-import 'media_options_control.dart';
-import 'thinking_control.dart';
-
-part 'folio_composer_parts.dart';
+import 'folio_composer_parts.dart';
+import 'thinking_control.dart' show isExplicitThinkingValue;
 
 /// Unified floating composer sheet respecting user reading width:
 /// - Quoted-reply bar
@@ -135,7 +131,14 @@ class _FolioComposerState extends State<FolioComposer> {
       return;
     }
     if (token.startsWith('/')) {
-      _runSlashCommand(token, ctrl);
+      runComposerSlashCommand(
+        token: token,
+        ctrl: ctrl,
+        textController: _textController,
+        focusNode: widget.focusNode,
+        l10n: BistreLocalizations.of(context),
+        isMounted: () => mounted,
+      );
       return;
     }
     final current = _textController.text;
@@ -257,6 +260,28 @@ class _FolioComposerState extends State<FolioComposer> {
     }
   }
 
+  void _onKeyboardContentInserted(KeyboardInsertedContent content) {
+    if (!mounted) return;
+    final l10n = BistreLocalizations.of(context);
+    unawaited(
+      widget.controller.attachInsertedImage(
+        mimeType: content.mimeType,
+        bytes: content.data,
+        imageFileName: l10n.t(L10nKey.composerPastedImageName),
+      ),
+    );
+  }
+
+  List<ComposerTriggerItem> _buildTriggerItems(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) => buildComposerTriggerItems(
+    prefix: _triggerPrefix,
+    query: _triggerQuery,
+    l10n: l10n,
+    ctrl: ctrl,
+  );
+
   Future<void> _submit() async {
     // The text field takes Enter before the menu's key handler sees it: while the `/` or `@`
     // menu is open, Enter picks the highlighted entry and never sends the typed command.
@@ -275,7 +300,15 @@ class _FolioComposerState extends State<FolioComposer> {
       }
     }
     final text = _textController.text;
-    if (await _runArgumentCommand(text)) return;
+    if (await runComposerArgumentCommand(
+      text: text,
+      ctrl: widget.controller,
+      textController: _textController,
+      clearSentText: _clearSentText,
+      isMounted: () => mounted,
+    )) {
+      return;
+    }
     final ok = await widget.controller.submitPassage(text);
     if (ok && mounted) {
       BistreHaptics.confirm();
@@ -347,7 +380,7 @@ class _FolioComposerState extends State<FolioComposer> {
           const SizedBox(width: 4),
           ComposerToolsControl(controller: ctrl, compact: compact),
           const SizedBox(width: 4),
-          ..._modelControls(ctrl, info, compact: shortThinking),
+          ...buildComposerModelControls(ctrl, info, compact: shortThinking),
         ];
 
     List<Widget> trailingFor(bool compact) => <Widget>[
@@ -431,7 +464,15 @@ class _FolioComposerState extends State<FolioComposer> {
         actions: <Type, Action<Intent>>{
           PasteTextIntent: CallbackAction<PasteTextIntent>(
             onInvoke: (_) {
-              unawaited(_paste(l10n));
+              unawaited(
+                pasteIntoComposer(
+                  ctrl: ctrl,
+                  l10n: l10n,
+                  textController: _textController,
+                  isMounted: () => mounted,
+                  onTextChanged: _handleTextChanged,
+                ),
+              );
               return null;
             },
           ),
@@ -477,7 +518,7 @@ class _FolioComposerState extends State<FolioComposer> {
                   padding: const EdgeInsetsDirectional.only(
                     bottom: BistreSpacing.s8,
                   ),
-                  child: _BackoffNotice(
+                  child: ComposerBackoffNotice(
                     retryAt: ctrl.backoffRetryAt!,
                     attempt: ctrl.backoffAttempt,
                     reasonDetail: ctrl.retryReasonDetail,
@@ -592,54 +633,11 @@ class _FolioComposerState extends State<FolioComposer> {
                       ),
                       const FolioDivider(),
                     ],
-                    if (quote != null) ...[
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.bgSurface.withValues(alpha: 0.55),
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(15),
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            BistreSpacing.s12,
-                            8,
-                            8,
-                            8,
-                          ),
-                          child: Row(
-                            children: [
-                              BistreIcon(
-                                BistreUiIcon.reply,
-                                size: 13,
-                                color: theme.accentBrass,
-                              ),
-                              const SizedBox(width: BistreSpacing.s8),
-                              Expanded(
-                                child: InkText(
-                                  l10n.t(
-                                    L10nKey.chatReplyingTo,
-                                    <String, Object?>{'excerpt': quote},
-                                  ),
-                                  role: InkTextRole.captionMeta,
-                                  color: theme.inkSecondary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              BistreIconButton(
-                                icon: BistreUiIcon.close,
-                                size: 13,
-                                dimension: 24,
-                                semanticsLabel: l10n.t(L10nKey.chatReplyClear),
-                                onPressed: ctrl.clearQuote,
-                              ),
-                            ],
-                          ),
-                        ),
+                    if (quote != null)
+                      ComposerQuoteBanner(
+                        quote: quote,
+                        onClear: ctrl.clearQuote,
                       ),
-                      const FolioDivider(),
-                    ],
                     if (_triggerPrefix.isNotEmpty) ...[
                       Builder(
                         builder: (context) {
@@ -734,22 +732,6 @@ class _FolioComposerState extends State<FolioComposer> {
                                                         TextOverflow.ellipsis,
                                                   ),
                                                 ),
-                                                if (_mediaFallbackNote(
-                                                      att,
-                                                      ctrl,
-                                                      l10n,
-                                                    )
-                                                    case final note?) ...[
-                                                  const SizedBox(width: 4),
-                                                  HoverHint(
-                                                    message: note,
-                                                    child: BistreIcon(
-                                                      BistreUiIcon.info,
-                                                      size: 11,
-                                                      color: theme.statusWarn,
-                                                    ),
-                                                  ),
-                                                ],
                                               ],
                                             ),
                                           ),
@@ -963,7 +945,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                           ComposerToolsControl(
                                             controller: ctrl,
                                           ),
-                                          ..._modelControls(
+                                          ...buildComposerModelControls(
                                             ctrl,
                                             info,
                                             compact: true,
@@ -987,7 +969,7 @@ class _FolioComposerState extends State<FolioComposer> {
                           10,
                           10,
                         ),
-                        child: _ComposerToolbar(
+                        child: ComposerToolbar(
                           // The model decides which chips show (Thinking, Format). Streaming
                           // stays out of the key so starting a reply never bounces the toolbar
                           // back through form 0 -> 1 -> 2 across the first streaming frames.

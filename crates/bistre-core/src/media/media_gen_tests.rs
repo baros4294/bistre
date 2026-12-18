@@ -119,7 +119,7 @@ async fn an_image_model_reply_is_a_stored_picture_billed_at_the_catalog_price() 
     let sent = requests.first().ok_or("no request")?;
     assert_eq!(sent.path, "/v1/images/generations");
     assert_eq!(sent.header("authorization"), Some("Bearer sk-test"));
-    assert_eq!(sent.body_json()?["prompt"], json!("a red fox"));
+    assert_eq!(sent.body_json()?.get("prompt"), Some(&json!("a red fox")));
 
     let atts = reply_attachments(&chat).await?;
     assert_eq!(atts.len(), 1);
@@ -357,7 +357,7 @@ async fn a_chat_reply_keeps_the_pictures_it_streamed() -> TestResult {
         .first()
         .ok_or("no request")?
         .body_json()?;
-    assert_eq!(body["modalities"], json!(["image", "text"]));
+    assert_eq!(body.get("modalities"), Some(&json!(["image", "text"])));
     let atts = reply_attachments(&chat).await?;
     assert_eq!(
         atts.first().map(|a| a.mime_type.as_str()),
@@ -407,10 +407,10 @@ async fn compat_image_model_applies_image_pick_and_scales_wallet_reservation_by_
 
     let reqs = server.finish().await;
     let body = reqs.first().ok_or("no request")?.body_json()?;
-    assert_eq!(body["aspect_ratio"], json!("16:9"));
-    assert_eq!(body["size"], json!("2K"));
-    assert_eq!(body["n"], json!(3));
-    assert_eq!(body["watermark"], json!(false));
+    assert_eq!(body.get("aspect_ratio"), Some(&json!("16:9")));
+    assert_eq!(body.get("size"), Some(&json!("2K")));
+    assert_eq!(body.get("n"), Some(&json!(3)));
+    assert_eq!(body.get("watermark"), Some(&json!(false)));
     assert_eq!(
         chat.engine
             .thread_spend_micros(chat.thread_id.clone())

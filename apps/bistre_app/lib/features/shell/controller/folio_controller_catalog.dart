@@ -1,7 +1,19 @@
-part of 'folio_controller.dart';
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitType;
+
+import 'package:flutter/services.dart';
+
+import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
+import '../../../platform/file_transfer_host.dart';
+import 'folio_controller_base.dart';
+import 'folio_controller_models.dart';
 
 /// Provider, OTA/storage, and assistant actions of [FolioController].
-extension FolioCatalogActions on FolioController {
+mixin FolioCatalogMixin on FolioControllerBase {
   // --- Providers CRUD (all providers freely editable & deletable) ---
 
   Future<EngineProvider?> createProvider({
@@ -15,7 +27,7 @@ extension FolioCatalogActions on FolioController {
   }) async {
     if (name.trim().isEmpty || baseUrl.trim().isEmpty) return null;
     try {
-      final created = await _gateway.createProvider(
+      final created = await gateway.createProvider(
         name: name.trim(),
         dialect: dialect,
         baseUrl: baseUrl.trim(),
@@ -26,17 +38,17 @@ extension FolioCatalogActions on FolioController {
             ? apiKey.trim()
             : null,
       );
-      _providers = await _gateway.listProviders();
-      _replaceSettings(await _gateway.loadSettings());
-      _lastDiagnosticKey = null;
+      catalog.providers = await gateway.listProviders();
+      replaceSettings(await gateway.loadSettings());
+      session.lastDiagnosticKey = null;
       showToast(L10nKey.toastProviderAdded);
-      _notify();
+      notify();
       if (created.hasApiKey) {
         unawaited(_maybeAutoFetchModels(created.id));
       }
       return created;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return null;
     }
   }
@@ -48,13 +60,13 @@ extension FolioCatalogActions on FolioController {
   }) async {
     try {
       await copyText(
-        await _gateway.exportProviderShareCode(
+        await gateway.exportProviderShareCode(
           providerId: provider.id,
           includeApiKey: includeApiKey,
         ),
       );
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
@@ -62,17 +74,17 @@ extension FolioCatalogActions on FolioController {
   Future<EngineProvider?> importProviderShareCode(String code) async {
     if (code.trim().isEmpty) return null;
     try {
-      final created = await _gateway.importProviderShareCode(code.trim());
-      _providers = await _gateway.listProviders();
-      _lastDiagnosticKey = null;
+      final created = await gateway.importProviderShareCode(code.trim());
+      catalog.providers = await gateway.listProviders();
+      session.lastDiagnosticKey = null;
       showToast(L10nKey.toastProviderAdded);
-      _notify();
+      notify();
       if (created.hasApiKey) {
         unawaited(_maybeAutoFetchModels(created.id));
       }
       return created;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return null;
     }
   }
@@ -94,32 +106,32 @@ extension FolioCatalogActions on FolioController {
   Future<bool> saveProviderApiKey(String providerId, String rawKey) async {
     if (rawKey.trim().isEmpty) return false;
     try {
-      await _gateway.setProviderApiKey(
+      await gateway.setProviderApiKey(
         providerId: providerId,
         apiKey: rawKey.trim(),
       );
-      _providers = await _gateway.listProviders();
-      _replaceSettings(await _gateway.loadSettings());
-      _lastDiagnosticKey = null;
+      catalog.providers = await gateway.listProviders();
+      replaceSettings(await gateway.loadSettings());
+      session.lastDiagnosticKey = null;
       showToast(L10nKey.toastKeySaved);
-      _notify();
+      notify();
       unawaited(_maybeAutoFetchModels(providerId));
       return true;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return false;
     }
   }
 
   Future<void> clearProviderApiKey(String providerId) async {
     try {
-      await _gateway.clearProviderApiKey(providerId);
-      _providers = await _gateway.listProviders();
-      _modelsByProvider.remove(providerId);
+      await gateway.clearProviderApiKey(providerId);
+      catalog.providers = await gateway.listProviders();
+      catalog.modelsByProvider.remove(providerId);
       showToast(L10nKey.toastKeyRemoved);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
@@ -135,7 +147,7 @@ extension FolioCatalogActions on FolioController {
     bool activate = false,
   }) async {
     try {
-      final updated = await _gateway.updateProvider(
+      final updated = await gateway.updateProvider(
         providerId: providerId,
         name: name,
         baseUrl: baseUrl,
@@ -145,26 +157,26 @@ extension FolioCatalogActions on FolioController {
         iconSlug: iconSlug,
         customIconPath: customIconPath,
       );
-      _providers = await _gateway.listProviders();
-      if (activate || _settings.activeProviderId == providerId) {
+      catalog.providers = await gateway.listProviders();
+      if (activate || prefs.settings.activeProviderId == providerId) {
         final nextModel = updated.defaultModel.isNotEmpty
             ? updated.defaultModel
-            : _settings.activeModelId;
-        _replaceSettings(
-          await _gateway.saveSettings(
-            _settings.copyWith(
+            : prefs.settings.activeModelId;
+        replaceSettings(
+          await gateway.saveSettings(
+            prefs.settings.copyWith(
               activeProviderId: providerId,
               activeModelId: nextModel,
             ),
           ),
         );
       }
-      _lastDiagnosticKey = null;
+      session.lastDiagnosticKey = null;
       showToast(L10nKey.toastSettingsSaved);
-      _notify();
+      notify();
       return true;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return false;
     }
   }
@@ -178,32 +190,33 @@ extension FolioCatalogActions on FolioController {
   }) async {
     try {
       final cleanModel = modelId.trim();
-      final active = _activeThread;
+      final active = threadStore.activeThread;
       if (forOpenChat && active != null) {
-        final updated = await _gateway.updateThread(
+        final updated = await gateway.updateThread(
           threadId: active.id,
           providerIdOverride: providerId,
           modelIdOverride: cleanModel,
         );
-        if (_activeThread?.id == updated.id) _activeThread = updated;
-        _threads = _threads
+        if (threadStore.activeThread?.id == updated.id)
+          threadStore.activeThread = updated;
+        threadStore.threads = threadStore.threads
             .map((t) => t.id == updated.id ? updated : t)
             .toList(growable: false);
-        _lastDiagnosticKey = null;
+        session.lastDiagnosticKey = null;
         showToast(L10nKey.toastSettingsSaved);
-        _notify();
+        notify();
         return;
       }
       if (cleanModel.isNotEmpty) {
-        await _gateway.updateProvider(
+        await gateway.updateProvider(
           providerId: providerId,
           defaultModel: cleanModel,
         );
-        _providers = await _gateway.listProviders();
+        catalog.providers = await gateway.listProviders();
       }
-      _replaceSettings(
-        await _gateway.saveSettings(
-          _settings.copyWith(
+      replaceSettings(
+        await gateway.saveSettings(
+          prefs.settings.copyWith(
             activeProviderId: providerId,
             activeModelId: cleanModel,
           ),
@@ -217,49 +230,50 @@ extension FolioCatalogActions on FolioController {
               (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
               (assistant?.defaultModelId.trim().isNotEmpty ?? false));
       if (hasOverride) {
-        final updated = await _gateway.updateThread(
+        final updated = await gateway.updateThread(
           threadId: active.id,
           providerIdOverride: providerId,
           modelIdOverride: cleanModel,
         );
-        if (_activeThread?.id == updated.id) _activeThread = updated;
-        _threads = _threads
+        if (threadStore.activeThread?.id == updated.id)
+          threadStore.activeThread = updated;
+        threadStore.threads = threadStore.threads
             .map((t) => t.id == updated.id ? updated : t)
             .toList(growable: false);
       }
-      _lastDiagnosticKey = null;
+      session.lastDiagnosticKey = null;
       showToast(L10nKey.toastSettingsSaved);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   Future<void> deleteProvider(String providerId) async {
     try {
-      await _gateway.deleteProvider(providerId);
-      _providers = await _gateway.listProviders();
-      _replaceSettings(await _gateway.loadSettings());
-      _modelsByProvider.remove(providerId);
+      await gateway.deleteProvider(providerId);
+      catalog.providers = await gateway.listProviders();
+      replaceSettings(await gateway.loadSettings());
+      catalog.modelsByProvider.remove(providerId);
       try {
-        await _gateway.setKvMeta('provider.cached_models:$providerId', '');
+        await gateway.setKvMeta('provider.cached_models:$providerId', '');
       } catch (e) {
-        _noteNonFatal('cached_models_clear', e);
+        noteNonFatal('cached_models_clear', e);
       }
       showToast(L10nKey.toastProviderDeleted);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   Future<void> _maybeAutoFetchModels(String providerId) async {
     try {
       final adv = await loadProviderAdvanced(providerId);
-      if (!adv.autoFetchModels || _disposed) return;
+      if (!adv.autoFetchModels || session.disposed) return;
       await fetchModelsForProvider(providerId);
     } catch (e) {
-      _noteNonFatal('auto_fetch_models', e);
+      noteNonFatal('auto_fetch_models', e);
     }
   }
 
@@ -267,24 +281,24 @@ extension FolioCatalogActions on FolioController {
     String providerId, {
     bool showErrorToast = false,
   }) async {
-    _loadingModelsProviderId = providerId;
-    _lastDiagnosticKey = null;
-    _notify();
+    catalog.loadingModelsProviderId = providerId;
+    session.lastDiagnosticKey = null;
+    notify();
     try {
-      final list = await _gateway.fetchProviderModels(providerId);
-      _modelsByProvider[providerId] = list;
-      _loadingModelsProviderId = null;
-      unawaited(_saveCachedModels(providerId, list));
-      _notify();
+      final list = await gateway.fetchProviderModels(providerId);
+      catalog.modelsByProvider[providerId] = list;
+      catalog.loadingModelsProviderId = null;
+      unawaited(saveCachedModels(providerId, list));
+      notify();
       return list.length;
     } catch (e) {
-      _loadingModelsProviderId = null;
-      _fail(e);
+      catalog.loadingModelsProviderId = null;
+      fail(e);
       if (showErrorToast) {
         final p = providers.where((x) => x.id == providerId).firstOrNull;
         final url = p == null
             ? ''
-            : _gateway.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
+            : gateway.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
         showToast(
           L10nKey.toastProviderConnectionFailed,
           args: <String, Object?>{'url': url},
@@ -299,42 +313,42 @@ extension FolioCatalogActions on FolioController {
   // --- OTA Updates & Storage Management ---
 
   bool get showUpdateBanner =>
-      ((_updateCheck?.updateAvailable ?? false) ||
-          _stagingUpdate ||
-          _installingUpdate ||
-          _pendingUpdateVersion != null) &&
-      !_updateBannerDismissed;
+      ((catalog.updateCheck?.updateAvailable ?? false) ||
+          catalog.stagingUpdate ||
+          catalog.installingUpdate ||
+          catalog.pendingUpdateVersion != null) &&
+      !catalog.updateBannerDismissed;
 
   void dismissUpdateBanner() {
-    if (_updateBannerDismissed) return;
-    _updateBannerDismissed = true;
-    _notify();
+    if (catalog.updateBannerDismissed) return;
+    catalog.updateBannerDismissed = true;
+    notify();
   }
 
   Future<void> checkForUpdates({
     String? feedUrlOverride,
     bool background = false,
   }) async {
-    if (_checkingUpdates) return;
-    _checkingUpdates = true;
+    if (catalog.checkingUpdates) return;
+    catalog.checkingUpdates = true;
     if (!background) {
-      _lastOtaDiagnostic = null;
-      _lastOtaDetail = null;
+      catalog.lastOtaDiagnostic = null;
+      catalog.lastOtaDetail = null;
     }
-    _notify();
+    notify();
     try {
-      _updateCheck = await _gateway.checkForUpdates(
+      catalog.updateCheck = await gateway.checkForUpdates(
         feedUrlOverride: feedUrlOverride,
       );
-      _checkingUpdates = false;
-      _notify();
+      catalog.checkingUpdates = false;
+      notify();
     } catch (e) {
-      _checkingUpdates = false;
+      catalog.checkingUpdates = false;
       if (!background) {
-        _lastOtaDiagnostic = FolioController.extractDiagnosticKey(e);
-        _lastOtaDetail = FolioController.extractDiagnosticDetail(e);
+        catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
+        catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
       }
-      _notify();
+      notify();
     }
   }
 
@@ -343,39 +357,41 @@ extension FolioCatalogActions on FolioController {
   Future<void> reinstallCurrentVersion() => _stageUpdateImpl(reinstall: true);
 
   Future<void> _stageUpdateImpl({required bool reinstall}) async {
-    final check = _updateCheck;
-    if (check == null || _stagingUpdate) return;
+    final check = catalog.updateCheck;
+    if (check == null || catalog.stagingUpdate) return;
     final targetVersion = reinstall
         ? check.currentVersion
         : check.latestVersion;
-    _stagingUpdate = true;
-    _updateBannerDismissed = false;
-    _lastOtaDiagnostic = null;
-    _lastOtaDetail = null;
+    catalog.stagingUpdate = true;
+    catalog.updateBannerDismissed = false;
+    catalog.lastOtaDiagnostic = null;
+    catalog.lastOtaDetail = null;
     updateDownloadProgress.value = UpdateDownloadProgress(
       version: targetVersion,
       downloadedBytes: 0,
       totalBytes: check.downloadSizeBytes,
       phase: 'downloading',
     );
-    _notify();
+    notify();
     try {
       if (reinstall) {
-        await _gateway.reinstallUpdate(check.currentVersion);
+        await gateway.reinstallUpdate(check.currentVersion);
       } else {
-        await _gateway.stageUpdate(check.latestVersion);
+        await gateway.stageUpdate(check.latestVersion);
       }
-      _pendingUpdateVersion = targetVersion;
-      _stagingUpdate = false;
-      _updateBannerDismissed = false;
+      if (session.disposed) return;
+      catalog.pendingUpdateVersion = targetVersion;
+      catalog.stagingUpdate = false;
+      catalog.updateBannerDismissed = false;
       updateDownloadProgress.value = null;
-      _notify();
+      notify();
     } catch (e) {
+      if (session.disposed) return;
       // The reason goes to Updates; the banner's download gets a way there.
-      _stagingUpdate = false;
+      catalog.stagingUpdate = false;
       updateDownloadProgress.value = null;
-      _lastOtaDiagnostic = FolioController.extractDiagnosticKey(e);
-      _lastOtaDetail = FolioController.extractDiagnosticDetail(e);
+      catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
+      catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
       showToast(
         L10nKey.toastUpdateStageFailed,
         tone: ToastTone.error,
@@ -383,45 +399,46 @@ extension FolioCatalogActions on FolioController {
         onAction: () => openSettings(SettingsTab.updates),
         duration: const Duration(seconds: 6),
       );
-      _notify();
+      notify();
     }
   }
 
   /// Loads the staged update left from an earlier session, so Install update survives a
   /// restart.
-  Future<void> _loadPendingUpdate() async {
+  Future<void> loadPendingUpdate() async {
     try {
-      _pendingUpdateVersion = await _gateway.pendingUpdateVersion();
+      catalog.pendingUpdateVersion = await gateway.pendingUpdateVersion();
     } catch (e) {
-      _lastOtaDiagnostic = FolioController.extractDiagnosticKey(e);
-      _lastOtaDetail = FolioController.extractDiagnosticDetail(e);
+      catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
+      catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
     }
-    _notify();
+    notify();
   }
 
   /// Runs the staged update. Desktop: core started the installer, so Bistre quits through
   /// the normal close path and the installer reopens it. Android: the system installer
   /// opens and asks the user to confirm.
   Future<void> installUpdate() async {
-    if (_installingUpdate || _pendingUpdateVersion == null) return;
-    _installingUpdate = true;
-    _lastOtaDiagnostic = null;
-    _lastOtaDetail = null;
-    _notify();
+    if (catalog.installingUpdate || catalog.pendingUpdateVersion == null)
+      return;
+    catalog.installingUpdate = true;
+    catalog.lastOtaDiagnostic = null;
+    catalog.lastOtaDetail = null;
+    notify();
     try {
-      final apk = await _gateway.installStagedUpdate();
+      final apk = await gateway.installStagedUpdate();
       if (apk.isEmpty) {
-        _pendingUpdateVersion = null;
+        catalog.pendingUpdateVersion = null;
         await ServicesBinding.instance.exitApplication(AppExitType.cancelable);
       } else if (!await BistreDesktopHost.installUpdate(apk)) {
         throw Exception('diag.ota.install_failed');
       }
     } catch (e) {
-      _lastOtaDiagnostic = FolioController.extractDiagnosticKey(e);
-      _lastOtaDetail = FolioController.extractDiagnosticDetail(e);
+      catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
+      catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
     }
-    _installingUpdate = false;
-    _notify();
+    catalog.installingUpdate = false;
+    notify();
   }
 
   /// Whether [attachment] is audio or video on a desktop, which the file manager opens.
@@ -463,7 +480,7 @@ extension FolioCatalogActions on FolioController {
       copied = await BistreDesktopHost.copyPicture(attachment.path);
     } on Exception catch (e) {
       // A file that is unreadable or not a picture Flutter decodes.
-      _noteNonFatal('copy_picture', e);
+      noteNonFatal('copy_picture', e);
     }
     if (copied) {
       showToast(L10nKey.toastCopied, tone: ToastTone.ok);
@@ -484,7 +501,7 @@ extension FolioCatalogActions on FolioController {
           await File(attachment.path).copy(dest);
           return true;
         } on FileSystemException catch (e) {
-          _noteNonFatal('save_copy', e);
+          noteNonFatal('save_copy', e);
           return false;
         }
       },
@@ -511,7 +528,7 @@ extension FolioCatalogActions on FolioController {
   /// window. A file the platform's player cannot take opens in its default app instead,
   /// also when it fails after starting ([onMediaPlaybackFailed]).
   Future<void> playOf(ComposerAttachment attachment) async {
-    _playingAttachment = attachment;
+    media.playingAttachment = attachment;
     final started = await BistreDesktopHost.playMediaFile(
       path: attachment.path,
       title: attachment.name,
@@ -522,15 +539,15 @@ extension FolioCatalogActions on FolioController {
 
   /// The host could not decode the file it started: open it in its default app.
   void onMediaPlaybackFailed() {
-    final attachment = _playingAttachment;
-    _playingAttachment = null;
+    final attachment = media.playingAttachment;
+    media.playingAttachment = null;
     if (attachment != null) unawaited(openInAppOf(attachment));
   }
 
   Future<void> stopPlayback() => BistreDesktopHost.stopAudioPlayback();
 
   Future<void> openDataFolder() async {
-    final dir = _storageStats?.dataDir ?? '';
+    final dir = catalog.storageStats?.dataDir ?? '';
     if (dir.isNotEmpty) {
       await BistreDesktopHost.openFolder(dir);
     }
@@ -541,13 +558,13 @@ extension FolioCatalogActions on FolioController {
     bool notifySuccess = true,
   }) async {
     try {
-      await _gateway.backupDatabase(destPath);
+      await gateway.backupDatabase(destPath);
       if (notifySuccess) showToast(L10nKey.toastBackupSaved);
       return true;
     } catch (e) {
-      _fail(e);
+      fail(e);
       showToast(
-        L10nKey.byKey[FolioController.extractDiagnosticKey(e)] ??
+        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
             L10nKey.diagStorageIoError,
         tone: ToastTone.error,
       );
@@ -577,7 +594,7 @@ extension FolioCatalogActions on FolioController {
           await File(path).writeAsString(code, flush: true);
           return true;
         } on FileSystemException catch (e) {
-          _noteNonFatal('save_code_block', e);
+          noteNonFatal('save_code_block', e);
           return false;
         }
       },
@@ -594,16 +611,13 @@ extension FolioCatalogActions on FolioController {
   }
 
   Future<String?> exportActiveThread(String format) async {
-    final tid = _activeThread?.id;
+    final tid = threadStore.activeThread?.id;
     if (tid == null) return null;
     try {
-      final content = await _gateway.exportThread(
-        threadId: tid,
-        format: format,
-      );
+      final content = await gateway.exportThread(threadId: tid, format: format);
       return content;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return null;
     }
   }
@@ -615,7 +629,7 @@ extension FolioCatalogActions on FolioController {
     final content = await exportActiveThread(format);
     if (content == null) return;
     final ext = format == 'json' ? 'json' : 'md';
-    final safeTitle = (_activeThread?.title ?? 'bistre-chat')
+    final safeTitle = (threadStore.activeThread?.title ?? 'bistre-chat')
         .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
         .trim()
         .replaceAll(' ', '-');
@@ -636,7 +650,7 @@ extension FolioCatalogActions on FolioController {
           await File(chosen).writeAsString(content);
           return true;
         } on FileSystemException catch (e) {
-          _noteNonFatal('export_active_thread', e);
+          noteNonFatal('export_active_thread', e);
           return false;
         }
       },
@@ -646,9 +660,9 @@ extension FolioCatalogActions on FolioController {
         showToast(L10nKey.toastExported);
       case SaveFileResult.writeFailed:
       case SaveFileResult.commitFailed:
-        _lastDiagnosticKey = 'diag.export.failed';
+        session.lastDiagnosticKey = 'diag.export.failed';
         showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
-        _notify();
+        notify();
       case SaveFileResult.cancelled:
         break;
     }
@@ -657,10 +671,12 @@ extension FolioCatalogActions on FolioController {
   // --- Assistants CRUD (zero hardcoded mode presets) ---
 
   Future<void> selectAssistant(String assistantId) async {
-    _activeAssistantId = assistantId;
-    final assistant = _assistants.where((a) => a.id == assistantId).firstOrNull;
-    final active = _activeThread;
-    if (_uiPrefs.newChatOnAssistantSwitch &&
+    catalog.activeAssistantId = assistantId;
+    final assistant = catalog.assistants
+        .where((a) => a.id == assistantId)
+        .firstOrNull;
+    final active = threadStore.activeThread;
+    if (prefs.uiPrefs.newChatOnAssistantSwitch &&
         assistant != null &&
         active != null &&
         active.assistantId != assistantId &&
@@ -670,17 +686,20 @@ extension FolioCatalogActions on FolioController {
     }
     if (active != null && assistant != null) {
       try {
-        final updated = await _gateway.updateThread(
+        final updated = await gateway.updateThread(
           threadId: active.id,
           assistantId: assistant.id,
         );
-        _threads = _withoutPendingDeletes(await _gateway.listThreads());
-        if (_activeThread?.id == updated.id) _activeThread = updated;
+        threadStore.threads = withoutPendingDeletes(
+          await gateway.listThreads(),
+        );
+        if (threadStore.activeThread?.id == updated.id)
+          threadStore.activeThread = updated;
       } catch (e) {
-        _lastDiagnosticKey = FolioController.extractDiagnosticKey(e);
+        session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
       }
     }
-    _notify();
+    notify();
   }
 
   Future<bool> createCustomAssistant({
@@ -696,7 +715,7 @@ extension FolioCatalogActions on FolioController {
   }) async {
     if (name.trim().isEmpty) return false;
     try {
-      final created = await _gateway.createAssistant(
+      final created = await gateway.createAssistant(
         name: name.trim(),
         roleSubtitle: roleSubtitle.trim(),
         systemPrompt: systemPrompt.trim(),
@@ -709,7 +728,7 @@ extension FolioCatalogActions on FolioController {
           temperatureMilli != null ||
           maxOutputTokens != null ||
           topPMilli != null) {
-        await _gateway.updateAssistant(
+        await gateway.updateAssistant(
           assistantId: created.id,
           iconSlug: iconSlug,
           defaultProviderId: defaultProviderId,
@@ -719,12 +738,12 @@ extension FolioCatalogActions on FolioController {
           topPMilli: topPMilli,
         );
       }
-      _assistants = await _gateway.listAssistants();
+      catalog.assistants = await gateway.listAssistants();
       await selectAssistant(created.id);
       showToast(L10nKey.toastAssistantCreated);
       return true;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return false;
     }
   }
@@ -746,7 +765,7 @@ extension FolioCatalogActions on FolioController {
   }) async {
     if (name.trim().isEmpty) return false;
     try {
-      await _gateway.updateAssistant(
+      await gateway.updateAssistant(
         assistantId: assistantId,
         name: name.trim(),
         roleSubtitle: roleSubtitle.trim(),
@@ -761,19 +780,21 @@ extension FolioCatalogActions on FolioController {
         topPMilli: topPMilli,
         clearTopP: clearTopP,
       );
-      _assistants = await _gateway.listAssistants();
+      catalog.assistants = await gateway.listAssistants();
       showToast(L10nKey.toastAssistantUpdated);
-      _notify();
+      notify();
       return true;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return false;
     }
   }
 
   /// Copies the assistant [assistantId] under [name] with its prompt and defaults.
   Future<bool> duplicateAssistant(String assistantId, String name) async {
-    final source = _assistants.where((a) => a.id == assistantId).firstOrNull;
+    final source = catalog.assistants
+        .where((a) => a.id == assistantId)
+        .firstOrNull;
     if (source == null) return false;
     return createCustomAssistant(
       name: name,
@@ -789,47 +810,50 @@ extension FolioCatalogActions on FolioController {
   }
 
   Future<bool> deleteAssistant(String assistantId) async {
-    if (_assistants.length <= 1) return false;
+    if (catalog.assistants.length <= 1) return false;
     try {
-      await _gateway.deleteAssistant(assistantId);
-      _assistants = await _gateway.listAssistants();
-      _threads = _withoutPendingDeletes(await _gateway.listThreads());
-      if (_activeAssistantId == assistantId && _assistants.isNotEmpty) {
-        _activeAssistantId = _assistants.first.id;
+      await gateway.deleteAssistant(assistantId);
+      catalog.assistants = await gateway.listAssistants();
+      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+      if (catalog.activeAssistantId == assistantId &&
+          catalog.assistants.isNotEmpty) {
+        catalog.activeAssistantId = catalog.assistants.first.id;
       }
-      if (_activeThread != null) {
-        final refreshed = _threads
-            .where((t) => t.id == _activeThread!.id)
+      if (threadStore.activeThread != null) {
+        final refreshed = threadStore.threads
+            .where((t) => t.id == threadStore.activeThread!.id)
             .firstOrNull;
-        if (refreshed != null) _activeThread = refreshed;
+        if (refreshed != null) threadStore.activeThread = refreshed;
       }
       showToast(L10nKey.toastAssistantDeleted);
-      _notify();
+      notify();
       return true;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return false;
     }
   }
 
   /// Deletes a chat after an 8 s Undo window (`docs/design.md` §1.1: Undo instead of asking).
   Future<void> deleteThread(String threadId) async {
-    _pendingThreadDeletes.remove(threadId)?.cancel();
+    threadStore.pendingThreadDeletes.remove(threadId)?.cancel();
     // Register pending delete and close its tab BEFORE awaiting `createNewFolio()` so
-    // `listThreads()` never resurrects the deleted thread into `_threads` or `openTabs`.
-    _pendingThreadDeletes[threadId] = Timer(
+    // `listThreads()` never resurrects the deleted thread into `threadStore.threads` or `openTabs`.
+    threadStore.pendingThreadDeletes[threadId] = Timer(
       const Duration(seconds: 8),
       () => unawaited(_commitThreadDelete(threadId)),
     );
     // A deleted chat stops spending now, not when the Undo window ends; Undo restores the
     // chat and its messages, not the stopped reply.
     unawaited(_cancelRunOf(threadId));
-    _openTabIds.remove(threadId);
-    final remaining = _threads.where((t) => t.id != threadId).toList();
-    _threads = remaining;
-    if (_activeThread?.id == threadId) {
-      if (remaining.isNotEmpty && !_uiPrefs.newChatAfterDelete) {
-        await _activateThread(remaining.first);
+    threadStore.openTabIds.remove(threadId);
+    final remaining = threadStore.threads
+        .where((t) => t.id != threadId)
+        .toList();
+    threadStore.threads = remaining;
+    if (threadStore.activeThread?.id == threadId) {
+      if (remaining.isNotEmpty && !prefs.uiPrefs.newChatAfterDelete) {
+        await activateThread(remaining.first);
       } else {
         // Deleting the last chat must not leave it on screen.
         await createNewFolio();
@@ -841,102 +865,76 @@ extension FolioCatalogActions on FolioController {
       onAction: () => unawaited(undoDeleteThread(threadId)),
       duration: const Duration(seconds: 8),
     );
-    _notify();
+    notify();
   }
 
   Future<void> _cancelRunOf(String threadId) async {
     try {
-      await _gateway.cancelActiveRun(threadId);
+      await gateway.cancelActiveRun(threadId);
     } catch (e) {
-      _noteNonFatal('delete_cancel_run', e);
+      noteNonFatal('delete_cancel_run', e);
     }
   }
 
   /// Permanently deletes all chats and opens a fresh empty chat with 1 clean tab.
   Future<void> clearAllThreads() async {
     final ids = <String>{
-      for (final t in _threads) t.id,
-      ..._pendingThreadDeletes.keys,
+      for (final t in threadStore.threads) t.id,
+      ...threadStore.pendingThreadDeletes.keys,
     };
-    for (final id in _pendingThreadDeletes.keys.toList()) {
-      _pendingThreadDeletes.remove(id)?.cancel();
+    for (final id in threadStore.pendingThreadDeletes.keys.toList()) {
+      threadStore.pendingThreadDeletes.remove(id)?.cancel();
     }
-    _openTabIds.clear();
-    _threads = const <EngineThread>[];
-    _activeThread = null;
-    _nodes = const <EngineNode>[];
+    threadStore.openTabIds.clear();
+    threadStore.threads = const <EngineThread>[];
+    threadStore.activeThread = null;
+    threadStore.nodes = const <EngineNode>[];
     liveTurn.clear();
     for (final id in ids) {
       try {
-        await _gateway.cancelActiveRun(id);
+        await gateway.cancelActiveRun(id);
       } catch (e) {
-        _noteNonFatal('clear_all_cancel', e);
+        noteNonFatal('clear_all_cancel', e);
       }
       try {
-        await _gateway.deleteThread(id);
+        await gateway.deleteThread(id);
       } catch (e) {
-        _noteNonFatal('clear_all_delete', e);
+        noteNonFatal('clear_all_delete', e);
       }
     }
     await createNewFolio();
     try {
-      _health = await _gateway.getHealth();
-      _storageStats = await _gateway.getStorageStats();
+      session.health = await gateway.getHealth();
+      catalog.storageStats = await gateway.getStorageStats();
     } catch (e) {
-      _noteNonFatal('clear_all_stats', e);
+      noteNonFatal('clear_all_stats', e);
     }
     showToast(L10nKey.toastChatsCleared);
-    _notify();
+    notify();
   }
 
-  List<EngineThread> _withoutPendingDeletes(List<EngineThread> threads) =>
-      _pendingThreadDeletes.isEmpty
+  List<EngineThread> withoutPendingDeletes(List<EngineThread> threads) =>
+      threadStore.pendingThreadDeletes.isEmpty
       ? threads
-      : threads.where((t) => !_pendingThreadDeletes.containsKey(t.id)).toList();
-
-  /// Restores a chat deleted less than 8 s ago.
-  Future<void> undoDeleteThread(String threadId) async {
-    final timer = _pendingThreadDeletes.remove(threadId);
-    if (timer == null) return;
-    timer.cancel();
-    dismissToast();
-    try {
-      _threads = _withoutPendingDeletes(await _gateway.listThreads());
-      showToast(L10nKey.toastRestored);
-    } catch (e) {
-      _lastDiagnosticKey = FolioController.extractDiagnosticKey(e);
-    }
-    _notify();
-  }
-
-  /// Commits every chat still inside its Undo window (app pause, close, or dispose).
-  Future<void> flushPendingDeletes() async {
-    final ids = _pendingThreadDeletes.keys.toList();
-    for (final id in ids) {
-      _pendingThreadDeletes.remove(id)?.cancel();
-      try {
-        await _gateway.deleteThread(id);
-      } catch (e) {
-        _noteNonFatal('flush_pending_delete', e);
-      }
-    }
-  }
+      : threads
+            .where((t) => !threadStore.pendingThreadDeletes.containsKey(t.id))
+            .toList();
 
   Future<void> _commitThreadDelete(String threadId) async {
-    _pendingThreadDeletes.remove(threadId);
+    threadStore.pendingThreadDeletes.remove(threadId);
     try {
-      await _gateway.deleteThread(threadId);
-      _threads = _withoutPendingDeletes(await _gateway.listThreads());
-      if (_threads.isEmpty) {
+      await gateway.deleteThread(threadId);
+      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+      if (threadStore.threads.isEmpty) {
         await createNewFolio();
-      } else if (_activeThread?.id == threadId) {
-        await _activateThread(_threads.first);
+      } else if (threadStore.activeThread?.id == threadId) {
+        await activateThread(threadStore.threads.first);
       }
-      _health = await _gateway.getHealth();
-      _storageStats = await _gateway.getStorageStats();
-      _notify();
+      session.health = await gateway.getHealth();
+      catalog.storageStats = await gateway.getStorageStats();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 }

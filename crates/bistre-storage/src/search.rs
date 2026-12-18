@@ -156,26 +156,21 @@ fn search_nodes_by_scan(
 fn scan_snippet(content: &str, needle_lower: &str) -> String {
     let lower = content.to_lowercase();
     let at = lower.find(needle_lower).unwrap_or(0);
-    let at_chars = lower[..at.min(lower.len())].chars().count();
+    let at_chars = lower
+        .get(..at.min(lower.len()))
+        .map_or(0, |prefix| prefix.chars().count());
     let start_char = at_chars.saturating_sub(40);
     let end_char = at_chars
         .saturating_add(needle_lower.chars().count())
         .saturating_add(40);
-    let mut byte_start = content.len();
-    let mut byte_end = content.len();
-    for (ci, (bi, _)) in content.char_indices().enumerate() {
-        if ci == start_char {
-            byte_start = bi;
-        }
-        if ci == end_char {
-            byte_end = bi;
-            break;
-        }
-    }
-    if start_char >= end_char || byte_start >= content.len() {
+    if start_char >= end_char {
         return String::new();
     }
-    content[byte_start..byte_end.max(byte_start)].to_owned()
+    content
+        .chars()
+        .skip(start_char)
+        .take(end_char.saturating_sub(start_char))
+        .collect()
 }
 
 /// Runs one FTS query (`(in_thread_sql, all_sql)`) and maps rows to hits.

@@ -174,11 +174,16 @@ struct McpSession<'a> {
     modern: bool,
 }
 
+fn header_str<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
+    let Ok(s) = headers.get(name)?.to_str() else {
+        return None;
+    };
+    Some(s)
+}
+
 /// A JSON-RPC request body.
-fn request(id: u64, method: &str, params: Value) -> Value {
-    let mut body = json!({ "jsonrpc": "2.0", "id": id, "method": method });
-    body["params"] = params;
-    body
+fn request(id: u64, method: &str, params: &Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
 
 /// Whether `err` is the server's JSON-RPC answer (the session is healthy), not a failure.
@@ -243,16 +248,20 @@ pub fn normalize_and_sort_tools(
 ) -> Vec<McpDiscoveredTool> {
     let mut out: Vec<McpDiscoveredTool> = raw_tools
         .iter()
-        .filter_map(|raw| serde_json::from_value::<WireTool>(raw.clone()).ok())
-        .map(|tool| McpDiscoveredTool {
-            server_id: server_id.to_owned(),
-            cache_ttl_ms: cache.ttl_ms,
-            cache_private: cache.private,
-            name: tool.name,
-            description: tool.description.unwrap_or_default(),
-            input_schema: tool
-                .input_schema
-                .unwrap_or_else(|| json!({ "type": "object" })),
+        .filter_map(|raw| {
+            let Ok(tool) = serde_json::from_value::<WireTool>(raw.clone()) else {
+                return None;
+            };
+            Some(McpDiscoveredTool {
+                server_id: server_id.to_owned(),
+                cache_ttl_ms: cache.ttl_ms,
+                cache_private: cache.private,
+                name: tool.name,
+                description: tool.description.unwrap_or_default(),
+                input_schema: tool
+                    .input_schema
+                    .unwrap_or_else(|| json!({ "type": "object" })),
+            })
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -281,7 +290,7 @@ impl<'a> McpSession<'a> {
     /// a legacy server only, opens a `2025-11-25` session.
     async fn open(&mut self) -> BistreResult<()> {
         MCP_PROTOCOL_2026.clone_into(&mut self.protocol_version);
-        let probe = request(1, "server/discover", with_modern_meta(json!({})));
+        let probe = request(1, "server/discover", &with_modern_meta(json!({})));
         let answer = self.rpc("server/discover", None, &probe).await;
         if probe_verdict(answer)? == ProbeVerdict::Modern {
             self.modern = true;
@@ -346,9 +355,7 @@ impl<'a> McpSession<'a> {
             )?;
             let (status, resp_headers, bytes) =
                 self.transport.post(self.url, headers, body).await?;
-            if let Some(id) = resp_headers
-                .get(MCP_SESSION_HEADER)
-                .and_then(|v| v.to_str().ok())
+            if let Some(id) = header_str(&resp_headers, MCP_SESSION_HEADER)
                 .filter(|v| !v.is_empty() && v.len() <= 256)
             {
                 self.session_id = Some(id.to_owned());
@@ -378,9 +385,7 @@ impl<'a> McpSession<'a> {
                     format!("mcp_http_{}", status.as_u16()),
                 ));
             }
-            let content_type = resp_headers
-                .get(CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
+            let content_type = header_str(&resp_headers, CONTENT_TYPE.as_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
             let val = if content_type.contains("text/event-stream") {
@@ -596,7 +601,7 @@ pub async fn discover_http_mcp_server_with_auth(
     let mut cursor: Option<String> = None;
     for page in 0..crate::mcp_era::MAX_TOOL_LIST_PAGES {
         let params = crate::mcp_era::tools_list_params(cursor.as_deref());
-        let list_body = request(2 + page, "tools/list", session.params(params));
+        let list_body = request(2 + page, "tools/list", &session.params(params));
         let listed = session.rpc("tools/list", None, &list_body).await;
         let list_resp = settle(&mut session, &key, listed).await?;
         let result = complete_result(&list_resp)?;
@@ -634,7 +639,7 @@ pub(crate) async fn open_listen_stream(
     let body = request(
         crate::mcp_listen::LISTEN_REQUEST_ID,
         "subscriptions/listen",
-        with_modern_meta(json!({ "notifications": { "toolsListChanged": true } })),
+        &with_modern_meta(json!({ "notifications": { "toolsListChanged": true } })),
     );
     transport.open_stream(url, headers, &body).await
 }
@@ -704,38 +709,29 @@ pub async fn call_mcp_tool_rich(
         Some(era) => session.resume(era),
         None => session.open().await?,
     }
-    let body = request(
-        3,
-        "tools/call",
-        session.params(json!({ "name": tool_name, "arguments": arguments })),
-    );
+    let params = session.params(json!({ "name": tool_name, "arguments": arguments }));
+    let body = request(3, "tools/call", &params);
     let called = session.rpc("tools/call", Some(tool_name), &body).await;
     let resp = settle(&mut session, &key, called).await?;
     let result = match crate::mcp_tasks::read_call_answer(&resp)? {
         crate::mcp_tasks::CallAnswer::Result(result) => result.clone(),
         crate::mcp_tasks::CallAnswer::Task { task_id, poll } => {
-            let mut rpc = HttpTaskRpc {
-                session: &mut session,
-                next_id: 3,
-            };
-            crate::mcp_tasks::await_task(&mut rpc, &task_id, poll, crate::mcp_tasks::MAX_TASK_WAIT)
-                .await?
+            let mut rpc = HttpTaskRpc(&mut session, 3);
+            let wait = crate::mcp_tasks::MAX_TASK_WAIT;
+            crate::mcp_tasks::await_task(&mut rpc, &task_id, poll, wait).await?
         }
     };
     Ok(crate::mcp_stdio::parse_mcp_call_result(&result, data_dir))
 }
 
 /// Task polls on the session the call used.
-struct HttpTaskRpc<'s, 'a> {
-    session: &'s mut McpSession<'a>,
-    next_id: u64,
-}
+struct HttpTaskRpc<'s, 'a>(&'s mut McpSession<'a>, u64);
 
 impl crate::mcp_tasks::TaskRpc for HttpTaskRpc<'_, '_> {
     async fn call(&mut self, method: &'static str, params: Value) -> BistreResult<Value> {
-        self.next_id += 1;
-        let body = request(self.next_id, method, self.session.params(params));
-        self.session.rpc(method, None, &body).await
+        self.1 += 1;
+        let body = request(self.1, method, &self.0.params(params));
+        self.0.rpc(method, None, &body).await
     }
 }
 

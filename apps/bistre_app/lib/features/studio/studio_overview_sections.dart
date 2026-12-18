@@ -5,12 +5,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/layout/formatters.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../shell/controller/folio_controller.dart';
 
 /// Section header with title and compact count badge for Studio Overview groups.
 class _StudioSectionHeader extends StatelessWidget {
@@ -579,7 +579,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
       l10n.t(L10nKey.studioRunStep, <String, Object?>{
         'step': run.stepIndex + 1,
       }),
-      FolioController.formatMicrosUsd(run.costMicros, showSubCent: true),
+      formatMicrosUsd(run.costMicros, showSubCent: true),
     ]);
 
     final body = Column(

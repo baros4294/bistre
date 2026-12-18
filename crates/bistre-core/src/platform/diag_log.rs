@@ -48,12 +48,11 @@ static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
     ];
     let mut compiled = Vec::with_capacity(specs.len());
     for (pattern, keep_group_1) in specs {
-        match Regex::new(pattern) {
-            Ok(regex) => compiled.push(RedactionRule {
+        if let Some(regex) = crate::compile_static_regex!(pattern, "diag_log") {
+            compiled.push(RedactionRule {
                 regex,
                 keep_group_1,
-            }),
-            Err(err) => tracing::warn!(%err, "diag_log redaction pattern failed to compile"),
+            });
         }
     }
     compiled

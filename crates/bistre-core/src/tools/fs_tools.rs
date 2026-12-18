@@ -554,8 +554,8 @@ mod tests {
             storage.create_thread(None, "Files", bistre_protocol::ThreadMode::Act, None, None)?;
         let ws = tmp.path().join("ws");
         std::fs::create_dir_all(ws.join("src"))?;
-        std::fs::write(ws.join("src/a.txt"), "one\ntwo\nthree\n")?;
-        std::fs::write(ws.join(".env"), "SECRET=1")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("src/a.txt"), b"one\ntwo\nthree\n")?;
+        bistre_protocol::atomic_write_bytes(&ws.join(".env"), b"SECRET=1")?;
         Ok((tmp, storage, ws, thread.id))
     }
 
@@ -625,8 +625,8 @@ mod tests {
                 "{name}"
             );
         }
-        assert!(ws.join("big.bin").exists());
-        assert!(!ws.join("moved.bin").exists());
+        assert!(std::fs::symlink_metadata(ws.join("big.bin")).is_ok());
+        assert!(std::fs::symlink_metadata(ws.join("moved.bin")).is_err());
 
         let edited = call(
             &storage,
@@ -655,7 +655,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(ws.join("new/b.txt"))?, "hello\n");
         let cp = made.checkpoint_id.ok_or("checkpoint")?;
         tool_rewind_checkpoint(&storage, &ws, &cp)?;
-        assert!(!ws.join("new/b.txt").exists());
+        assert!(std::fs::symlink_metadata(ws.join("new/b.txt")).is_err());
 
         let blind = call(
             &storage,
@@ -759,7 +759,7 @@ mod tests {
     fn fs_move_never_replaces_and_fs_delete_rewinds() -> TestResult {
         let (_tmp, storage, ws, thread) = setup()?;
         let ledger = ReadLedger::default();
-        std::fs::write(ws.join("src/b.txt"), "keep")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"keep")?;
         let clash = call(
             &storage,
             &ledger,
@@ -782,7 +782,7 @@ mod tests {
             "fs_move",
             &json!({ "from": "src/a.txt", "to": "docs/a.txt" }),
         )?;
-        assert!(!ws.join("src/a.txt").exists());
+        assert!(std::fs::symlink_metadata(ws.join("src/a.txt")).is_err());
         assert_eq!(
             std::fs::read_to_string(ws.join("docs/a.txt"))?,
             "one\ntwo\nthree\n"
@@ -813,7 +813,7 @@ mod tests {
             "fs_delete",
             &json!({ "path": "src/b.txt" }),
         )?;
-        assert!(!ws.join("src/b.txt").exists());
+        assert!(std::fs::symlink_metadata(ws.join("src/b.txt")).is_err());
         tool_rewind_checkpoint(&storage, &ws, &deleted.checkpoint_id.ok_or("checkpoint")?)?;
         assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "keep");
         Ok(())
@@ -831,7 +831,7 @@ mod tests {
             "fs_write",
             &json!({ "path": "c.txt", "content": "first" }),
         )?;
-        std::fs::write(ws.join("c.txt"), "the user changed this")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("c.txt"), b"the user changed this")?;
         let rewind =
             tool_rewind_checkpoint(&storage, &ws, &made.checkpoint_id.ok_or("checkpoint")?);
         assert!(rewind.is_err());

@@ -113,12 +113,9 @@ async fn staging_requires_digest_and_rejects_mismatch() -> TestResult {
         mismatch.err().and_then(|e| e.detail_code),
         Some("ota_sha256_mismatch".to_owned())
     );
-    assert!(!dir.path().join("ota_staging/0.2.0/payload.bin").exists());
-    assert!(
-        !dir.path()
-            .join("ota_staging/0.2.0/payload.bin.partial")
-            .exists()
-    );
+    let slot = dir.path().join("ota_staging/0.2.0");
+    assert!(std::fs::symlink_metadata(slot.join("payload.bin")).is_err());
+    assert!(std::fs::symlink_metadata(slot.join("payload.bin.partial")).is_err());
     Ok(())
 }
 
@@ -168,7 +165,7 @@ pub(crate) async fn serve_feed(
             let Ok(n) = sock.read(&mut buf).await else {
                 return;
             };
-            let req = String::from_utf8_lossy(&buf[..n]);
+            let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&buf));
             let body = if req.contains(".minisig") {
                 sig
             } else {
@@ -417,7 +414,7 @@ async fn reinstall_allows_same_version_and_writes_receipt_but_refuses_downgrade(
     let staged =
         stage_update_artifact_with_mode(&http, dir.path(), &same, "0.1.2", 0, true).await?;
     server.await?;
-    assert!(Path::new(&staged).is_file());
+    assert!(std::fs::metadata(&staged).is_ok_and(|m| m.is_file()));
     let receipt_path = dir.path().join("ota_staging").join("staged.json");
     let receipt: StagedUpdateReceipt =
         serde_json::from_str(&std::fs::read_to_string(&receipt_path)?)?;
@@ -487,7 +484,7 @@ async fn staging_emits_monotonic_progress_and_failed_on_mismatch() -> TestResult
             events.push(p);
         })
         .await?;
-    assert!(Path::new(&staged).is_file());
+    assert!(std::fs::metadata(&staged).is_ok_and(|m| m.is_file()));
     assert_eq!(events.first().map(|e| e.phase), Some("downloading"));
     assert!(events.iter().any(|e| e.phase == "verifying"));
     assert_eq!(events.last().map(|e| e.phase), Some("ready"));
@@ -496,7 +493,9 @@ async fn staging_emits_monotonic_progress_and_failed_on_mismatch() -> TestResult
         Some(payload.len() as u64)
     );
     for w in events.windows(2) {
-        assert!(w[1].downloaded_bytes >= w[0].downloaded_bytes);
+        if let [prev, next] = w {
+            assert!(next.downloaded_bytes >= prev.downloaded_bytes);
+        }
     }
 
     let bad = VerifiedManifest {

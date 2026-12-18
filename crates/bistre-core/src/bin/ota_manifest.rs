@@ -8,6 +8,12 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args = Vec::new();
+    for raw in std::env::args_os().skip(1) {
+        let Ok(s) = raw.into_string() else {
+            return ExitCode::FAILURE;
+        };
+        args.push(s);
+    }
     bistre_core::run_ota_manifest_cli(&args)
 }

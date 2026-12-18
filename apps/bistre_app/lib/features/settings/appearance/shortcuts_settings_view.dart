@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -301,12 +300,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       onKeyEvent: _handleKeyCapture,
       child: widget.embedded
           ? body
-          : SmoothScrollable(
-              builder: (_, scroll) => SingleChildScrollView(
-                controller: scroll,
-                padding: settingsPagePadding(context, top: 22, bottom: 40),
-                child: body,
-              ),
+          : SingleChildScrollView(
+              padding: settingsPagePadding(context, top: 22, bottom: 40),
+              child: body,
             ),
     );
   }

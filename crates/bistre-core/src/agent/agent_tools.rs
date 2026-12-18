@@ -736,11 +736,7 @@ async fn dispatch_single_tool(
             let query = args.get("query").and_then(Value::as_str).ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_query")
             })?;
-            let max_results = args
-                .get("max_results")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(5);
+            let max_results = crate::agent_context::opt_usize(args, "max_results").unwrap_or(5);
             let endpoint = catalog.web_search_endpoint.clone().ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "web_search_off")
             })?;
@@ -804,14 +800,8 @@ async fn dispatch_single_tool(
                 .and_then(Value::as_str)
                 .map_or("", str::trim);
             let blob_name = raw.strip_prefix("blob:").unwrap_or("").to_owned();
-            let start = args
-                .get("start_line")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok());
-            let end = args
-                .get("end_line")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok());
+            let start = crate::agent_context::opt_usize(args, "start_line");
+            let end = crate::agent_context::opt_usize(args, "end_line");
             let data_dir = services.data_dir.clone();
             let tid = thread_id.to_owned();
             crate::off_worker::blocking(move || {
@@ -926,9 +916,13 @@ pub(crate) fn commit_tool_result_node(
     let attachments_val = if media_attachments.is_empty() {
         None
     } else {
-        serde_json::to_value(&media_attachments)
-            .map_err(|err| tracing::warn!(%err, "tool result attachments not serialized"))
-            .ok()
+        match serde_json::to_value(&media_attachments) {
+            Ok(v) => Some(v),
+            Err(err) => {
+                tracing::warn!(%err, "tool result attachments not serialized");
+                None
+            }
+        }
     };
     let result_meta = StoredToolResult {
         call_id: call.call_id.clone(),

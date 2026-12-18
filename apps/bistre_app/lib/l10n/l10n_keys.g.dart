@@ -305,8 +305,6 @@ enum L10nKey {
   composerLiveVoiceConnecting('composer.live_voice_connecting'),
   composerLiveVoiceLine('composer.live_voice_line'),
   composerLiveVoicePill('composer.live_voice_pill'),
-  composerMediaFallbackAudio('composer.media.fallback_audio'),
-  composerMediaFallbackVideo('composer.media.fallback_video'),
   composerMentionDiffDesc('composer.mention.diff_desc'),
   composerMentionFileDesc('composer.mention.file_desc'),
   composerMentionMcpDesc('composer.mention.mcp_desc'),

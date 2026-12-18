@@ -822,7 +822,10 @@ impl StorageHandle {
                 r.get(0)
             })
             .map_err(map_sqlite_err)?;
-        Ok(max_cursor.and_then(|v| u64::try_from(v).ok()).unwrap_or(0))
+        Ok(match max_cursor.map(u64::try_from) {
+            Some(Ok(v)) => v,
+            Some(Err(_)) | None => 0,
+        })
     }
 }
 
@@ -934,10 +937,6 @@ fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord
 }
 
 fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> {
-    let mode_raw: String = row.get(6)?;
-    let policy_raw: String = row.get(7)?;
-    let use_worktree: i64 = row.get(8)?;
-    let enabled: i64 = row.get(9)?;
     Ok(CronJobRecord {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -945,10 +944,10 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> 
         assistant_id: row.get(3)?,
         schedule_expr: row.get(4)?,
         prompt: row.get(5)?,
-        mode: ThreadMode::parse(&mode_raw),
-        unattended_policy: UnattendedPolicy::parse(&policy_raw),
-        use_worktree: use_worktree != 0,
-        enabled: enabled != 0,
+        mode: ThreadMode::parse(&row.get::<_, String>(6)?),
+        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(7)?),
+        use_worktree: row.get::<_, i64>(8)? != 0,
+        enabled: row.get::<_, i64>(9)? != 0,
         next_run_ms: row.get(10)?,
         last_run_id: row.get(11)?,
         last_status: row.get(12)?,
@@ -964,8 +963,7 @@ fn write_staged_chunks(
     {
         let mut insert_chunk = tx
             .prepare_cached(
-                "INSERT OR REPLACE INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR REPLACE INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
             )
             .map_err(map_sqlite_err)?;
         let mut touch_run = tx
@@ -992,9 +990,7 @@ fn write_staged_chunks(
 fn hydrate_run_chunks(conn: &rusqlite::Connection, run: &mut AgentRunRecord) -> BistreResult<()> {
     let mut stmt = conn
         .prepare_cached(
-            "SELECT kind, chunk FROM agent_run_chunks
-             WHERE run_id = ?1
-             ORDER BY kind ASC, seq ASC",
+            "SELECT kind, chunk FROM agent_run_chunks WHERE run_id = ?1 ORDER BY kind ASC, seq ASC",
         )
         .map_err(map_sqlite_err)?;
     let rows = stmt
@@ -1004,11 +1000,12 @@ fn hydrate_run_chunks(conn: &rusqlite::Connection, run: &mut AgentRunRecord) -> 
         .map_err(map_sqlite_err)?;
     for row in rows {
         let (kind, chunk) = row.map_err(map_sqlite_err)?;
-        if kind == "thinking" {
-            run.partial_thinking_buffer.push_str(&chunk);
+        let dst = if kind == "thinking" {
+            &mut run.partial_thinking_buffer
         } else {
-            run.partial_text_buffer.push_str(&chunk);
-        }
+            &mut run.partial_text_buffer
+        };
+        dst.push_str(&chunk);
     }
     Ok(())
 }

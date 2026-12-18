@@ -1,7 +1,7 @@
 [package]
 name = "bistre-ffi"
 version.workspace = true
-edition = "2021"
+edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false

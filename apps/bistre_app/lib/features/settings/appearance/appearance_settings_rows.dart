@@ -1,7 +1,17 @@
-part of 'appearance_settings_view.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-class _AccentSwatchPill extends StatefulWidget {
-  const _AccentSwatchPill({
+import '../../../design/controls/press_feedback.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+
+class AccentSwatchPill extends StatefulWidget {
+  const AccentSwatchPill({
+    super.key,
     required this.label,
     required this.swatch,
     required this.selected,
@@ -14,10 +24,10 @@ class _AccentSwatchPill extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_AccentSwatchPill> createState() => _AccentSwatchPillState();
+  State<AccentSwatchPill> createState() => _AccentSwatchPillState();
 }
 
-class _AccentSwatchPillState extends State<_AccentSwatchPill> {
+class _AccentSwatchPillState extends State<AccentSwatchPill> {
   bool _hovered = false;
   bool _focused = false;
 
@@ -105,8 +115,9 @@ class _AccentSwatchPillState extends State<_AccentSwatchPill> {
   }
 }
 
-class _FontListRow extends StatefulWidget {
-  const _FontListRow({
+class FontListRow extends StatefulWidget {
+  const FontListRow({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -117,10 +128,10 @@ class _FontListRow extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_FontListRow> createState() => _FontListRowState();
+  State<FontListRow> createState() => _FontListRowState();
 }
 
-class _FontListRowState extends State<_FontListRow> {
+class _FontListRowState extends State<FontListRow> {
   bool _hovered = false;
   bool _focused = false;
 
@@ -195,8 +206,9 @@ class _FontListRowState extends State<_FontListRow> {
 }
 
 /// Visual gallery of the color theme presets.
-class _ThemePresetChoices extends StatelessWidget {
-  const _ThemePresetChoices({
+class ThemePresetChoices extends StatelessWidget {
+  const ThemePresetChoices({
+    super.key,
     required this.activePresetId,
     required this.l10n,
     required this.onSelectPreset,

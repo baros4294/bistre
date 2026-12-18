@@ -36,7 +36,7 @@ pub(crate) use agent::{
     subagents, tool_batch,
 };
 pub(crate) use catalog::{
-    import_policy, projects, registry, registry_parse, settings_bundle, utility_chat, utility_tools,
+    projects, registry, registry_parse, settings_bundle, utility_chat, utility_tools,
 };
 pub(crate) use context::{
     compaction, compaction_salience, context_breakdown, context_exclusion, context_prune,
@@ -57,9 +57,22 @@ pub(crate) use ota::{ota_install, ota_manifest};
 pub(crate) use platform::{data_wipe, diag_log, http_clients, ssrf, storage_files};
 pub(crate) use providers::{
     capability_cache, custom_headers, effort_levels, error_policy, finish, provider_backoff,
-    provider_heal, provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream,
-    wire_stream_gemini,
+    provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream, wire_stream_gemini,
 };
+
+/// Compiles a static regex inside a `LazyLock` initializer, warning once on error instead of panicking.
+macro_rules! compile_static_regex {
+    ($pat:expr, $context:expr) => {
+        match ::regex::Regex::new($pat) {
+            Ok(re) => Some(re),
+            Err(err) => {
+                ::tracing::warn!(%err, context = $context, "static regex failed to compile");
+                None
+            }
+        }
+    };
+}
+pub(crate) use compile_static_regex;
 #[cfg(test)]
 pub(crate) use tests::{egress_tests, test_support, wallet_flow_tests};
 pub(crate) use tools::{
@@ -72,6 +85,7 @@ use bistre_protocol::lock_or_recover;
 pub use context_breakdown::ContextBreakdown;
 pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
+pub use engine_rpc::dispatch_engine_rpc;
 use engine_runs::{StreamServices, execute_durable_stream_loop, utc_day_start_unix_ms};
 
 use std::collections::HashMap;
@@ -82,16 +96,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::events::{emit, emit_logged};
-use bistre_crypto::{LocalSecretVault, verify_signed_pack};
+use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
     DraftRecord, EngineEvent, GenerationParams, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
     NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
     ProviderPatch, ProviderProfile, ReasoningEffort, RunStepKind, RunStepRecord, SearchHit,
-    SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk,
-    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
-    WorkspaceCheckpointRecord,
+    SteeringMessage, StorageFileEntry, StorageStats, StreamChunk, SystemPowerEvent, ThreadMode,
+    ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, WorkspaceCheckpointRecord,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;
@@ -388,8 +401,11 @@ impl InProcessEngine {
                 return None;
             }
         };
-        raw.and_then(|b| String::from_utf8(b.to_vec()).ok())
-            .filter(|s| !s.trim().is_empty())
+        let bytes = raw?;
+        let Ok(s) = String::from_utf8(bytes.to_vec()) else {
+            return None;
+        };
+        (!s.trim().is_empty()).then_some(s)
     }
 
     /// Loads every stored key for a provider (one vault entry, newline separated).
@@ -883,38 +899,5 @@ impl InProcessEngine {
             )
             .await
         })
-    }
-
-    /// The staged update Install update would run, if any (Spec 10).
-    pub fn pending_update_version(&self) -> BoxFuture<'_, BistreResult<Option<String>>> {
-        Box::pin(async move {
-            let dir = self.data_dir.clone();
-            off_worker::blocking(move || {
-                Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))
-            })
-            .await
-        })
-    }
-
-    /// Hands the staged update to the platform installer (Spec 10 §3).
-    pub fn install_staged_update(&self) -> BoxFuture<'_, BistreResult<ota_install::StagedInstall>> {
-        Box::pin(async move {
-            let dir = self.data_dir.clone();
-            let active = self.active_runs.load(Ordering::Relaxed);
-            let install = off_worker::blocking(move || {
-                ota_install::install_staged_update(&dir, CORE_VERSION, active)
-            })
-            .await?;
-            if install.android_apk_path.is_empty() {
-                self.update_handed_over.store(true, Ordering::SeqCst);
-            }
-            Ok(install)
-        })
-    }
-
-    /// Whether a desktop installer took over this build; its daemon must not outlive the app,
-    /// or the relaunched version would find an outdated daemon holding the data folder.
-    pub fn update_handed_over(&self) -> bool {
-        self.update_handed_over.load(Ordering::SeqCst)
     }
 }

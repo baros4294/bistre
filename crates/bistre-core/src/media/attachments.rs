@@ -21,7 +21,7 @@ pub use crate::attachment_upload::{
     UploadedAttachmentRefs, delete_remote_file, gemini_upload_file,
     preupload_attachments_for_dialect, upload_provider_file_api,
 };
-use crate::import_policy::is_windows_unc_path;
+use crate::net::is_windows_unc_path;
 pub use crate::office_text::extract_office_text;
 use crate::tokenizer::count_tokens;
 
@@ -144,31 +144,22 @@ fn write_disk_remote_cache(data_dir: &Path, snapshot: &PersistedRemoteCache) {
     }
     if let Ok(bytes) = encoded {
         let path = cache_file_path(data_dir);
-        let tmp = data_dir.join(format!(
-            ".tmp-remote-cache-{}.json",
-            Uuid::now_v7().simple()
-        ));
         crate::off_worker::in_place(|| {
-            if let Err(err) = std::fs::write(&tmp, &bytes) {
-                tracing::debug!(error = %err, "write temp remote cache failed");
-                return;
-            }
-            if let Err(err) = std::fs::rename(&tmp, &path) {
-                tracing::debug!(error = %err, "rename temp remote cache failed");
-                if let Err(rm_err) = std::fs::remove_file(&tmp) {
-                    tracing::debug!(error = %rm_err, "cleanup temp remote cache failed");
-                }
+            if let Err(err) = bistre_protocol::atomic_write_bytes(&path, &bytes) {
+                tracing::debug!(error = %err, "write remote cache failed");
             }
         });
     }
 }
 
 fn now_epoch_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|d| u64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
+    let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return 0;
+    };
+    let Ok(ms) = u64::try_from(d.as_millis()) else {
+        return 0;
+    };
+    ms
 }
 
 /// Computes an API-key-isolated cache key so multi-key failover never leaks Key A's `file_uri`
@@ -312,7 +303,7 @@ pub fn infer_mime_type(file_name: &str, supplied: &str, head: &[u8]) -> String {
         "heif" => "image/heif",
         "avif" => "image/avif",
         _ => {
-            let head = &head[..head.len().min(crate::mime_sniff::SNIFF_BYTES)];
+            let head = head.get(..crate::mime_sniff::SNIFF_BYTES).unwrap_or(head);
             return crate::mime_sniff::sniff(head)
                 .unwrap_or(if crate::mime_sniff::looks_like_text(head) {
                     "text/plain"
@@ -425,10 +416,10 @@ pub fn unsent_attachment_names_for_target<S: std::hash::BuildHasher>(
             if refs.contains_key(&att.blake3_hex) {
                 continue;
             }
-            let size = resolve_blob_path(data_dir, &att)
-                .and_then(|p| std::fs::metadata(p).ok())
-                .filter(std::fs::Metadata::is_file)
-                .map(|m| m.len());
+            let size = resolve_blob_path(data_dir, &att).and_then(|p| match std::fs::metadata(p) {
+                Ok(m) if m.is_file() => Some(m.len()),
+                _ => None,
+            });
             let too_large = size.is_some_and(|s| s > inline_limit)
                 && !is_text_like(&att.mime_type, &att.name)
                 && !is_office_document(&att.mime_type, &att.name);
@@ -611,24 +602,14 @@ pub fn store_attachment_bytes(
     std::fs::create_dir_all(&dest_dir)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "attachment_dir"))?;
     let dest_path = dest_dir.join(format!("{blake3_hex}.{ext}"));
-    if !dest_path.exists() {
-        let tmp_path = dest_dir.join(format!(".tmp-{}-{blake3_hex}", Uuid::now_v7()));
-        let write_res = (|| -> std::io::Result<()> {
-            let mut file = std::fs::File::create(&tmp_path)?;
-            std::io::Write::write_all(&mut file, bytes)?;
-            file.sync_all()?;
-            std::fs::rename(&tmp_path, &dest_path)?;
-            Ok(())
-        })();
-        if write_res.is_err() {
-            if let Err(err) = std::fs::remove_file(&tmp_path) {
-                tracing::debug!(error = %err, "cleanup temp attachment failed");
-            }
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "attachment_store",
-            ));
-        }
+    if std::fs::symlink_metadata(&dest_path).is_err()
+        && let Err(err) = bistre_protocol::atomic_write_bytes(&dest_path, bytes)
+    {
+        tracing::debug!(error = %err, "atomic attachment write failed");
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "attachment_store",
+        ));
     }
 
     Ok(StoredAttachment {
@@ -687,9 +668,16 @@ pub fn parse_node_attachments(provider_meta_json: Option<&str>) -> Vec<StoredAtt
     let Ok(val) = serde_json::from_str::<Value>(raw) else {
         return Vec::new();
     };
-    val.get("attachments")
-        .and_then(|v| serde_json::from_value::<Vec<StoredAttachment>>(v.clone()).ok())
-        .unwrap_or_default()
+    let Some(raw_atts) = val.get("attachments") else {
+        return Vec::new();
+    };
+    match serde_json::from_value::<Vec<StoredAttachment>>(raw_atts.clone()) {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::debug!(error = %err, "parse node attachments failed");
+            Vec::new()
+        }
+    }
 }
 
 /// Estimates prompt tokens contributed by a stored attachment for the 7-category context gauge.

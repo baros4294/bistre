@@ -131,10 +131,9 @@ pub(crate) fn fallback_argb32_icon_24() -> (i32, i32, Vec<u8>) {
             } else {
                 (0xFF, 0xF6, 0xEF, 0xE2)
             };
-            data[offset] = a;
-            data[offset + 1] = r;
-            data[offset + 2] = g;
-            data[offset + 3] = b;
+            if let Some(pixel) = data.get_mut(offset..offset + 4) {
+                pixel.copy_from_slice(&[a, r, g, b]);
+            }
         }
     }
     (24, 24, data)
@@ -168,7 +167,7 @@ mod tests {
         let (w, h, data) = fallback_argb32_icon_24();
         assert_eq!((w, h), (24, 24));
         assert_eq!(data.len(), 24 * 24 * 4);
-        assert_eq!(data[(12 * 24 + 12) * 4], 0xFF);
+        assert_eq!(data.get((12 * 24 + 12) * 4).copied(), Some(0xFF));
     }
 
     #[tokio::test]

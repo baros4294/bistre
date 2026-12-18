@@ -1,45 +1,97 @@
-part of 'folio_sidebar.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../bridge/bistre_engine.dart';
+import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_theme.dart';
+import '../../l10n/bistre_localizations.dart';
+import '../../l10n/l10n_keys.g.dart';
+import '../chat/feed/content_direction.dart';
+import '../shell/controller/folio_controller.dart';
+
+const EdgeInsetsDirectional kSidebarListPadding =
+    EdgeInsetsDirectional.fromSTEB(10, 2, 10, 12);
+
+sealed class ChatListEntry {
+  const ChatListEntry();
+}
+
+final class ChatListHeader extends ChatListEntry {
+  const ChatListHeader(this.labelKey, {required this.isFirst});
+  final L10nKey labelKey;
+  final bool isFirst;
+}
+
+final class ChatListThread extends ChatListEntry {
+  const ChatListThread(this.thread, {this.inProject = false});
+  final EngineThread thread;
+
+  /// Listed under its project's row, indented one step.
+  final bool inProject;
+}
+
+final class ChatListProjectsHeader extends ChatListEntry {
+  const ChatListProjectsHeader();
+}
+
+final class ChatListProject extends ChatListEntry {
+  const ChatListProject(this.project, {required this.isCollapsed});
+  final EngineProject project;
+  final bool isCollapsed;
+}
+
+sealed class PinnedSidebarEntry {
+  const PinnedSidebarEntry();
+}
+
+final class PinnedSidebarHeader extends PinnedSidebarEntry {
+  const PinnedSidebarHeader({required this.isReplies, required this.isFirst});
+  final bool isReplies;
+  final bool isFirst;
+}
+
+final class PinnedSidebarThread extends PinnedSidebarEntry {
+  const PinnedSidebarThread(this.thread);
+  final EngineThread thread;
+}
+
+final class PinnedSidebarNode extends PinnedSidebarEntry {
+  const PinnedSidebarNode(this.node);
+  final EngineNode node;
+}
 
 /// The Chats tab's project groups: a `Projects` caption with New project, then each project
 /// with its chats. With a filter on, the caption goes and so does a project none of whose
 /// chats match.
-List<_ChatListEntry> _projectEntries(
+List<ChatListEntry> buildSidebarProjectEntries(
   FolioController ctrl,
   List<EngineThread> threads,
   Set<String> collapsed,
 ) {
   final filtering = ctrl.sidebarFilter.trim().isNotEmpty;
-  final entries = <_ChatListEntry>[
-    if (!filtering) const _ChatListProjectsHeader(),
+  final entries = <ChatListEntry>[
+    if (!filtering) const ChatListProjectsHeader(),
   ];
   for (final p in ctrl.projects) {
     final chats = threads.where((t) => t.workspaceId == p.id).toList();
     if (filtering && chats.isEmpty) continue;
     final isCollapsed = collapsed.contains(p.id) && !filtering;
-    entries.add(_ChatListProject(p, isCollapsed: isCollapsed));
+    entries.add(ChatListProject(p, isCollapsed: isCollapsed));
     if (!isCollapsed) {
       for (final t in chats) {
-        entries.add(_ChatListThread(t, inProject: true));
+        entries.add(ChatListThread(t, inProject: true));
       }
     }
   }
   return entries;
 }
 
-final class _ChatListProjectsHeader extends _ChatListEntry {
-  const _ChatListProjectsHeader();
-}
-
-final class _ChatListProject extends _ChatListEntry {
-  const _ChatListProject(this.project, {required this.isCollapsed});
-  final EngineProject project;
-  final bool isCollapsed;
-}
-
 /// A project's row: tapping it shows or hides its chats; its buttons start a chat in it and
 /// open its settings.
-class _ProjectHeaderRow extends StatefulWidget {
-  const _ProjectHeaderRow({
+class ProjectHeaderRow extends StatefulWidget {
+  const ProjectHeaderRow({
+    super.key,
     required this.project,
     required this.isCollapsed,
     required this.onToggle,
@@ -54,10 +106,10 @@ class _ProjectHeaderRow extends StatefulWidget {
   final VoidCallback onEdit;
 
   @override
-  State<_ProjectHeaderRow> createState() => _ProjectHeaderRowState();
+  State<ProjectHeaderRow> createState() => _ProjectHeaderRowState();
 }
 
-class _ProjectHeaderRowState extends State<_ProjectHeaderRow> {
+class _ProjectHeaderRowState extends State<ProjectHeaderRow> {
   bool _hovered = false;
   bool _focused = false;
 

@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bistre_app/design/layout/formatters.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
-import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -18,12 +18,18 @@ import 'support/shell_harness.dart';
 
 void main() {
   test('catalog prices fill in exactly, never rounded to cents', () {
-    expect(microsAsDollars(75000), '0.075');
-    expect(microsAsDollars(18750), '0.01875');
-    expect(microsAsDollars(2500000), '2.50');
-    expect(microsAsDollars(15000000), '15.00');
-    expect(microsAsDollars(1), '0.000001');
-    expect(microsAsDollars(0), '0.00');
+    expect(formatMicrosUsd(75000, exact: true, includeSymbol: false), '0.075');
+    expect(
+      formatMicrosUsd(18750, exact: true, includeSymbol: false),
+      '0.01875',
+    );
+    expect(formatMicrosUsd(2500000, exact: true, includeSymbol: false), '2.50');
+    expect(
+      formatMicrosUsd(15000000, exact: true, includeSymbol: false),
+      '15.00',
+    );
+    expect(formatMicrosUsd(1, exact: true, includeSymbol: false), '0.000001');
+    expect(formatMicrosUsd(0, exact: true, includeSymbol: false), '0.00');
   });
 
   testWidgets('the viewer offers exactly the actions it is given', (
@@ -221,9 +227,6 @@ void main() {
     expect(ctrl.canPlayOf(file('clip.mp4', 'video/mp4')), player);
     expect(ctrl.canPlayOf(file('p.png', 'image/png')), isFalse);
     expect(ctrl.canSaveCopyOf(file('a.txt', 'text/plain')), desktop);
-    expect(isViewerText('application/json'), isTrue);
-    expect(isViewerText('application/vnd.api+json'), isTrue);
-    expect(isViewerText('application/pdf'), isFalse);
     await tester.pump(const Duration(seconds: 9));
   });
 

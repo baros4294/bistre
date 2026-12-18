@@ -634,7 +634,7 @@ impl InProcessEngine {
         if regular.len() <= keep {
             return None;
         }
-        let first_kept_id = &regular[regular.len().saturating_sub(keep)].id;
+        let first_kept_id = &regular.get(regular.len().saturating_sub(keep))?.id;
         // Project from the latest summary so repeated compactions fold the prior summary and
         // newly condensed turns together instead of re-reading already-condensed raw history.
         let effective = compaction::project_effective_history(branch, None);
@@ -642,7 +642,7 @@ impl InProcessEngine {
             .iter()
             .position(|n| &n.id == first_kept_id)
             .unwrap_or_else(|| effective.len().saturating_sub(keep));
-        let to_compact = &effective[..cut];
+        let to_compact = effective.get(..cut).unwrap_or(&[]);
         if to_compact.is_empty() {
             return None;
         }

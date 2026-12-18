@@ -113,18 +113,6 @@ fn log_diagnostic(engine: &InProcessEngine, detail: &str) {
     );
 }
 
-async fn verify_garbage_pack(engine: &dyn EngineClient) -> Option<bistre_protocol::BistreError> {
-    engine
-        .verify_data_pack(
-            "key".to_owned(),
-            vec![0, 159, 255],
-            "sig".to_owned(),
-            vec![1, 2, 3],
-        )
-        .await
-        .err()
-}
-
 /// Every method in the table is answered: a call with arguments that do not fit is refused
 /// as bad arguments, never as an unknown method. Names are unique and the stream is not one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -205,11 +193,6 @@ async fn calls_cross_the_connection_with_their_values_and_errors() -> TestResult
         .err();
     assert!(via_pipe.is_some());
     assert_eq!(via_pipe, direct);
-
-    // Bytes travel as base64 and come back to the same verdict.
-    let via_pipe = verify_garbage_pack(ipc.as_ref()).await;
-    assert!(via_pipe.is_some());
-    assert_eq!(via_pipe, verify_garbage_pack(engine.as_ref()).await);
 
     let big = "x".repeat(9 * 1024 * 1024);
     ipc.set_kv_meta("big".to_owned(), big.clone()).await?;

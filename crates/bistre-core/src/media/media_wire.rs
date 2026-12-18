@@ -49,10 +49,13 @@ pub(crate) enum MediaRef {
 }
 
 fn decode_b64(data: &str) -> Option<Vec<u8>> {
-    base64::engine::general_purpose::STANDARD
-        .decode(data.trim())
-        .map_err(|err| tracing::debug!(%err, "media part is not base64"))
-        .ok()
+    match base64::engine::general_purpose::STANDARD.decode(data.trim()) {
+        Ok(bytes) => Some(bytes),
+        Err(err) => {
+            tracing::debug!(%err, "media part is not base64");
+            None
+        }
+    }
 }
 
 /// A `data:<mime>;base64,<data>` URL as a file; any other URL is left to download.
@@ -231,17 +234,19 @@ pub(crate) fn chat_output_fields(
 /// model reads. A reply with files and no text gets a note naming them, since several
 /// providers reject an empty assistant turn.
 pub(crate) fn carry_generated_media(history: &mut [NodeRecord], reads: Option<ModalitySet>) {
-    for i in 0..history.len() {
-        if history[i].role != NodeRole::Assistant {
+    let mut remaining = history;
+    while let Some((cur, rest)) = remaining.split_first_mut() {
+        remaining = rest;
+        if cur.role != NodeRole::Assistant {
             continue;
         }
-        let made = parse_node_attachments(history[i].provider_meta_json.as_deref());
+        let made = parse_node_attachments(cur.provider_meta_json.as_deref());
         if made.is_empty() {
             continue;
         }
-        if history[i].content.trim().is_empty() {
+        if cur.content.trim().is_empty() {
             let names: Vec<&str> = made.iter().map(|a| a.name.as_str()).collect();
-            history[i].content = format!("[Generated files: {}]", names.join(", "));
+            cur.content = format!("[Generated files: {}]", names.join(", "));
         }
         let carried: Vec<StoredAttachment> = made
             .into_iter()
@@ -250,10 +255,7 @@ pub(crate) fn carry_generated_media(history: &mut [NodeRecord], reads: Option<Mo
         if carried.is_empty() {
             continue;
         }
-        let Some(next) = history[i + 1..]
-            .iter_mut()
-            .find(|n| n.role == NodeRole::User)
-        else {
+        let Some(next) = remaining.iter_mut().find(|n| n.role == NodeRole::User) else {
             continue;
         };
         let mut meta = serde_json::Map::new();
@@ -300,20 +302,25 @@ pub(crate) fn image_request(
     match api {
         ImageApi::OpenRouter => {
             let mut body = json!({ "model": model, "prompt": prompt });
-            if !references.is_empty() {
-                body["input_references"] = references
+            if !references.is_empty()
+                && let Some(obj) = body.as_object_mut()
+            {
+                let refs: Value = references
                     .iter()
                     .map(|url| json!({ "type": "image_url", "image_url": { "url": url } }))
                     .collect();
+                obj.insert("input_references".to_owned(), refs);
             }
             ("/images", body)
         }
         ImageApi::OpenAi => {
             let mut body = json!({ "model": model, "prompt": prompt, "n": 1 });
-            if references.len() == 1 {
-                body["image"] = json!(references[0]);
-            } else if references.len() > 1 {
-                body["image"] = json!(references);
+            if let Some(obj) = body.as_object_mut() {
+                if let [single] = references {
+                    obj.insert("image".to_owned(), json!(single));
+                } else if !references.is_empty() {
+                    obj.insert("image".to_owned(), json!(references));
+                }
             }
             ("/images/generations", body)
         }
@@ -340,20 +347,16 @@ pub(crate) fn openai_image_edits_multipart(
     };
     push_field(&mut body, "model", model);
     push_field(&mut body, "prompt", prompt);
-    if let Some(size) = pick.openai_size() {
-        push_field(&mut body, "size", size);
-    }
-    if let Some(q) = pick.quality.as_deref() {
-        push_field(&mut body, "quality", q);
-    }
-    if let Some(fmt) = pick.effective_output_format() {
-        push_field(&mut body, "output_format", fmt);
-    }
-    if let Some(bg) = pick.background.as_deref() {
-        push_field(&mut body, "background", bg);
-    }
-    if let Some(m) = pick.moderation.as_deref() {
-        push_field(&mut body, "moderation", m);
+    for (key, val) in [
+        ("size", pick.openai_size()),
+        ("quality", pick.quality.as_deref()),
+        ("output_format", pick.effective_output_format()),
+        ("background", pick.background.as_deref()),
+        ("moderation", pick.moderation.as_deref()),
+    ] {
+        if let Some(v) = val {
+            push_field(&mut body, key, v);
+        }
     }
     if let Some(n) = pick.count {
         push_field(
@@ -429,10 +432,10 @@ impl VideoApi {
         match self {
             Self::Videos => {
                 let mut body = json!({ "model": model, "prompt": prompt });
-                if !frames.is_empty() {
+                if let Some(first) = frames.first() {
                     let mut list = vec![json!({
                         "type": "image_url",
-                        "image_url": { "url": frames[0] },
+                        "image_url": { "url": first },
                         "frame_type": "first_frame",
                     })];
                     if let Some(last) = frames.get(1) {
@@ -442,7 +445,9 @@ impl VideoApi {
                             "frame_type": "last_frame",
                         }));
                     }
-                    body["frame_images"] = Value::Array(list);
+                    if let Some(obj) = body.as_object_mut() {
+                        obj.insert("frame_images".to_owned(), Value::Array(list));
+                    }
                 }
                 ("/videos", body)
             }
@@ -526,11 +531,11 @@ fn reported_cost_micros(reply: &Value) -> Option<i64> {
 /// Reads a job's status: `completed`/`succeeded` is done; `failed`, `cancelled`,
 /// `canceled`, and `expired` are failures; any other status is still running.
 pub(crate) fn job_state(reply: &Value) -> JobState {
-    let status = reply
+    let raw = reply
         .get("status")
         .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+        .unwrap_or_default();
+    let status = raw.to_ascii_lowercase();
     match status.as_str() {
         "completed" | "succeeded" => {
             let urls = ["unsigned_urls", "urls"]
@@ -569,12 +574,8 @@ pub(crate) fn job_state(reply: &Value) -> JobState {
                         .map_or_else(|| other.to_string(), ToOwned::to_owned),
                 })
                 .unwrap_or(status);
-            JobState::Failed(
-                reason
-                    .chars()
-                    .take(crate::finish::MAX_REASON_CHARS)
-                    .collect(),
-            )
+            let max = crate::finish::MAX_REASON_CHARS;
+            JobState::Failed(reason.chars().take(max).collect())
         }
         _ => JobState::Pending,
     }
@@ -629,14 +630,8 @@ pub(crate) fn gemini_interaction_media(reply: &Value) -> Vec<MediaRef> {
 
 /// The file extension for a generated file's type.
 pub(crate) fn extension_for(mime: &str) -> &'static str {
-    match mime
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    let base = mime.split(';').next().unwrap_or_default().trim();
+    match base.to_ascii_lowercase().as_str() {
         "image/png" => "png",
         "image/jpeg" | "image/jpg" => "jpg",
         "image/webp" => "webp",

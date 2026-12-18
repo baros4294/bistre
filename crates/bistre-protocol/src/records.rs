@@ -226,6 +226,18 @@ pub struct AssistantRecord {
     pub created_at_ms: i64,
 }
 
+#[expect(
+    clippy::option_option,
+    reason = "Tri-state JSON patch field: absent = keep, null = Some(None) clear, value = Some(Some(v))."
+)]
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 /// Optional fields for updating an assistant atomically.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssistantPatch {
@@ -238,8 +250,23 @@ pub struct AssistantPatch {
     pub default_provider_id: Option<String>,
     pub default_model_id: Option<String>,
     /// `Some(Some(v))` sets temperature; `Some(None)` clears back to provider default.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub temperature_milli: Option<Option<u32>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub max_output_tokens: Option<Option<u32>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub top_p_milli: Option<Option<u32>>,
 }
 
@@ -272,11 +299,41 @@ pub struct ThreadPatch {
     pub topic: Option<String>,
     pub mode: Option<ThreadMode>,
     pub assistant_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub provider_id_override: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub model_id_override: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub system_prompt_override: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub temperature_milli: Option<Option<u32>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub max_output_tokens: Option<Option<u32>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub top_p_milli: Option<Option<u32>>,
 }
 
@@ -338,17 +395,6 @@ pub struct SearchHit {
     pub role: NodeRole,
     pub snippet: String,
     pub created_at_ms: i64,
-}
-
-/// Signed Track-A data pack or Track-B binary release manifest (verified via `minisign-verify`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SignedPackManifest {
-    pub format_version: u32,
-    pub pack_id: String,
-    pub semver: String,
-    pub min_app_semver: String,
-    pub sha256_hex: String,
-    pub published_at_unix: i64,
 }
 
 /// Incremental streaming chunk coalesced across the FFI / IPC boundary.
@@ -634,89 +680,4 @@ pub enum SystemPowerEvent {
     },
     /// The app came back to the foreground: stalled streams end; runs are not touched.
     AppResumed,
-}
-
-/// Lifecycle state of an event-driven background shell or async task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BackgroundTaskStatus {
-    #[default]
-    Running,
-    Completed,
-    Failed,
-    Killed,
-    Interrupted,
-}
-
-impl BackgroundTaskStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Killed => "killed",
-            Self::Interrupted => "interrupted",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "running" => Self::Running,
-            "completed" => Self::Completed,
-            "killed" => Self::Killed,
-            "interrupted" => Self::Interrupted,
-            _ => Self::Failed,
-        }
-    }
-}
-
-/// Persisted background shell or async task linked to a chat thread (`background_tasks` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackgroundTaskRecord {
-    pub id: String,
-    pub thread_id: String,
-    pub run_id: Option<String>,
-    pub label: String,
-    pub command: String,
-    pub status: BackgroundTaskStatus,
-    pub is_daemon: bool,
-    pub exit_code: Option<i32>,
-    pub output_tail: String,
-    pub output_overflow_path: Option<String>,
-    pub started_at_ms: i64,
-    pub finished_at_ms: Option<i64>,
-}
-
-/// Lifecycle state of a chat's `/goal` objective (distinct from `todo_write` checklists).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GoalStatus {
-    #[default]
-    Active,
-    WaitingTasks,
-    Checking,
-    Completed,
-    Stopped,
-}
-
-impl GoalStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::WaitingTasks => "waiting_tasks",
-            Self::Checking => "checking",
-            Self::Completed => "completed",
-            Self::Stopped => "stopped",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "waiting_tasks" => Self::WaitingTasks,
-            "checking" => Self::Checking,
-            "completed" => Self::Completed,
-            "stopped" => Self::Stopped,
-            _ => Self::Active,
-        }
-    }
 }

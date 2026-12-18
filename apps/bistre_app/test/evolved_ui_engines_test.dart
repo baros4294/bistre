@@ -1,31 +1,32 @@
-import 'dart:math' as math;
 import 'dart:ui' show Color;
 
 import 'package:bistre_app/design/layout/fuzzy_search.dart';
-import 'package:bistre_app/design/theme/bistre_perceptual_color.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_streaming.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('AE-2 perceptual theme solver', () {
-    test('#8A8A8A custom canvas resolves light mode via OKLab L >= 0.52', () {
-      final theme = BistreThemeData.resolve(
-        isDark: true,
-        customTheme: const BistreCustomThemeOverrides(bgCanvas: '#8A8A8A'),
-      );
-      expect(theme.isDark, isFalse);
-      expect(
-        BistrePerceptualColor.rgbToOklab(theme.bgCanvas).$1,
-        greaterThanOrEqualTo(0.52),
-      );
-    });
+  group('AE-2 precomputed Sepia palettes & WCAG 2.1 contrast helper', () {
+    test(
+      '#8A8A8A custom canvas resolves light mode via WCAG luminance midpoint',
+      () {
+        final theme = BistreThemeData.resolve(
+          isDark: true,
+          customTheme: const BistreCustomThemeOverrides(bgCanvas: '#8A8A8A'),
+        );
+        expect(theme.isDark, isFalse);
+        expect(
+          BistreContrast.relativeLuminance(theme.bgCanvas.toARGB32()),
+          greaterThanOrEqualTo(0.179),
+        );
+      },
+    );
 
-    test('all 9 presets satisfy APCA |Lc|>=60, WCAG>=4.5, and CVD status separation', () {
+    test('all 9 precomputed presets satisfy WCAG 2.1 AA >= 4.5:1 on all 4 surfaces', () {
       for (final preset in BistreThemePreset.presets) {
         final t = BistreThemeData.resolve(
           isDark: preset.theme.isDark,
@@ -50,64 +51,53 @@ void main() {
             t.statusErr,
           ]) {
             expect(
-              BistrePerceptualColor.wcagContrast(ink, s),
+              BistreAccentOption.contrastRatio(ink, s),
               greaterThanOrEqualTo(4.5),
-              reason: '${preset.id} WCAG',
-            );
-            expect(
-              BistrePerceptualColor.absLc(ink, s),
-              greaterThanOrEqualTo(60.0),
-              reason: '${preset.id} APCA',
+              reason: '${preset.id} WCAG 2.1 AA',
             );
           }
         }
         expect(
-          BistrePerceptualColor.minCvdDist(t.statusOk, t.statusWarn),
-          greaterThanOrEqualTo(0.075),
-          reason:
-              '${preset.id} ok=${t.statusOk} warn=${t.statusWarn} err=${t.statusErr}',
-        );
-        expect(
-          BistrePerceptualColor.minCvdDist(t.statusOk, t.statusErr),
-          greaterThanOrEqualTo(0.075),
-        );
-        expect(
-          BistrePerceptualColor.minCvdDist(t.statusWarn, t.statusErr),
-          greaterThanOrEqualTo(0.075),
+          BistreAccentOption.contrastRatio(t.onAccentWax, t.accentWax),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.id} onAccentWax',
         );
       }
     });
 
-    test('custom hex accents separate accentWax and accentBrass in OKLab', () {
-      for (final hex in const <String>[
-        '#3B82F6',
-        '#D97706',
-        '#EC4899',
-        '#10B981',
-      ]) {
-        final t = BistreThemeData.resolve(
-          isDark: false,
-          accentPreset: 'custom',
-          customAccentHex: hex,
-        );
-        final dist = BistrePerceptualColor.oklabDist(
-          BistrePerceptualColor.rgbToOklab(t.accentWax),
-          BistrePerceptualColor.rgbToOklab(t.accentBrass),
-        );
-        expect(dist, greaterThanOrEqualTo(0.05));
-        expect(dist, lessThanOrEqualTo(0.26));
-      }
-    });
+    test(
+      'custom hex accents satisfy WCAG 2.1 AA and derive distinct accentBrass',
+      () {
+        for (final hex in const <String>[
+          '#3B82F6',
+          '#D97706',
+          '#EC4899',
+          '#10B981',
+        ]) {
+          final t = BistreThemeData.resolve(
+            isDark: false,
+            accentPreset: 'custom',
+            customAccentHex: hex,
+          );
+          expect(
+            BistreAccentOption.contrastRatio(t.accentWax, t.bgCanvas),
+            greaterThanOrEqualTo(4.5),
+          );
+          expect(
+            BistreAccentOption.contrastRatio(t.accentBrass, t.bgCanvas),
+            greaterThanOrEqualTo(4.5),
+          );
+          expect(t.accentBrass, isNot(t.accentWax));
+        }
+      },
+    );
 
     test(
       'dark_slate harmonizes codeCardSurface and defaults syntax to slate_dark',
       () {
         final t = BistreThemeData.resolve(isDark: true, themeId: 'dark_slate');
         expect(t.effectiveSyntaxThemeId, 'slate_dark');
-        final (_, aC, bC) = BistrePerceptualColor.rgbToOklab(t.bgCanvas);
-        final (_, aK, bK) = BistrePerceptualColor.rgbToOklab(t.codeCardSurface);
-        final clash = math.sqrt((aK - aC) * (aK - aC) + (bK - bC) * (bK - bC));
-        expect(clash, lessThanOrEqualTo(0.015));
+        expect(t.codeCardSurface.toARGB32(), 0xFF151619);
       },
     );
 
@@ -116,7 +106,7 @@ void main() {
       expect(t.reducedEffects, isTrue);
       expect(t.borderHairline.a, greaterThanOrEqualTo(0.65));
       expect(
-        BistrePerceptualColor.wcagContrast(t.inkMuted, t.bgElevated),
+        BistreAccentOption.contrastRatio(t.inkMuted, t.bgElevated),
         greaterThanOrEqualTo(7.0),
       );
     });
@@ -210,7 +200,7 @@ void main() {
   });
 
   group('CD-1 multilingual fuzzy search', () {
-    test('matches Vietnamese unaccented, Arabic stems, typos, camelCase acronyms, and reordered tokens', () {
+    test('matches Vietnamese unaccented, Arabic folded, path acronyms, and reordered tokens', () {
       final catalog = <String>[
         'Cài đặt',
         'Đóng cửa sổ',
@@ -229,9 +219,8 @@ void main() {
       expect(index.search('الاعدادات').first, 'الإعدادات');
       expect(index.search('اعدادات').first, 'الإعدادات');
       expect(index.search('إعدادات').first, 'الإعدادات');
-      expect(index.search('setings').first, 'Settings');
-      expect(index.search('settnigs').first, 'Settings');
-      expect(index.search('sxt'), isEmpty); // Short <=3 does not typo-match
+      expect(index.search('set').first, 'Settings');
+      expect(index.search('sxt'), isEmpty);
       expect(
         index.search('mfv').first,
         'apps/bistre_app/lib/features/chat/markdown_folio_view.dart',
@@ -239,29 +228,54 @@ void main() {
       expect(index.search('theme dark').first, 'Dark Theme');
     });
 
-    test('prefilter top-5 matches unprefiltered top-5 on 1,500 items', () {
-      final items = <String>[
-        for (var i = 0; i < 1500; i++)
-          'crates/bistre_core/src/module_$i/item_${i % 37}_handler.rs',
-      ]..add('apps/bistre_app/lib/features/chat/markdown_folio_view.dart');
-
-      final prefiltered = FuzzySearchIndex<String>(
-        items,
-        fieldsOf: (s) => <String>[s],
+    test('400-model cached index search runs <= 0.5 ms p95 per keystroke', () {
+      final models = <String>[
+        for (var i = 0; i < 400; i++)
+          'vendor_${i % 12}/model-series-${i % 25}-v${i % 5}-${i.toString().padLeft(3, '0')}',
+      ];
+      final index = FuzzySearchIndex<String>(
+        models,
+        fieldsOf: (m) => <String>[m, m.split('/').first],
       );
-      final brute = FuzzySearchIndex<String>(
-        items,
-        fieldsOf: (s) => <String>[s],
-        prefilterThreshold: 10000,
-      );
-
-      for (final q in const <String>['mfv', 'item 12 handler', 'moduel 42']) {
-        expect(
-          prefiltered.search(q, limit: 5),
-          brute.search(q, limit: 5),
-          reason: 'Prefilter parity mismatch for query "$q"',
-        );
+      const queries = <String>[
+        'v',
+        've',
+        'ven',
+        'model-series-12',
+        'ms12',
+        'vendor_3 v2',
+        'series 042',
+        'zzz_no_hit',
+      ];
+      // Warm up JIT.
+      for (var w = 0; w < 20; w++) {
+        for (final q in queries) {
+          index.search(q);
+        }
       }
+      final samplesUs = <int>[];
+      final sw = Stopwatch();
+      for (var iter = 0; iter < 50; iter++) {
+        for (final q in queries) {
+          sw
+            ..reset()
+            ..start();
+          final hits = index.search(q);
+          sw.stop();
+          samplesUs.add(sw.elapsedMicroseconds);
+          if (q == 'model-series-12') {
+            expect(hits, isNotEmpty);
+          }
+        }
+      }
+      samplesUs.sort();
+      final p95Us = samplesUs[(samplesUs.length * 0.95).floor()];
+      expect(
+        p95Us,
+        lessThanOrEqualTo(500),
+        reason:
+            '400-model fuzzy search p95 was ${p95Us / 1000.0} ms (> 0.5 ms)',
+      );
     });
   });
 }

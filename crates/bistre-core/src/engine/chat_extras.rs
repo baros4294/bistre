@@ -393,8 +393,10 @@ mod tests {
         let blob = dest_dir.path().join(&att.blob_rel_path);
         assert_eq!(std::fs::read(blob)?, b"png");
         let imported = dest.list_threads(None)?;
-        assert_eq!(imported.len(), 1);
-        let files = chat_files::list(&dest, &imported[0].id)?;
+        let [imported_thread] = imported.as_slice() else {
+            return Err("expected 1 imported thread".into());
+        };
+        let files = chat_files::list(&dest, &imported_thread.id)?;
         assert_eq!(files.len(), 1);
 
         let bad = src_dir.path().join("bad.zip");
@@ -428,20 +430,18 @@ mod tests {
         let chat = s.create_thread(None, "c", ThreadMode::Act, None, Some(&assistant.id))?;
         let opened = open_with_greeting(&s, chat)?;
         let nodes = s.list_nodes(&opened.id)?;
-        assert_eq!(nodes.len(), 1);
-        assert_eq!(nodes[0].role, NodeRole::Assistant);
-        assert_eq!(
-            opened.active_head_node_id.as_deref(),
-            Some(nodes[0].id.as_str())
-        );
+        let [first] = nodes.as_slice() else {
+            return Err("expected 1 node".into());
+        };
+        assert_eq!(first.role, NodeRole::Assistant);
+        let head = opened.active_head_node_id.as_deref();
+        assert_eq!(head, Some(first.id.as_str()));
         Ok(())
     }
 
     #[test]
     fn the_draft_prompt_follows_the_prompt_rules() {
-        assert_eq!(
-            crate::test_support::prompt_rule_breaks(DRAFT_MESSAGE_PROMPT),
-            Vec::<String>::new()
-        );
+        let breaks = crate::test_support::prompt_rule_breaks(DRAFT_MESSAGE_PROMPT);
+        assert_eq!(breaks, Vec::<String>::new());
     }
 }

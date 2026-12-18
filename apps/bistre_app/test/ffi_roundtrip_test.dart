@@ -264,21 +264,6 @@ void main() {
     expect(hits, isNotEmpty);
     expect(hits.first.nodeId, userNode.id);
 
-    await expectLater(
-      () => gateway.verifyDataPack(
-        publicKeyB64:
-            'RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3',
-        manifestBytes: <int>[123, 125],
-        manifestSigText: 'invalid-sig',
-        packPayload: <int>[1, 2, 3],
-      ),
-      throwsA(
-        predicate<Object>(
-          (e) => e.toString().contains('diag.crypto.signature_invalid'),
-        ),
-      ),
-    );
-
     await gateway.shutdown();
 
     // Reopen DB: deleted starter provider Anthropic must STAY deleted!

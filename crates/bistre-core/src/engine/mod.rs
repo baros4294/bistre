@@ -7,6 +7,8 @@ pub(crate) mod engine_impl;
 pub(crate) mod engine_impl_agent;
 pub(crate) mod engine_rpc;
 pub(crate) mod engine_runs;
+mod engine_runs_outcome;
+mod engine_runs_step;
 pub(crate) mod events;
 pub(crate) mod run_commit;
 pub(crate) mod wallet;

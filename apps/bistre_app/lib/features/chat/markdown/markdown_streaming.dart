@@ -1,0 +1,391 @@
+import 'dart:ui' show TextDirection;
+
+import 'markdown_block_parser.dart';
+import 'markdown_inline_parser.dart';
+
+final RegExp _reRefDef = RegExp(r'(?:^|\n)[ ]{0,3}\[[^\^\]]+\]:[ \t]*');
+final RegExp _reDetailsOpenTag = RegExp(r'<details\b', caseSensitive: false);
+final RegExp _reDetailsCloseTag = RegExp(r'</details>', caseSensitive: false);
+final RegExp _reCurrencyStart = RegExp(
+  r'^\d[\d.,]*(?:[kKmMbBtT])?(?:$|[\s,;:\(\)\[\]\-\u2013\u2014]|[/.][A-Za-z])',
+);
+final RegExp _reMathArith = RegExp(r'^\d[\d.,]*\s*[+*/]\s*\d');
+final RegExp _reTrailingIncompleteLink = RegExp(r'!?\[([^\[\]]+)\]\([^\)\n]*$');
+final RegExp _reTrailingDanglingTag = RegExp(r'<[A-Za-z/!][^>\n]*$');
+
+/// Cached parsed Markdown AST paired with reference link definitions and direction.
+final class ParsedMarkdownDoc {
+  const ParsedMarkdownDoc(this.blocks, this.refs, this.direction, this.hasMath);
+
+  final List<MdBlock> blocks;
+  final Map<String, MdLinkDef> refs;
+  final TextDirection? direction;
+  final bool hasMath;
+}
+
+/// Prefix-freeze streaming memo: freezes settled leading blocks and reparses only the tail
+/// through the single [parseMarkdownBlocksWithBoundary] parser.
+final class ProseStreamMemo {
+  const ProseStreamMemo(
+    this.source,
+    this.doc,
+    this.splitOffset,
+    this.prefixCount,
+    this.prefixRefs,
+  );
+
+  final String source;
+  final ParsedMarkdownDoc doc;
+  final int splitOffset;
+  final int prefixCount;
+  final Map<String, MdLinkDef> prefixRefs;
+}
+
+/// Advances the frozen prefix boundary only when no reference link definitions can retroactively
+/// rewrite earlier blocks.
+(int, int) safeAdvanceMarkdownSplit(
+  String tailSlice,
+  int cleanSplitOffset,
+  int cleanBlockCount,
+  List<MdBlock> tailBlocks,
+) {
+  if (cleanSplitOffset <= 0 ||
+      cleanBlockCount <= 0 ||
+      cleanBlockCount > tailBlocks.length ||
+      cleanSplitOffset >= tailSlice.length) {
+    return (0, 0);
+  }
+  final prefix = tailSlice.substring(0, cleanSplitOffset);
+  if (_reDetailsOpenTag.allMatches(prefix).length >
+      _reDetailsCloseTag.allMatches(prefix).length) {
+    return (0, 0);
+  }
+  final suffix = tailSlice.substring(cleanSplitOffset);
+  if (_reRefDef.hasMatch(suffix)) return (0, 0);
+  return (cleanSplitOffset, cleanBlockCount);
+}
+
+Map<String, MdLinkDef> advancePrefixRefs({
+  required String tailSlice,
+  required int advOffset,
+  required Map<String, MdLinkDef> prevPrefixRefs,
+  required Map<String, MdLinkDef> tailParsedRefs,
+}) {
+  if (advOffset <= 0) return prevPrefixRefs;
+  if (!_reRefDef.hasMatch(tailSlice.substring(0, advOffset))) {
+    return prevPrefixRefs;
+  }
+  return Map<String, MdLinkDef>.unmodifiable(tailParsedRefs);
+}
+
+/// Reconciles newly parsed tail blocks against the previous tail so unchanged leading blocks
+/// and unchanged [MdTable] rows preserve object identity across streaming frames.
+List<MdBlock> reconcileMarkdownBlocks(List<MdBlock> prev, List<MdBlock> next) {
+  if (prev.isEmpty || next.isEmpty) return next;
+  return <MdBlock>[
+    for (var i = 0; i < next.length; i++)
+      if (i < prev.length) _reconcileBlock(prev[i], next[i]) else next[i],
+  ];
+}
+
+MdBlock _reconcileBlock(MdBlock a, MdBlock b) {
+  if (mdBlockStructEqual(a, b)) return a;
+  if (a is MdTable &&
+      b is MdTable &&
+      _strListEq(a.headers, b.headers) &&
+      a.alignments.length == b.alignments.length) {
+    final rows = <List<String>>[
+      for (var i = 0; i < b.rows.length; i++)
+        if (i < a.rows.length && _strListEq(a.rows[i], b.rows[i]))
+          a.rows[i]
+        else
+          b.rows[i],
+    ];
+    return MdTable(
+      headers: a.headers,
+      alignments: a.alignments,
+      rows: rows,
+      rawMarkdown: b.rawMarkdown,
+    );
+  }
+  if (a is MdQuote && b is MdQuote && a.calloutKind == b.calloutKind) {
+    return MdQuote(
+      blocks: reconcileMarkdownBlocks(a.blocks, b.blocks),
+      calloutKind: b.calloutKind,
+    );
+  }
+  return b;
+}
+
+/// Structural equality across two parsed block lists (used for reconciliation and AST tests).
+bool mdBlockListStructEqual(List<MdBlock> a, List<MdBlock> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!mdBlockStructEqual(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+bool mdBlockStructEqual(MdBlock a, MdBlock b) {
+  if (identical(a, b)) return true;
+  return switch ((a, b)) {
+    (MdRule(), MdRule()) => true,
+    (MdHeading x, MdHeading y) => x.level == y.level && x.text == y.text,
+    (MdParagraph x, MdParagraph y) => x.text == y.text,
+    (MdMathBlock x, MdMathBlock y) => x.latex == y.latex && x.open == y.open,
+    (MdCodeBlock x, MdCodeBlock y) =>
+      x.language == y.language &&
+          x.info == y.info &&
+          x.code == y.code &&
+          x.open == y.open,
+    (MdQuote x, MdQuote y) =>
+      x.calloutKind == y.calloutKind &&
+          mdBlockListStructEqual(x.blocks, y.blocks),
+    (MdDetails x, MdDetails y) =>
+      x.summary == y.summary && mdBlockListStructEqual(x.blocks, y.blocks),
+    (MdTable x, MdTable y) =>
+      _strListEq(x.headers, y.headers) &&
+          x.rawMarkdown == y.rawMarkdown &&
+          x.rows.length == y.rows.length &&
+          _rowsEq(x.rows, y.rows),
+    (MdList x, MdList y) =>
+      x.ordered == y.ordered &&
+          x.start == y.start &&
+          x.tight == y.tight &&
+          x.items.length == y.items.length &&
+          _listItemsEq(x.items, y.items),
+    _ => false,
+  };
+}
+
+bool _strListEq(List<String> a, List<String> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+bool _rowsEq(List<List<String>> a, List<List<String>> b) {
+  for (var i = 0; i < a.length; i++) {
+    if (!_strListEq(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+bool _listItemsEq(List<MdListItem> a, List<MdListItem> b) {
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].marker != b[i].marker ||
+        a[i].checked != b[i].checked ||
+        !mdBlockListStructEqual(a[i].blocks, b[i].blocks)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Stabilizes unclosed inline syntax at the tail of an actively streaming message so
+/// dangling `**`, `*`, `~~`, `` ` ``, `$`, `<tag`, or `[label](partial-url` never flash raw marks.
+String stabilizeStreamingTailImpl(String text) {
+  if (text.isEmpty) return text;
+  var out = text.replaceFirstMapped(
+    _reTrailingIncompleteLink,
+    (m) => m.group(1)!,
+  );
+  out = out.replaceFirst(_reTrailingDanglingTag, '');
+  var openTicks = 0;
+  String? openMath;
+  var mathStart = -1;
+  final emphStack = <String>[];
+  var i = 0;
+  while (i < out.length) {
+    final cu = out.codeUnitAt(i);
+    if (cu == 0x5C && openTicks == 0 && i + 1 < out.length) {
+      final nxt = out.codeUnitAt(i + 1);
+      if (openMath == null && (nxt == 0x28 || nxt == 0x5B)) {
+        openMath = nxt == 0x28 ? r'\(' : r'\[';
+        mathStart = i;
+      } else if ((openMath == r'\(' && nxt == 0x29) ||
+          (openMath == r'\[' && nxt == 0x5D)) {
+        openMath = null;
+      }
+      i += 2;
+      continue;
+    }
+    if (cu == 0x60 && openMath == null) {
+      var run = 0;
+      while (i + run < out.length && out.codeUnitAt(i + run) == 0x60) {
+        run++;
+      }
+      if (openTicks == 0) {
+        openTicks = run;
+      } else if (openTicks == run) {
+        openTicks = 0;
+      }
+      i += run;
+      continue;
+    }
+    if (openTicks > 0) {
+      i++;
+      continue;
+    }
+    if (cu == 0x24) {
+      final isDouble = i + 1 < out.length && out.codeUnitAt(i + 1) == 0x24;
+      final tok = isDouble ? r'$$' : r'$';
+      if (openMath == tok) {
+        openMath = null;
+        i += tok.length;
+        continue;
+      }
+      if (openMath == null) {
+        final rest = out.substring(i + tok.length);
+        final isCurrency =
+            !isDouble &&
+            _reCurrencyStart.hasMatch(rest) &&
+            !_reMathArith.hasMatch(rest);
+        if (!isCurrency) {
+          openMath = tok;
+          mathStart = i;
+        }
+      }
+      i += tok.length;
+      continue;
+    }
+    if (openMath != null) {
+      i++;
+      continue;
+    }
+    var matchedTwo = false;
+    for (final marker in const <String>['**', '__', '~~']) {
+      if (out.startsWith(marker, i)) {
+        if (emphStack.isNotEmpty && emphStack.last == marker) {
+          emphStack.removeLast();
+        } else {
+          emphStack.add(marker);
+        }
+        i += 2;
+        matchedTwo = true;
+        break;
+      }
+    }
+    if (matchedTwo) continue;
+    if ((cu == 0x2A || cu == 0x5F) &&
+        !(i + 1 < out.length && out.codeUnitAt(i + 1) == cu)) {
+      final m = out[i];
+      if (emphStack.isNotEmpty && emphStack.last == m) {
+        emphStack.removeLast();
+      } else if (m == '*' &&
+          i + 1 < out.length &&
+          out.codeUnitAt(i + 1) != 0x20) {
+        emphStack.add(m);
+      }
+    }
+    i++;
+  }
+  if (openTicks > 0) {
+    out = out + ('`' * openTicks);
+  } else if (openMath != null) {
+    final inner = out.substring(mathStart + openMath.length).trim();
+    if (inner.isEmpty) {
+      out = out.substring(0, mathStart);
+    } else {
+      const closeMap = <String, String>{
+        r'$': r'$',
+        r'$$': r'$$',
+        r'\(': r'\)',
+        r'\[': r'\]',
+      };
+      out = out + closeMap[openMath]!;
+    }
+  } else {
+    final buf = StringBuffer(out);
+    for (var k = emphStack.length - 1; k >= 0; k--) {
+      buf.write(emphStack[k]);
+    }
+    out = buf.toString();
+  }
+  return out;
+}
+
+/// Stabilizes the trailing in-flight block during streaming (e.g. open `$$` math blocks).
+List<MdBlock> stabilizeTrailingBlocks(List<MdBlock> blocks) {
+  if (blocks.isEmpty) return blocks;
+  final stabilized = _stabilizeBlock(blocks.last);
+  if (identical(stabilized, blocks.last)) return blocks;
+  final prefix = blocks.sublist(0, blocks.length - 1);
+  return stabilized == null ? prefix : <MdBlock>[...prefix, stabilized];
+}
+
+MdBlock? _stabilizeBlock(MdBlock block) {
+  if (block is MdParagraph) {
+    final trimmed = block.text.trimLeft();
+    if (trimmed.startsWith(r'$$')) {
+      var body = trimmed.substring(2);
+      if (body.endsWith(r'$') && !body.endsWith(r'$$')) {
+        body = body.substring(0, body.length - 1);
+      }
+      body = body.trim();
+      return body.isEmpty ? null : MdMathBlock(latex: body, open: true);
+    }
+    final stable = stabilizeStreamingTail(block.text);
+    if (stable.trim().isEmpty) return null;
+    return stable == block.text ? block : MdParagraph(text: stable);
+  }
+  if (block is MdHeading) {
+    final stable = stabilizeStreamingTail(block.text);
+    return stable == block.text
+        ? block
+        : MdHeading(level: block.level, text: stable);
+  }
+  if (block is MdQuote && block.blocks.isNotEmpty) {
+    final inner = stabilizeTrailingBlocks(block.blocks);
+    return identical(inner, block.blocks)
+        ? block
+        : MdQuote(blocks: inner, calloutKind: block.calloutKind);
+  }
+  if (block is MdList && block.items.isNotEmpty) {
+    final last = block.items.last;
+    final nextBlocks = stabilizeTrailingBlocks(last.blocks);
+    if (identical(nextBlocks, last.blocks)) return block;
+    return MdList(
+      ordered: block.ordered,
+      start: block.start,
+      tight: block.tight,
+      items: <MdListItem>[
+        ...block.items.sublist(0, block.items.length - 1),
+        MdListItem(
+          marker: last.marker,
+          blocks: nextBlocks,
+          checked: last.checked,
+        ),
+      ],
+    );
+  }
+  if (block is MdTable && block.rows.isNotEmpty) {
+    final lastRow = block.rows.last;
+    final nextRow = <String>[
+      for (final c in lastRow) stabilizeStreamingTail(c),
+    ];
+    if (_strListEq(nextRow, lastRow)) return block;
+    return MdTable(
+      headers: block.headers,
+      alignments: block.alignments,
+      rows: <List<String>>[
+        ...block.rows.sublist(0, block.rows.length - 1),
+        nextRow,
+      ],
+      rawMarkdown: block.rawMarkdown,
+    );
+  }
+  if (block is MdDetails) {
+    final s = stabilizeStreamingTail(block.summary);
+    final b = block.blocks.isNotEmpty
+        ? stabilizeTrailingBlocks(block.blocks)
+        : block.blocks;
+    if (s == block.summary && identical(b, block.blocks)) return block;
+    return MdDetails(summary: s, blocks: b);
+  }
+  return block;
+}

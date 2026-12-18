@@ -65,23 +65,26 @@ fn captures_anthropic_thinking_signature_and_redacted_thinking_and_tool_use() {
     }
     st.finalize(ProviderDialect::Anthropic);
     assert_eq!(st.out.provider_response_id.as_deref(), Some("msg_123"));
-    assert_eq!(st.out.reasoning_blocks.len(), 2);
     assert_eq!(
-        st.out.reasoning_blocks[0],
-        ReasoningBlock::AnthropicThinking {
-            thinking: "plan A".to_owned(),
-            signature: "sig_part1_part2".to_owned(),
-        }
-    );
-    assert_eq!(
-        st.out.reasoning_blocks[1],
-        ReasoningBlock::AnthropicRedactedThinking {
-            data: "opaque_redacted_1".to_owned(),
-        }
+        st.out.reasoning_blocks,
+        [
+            ReasoningBlock::AnthropicThinking {
+                thinking: "plan A".to_owned(),
+                signature: "sig_part1_part2".to_owned(),
+            },
+            ReasoningBlock::AnthropicRedactedThinking {
+                data: "opaque_redacted_1".to_owned(),
+            },
+        ]
     );
     assert_eq!(st.out.tool_calls.len(), 1);
-    assert_eq!(st.out.tool_calls[0].name, "read");
-    assert_eq!(st.out.tool_calls[0].call_id, "toolu_01");
+    assert_eq!(
+        st.out
+            .tool_calls
+            .first()
+            .map(|c| (c.name.as_str(), c.call_id.as_str())),
+        Some(("read", "toolu_01"))
+    );
 }
 
 #[test]
@@ -101,13 +104,18 @@ fn captures_openai_encrypted_reasoning_and_function_call() {
     assert_eq!(st.out.provider_response_id.as_deref(), Some("resp_99"));
     assert_eq!(st.out.reasoning_blocks.len(), 1);
     assert!(matches!(
-        &st.out.reasoning_blocks[0],
-        ReasoningBlock::OpenAiReasoning { id, encrypted_content, .. }
+        st.out.reasoning_blocks.first(),
+        Some(ReasoningBlock::OpenAiReasoning { id, encrypted_content, .. })
         if id == "rs_1" && encrypted_content == "enc_blob_xyz"
     ));
     assert_eq!(st.out.tool_calls.len(), 1);
-    assert_eq!(st.out.tool_calls[0].call_id, "call_42");
-    assert_eq!(st.out.tool_calls[0].name, "grep");
+    assert_eq!(
+        st.out
+            .tool_calls
+            .first()
+            .map(|c| (c.call_id.as_str(), c.name.as_str())),
+        Some(("call_42", "grep"))
+    );
 }
 
 #[test]
@@ -126,7 +134,10 @@ fn captures_gemini_thought_signature_and_function_call() {
     assert_eq!(st.out.reasoning_blocks.len(), 1);
     assert_eq!(st.out.tool_calls.len(), 1);
     assert_eq!(
-        st.out.tool_calls[0].thought_signature.as_deref(),
+        st.out
+            .tool_calls
+            .first()
+            .and_then(|c| c.thought_signature.as_deref()),
         Some("gem_sig_77")
     );
 }
@@ -167,7 +178,10 @@ fn openrouter_reasoning_details_are_kept_raw_and_shown_once() {
             ],
         }]
     );
-    assert_eq!(st.out.tool_calls[0].call_id, "tool_1");
+    assert_eq!(
+        st.out.tool_calls.first().map(|c| c.call_id.as_str()),
+        Some("tool_1")
+    );
 }
 
 /// Encrypted reasoning streams a `[REDACTED]` placeholder: it is never shown; a delta with
@@ -326,26 +340,35 @@ fn gemini_interactions_streamed_arguments_merge_by_index_and_keep_thought_signat
             r#"{"event_type":"interaction.requires_action","interaction":{"id":"int_1","status":"requires_action"}}"#,
         ],
     );
-    assert_eq!(st.out.tool_calls.len(), 2);
-    assert_eq!(st.out.tool_calls[0].call_id, "un6k8t18");
-    assert_eq!(st.out.tool_calls[0].name, "web_fetch");
+    let calls: Vec<(&str, &str, &str, Option<&str>)> = st
+        .out
+        .tool_calls
+        .iter()
+        .map(|c| {
+            (
+                c.call_id.as_str(),
+                c.name.as_str(),
+                c.arguments_json.as_str(),
+                c.thought_signature.as_deref(),
+            )
+        })
+        .collect();
     assert_eq!(
-        st.out.tool_calls[0].arguments_json,
-        r#"{"url":"https://github.com/baros4294/bistre"}"#
-    );
-    assert_eq!(
-        st.out.tool_calls[0].thought_signature.as_deref(),
-        Some("sig_gem_99")
-    );
-    assert_eq!(st.out.tool_calls[1].call_id, "call_shell_2");
-    assert_eq!(st.out.tool_calls[1].name, "shell");
-    assert_eq!(
-        st.out.tool_calls[1].arguments_json,
-        r#"{"command":"git status"}"#
-    );
-    assert_eq!(
-        st.out.tool_calls[1].thought_signature.as_deref(),
-        Some("sig_gem_99")
+        calls,
+        [
+            (
+                "un6k8t18",
+                "web_fetch",
+                r#"{"url":"https://github.com/baros4294/bistre"}"#,
+                Some("sig_gem_99"),
+            ),
+            (
+                "call_shell_2",
+                "shell",
+                r#"{"command":"git status"}"#,
+                Some("sig_gem_99"),
+            ),
+        ]
     );
     assert_eq!(st.out.finish, Some(crate::finish::FinishKind::ToolUse));
 }
@@ -360,10 +383,20 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
             r#"{"event_type":"interaction.completed","interaction":{"id":"int_2","steps":[{"type":"function_call","id":"fc_a","name":"web_fetch","arguments":{}}]}}"#,
         ],
     );
+    let first_args = |st: &StreamState| -> Value {
+        let Some(c) = st.out.tool_calls.first() else {
+            return Value::Null;
+        };
+        let Ok(v) = serde_json::from_str(&c.arguments_json) else {
+            return Value::Null;
+        };
+        v
+    };
     assert_eq!(st1.out.tool_calls.len(), 1);
-    let parsed: Value =
-        serde_json::from_str(&st1.out.tool_calls[0].arguments_json).unwrap_or(Value::Null);
-    assert_eq!(parsed["url"], "https://example.com");
+    assert_eq!(
+        first_args(&st1).get("url"),
+        Some(&serde_json::json!("https://example.com"))
+    );
 
     // 2. Gateway sends arguments as an already-encoded JSON string on content.delta function_call
     // (must not double-encode into a quoted string).
@@ -375,9 +408,10 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
         ],
     );
     assert_eq!(st2.out.tool_calls.len(), 1);
-    let parsed2: Value =
-        serde_json::from_str(&st2.out.tool_calls[0].arguments_json).unwrap_or(Value::Null);
-    assert_eq!(parsed2["command"], "ls");
+    assert_eq!(
+        first_args(&st2).get("command"),
+        Some(&serde_json::json!("ls"))
+    );
     assert_eq!(st2.out.finish, Some(crate::finish::FinishKind::ToolUse));
 
     // 3. Gateway sends index on step.start and only step_id (without index) on step.delta.
@@ -390,7 +424,8 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
         ],
     );
     assert_eq!(st3.out.tool_calls.len(), 1);
-    let parsed3: Value =
-        serde_json::from_str(&st3.out.tool_calls[0].arguments_json).unwrap_or(Value::Null);
-    assert_eq!(parsed3["url"], "https://example.org");
+    assert_eq!(
+        first_args(&st3).get("url"),
+        Some(&serde_json::json!("https://example.org"))
+    );
 }

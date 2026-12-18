@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/layout/formatters.dart';
 import '../../design/motion/disclosure_reveal.dart';
-import '../../design/motion/smooth_scroll.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -262,19 +262,16 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
             ),
             const FolioDivider(),
             Expanded(
-              child: SmoothScrollable(
-                builder: (_, scroll) => SingleChildScrollView(
-                  controller: scroll,
-                  padding: const EdgeInsetsDirectional.only(bottom: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < sections.length; i++) ...[
-                        if (i > 0) const FolioDivider(),
-                        sections[i],
-                      ],
+              child: SingleChildScrollView(
+                padding: const EdgeInsetsDirectional.only(bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < sections.length; i++) ...[
+                      if (i > 0) const FolioDivider(),
+                      sections[i],
                     ],
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -678,7 +675,7 @@ class _RunCard extends StatelessWidget {
       l10n.t(L10nKey.studioRunStep, <String, Object?>{
         'step': run.stepIndex + 1,
       }),
-      FolioController.formatMicrosUsd(run.costMicros, showSubCent: true),
+      formatMicrosUsd(run.costMicros, showSubCent: true),
     ]);
     return FolioSurface(
       tone: FolioTone.elevated,

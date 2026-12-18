@@ -21,25 +21,17 @@ const CRIT_KEYWORDS: [&str; 11] = [
 ];
 const STRUCT_TOKENS: [&str; 8] = ["-->", "==", "!=", "::", "->", "# ", "diff ", "@@"];
 
-fn compile_static_regex(pat: &str) -> Option<Regex> {
-    match Regex::new(pat) {
-        Ok(re) => Some(re),
-        Err(err) => {
-            tracing::warn!(%err, "compaction salience pattern failed to compile");
-            None
-        }
-    }
-}
-
 static CRITICAL_PATTERNS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    compile_static_regex(
+    crate::compile_static_regex!(
         r"(error\[|error:|FAILED|panicked|assertion|Exception|Traceback|BUG|FIX|TODO|FIXME|NOTE|WARN|test .* \.\.\. FAILED|SUMMARY|expected|actual|pub fn |pub struct |pub enum |pub const |pub type |pub trait |\b[\w./-]+\.(?:rs|py|ts|js|go|c|h|toml|json|yaml|md):\d+)",
+        "compaction_salience"
     )
 });
 
 static SALIENCE_PATTERNS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    compile_static_regex(
+    crate::compile_static_regex!(
         r"(-->|diff --git|@@ |fn |def |class |struct |enum |const |static |trait |impl |type |mod )",
+        "compaction_salience"
     )
 });
 
@@ -91,7 +83,7 @@ fn collapse_ws_clip(s: &str, max_chars: usize) -> String {
             out.push_str(tok);
         } else {
             let cut = tok.floor_char_boundary(rem);
-            out.push_str(&tok[..cut]);
+            out.push_str(tok.get(..cut).unwrap_or_default());
             break;
         }
     }
@@ -121,9 +113,9 @@ pub(crate) fn compact_tool_salience(content: &str, node_id: &str, char_budget: u
         let tail_start = content.ceil_char_boundary(content.len().saturating_sub(half));
         let out = format!(
             "{}\n[tool output compacted ({} chars original; history_open(\"{node_id}\") restores)]\n{}",
-            &content[..head_cut],
+            content.get(..head_cut).unwrap_or_default(),
             content.chars().count(),
-            &content[tail_start..]
+            content.get(tail_start..).unwrap_or_default()
         );
         return if out.len() < content.len() {
             out
@@ -133,7 +125,7 @@ pub(crate) fn compact_tool_salience(content: &str, node_id: &str, char_budget: u
     }
 
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    let max_score = scored[0].0;
+    let max_score = scored.first().map_or(0, |(s, _)| *s);
     let min_keep = if max_score >= 38 {
         max_score.saturating_sub(12).max(26)
     } else {
@@ -154,7 +146,10 @@ pub(crate) fn compact_tool_salience(content: &str, node_id: &str, char_budget: u
         if s < min_keep {
             break;
         }
-        let clipped = collapse_ws_clip(lines[idx], line_clip);
+        let Some(&line) = lines.get(idx) else {
+            continue;
+        };
+        let clipped = collapse_ws_clip(line, line_clip);
         if clipped.is_empty() || !seen.insert(clipped.clone()) {
             continue;
         }
@@ -227,7 +222,7 @@ pub(crate) fn synthesize_local_summary_evolved(nodes: &[&NodeRecord], max_chars:
         joined
     } else {
         let cut = joined.floor_char_boundary(max_chars);
-        joined[..cut].to_owned()
+        joined.get(..cut).unwrap_or_default().to_owned()
     }
 }
 

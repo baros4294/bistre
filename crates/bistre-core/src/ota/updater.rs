@@ -133,15 +133,13 @@ pub(crate) fn normalize_ota_feed_url(raw: &str) -> String {
             .split('/')
             .filter(|s| !s.is_empty())
             .collect();
-        if segs.len() == 2
-            || (segs.len() == 3 && segs[2].eq_ignore_ascii_case("releases"))
-            || (segs.len() == 4
-                && segs[2].eq_ignore_ascii_case("releases")
-                && segs[3].eq_ignore_ascii_case("latest"))
+        if let [owner, repo, rest @ ..] = segs.as_slice()
+            && (rest.is_empty()
+                || matches!(rest, [r] if r.eq_ignore_ascii_case("releases"))
+                || matches!(rest, [r, l] if r.eq_ignore_ascii_case("releases") && l.eq_ignore_ascii_case("latest")))
         {
             return format!(
-                "https://github.com/{}/{}/releases/latest/download/manifest.json",
-                segs[0], segs[1]
+                "https://github.com/{owner}/{repo}/releases/latest/download/manifest.json"
             );
         }
     }
@@ -537,20 +535,8 @@ pub(crate) fn write_staged_receipt(
     };
     let receipt_bytes = serde_json::to_vec_pretty(&receipt)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))?;
-    let receipt_tmp = data_dir.join("ota_staging").join("staged.json.tmp");
     let receipt_path = data_dir.join("ota_staging").join("staged.json");
-    {
-        let mut rf = std::fs::File::create(&receipt_tmp).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write")
-        })?;
-        rf.write_all(&receipt_bytes).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write")
-        })?;
-        rf.sync_all().map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write")
-        })?;
-    }
-    std::fs::rename(&receipt_tmp, &receipt_path)
+    bistre_protocol::atomic_write_bytes(&receipt_path, &receipt_bytes)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))
 }
 
@@ -694,11 +680,13 @@ pub(crate) fn is_update_available_for_channel(
 }
 
 fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
+    let Ok(d) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return 0;
+    };
+    let Ok(ms) = i64::try_from(d.as_millis()) else {
+        return 0;
+    };
+    ms
 }
 
 #[cfg(test)]

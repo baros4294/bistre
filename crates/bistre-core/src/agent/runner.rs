@@ -149,7 +149,7 @@ impl RunApprovalPolicy {
         let sandbox = run
             .worktree_path
             .map(std::path::PathBuf::from)
-            .filter(|p| p.is_dir());
+            .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()));
         Self {
             policy: run.unattended_policy,
             sandbox,

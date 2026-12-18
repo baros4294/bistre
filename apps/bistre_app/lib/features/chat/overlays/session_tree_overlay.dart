@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -134,38 +133,33 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
                               color: theme.inkMuted,
                             ),
                           )
-                        : SmoothScrollable(
-                            builder: (_, scroll) => ListView.builder(
-                              controller: scroll,
-                              itemCount: filtered.length,
-                              itemBuilder: (context, idx) {
-                                final node = filtered[idx];
-                                final onActivePath = visibleIds.contains(
-                                  node.id,
-                                );
-                                final depth = _depthOf(node, byId);
-                                return _TreeNodeRow(
-                                  depth: depth,
-                                  onActivePath: onActivePath,
-                                  summary: plainPreview(node.content),
-                                  // The same names the chat shows.
-                                  roleLabel: node.role == 'assistant'
-                                      ? ctrl.activeAssistant?.name ??
-                                            l10n.t(L10nKey.shellRoleAssistant)
-                                      : node.role == 'compaction_summary'
-                                      ? l10n.t(L10nKey.chatCompactedTitle)
-                                      : ctrl.settings.userDisplayName
-                                            .trim()
-                                            .isNotEmpty
-                                      ? ctrl.settings.userDisplayName.trim()
-                                      : l10n.t(L10nKey.shellRoleUser),
-                                  onSelect: () {
-                                    ctrl.focusBranchNode(node.id);
-                                    widget.onClose();
-                                  },
-                                );
-                              },
-                            ),
+                        : ListView.builder(
+                            itemCount: filtered.length,
+                            itemBuilder: (context, idx) {
+                              final node = filtered[idx];
+                              final onActivePath = visibleIds.contains(node.id);
+                              final depth = _depthOf(node, byId);
+                              return _TreeNodeRow(
+                                depth: depth,
+                                onActivePath: onActivePath,
+                                summary: plainPreview(node.content),
+                                // The same names the chat shows.
+                                roleLabel: node.role == 'assistant'
+                                    ? ctrl.activeAssistant?.name ??
+                                          l10n.t(L10nKey.shellRoleAssistant)
+                                    : node.role == 'compaction_summary'
+                                    ? l10n.t(L10nKey.chatCompactedTitle)
+                                    : ctrl.settings.userDisplayName
+                                          .trim()
+                                          .isNotEmpty
+                                    ? ctrl.settings.userDisplayName.trim()
+                                    : l10n.t(L10nKey.shellRoleUser),
+                                onSelect: () {
+                                  ctrl.focusBranchNode(node.id);
+                                  widget.onClose();
+                                },
+                              );
+                            },
                           ),
                   ),
                 ],

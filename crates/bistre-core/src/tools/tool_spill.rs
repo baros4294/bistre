@@ -19,7 +19,8 @@ const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
 /// Deterministic 8-hex-char thread prefix so each thread can read only its own spilled blobs.
 fn thread_blob_prefix(thread_id: &str) -> String {
     let hex = blake3::hash(thread_id.as_bytes()).to_hex();
-    format!("t{}-", &hex.as_str()[..8])
+    let s = hex.as_str();
+    format!("t{}-", s.get(..8).unwrap_or(s))
 }
 
 /// [`spill_large_output`] on the blocking pool. Small outputs return inline at once.
@@ -55,21 +56,7 @@ pub(crate) fn write_blob_atomically(
     filename: &str,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    use std::io::Write as _;
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{filename}.{}.tmp", Uuid::now_v7().simple()));
-    let written = std::fs::File::create(&tmp).and_then(|mut f| {
-        f.write_all(bytes)?;
-        f.sync_all()
-    });
-    let finished = written.and_then(|()| std::fs::rename(&tmp, dir.join(filename)));
-    if finished.is_err()
-        && let Err(err) = std::fs::remove_file(&tmp)
-        && err.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!(error = %err, "partial tool output blob not removed");
-    }
-    finished
+    bistre_protocol::atomic_write_bytes(&dir.join(filename), bytes)
 }
 
 /// Spills outputs larger than `TOOL_OUTPUT_SPILL_BYTES` (`32 KiB`) to `<data_dir>/tool_blobs/`
@@ -101,9 +88,9 @@ fn spill_large_output(data_dir: &Path, thread_id: &str, call_id: &str, text: &st
 fn spill_preview(text: &str, saved_as: Option<&str>) -> String {
     let head_cut = text.floor_char_boundary(SPILL_HALF_PREVIEW_BYTES);
     let tail_start = text.ceil_char_boundary(text.len().saturating_sub(SPILL_HALF_PREVIEW_BYTES));
-    let head = &text[..head_cut];
+    let head = text.get(..head_cut).unwrap_or(text);
     let tail = if tail_start > head_cut {
-        &text[tail_start..]
+        text.get(tail_start..).unwrap_or("")
     } else {
         ""
     };
@@ -165,8 +152,10 @@ pub(crate) fn read_thread_blob(
         .unwrap_or(total.min(from.saturating_add(399)))
         .min(total);
     let mut out = format!("# blob:{name} (lines {from}..={to} of {total})\n");
-    if from <= to && !lines.is_empty() {
-        for (offset, line) in lines[(from - 1)..to].iter().enumerate() {
+    if from <= to
+        && let Some(window) = lines.get((from - 1)..to)
+    {
+        for (offset, line) in window.iter().enumerate() {
             let line_no = from + offset;
             out.push_str(&line_no.to_string());
             out.push_str(": ");

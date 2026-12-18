@@ -472,8 +472,7 @@ fn anthropic_tool_result_message(
     let mut result_blocks: Vec<Value> = Vec::new();
     let mut plain_lines: Vec<String> = Vec::new();
     let mut i = start;
-    while i < history.len() && history[i].role == NodeRole::Tool {
-        let tnode = &history[i];
+    while let Some(tnode) = history.get(i).filter(|n| n.role == NodeRole::Tool) {
         let meta = parse_turn_wire_meta(tnode.provider_meta_json.as_deref());
         if let Some(res) = meta.tool_result {
             if !has_tools {
@@ -528,8 +527,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
     let mut out: Vec<Value> = Vec::with_capacity(history.len());
 
     let mut i = 0_usize;
-    while i < history.len() {
-        let node = &history[i];
+    while let Some(node) = history.get(i) {
         match node.role {
             NodeRole::System => {
                 i += 1;
@@ -891,10 +889,13 @@ fn build_compat_assistant_message(
     if active_calls.is_empty() {
         let mut msg = json!({ "role": "assistant", "content": text });
         // Replay OpenRouter `reasoning_details` across multi-turn chats too.
-        if openrouter && let Some(ctx) = replay_ctx {
+        if openrouter
+            && let Some(ctx) = replay_ctx
+            && let Some(obj) = msg.as_object_mut()
+        {
             let details = crate::reasoning_details::replay_for_target(&meta, ctx, stale);
             if !details.is_empty() {
-                msg["reasoning_details"] = Value::Array(details);
+                obj.insert("reasoning_details".to_owned(), Value::Array(details));
             }
         }
         return msg;
@@ -904,19 +905,18 @@ fn build_compat_assistant_message(
         "content": if text.is_empty() { Value::Null } else { Value::String(text) },
         "tool_calls": active_calls,
     });
-    if let Some(ctx) = replay_ctx {
+    if let (Some(ctx), Some(obj)) = (replay_ctx, msg.as_object_mut()) {
         if openrouter {
             let details = crate::reasoning_details::replay_for_target(&meta, ctx, stale);
             if !details.is_empty() {
-                msg["reasoning_details"] = Value::Array(details);
+                obj.insert("reasoning_details".to_owned(), Value::Array(details));
             }
         } else if !stale
             && crate::replay_policy::can_replay_opaque_reasoning(meta.origin.as_ref(), ctx, false)
             && let Some(reasoning_text) = meta.thinking_text.as_deref().filter(|s| !s.is_empty())
         {
-            // DeepSeek and compatible thinking models require `reasoning_content`
-            // on assistant tool-call turns or reject turn 2 with HTTP 400.
-            msg["reasoning_content"] = Value::String(reasoning_text.to_owned());
+            // DeepSeek and compatible thinking models require `reasoning_content` on tool-call turns.
+            obj.insert("reasoning_content".to_owned(), json!(reasoning_text));
         }
     }
     msg

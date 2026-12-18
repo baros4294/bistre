@@ -1,428 +1,117 @@
-//! Public FFI entrypoints exposed to Dart via `flutter_rust_bridge 2.13`.
+//! Thin `flutter_rust_bridge` v2 boundary: runtime lifecycle, single JSON RPC dispatch over
+//! `bistre_core::dispatch_engine_rpc`, zero-copy streaming deltas, binary audio, and Linux helpers.
 
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use bistre_core::{EngineClient, InProcessEngine, VaultKey};
 use bistre_protocol::{
-    AppSettings, AssistantPatch, DiagnosticKey, MoneyMicros, NodeRole, ProviderDialect,
-    ProviderPatch, SystemPowerEvent, ThreadMode, ThreadPatch, TrustPreset, UnattendedPolicy,
+    BistreError, DiagnosticKey, EngineEvent, ProviderDialect, StreamChunk, lock_or_recover,
 };
 use flutter_rust_bridge::frb;
+use serde_json::{Value, json};
+use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
-use crate::dto_mapping::{
-    map_agent_run, map_assistant, map_draft, map_health, map_hit, map_node, map_power_status,
-    map_provider, map_settings, map_steering, map_storage_stats, map_thread, map_update_check,
-};
 use crate::frb_generated::StreamSink;
 
-pub mod chat;
-pub mod harness;
-pub mod library;
-pub mod media;
-pub mod projects;
-pub mod providers;
-pub mod runs;
 pub mod runtime_handler;
 
-static ENGINE: LazyLock<RwLock<Option<Arc<dyn EngineClient>>>> =
-    LazyLock::new(|| RwLock::new(None));
-
-/// Serializes runtime init and shutdown so concurrent hot restarts never leave two writers alive.
+static ENGINE: LazyLock<Mutex<Option<Arc<dyn EngineClient>>>> = LazyLock::new(|| Mutex::new(None));
 static LIFECYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
     LazyLock::new(|| tokio::sync::Mutex::new(()));
+static WRITER_LOCK: LazyLock<Mutex<Option<bistre_core::daemon_launch::WriterLock>>> =
+    LazyLock::new(|| Mutex::new(None));
 
-/// The data folder's writer lock while the engine runs in this process on desktop; dropped
-/// only after that engine has shut down.
-static WRITER_LOCK: LazyLock<std::sync::Mutex<Option<bistre_core::daemon_launch::WriterLock>>> =
-    LazyLock::new(|| std::sync::Mutex::new(None));
+/// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
+/// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
+#[frb]
+#[derive(Debug, Clone)]
+pub struct EventFrame {
+    pub kind: u8,
+    pub thread_id: String,
+    pub node_id: String,
+    pub text: String,
+}
 
-#[expect(
-    clippy::option_option,
-    reason = "protocol patch fields use Option<Option<T>> for tri-state clearable updates"
-)]
-pub(crate) fn patch_clearable<T>(clear: bool, value: Option<T>) -> Option<Option<T>> {
-    if clear {
-        Some(None)
-    } else {
-        value.map(Some)
+impl EventFrame {
+    const fn delta(thread_id: String, node_id: String, text_delta: String) -> Self {
+        Self {
+            kind: 0,
+            thread_id,
+            node_id,
+            text: text_delta,
+        }
+    }
+
+    const fn thinking(thread_id: String, node_id: String, delta: String) -> Self {
+        Self {
+            kind: 1,
+            thread_id,
+            node_id,
+            text: delta,
+        }
+    }
+
+    const fn json(payload: String) -> Self {
+        Self {
+            kind: 2,
+            thread_id: String::new(),
+            node_id: String::new(),
+            text: payload,
+        }
+    }
+
+    const fn lagged() -> Self {
+        Self {
+            kind: 3,
+            thread_id: String::new(),
+            node_id: String::new(),
+            text: String::new(),
+        }
     }
 }
 
-/// Shuts down the current engine, then releases its writer lock even if shutdown fails.
-async fn retire_engine() -> Result<(), String> {
-    let previous = ENGINE
-        .write()
-        .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-        .take();
-    let shutdown_res = match previous {
-        Some(old) => old.shutdown().await.map_err(crate::dto_mapping::ffi_err),
-        None => Ok(()),
-    };
-    drop(bistre_protocol::lock_or_recover(&WRITER_LOCK, "writer_lock").take());
-    shutdown_res
+/// Files or raw PNG bytes retrieved from the Linux clipboard.
+#[frb]
+#[derive(Debug, Clone)]
+pub struct ClipboardAttachments {
+    pub files: Vec<String>,
+    pub png: Option<Vec<u8>>,
 }
 
-pub(crate) fn current_engine() -> Result<Arc<dyn EngineClient>, String> {
-    let guard = ENGINE
-        .read()
-        .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?;
-    guard
+fn ffi_err(err: BistreError) -> String {
+    match err.detail_code {
+        Some(detail) => format!("{}:{detail}", err.key.as_key()),
+        None => err.key.as_key().to_owned(),
+    }
+}
+
+fn current_engine() -> Result<Arc<dyn EngineClient>, String> {
+    lock_or_recover(&ENGINE, "ffi_engine")
         .clone()
         .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())
 }
 
-/// Thin FFI DTO mirror of `AppHealthSnapshot`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiHealthSnapshot {
-    pub core_version: String,
-    pub schema_version: u32,
-    pub wal_mode_active: bool,
-    pub thread_count: u64,
-    pub node_count: u64,
-    pub active_runs: u32,
-    pub status_key: String,
+async fn retire_engine() -> Result<(), String> {
+    let previous = lock_or_recover(&ENGINE, "ffi_engine").take();
+    let res = match previous {
+        Some(old) => old.shutdown().await.map_err(ffi_err),
+        None => Ok(()),
+    };
+    drop(lock_or_recover(&WRITER_LOCK, "writer_lock").take());
+    res
 }
 
-/// Thin FFI DTO mirror of `AssistantRecord`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiAssistantRecord {
-    pub id: String,
-    pub name: String,
-    pub role_subtitle: String,
-    pub system_prompt: String,
-    pub default_mode: String,
-    pub badge_code: String,
-    pub icon_slug: String,
-    pub default_provider_id: String,
-    pub default_model_id: String,
-    pub temperature_milli: Option<u32>,
-    pub max_output_tokens: Option<u32>,
-    pub top_p_milli: Option<u32>,
-    pub is_builtin: bool,
-    pub created_at_ms: i64,
-}
-
-/// Thin FFI DTO mirror of `ProviderProfile` (never contains raw API keys).
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiProviderProfile {
-    pub id: String,
-    pub name: String,
-    pub dialect: String,
-    pub base_url: String,
-    pub default_model: String,
-    pub key_hint: String,
-    pub has_api_key: bool,
-    pub is_enabled: bool,
-    pub is_builtin: bool,
-    pub use_server_state_cache: bool,
-    pub icon_slug: String,
-    pub custom_icon_path: String,
-    pub created_at_ms: i64,
-    pub updated_at_ms: i64,
-    /// Core's parsed-host loopback decision: the model runs on this device.
-    pub is_local: bool,
-    /// Whether requests to this provider require a configured API key.
-    pub requires_api_key: bool,
-}
-
-/// Thin FFI DTO mirror of `ProviderModelInfo`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiProviderModelInfo {
-    pub id: String,
-    pub display_name: String,
-}
-
-/// Thin FFI DTO mirror of `AppSettings`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiAppSettings {
-    pub theme: String,
-    pub layout_mode: String,
-    pub locale: String,
-    pub trust_preset: String,
-    /// `None` explicitly represents Unlimited spending (no daily cap).
-    pub wallet_daily_ceiling_micros: Option<i64>,
-    pub provider_stateless_default: bool,
-    pub font_size_px: u32,
-    pub line_height_bps: u32,
-    pub reading_width_px: u32,
-    pub prose_font_family: String,
-    pub prose_font_path: String,
-    pub mono_font_family: String,
-    pub mono_font_path: String,
-    pub accent_preset: String,
-    pub custom_accent_hex: String,
-    pub sidebar_open: bool,
-    pub send_on_enter: bool,
-    pub reduce_motion_override: bool,
-    pub show_token_metrics: bool,
-    pub active_provider_id: String,
-    pub active_model_id: String,
-    pub ota_feed_url: String,
-    pub ota_channel: String,
-    pub ota_auto_check: bool,
-    pub window_bounds_json: String,
-    pub custom_shortcuts_json: String,
-    pub keep_awake_while_running: bool,
-    pub windows_keep_awake_on_battery: bool,
-    pub daemon_keep_alive_when_active: bool,
-    pub unattended_policy: String,
-    pub reasoning_effort: String,
-    pub termux_bridge_enabled: bool,
-    pub code_wrap_mode: String,
-    pub pricing_auto_refresh: bool,
-    pub user_display_name: String,
-    pub auto_compact_at_percent: u8,
-    pub persistent_mode: bool,
-}
-
-/// Thin FFI DTO mirror of `ThreadSummary`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiThreadSummary {
-    pub id: String,
-    pub workspace_id: String,
-    pub title: String,
-    pub mode: String,
-    pub topic: String,
-    pub assistant_id: String,
-    pub is_pinned: bool,
-    pub active_head_node_id: Option<String>,
-    pub provider_id_override: Option<String>,
-    pub model_id_override: Option<String>,
-    pub system_prompt_override: Option<String>,
-    pub temperature_milli: Option<u32>,
-    pub max_output_tokens: Option<u32>,
-    pub top_p_milli: Option<u32>,
-    pub created_at_ms: i64,
-    pub updated_at_ms: i64,
-}
-
-/// Thin FFI DTO mirror of `NodeRecord`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiNodeRecord {
-    pub id: String,
-    pub thread_id: String,
-    pub parent_id: Option<String>,
-    pub role: String,
-    pub content: String,
-    pub provider_meta_json: Option<String>,
-    pub created_at_ms: i64,
-    /// Files sent with this message, parsed once in core from its metadata.
-    pub attachments: Vec<FfiNodeAttachment>,
-    /// True when the reply stream ended early (`eof_without_finish` or thinking-only cutoff).
-    pub interrupted: bool,
-    /// True when the reply stopped at the model's output length limit (`FinishKind::Length`).
-    pub truncated: bool,
-}
-
-/// One file sent with a message. `blob_rel_path` is relative to the data directory.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiNodeAttachment {
-    pub name: String,
-    pub mime_type: String,
-    pub size_bytes: u64,
-    pub blob_rel_path: String,
-}
-
-/// Thin FFI DTO mirror of `StorageStats`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiStorageStats {
-    pub data_dir: String,
-    pub db_size_bytes: u64,
-    pub core_version: String,
-    pub schema_version: u32,
-    pub wal_mode_active: bool,
-    pub thread_count: u64,
-    pub node_count: u64,
-    pub active_runs: u32,
-}
-
-/// Thin FFI DTO mirror of `UpdateCheckResult`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiUpdateCheckResult {
-    pub current_version: String,
-    pub latest_version: String,
-    pub update_available: bool,
-    pub track: String,
-    pub ownership_mode: String,
-    pub signature_verified: bool,
-    pub active_runs_blocking: bool,
-    pub release_notes: String,
-    pub download_url: String,
-    pub sha256_hex: String,
-    pub download_size_bytes: u64,
-    pub checked_at_ms: i64,
-}
-
-/// Thin FFI DTO mirror of `DraftRecord`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiDraftRecord {
-    pub thread_id: String,
-    pub text: String,
-    pub updated_at_ms: i64,
-}
-
-/// Thin FFI DTO mirror of `SearchHit`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiSearchHit {
-    pub node_id: String,
-    pub thread_id: String,
-    pub role: String,
-    pub snippet: String,
-    pub created_at_ms: i64,
-}
-
-/// Thin FFI DTO mirror of `AgentRunRecord`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiAgentRunRecord {
-    pub id: String,
-    pub thread_id: String,
-    pub parent_run_id: Option<String>,
-    pub root_node_id: Option<String>,
-    pub mode: String,
-    pub status: String,
-    pub step_index: u32,
-    pub max_steps: u32,
-    pub unattended_policy: String,
-    pub worktree_path: Option<String>,
-    pub retry_after_ms: Option<i64>,
-    pub last_heartbeat_ms: i64,
-    pub cost_micros: i64,
-    pub error_key: Option<String>,
-    pub partial_text_buffer: String,
-    pub partial_thinking_buffer: String,
-    pub created_at_ms: i64,
-    pub updated_at_ms: i64,
-}
-
-/// Thin FFI DTO mirror of `SteeringMessage`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiSteeringMessage {
-    pub id: String,
-    pub thread_id: String,
-    pub run_id: Option<String>,
-    pub content: String,
-    pub status: String,
-    pub created_at_ms: i64,
-}
-
-/// Thin FFI DTO mirror of `PowerGuardStatus`.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiPowerGuardStatus {
-    pub platform: String,
-    pub keep_awake_active: bool,
-    pub battery_override_active: bool,
-    pub daemon_connected: bool,
-    pub on_ac_power: bool,
-    pub sleep_prevented_reason: String,
-    pub android_fgs_active: bool,
-    pub android_battery_unrestricted: bool,
-    pub active_run_count: u32,
-}
-
-/// Thin flat FFI DTO mirror of coalesced streaming event batches (zero `freezed` codegen bloat;
-/// decoded into a Dart 3 `sealed class` in `apps/bistre_app/lib/bridge/`).
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiEngineEvent {
-    pub kind: String,
-    pub thread_id: Option<String>,
-    pub node_id: Option<String>,
-    pub text_delta: Option<String>,
-    pub cancelled: Option<bool>,
-    pub node: Option<FfiNodeRecord>,
-    pub updated_at_ms: Option<i64>,
-    pub diagnostic_key: Option<String>,
-    pub detail_code: Option<String>,
-    pub pack_id: Option<String>,
-    pub semver: Option<String>,
-    pub payload_json: Option<String>,
-}
-
-impl FfiEngineEvent {
-    pub(crate) fn blank(kind: &str) -> Self {
-        Self {
-            kind: kind.to_owned(),
-            thread_id: None,
-            node_id: None,
-            text_delta: None,
-            cancelled: None,
-            node: None,
-            updated_at_ms: None,
-            diagnostic_key: None,
-            detail_code: None,
-            pack_id: None,
-            semver: None,
-            payload_json: None,
-        }
-    }
-
-    pub(crate) fn delta(thread_id: String, node_id: String, text_delta: String) -> Self {
-        let mut evt = Self::blank("delta_batch");
-        evt.thread_id = Some(thread_id);
-        evt.node_id = Some(node_id);
-        evt.text_delta = Some(text_delta);
-        evt
-    }
-
-    pub(crate) fn diagnostic(key: String, detail_code: Option<String>) -> Self {
-        let mut evt = Self::blank("diagnostic_raised");
-        evt.diagnostic_key = Some(key);
-        evt.detail_code = detail_code;
-        evt
-    }
-}
-
-/// Initializes the Rust core engine for `data_dir`. On Windows and Linux that is the data
-/// folder's `bistre-daemon` (started when it is not running), or the engine in this process
-/// when no daemon is installed. `vault_key` is the 32-byte Android Keystore-unwrapped vault
-/// data key (Android only); pass `None` elsewhere.
-#[frb]
-pub async fn init_runtime(
-    data_dir: String,
-    vault_key: Option<Vec<u8>>,
-) -> Result<FfiHealthSnapshot, String> {
-    let _lifecycle = LIFECYCLE_LOCK.lock().await;
-    // Re-initialising (hot restart, data-dir switch) must never leave two engines, and so two
-    // SQLite writers, alive: shut down the previous engine before opening the next.
-    retire_engine().await?;
-    let engine = open_engine(&data_dir, vault_key).await?;
-    {
-        let mut guard = ENGINE
-            .write()
-            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?;
-        *guard = Some(engine.clone());
-    }
-    let snap = engine.health().await.map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_health(snap))
-}
-
-/// Android hands over its Keystore-unwrapped data key and runs the engine in this process.
 async fn open_engine(
     data_dir: &str,
     vault_key: Option<Vec<u8>>,
 ) -> Result<Arc<dyn EngineClient>, String> {
     if let Some(bytes) = vault_key.map(zeroize::Zeroizing::new) {
-        let key = VaultKey::from_slice(&bytes).map_err(crate::dto_mapping::ffi_err)?;
+        let key = VaultKey::from_slice(&bytes).map_err(ffi_err)?;
         let dir = data_dir.to_owned();
         let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, Some(key)))
             .await
             .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-            .map_err(crate::dto_mapping::ffi_err)?;
+            .map_err(ffi_err)?;
         return Ok(engine as Arc<dyn EngineClient>);
     }
     #[cfg(any(windows, target_os = "linux"))]
@@ -432,9 +121,9 @@ async fn open_engine(
             bistre_core::daemon_launch::bundled_daemon_exe(),
         )
         .await
-        .map_err(crate::dto_mapping::ffi_err)?;
+        .map_err(ffi_err)?;
         let (engine, lock) = desktop.into_parts();
-        *bistre_protocol::lock_or_recover(&WRITER_LOCK, "writer_lock") = lock;
+        *lock_or_recover(&WRITER_LOCK, "writer_lock") = lock;
         Ok(engine)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -444,497 +133,482 @@ async fn open_engine(
         let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, key))
             .await
             .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-            .map_err(crate::dto_mapping::ffi_err)?;
+            .map_err(ffi_err)?;
         Ok(engine as Arc<dyn EngineClient>)
     }
 }
 
-/// Returns a live engine & SQLite WAL health snapshot.
+/// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
 #[frb]
-pub async fn get_health() -> Result<FfiHealthSnapshot, String> {
-    let engine = current_engine()?;
-    let snap = engine.health().await.map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_health(snap))
+pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Result<String, String> {
+    let _lifecycle = LIFECYCLE_LOCK.lock().await;
+    retire_engine().await?;
+    let engine = open_engine(&data_dir, vault_key).await?;
+    *lock_or_recover(&ENGINE, "ffi_engine") = Some(Arc::clone(&engine));
+    let snap = engine.health().await.map_err(ffi_err)?;
+    serde_json::to_string(&snap).map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())
 }
 
-/// Creates a new conversation thread, in `project_id` when given, with optional topic and
-/// assistant binding.
-#[frb]
-pub async fn create_thread(
-    project_id: Option<String>,
-    title: String,
-    mode: String,
-    topic: Option<String>,
-    assistant_id: Option<String>,
-) -> Result<FfiThreadSummary, String> {
-    let engine = current_engine()?;
-    let thread = engine
-        .create_thread(
-            project_id,
-            title,
-            ThreadMode::parse(&mode),
-            topic,
-            assistant_id,
-        )
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_thread(thread))
-}
-
-/// Updates thread metadata and per-thread provider/model/parameter overrides atomically.
-#[frb]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Flat FRB v2 boundary avoids nested Option<Option<T>> codegen."
-)]
-pub async fn update_thread(
-    thread_id: String,
-    title: Option<String>,
-    is_pinned: Option<bool>,
-    topic: Option<String>,
-    mode: Option<String>,
-    assistant_id: Option<String>,
-    provider_id_override: Option<String>,
-    clear_provider_override: bool,
-    model_id_override: Option<String>,
-    clear_model_override: bool,
-    system_prompt_override: Option<String>,
-    clear_system_prompt_override: bool,
-    temperature_milli: Option<u32>,
-    clear_temperature: bool,
-    max_output_tokens: Option<u32>,
-    clear_max_output_tokens: bool,
-    top_p_milli: Option<u32>,
-    clear_top_p: bool,
-) -> Result<FfiThreadSummary, String> {
-    let engine = current_engine()?;
-    let updated = engine
-        .update_thread(
-            thread_id,
-            ThreadPatch {
-                title,
-                is_pinned,
-                topic,
-                mode: mode.as_deref().map(ThreadMode::parse),
-                assistant_id,
-                provider_id_override: patch_clearable(
-                    clear_provider_override,
-                    provider_id_override,
-                ),
-                model_id_override: patch_clearable(clear_model_override, model_id_override),
-                system_prompt_override: patch_clearable(
-                    clear_system_prompt_override,
-                    system_prompt_override,
-                ),
-                temperature_milli: patch_clearable(clear_temperature, temperature_milli),
-                max_output_tokens: patch_clearable(clear_max_output_tokens, max_output_tokens),
-                top_p_milli: patch_clearable(clear_top_p, top_p_milli),
-            },
-        )
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_thread(updated))
-}
-
-/// Deletes a conversation thread and cascades its nodes and drafts.
-#[frb]
-pub async fn delete_thread(thread_id: String) -> Result<(), String> {
-    let engine = current_engine()?;
-    engine
-        .delete_thread(thread_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Lists all persisted conversation threads ordered pinned first then newest-updated.
-#[frb]
-pub async fn list_threads() -> Result<Vec<FfiThreadSummary>, String> {
-    let engine = current_engine()?;
-    let list = engine
-        .list_threads(None)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(list.into_iter().map(map_thread).collect())
-}
-
-/// Appends a canonical DAG node to `thread_id`.
-#[frb]
-pub async fn append_node(
-    thread_id: String,
-    parent_id: Option<String>,
-    role: String,
-    content: String,
-) -> Result<FfiNodeRecord, String> {
-    let engine = current_engine()?;
-    let node = engine
-        .append_node(thread_id, parent_id, NodeRole::parse(&role), content, None)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_node(node))
-}
-
-/// Persists a user message and streams an assistant reply over `subscribe_events`.
-#[frb]
-pub async fn send_and_stream_reply(
-    thread_id: String,
-    parent_id: Option<String>,
-    user_content: String,
-) -> Result<FfiNodeRecord, String> {
-    let engine = current_engine()?;
-    let user_node = engine
-        .send_and_stream_reply(thread_id, parent_id, user_content)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_node(user_node))
-}
-
-/// Generates a new sibling assistant reply branch off `user_node_id`.
-#[frb]
-pub async fn regenerate_reply(thread_id: String, user_node_id: String) -> Result<String, String> {
-    let engine = current_engine()?;
-    engine
-        .regenerate_reply(thread_id, user_node_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Edits a user message by creating a clean sibling DAG branch and streaming a fresh assistant reply.
-#[frb]
-pub async fn edit_user_node_and_stream(
-    thread_id: String,
-    node_id: String,
-    new_content: String,
-) -> Result<FfiNodeRecord, String> {
-    let engine = current_engine()?;
-    let node = engine
-        .edit_user_node_and_stream(thread_id, node_id, new_content)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_node(node))
-}
-
-/// Deletes a single message node cleanly while preserving DAG integrity.
-#[frb]
-pub async fn delete_node(thread_id: String, node_id: String) -> Result<(), String> {
-    let engine = current_engine()?;
-    engine
-        .delete_node(thread_id, node_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Copies the branch ending at `node_id` into a new chat and returns it.
-#[frb]
-pub async fn fork_thread(thread_id: String, node_id: String) -> Result<FfiThreadSummary, String> {
-    let engine = current_engine()?;
-    let thread = engine
-        .fork_thread(thread_id, node_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_thread(thread))
-}
-
-/// Removes a message and every message after it.
-#[frb]
-pub async fn delete_from_node(thread_id: String, node_id: String) -> Result<(), String> {
-    let engine = current_engine()?;
-    engine
-        .delete_from_node(thread_id, node_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Removes every message of a chat and keeps the chat.
-#[frb]
-pub async fn clear_thread_messages(thread_id: String) -> Result<(), String> {
-    let engine = current_engine()?;
-    engine
-        .clear_thread_messages(thread_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Exports a thread cleanly as Markdown (`"markdown"`) or JSON (`"json"`).
-#[frb]
-pub async fn export_thread(thread_id: String, format: String) -> Result<String, String> {
-    let engine = current_engine()?;
-    engine
-        .export_thread(thread_id, format)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Writes an atomic WAL-consistent SQLite backup snapshot to `dest_path`.
-#[frb]
-pub async fn backup_database(dest_path: String) -> Result<(), String> {
-    let engine = current_engine()?;
-    engine
-        .backup_database(dest_path)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Returns active storage path, on-disk DB size, schema version, and WAL metrics.
-#[frb]
-pub async fn get_storage_stats() -> Result<FfiStorageStats, String> {
-    let engine = current_engine()?;
-    let stats = engine
-        .storage_stats()
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_storage_stats(stats))
-}
-
-/// Performs a zero-telemetry Track-A / Track-B OTA update check against the configured feed URL.
-#[frb]
-pub async fn check_for_updates(
-    feed_url_override: Option<String>,
-) -> Result<FfiUpdateCheckResult, String> {
-    let engine = current_engine()?;
-    let res = engine
-        .check_for_updates(feed_url_override)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_update_check(res))
-}
-
-/// Downloads, verifies SHA-256 offline, and stages an OTA payload without interrupting active runs.
-#[frb]
-pub async fn stage_update(expected_version: String) -> Result<String, String> {
-    let engine = current_engine()?;
-    engine
-        .stage_update(expected_version)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Re-downloads, verifies SHA-256 offline, and stages the currently running version for reinstall.
-#[frb]
-pub async fn reinstall_update(expected_version: String) -> Result<String, String> {
-    let engine = current_engine()?;
-    engine
-        .reinstall_update(expected_version)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// The staged update a restart would install, if any.
-#[frb]
-pub async fn pending_update_version() -> Result<Option<String>, String> {
-    current_engine()?
-        .pending_update_version()
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// What the app does after core handed an update over.
-#[frb]
-#[derive(Debug, Clone)]
-pub struct FfiStagedInstall {
-    pub version: String,
-    /// Android: the verified APK for the system installer; empty on desktop, where core
-    /// already started the installer and the app quits.
-    pub android_apk_path: String,
-}
-
-/// Checks the staged update's SHA-256 again and hands it to the platform installer.
-#[frb]
-pub async fn install_staged_update() -> Result<FfiStagedInstall, String> {
-    let done = current_engine()?
-        .install_staged_update()
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(FfiStagedInstall {
-        version: done.version,
-        android_apk_path: done.android_apk_path,
-    })
-}
-
-/// Cancels any active streaming reply for `thread_id`.
-#[frb]
-pub async fn cancel_active_run(thread_id: String) -> Result<bool, String> {
-    let engine = current_engine()?;
-    engine
-        .cancel_active_run(thread_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Ends a run's backoff wait immediately (`Retry now`); `false` when nothing is waiting.
-#[frb]
-pub async fn retry_run_now(thread_id: String) -> Result<bool, String> {
-    let engine = current_engine()?;
-    engine
-        .retry_run_now(thread_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Lists chronological DAG nodes for `thread_id`.
-#[frb]
-pub async fn list_nodes(thread_id: String) -> Result<Vec<FfiNodeRecord>, String> {
-    let engine = current_engine()?;
-    let nodes = engine
-        .list_nodes(thread_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(nodes.into_iter().map(map_node).collect())
-}
-
-/// Persists an unsent composer draft for `thread_id`.
-#[frb]
-pub async fn save_draft(thread_id: String, text: String) -> Result<FfiDraftRecord, String> {
-    let engine = current_engine()?;
-    let draft = engine
-        .save_draft(thread_id, text)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_draft(draft))
-}
-
-/// Loads the persisted unsent composer draft for `thread_id`.
-#[frb]
-pub async fn load_draft(thread_id: String) -> Result<Option<FfiDraftRecord>, String> {
-    let engine = current_engine()?;
-    let draft = engine
-        .load_draft(thread_id)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(draft.map(map_draft))
-}
-
-/// Loads persisted user settings from SQLite `kv_meta`.
-#[frb]
-pub async fn load_settings() -> Result<FfiAppSettings, String> {
-    let engine = current_engine()?;
-    let settings = engine
-        .load_settings()
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_settings(settings))
-}
-
-/// Persists validated user settings in SQLite `kv_meta`.
-#[frb]
-pub async fn save_settings(settings: FfiAppSettings) -> Result<FfiAppSettings, String> {
-    let engine = current_engine()?;
-    let saved = engine
-        .save_settings(AppSettings {
-            theme: settings.theme,
-            layout_mode: settings.layout_mode,
-            locale: settings.locale,
-            trust_preset: TrustPreset::parse(&settings.trust_preset),
-            wallet_daily_ceiling_micros: settings
-                .wallet_daily_ceiling_micros
-                .map(MoneyMicros::from_micros),
-            provider_stateless_default: settings.provider_stateless_default,
-            font_size_px: settings.font_size_px,
-            line_height_bps: settings.line_height_bps,
-            reading_width_px: settings.reading_width_px,
-            prose_font_family: settings.prose_font_family,
-            prose_font_path: settings.prose_font_path,
-            mono_font_family: settings.mono_font_family,
-            mono_font_path: settings.mono_font_path,
-            accent_preset: settings.accent_preset,
-            custom_accent_hex: settings.custom_accent_hex,
-            sidebar_open: settings.sidebar_open,
-            send_on_enter: settings.send_on_enter,
-            reduce_motion_override: settings.reduce_motion_override,
-            show_token_metrics: settings.show_token_metrics,
-            active_provider_id: settings.active_provider_id,
-            active_model_id: settings.active_model_id,
-            ota_feed_url: settings.ota_feed_url,
-            ota_channel: settings.ota_channel,
-            ota_auto_check: settings.ota_auto_check,
-            window_bounds_json: settings.window_bounds_json,
-            custom_shortcuts_json: settings.custom_shortcuts_json,
-            keep_awake_while_running: settings.keep_awake_while_running,
-            windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
-            daemon_keep_alive_when_active: settings.daemon_keep_alive_when_active,
-            unattended_policy: UnattendedPolicy::parse(&settings.unattended_policy),
-            reasoning_effort: settings.reasoning_effort,
-            termux_bridge_enabled: settings.termux_bridge_enabled,
-            code_wrap_mode: settings.code_wrap_mode,
-            pricing_auto_refresh: settings.pricing_auto_refresh,
-            user_display_name: settings.user_display_name,
-            auto_compact_at_percent: settings.auto_compact_at_percent,
-            persistent_mode: settings.persistent_mode,
-        })
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(map_settings(saved))
-}
-
-/// Returns today's recorded spend (since UTC day start) in exact micro-USD (`1 USD = 1_000_000`).
-#[frb]
-pub async fn get_wallet_daily_spend_micros() -> Result<i64, String> {
-    let engine = current_engine()?;
-    let spent = engine
-        .wallet_daily_spend_micros()
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(spent.as_micros())
-}
-
-/// Searches local canonical conversation history via SQLite FTS5.
-#[frb]
-pub async fn search_nodes(
-    query: String,
-    thread_id: Option<String>,
-    limit: u32,
-) -> Result<Vec<FfiSearchHit>, String> {
-    let engine = current_engine()?;
-    let hits = engine
-        .search_nodes(query, thread_id, limit)
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(hits.into_iter().map(map_hit).collect())
-}
-
-/// Verifies a Track-A signed locale or catalog pack offline via `minisign-verify`.
-#[frb]
-pub async fn verify_data_pack(
-    public_key_b64: String,
-    manifest_bytes: Vec<u8>,
-    manifest_sig_text: String,
-    pack_payload: Vec<u8>,
-) -> Result<String, String> {
-    let engine = current_engine()?;
-    let manifest = engine
-        .verify_data_pack(
-            public_key_b64,
-            manifest_bytes,
-            manifest_sig_text,
-            pack_payload,
-        )
-        .await
-        .map_err(crate::dto_mapping::ffi_err)?;
-    Ok(manifest.semver)
-}
-
-/// Streams engine events to Dart. Core already coalesces each run's text into 16 ms frames,
-/// so FFI forwards deltas immediately while draining any already-queued contiguous `DeltaBatch`
-/// frames via non-blocking `try_recv`.
-#[frb]
-pub async fn subscribe_events(sink: StreamSink<FfiEngineEvent>) -> Result<(), String> {
-    let rx = current_engine()?.subscribe_events();
-    crate::dto_mapping::forward_events_to_sink(rx, &sink).await;
-    Ok(())
-}
-
-/// Starts a public price-list refresh now.
-#[frb]
-pub async fn refresh_prices() -> Result<(), String> {
-    current_engine()?
-        .refresh_prices()
-        .await
-        .map_err(crate::dto_mapping::ffi_err)
-}
-
-/// Cleanly shuts down the active engine (in-process: checkpoints SQLite WAL; daemon: leaves
-/// it, so it keeps live work running and exits on its own once idle).
+/// Shuts down the active engine (checkpoints SQLite WAL in-process; detaches from daemon).
 #[frb]
 pub async fn shutdown_runtime() -> Result<(), String> {
     let _lifecycle = LIFECYCLE_LOCK.lock().await;
     retire_engine().await
+}
+
+/// Dispatches any `EngineClient` RPC method by name with positional JSON array arguments.
+#[frb]
+pub async fn rpc_call(method: String, params_json: String) -> Result<String, String> {
+    let engine = current_engine()?;
+    let params: Value = serde_json::from_str(&params_json)
+        .map_err(|_| format!("{}:rpc_params", DiagnosticKey::InvalidInput.as_key()))?;
+    let mut result = bistre_core::dispatch_engine_rpc(engine.as_ref(), &method, params)
+        .await
+        .map_err(ffi_err)?;
+    project_ui_response(&method, &mut result);
+    serde_json::to_string(&result).map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())
+}
+
+/// Synthesizes text to raw audio bytes without base64 round-trip across FFI.
+#[frb]
+pub async fn synthesize_speech(
+    provider_id: String,
+    model_id: String,
+    text: String,
+    voice: Option<String>,
+) -> Result<Vec<u8>, String> {
+    current_engine()?
+        .synthesize_speech(provider_id, model_id, text, voice)
+        .await
+        .map_err(ffi_err)
+}
+
+/// Transcribes a desktop dictation WAV clip without base64 round-trip across FFI.
+#[frb]
+pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, String> {
+    current_engine()?
+        .transcribe_dictation_audio(wav_bytes)
+        .await
+        .map_err(ffi_err)
+}
+
+/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing.
+#[frb]
+pub async fn subscribe_events(sink: StreamSink<EventFrame>) -> Result<(), String> {
+    let mut rx = current_engine()?.subscribe_events();
+    let mut pending: Option<(String, String, String)> = None;
+    loop {
+        match rx.recv().await {
+            Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
+                if !buffer_deltas(&mut pending, &thread_id, chunks, &sink) {
+                    break;
+                }
+                let mut trailing = None;
+                let mut lagged = false;
+                loop {
+                    match rx.try_recv() {
+                        Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
+                            if !buffer_deltas(&mut pending, &thread_id, chunks, &sink) {
+                                return Ok(());
+                            }
+                        }
+                        Ok(other) => {
+                            trailing = Some(other);
+                            break;
+                        }
+                        Err(TryRecvError::Lagged(_)) => {
+                            lagged = true;
+                            break;
+                        }
+                        Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+                    }
+                }
+                if lagged {
+                    pending = None;
+                    if sink.add(EventFrame::lagged()).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                if !flush_pending(&mut pending, &sink) {
+                    break;
+                }
+                if let Some(other) = trailing
+                    && !send_event(other, &sink)
+                {
+                    break;
+                }
+            }
+            Ok(other) => {
+                if !flush_pending(&mut pending, &sink) || !send_event(other, &sink) {
+                    break;
+                }
+            }
+            Err(RecvError::Lagged(_)) => {
+                pending = None;
+                if sink.add(EventFrame::lagged()).is_err() {
+                    break;
+                }
+            }
+            Err(RecvError::Closed) => break,
+        }
+    }
+    Ok(())
+}
+
+/// Every API format with its default server URL and chat endpoint path (JSON array).
+#[frb(sync)]
+pub fn provider_dialect_descriptors_json() -> String {
+    let items: Vec<Value> = ProviderDialect::ALL
+        .into_iter()
+        .map(|d| {
+            json!({
+                "id": d.as_str(),
+                "default_base_url": d.default_base_url(),
+                "endpoint_path": d.default_endpoint_path(),
+                "requires_api_key": d.requires_api_key(),
+            })
+        })
+        .collect();
+    Value::Array(items).to_string()
+}
+
+/// Resolves a provider's chat and models URLs exactly as outbound requests build them (JSON).
+#[frb(sync)]
+pub fn resolve_provider_endpoint_json(dialect: String, base_url: String) -> String {
+    let r = bistre_core::credentials::resolve_endpoint(ProviderDialect::parse(&dialect), &base_url);
+    json!({ "chat_url": r.chat_url, "models_url": r.models_url }).to_string()
+}
+
+/// The built-in chat-title prompt shown while the user's override is empty.
+#[frb(sync)]
+pub fn default_title_prompt() -> String {
+    bistre_core::utility::DEFAULT_TITLE_PROMPT.to_owned()
+}
+
+/// Dispatches Linux desktop helper actions (`pick_folder`, `notify`, `open_*`, `speak_*`).
+#[frb]
+pub async fn linux_host_call(action: String, args_json: String) -> Result<String, String> {
+    let args: Value = serde_json::from_str(&args_json)
+        .map_err(|_| format!("{}:args", DiagnosticKey::InvalidInput.as_key()))?;
+    let str_arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default();
+    let out = match action.as_str() {
+        "pick_folder" => json!(
+            bistre_core::desktop_helpers::pick_folder(str_arg("title"))
+                .await
+                .map_err(ffi_err)?
+        ),
+        "notify" => {
+            let sound = args
+                .get("play_sound")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            bistre_core::desktop_helpers::notify(str_arg("title"), str_arg("body"), sound)
+                .await
+                .map_err(ffi_err)?;
+            Value::Null
+        }
+        "open_file" => {
+            bistre_core::desktop_helpers::open_file(str_arg("path"))
+                .await
+                .map_err(ffi_err)?;
+            Value::Null
+        }
+        "open_web_link" => {
+            bistre_core::desktop_helpers::open_web_link(str_arg("url"))
+                .await
+                .map_err(ffi_err)?;
+            Value::Null
+        }
+        "open_folder" => {
+            bistre_core::desktop_helpers::open_folder(str_arg("path"))
+                .await
+                .map_err(ffi_err)?;
+            Value::Null
+        }
+        "speak_text_aloud" => json!(
+            bistre_core::desktop_helpers::speak_text_aloud(str_arg("text"))
+                .await
+                .map_err(ffi_err)?
+        ),
+        "stop_speaking" => {
+            bistre_core::desktop_helpers::stop_speaking();
+            Value::Null
+        }
+        _ => {
+            return Err(format!(
+                "{}:unknown_linux_action",
+                DiagnosticKey::InvalidInput.as_key()
+            ));
+        }
+    };
+    Ok(out.to_string())
+}
+
+/// Plays a short RIFF/WAVE clip on Linux through `pw-play`, `paplay`, or `aplay`.
+#[frb]
+pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
+    bistre_core::desktop_helpers::play_wav_bytes(&wav_bytes)
+        .await
+        .map_err(ffi_err)
+}
+
+/// Reads copied files or raw PNG bytes from the Linux clipboard.
+#[frb]
+pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, String> {
+    let got = bistre_core::desktop_helpers::clipboard_attachments()
+        .await
+        .map_err(ffi_err)?;
+    Ok(ClipboardAttachments {
+        files: got.files,
+        png: got.png,
+    })
+}
+
+fn flush_pending(
+    pending: &mut Option<(String, String, String)>,
+    sink: &StreamSink<EventFrame>,
+) -> bool {
+    if let Some((thread_id, node_id, text_delta)) = pending.take() {
+        return sink
+            .add(EventFrame::delta(thread_id, node_id, text_delta))
+            .is_ok();
+    }
+    true
+}
+
+fn buffer_deltas(
+    pending: &mut Option<(String, String, String)>,
+    thread_id: &str,
+    chunks: Vec<StreamChunk>,
+    sink: &StreamSink<EventFrame>,
+) -> bool {
+    for StreamChunk {
+        node_id,
+        text_delta,
+    } in chunks
+    {
+        match pending {
+            Some((t, n, buf)) if t == thread_id && *n == node_id => buf.push_str(&text_delta),
+            Some(_) => {
+                if let Some((t, n, buf)) =
+                    pending.replace((thread_id.to_owned(), node_id, text_delta))
+                    && sink.add(EventFrame::delta(t, n, buf)).is_err()
+                {
+                    return false;
+                }
+            }
+            None => *pending = Some((thread_id.to_owned(), node_id, text_delta)),
+        }
+    }
+    true
+}
+
+fn send_event(event: EngineEvent, sink: &StreamSink<EventFrame>) -> bool {
+    let frame = match event {
+        EngineEvent::ThinkingDelta {
+            thread_id,
+            node_id,
+            delta,
+        } => EventFrame::thinking(thread_id, node_id, delta),
+        other => match serde_json::to_value(&other) {
+            Ok(mut val) => {
+                if let Some(node) = val.get_mut("node") {
+                    project_node_json(node);
+                }
+                if let Some(run) = val.get_mut("run") {
+                    project_agent_run_json(run);
+                }
+                EventFrame::json(val.to_string())
+            }
+            Err(err) => {
+                tracing::warn!(%err, "engine event serialization failed");
+                return true;
+            }
+        },
+    };
+    sink.add(frame).is_ok()
+}
+
+fn project_ui_response(method: &str, value: &mut Value) {
+    match method {
+        "append_node"
+        | "send_and_stream_reply"
+        | "send_and_stream_reply_with_attachments"
+        | "steer_active_run_now"
+        | "edit_user_node_and_stream"
+        | "edit_reply"
+        | "compact_thread"
+        | "rewrite_compaction_summary"
+        | "translate_node" => project_node_json(value),
+        "list_nodes" | "list_nodes_window" => project_array(value, project_node_json),
+        "update_provider"
+        | "set_provider_api_key"
+        | "clear_provider_api_key"
+        | "create_provider"
+        | "import_provider_share_code" => project_provider_json(value),
+        "list_providers" => project_array(value, project_provider_json),
+        "resolve_indeterminate_run" => project_agent_run_json(value),
+        "list_agent_runs" => project_array(value, project_agent_run_json),
+        "list_checkpoints" => project_array(value, |item| {
+            if let Some(obj) = item.as_object_mut() {
+                obj.remove("pre_image_blob");
+            }
+        }),
+        _ => {}
+    }
+}
+
+fn project_array(value: &mut Value, f: fn(&mut Value)) {
+    if let Some(arr) = value.as_array_mut() {
+        for item in arr {
+            f(item);
+        }
+    }
+}
+
+fn project_provider_json(value: &mut Value) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    let raw_dialect = obj
+        .get("dialect")
+        .and_then(Value::as_str)
+        .unwrap_or("custom_openai");
+    let dialect = match raw_dialect {
+        "open_ai" | "openai" => ProviderDialect::OpenAi,
+        "google_gemini" | "gemini" => ProviderDialect::GoogleGemini,
+        "anthropic" => ProviderDialect::Anthropic,
+        _ => ProviderDialect::CustomOpenAi,
+    };
+    let base_url = obj
+        .get("base_url")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let is_local = bistre_core::net::is_loopback_url(base_url);
+    let requires_api_key =
+        dialect.requires_api_key() || bistre_protocol::dialect::is_openrouter_base(base_url);
+    obj.insert(
+        "dialect".to_owned(),
+        Value::String(dialect.as_str().to_owned()),
+    );
+    obj.insert("is_local".to_owned(), Value::Bool(is_local));
+    obj.insert("requires_api_key".to_owned(), Value::Bool(requires_api_key));
+}
+
+fn project_node_json(value: &mut Value) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    let raw_meta = obj
+        .get("provider_meta_json")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let parsed_meta = raw_meta.as_deref().and_then(|s| {
+        let Ok(v) = serde_json::from_str::<Value>(s) else {
+            return None;
+        };
+        Some(v)
+    });
+    let interrupted = parsed_meta
+        .as_ref()
+        .and_then(|v| v.get("interrupted"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let truncated = parsed_meta
+        .as_ref()
+        .and_then(|v| v.get("truncated"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let attachments: Vec<Value> =
+        bistre_core::attachments::parse_node_attachments(raw_meta.as_deref())
+            .into_iter()
+            .map(|a| {
+                json!({
+                    "name": a.name,
+                    "mime_type": a.mime_type,
+                    "size_bytes": a.size_bytes,
+                    "blob_rel_path": a.blob_rel_path,
+                })
+            })
+            .collect();
+    let slim_meta = bistre_core::replay_policy::ui_node_meta(raw_meta.as_deref());
+    obj.insert(
+        "provider_meta_json".to_owned(),
+        slim_meta.map_or(Value::Null, Value::String),
+    );
+    obj.insert("attachments".to_owned(), Value::Array(attachments));
+    obj.insert("interrupted".to_owned(), Value::Bool(interrupted));
+    obj.insert("truncated".to_owned(), Value::Bool(truncated));
+}
+
+fn project_agent_run_json(value: &mut Value) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    for (field, cap) in [
+        ("partial_text_buffer", 240_usize),
+        ("partial_thinking_buffer", 160_usize),
+    ] {
+        if let Some(s) = obj.get(field).and_then(Value::as_str) {
+            let clipped: String = s.chars().take(cap).collect();
+            obj.insert(field.to_owned(), Value::String(clipped));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ffi_err_preserves_key_and_detail() {
+        assert_eq!(
+            ffi_err(BistreError::new(DiagnosticKey::StorageNotFound)),
+            "diag.storage.not_found"
+        );
+        assert_eq!(
+            ffi_err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "bg_task_limit_reached"
+            )),
+            "diag.validation.invalid_input:bg_task_limit_reached"
+        );
+    }
+
+    #[test]
+    fn project_provider_adds_local_and_api_key_flags() {
+        let mut val = json!({
+            "dialect": "open_ai",
+            "base_url": "http://127.0.0.1:11434/v1",
+        });
+        project_provider_json(&mut val);
+        assert_eq!(val.get("dialect").and_then(Value::as_str), Some("openai"));
+        assert_eq!(val.get("is_local").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            val.get("requires_api_key").and_then(Value::as_bool),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn project_agent_run_caps_preview_buffers() {
+        let mut val = json!({
+            "partial_text_buffer": "a".repeat(400),
+            "partial_thinking_buffer": "b".repeat(400),
+        });
+        project_agent_run_json(&mut val);
+        assert_eq!(
+            val.get("partial_text_buffer")
+                .and_then(Value::as_str)
+                .map(str::len),
+            Some(240)
+        );
+        assert_eq!(
+            val.get("partial_thinking_buffer")
+                .and_then(Value::as_str)
+                .map(str::len),
+            Some(160)
+        );
+    }
 }

@@ -123,11 +123,15 @@ pub(crate) async fn prepare_history_media_fallbacks(
                 }
                 node.content.push_str(&appended_notes.join("\n\n"));
             }
-            let mut meta: Value = node
-                .provider_meta_json
-                .as_deref()
-                .and_then(|s| serde_json::from_str(s).ok())
-                .unwrap_or_else(|| json!({}));
+            let mut meta: Value = match node.provider_meta_json.as_deref().map(serde_json::from_str)
+            {
+                Some(Ok(v)) => v,
+                Some(Err(err)) => {
+                    tracing::debug!(error = %err, "fallback meta parse failed");
+                    json!({})
+                }
+                None => json!({}),
+            };
             if let Some(obj) = meta.as_object_mut() {
                 obj.insert("attachments".to_owned(), json!(kept_atts));
                 node.provider_meta_json = Some(meta.to_string());
@@ -184,9 +188,7 @@ async fn transcribe_audio_cached(
     if trimmed.is_empty() {
         return None;
     }
-    if std::fs::create_dir_all(&dir).is_ok()
-        && let Err(err) = std::fs::write(&cache_path, &trimmed)
-    {
+    if let Err(err) = bistre_protocol::atomic_write_bytes(&cache_path, trimmed.as_bytes()) {
         tracing::debug!(%err, "audio transcript cache write skipped");
     }
     Some(trimmed)
@@ -472,7 +474,7 @@ fn read_cached_keyframes(
         let hash = blake3::hash(&bytes).to_hex().to_string();
         total_bytes = total_bytes.saturating_add(meta.len());
         out.push(StoredAttachment {
-            id: format!("kf_{idx}_{}", &hash[..8.min(hash.len())]),
+            id: format!("kf_{idx}_{}", hash.get(..8).unwrap_or(&hash)),
             name: format!("{video_name}_frame_{:02}.jpg", idx + 1),
             mime_type: "image/jpeg".to_owned(),
             blob_rel_path: rel.to_string_lossy().replace('\\', "/"),
@@ -489,32 +491,20 @@ async fn extract_video_audio_cached(
 ) -> Option<StoredAttachment> {
     let dir = cache_dir_for(data_dir, &att.blake3_hex);
     let audio_path = dir.join("track.mp3");
-    if !audio_path.is_file() {
+    if !std::fs::metadata(&audio_path).is_ok_and(|m| m.is_file()) {
         let src_path = resolve_blob_path(data_dir, att)?;
         if let Err(err) = std::fs::create_dir_all(&dir) {
             tracing::warn!(%err, "failed to create video audio fallback cache dir");
             return None;
         }
-        let args = vec![
-            "-hide_banner".to_owned(),
-            "-loglevel".to_owned(),
-            "error".to_owned(),
-            "-y".to_owned(),
-            "-i".to_owned(),
-            src_path.to_string_lossy().into_owned(),
-            "-vn".to_owned(),
-            "-ac".to_owned(),
-            "1".to_owned(),
-            "-ar".to_owned(),
-            "16000".to_owned(),
-            "-b:a".to_owned(),
-            "48k".to_owned(),
-            "-fs".to_owned(),
-            "8388608".to_owned(),
-            audio_path.to_string_lossy().into_owned(),
-        ];
         let mut cmd = no_window_command("ffmpeg");
-        cmd.args(&args).current_dir(&dir);
+        cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+            .arg(&src_path)
+            .args([
+                "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", "8388608",
+            ])
+            .arg(&audio_path)
+            .current_dir(&dir);
         if run_bounded(cmd, FFMPEG_TIMEOUT).await.is_err() {
             return None;
         }
@@ -533,7 +523,7 @@ async fn extract_video_audio_cached(
     };
     let hash = blake3::hash(&bytes).to_hex().to_string();
     Some(StoredAttachment {
-        id: format!("va_{}", &hash[..8.min(hash.len())]),
+        id: format!("va_{}", hash.get(..8).unwrap_or(&hash)),
         name: format!("{}.mp3", att.name),
         mime_type: "audio/mpeg".to_owned(),
         blob_rel_path: rel.to_string_lossy().replace('\\', "/"),

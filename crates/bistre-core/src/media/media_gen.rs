@@ -684,13 +684,10 @@ async fn await_video_job(
 }
 
 fn is_official_openai_base(base: &str) -> bool {
-    reqwest::Url::parse(base)
-        .ok()
-        .and_then(|u| {
-            u.host_str()
-                .map(|h| h.eq_ignore_ascii_case("api.openai.com"))
-        })
-        .unwrap_or(false)
+    reqwest::Url::parse(base).is_ok_and(|u| {
+        u.host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("api.openai.com"))
+    })
 }
 
 fn provider_headers(turn: &MediaTurn<'_>, key: &str) -> BistreResult<reqwest::header::HeaderMap> {
@@ -792,7 +789,9 @@ async fn read_bounded(resp: reqwest::Response) -> BistreResult<Vec<u8>> {
 
 fn same_origin(a: &str, b: &str) -> bool {
     let origin = |u: &str| {
-        let parsed = reqwest::Url::parse(u).ok()?;
+        let Ok(parsed) = reqwest::Url::parse(u) else {
+            return None;
+        };
         let host = parsed.host_str()?.to_ascii_lowercase();
         let port = parsed.port_or_known_default()?;
         Some((parsed.scheme().to_ascii_lowercase(), host, port))
@@ -833,8 +832,7 @@ async fn download_all(
                     let served = resp
                         .headers()
                         .get(reqwest::header::CONTENT_TYPE)
-                        .and_then(|v| v.to_str().ok())
-                        .map(ToOwned::to_owned);
+                        .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())));
                     (read_bounded(resp).await?, served)
                 } else {
                     let fetched = turn.services.web.get(&url, MAX_MEDIA_BYTES).await?;

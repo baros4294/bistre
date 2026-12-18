@@ -3,9 +3,10 @@
 /// and a CommonMark flanking delimiter stack for arbitrary emphasis nesting.
 library;
 
-import 'markdown_streaming_fast_paths.dart';
+import 'markdown_inline_helpers.dart';
+import 'markdown_streaming.dart';
 
-part 'markdown_inline_helpers.dart';
+final RegExp _kCollapseSpaces = RegExp(r'\s+');
 
 /// A reference link definition parsed from `[label]: destination "title"`.
 final class MdLinkDef {
@@ -17,7 +18,7 @@ final class MdLinkDef {
 
 /// Normalizes a reference link label per CommonMark §4.7.
 String normalizeLinkLabel(String raw) =>
-    raw.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    raw.trim().replaceAll(_kCollapseSpaces, ' ').toLowerCase();
 
 sealed class MdInline {
   const MdInline();
@@ -87,8 +88,6 @@ final class MdSuperscript extends MdInline {
   final String text;
 }
 
-const int _kMaxInlineDepth = 8;
-
 /// Parses [text] into a recursive CommonMark + GFM + TeX inline AST.
 List<MdInline> parseMarkdownInlines(
   String text, {
@@ -97,7 +96,7 @@ List<MdInline> parseMarkdownInlines(
   int depth = 0,
 }) {
   if (text.isEmpty) return const <MdInline>[];
-  if (depth >= _kMaxInlineDepth) return <MdInline>[MdText(text)];
+  if (depth >= kMaxInlineDepth) return <MdInline>[MdText(text)];
 
   final tokens = <_InlineToken>[];
   final textBuf = StringBuffer();
@@ -127,7 +126,7 @@ List<MdInline> parseMarkdownInlines(
       if (renderMath &&
           i + 1 < len &&
           text.codeUnitAt(i + 1) == 0x28 /* ( */ ) {
-        final closeIdx = _findUnescapedClose(text, i + 2, r'\)');
+        final closeIdx = findUnescapedClose(text, i + 2, r'\)');
         if (closeIdx > i + 2) {
           final inner = text.substring(i + 2, closeIdx).trim();
           if (inner.isNotEmpty) {
@@ -153,7 +152,7 @@ List<MdInline> parseMarkdownInlines(
           i += 2;
           continue;
         }
-        if (_isAsciiPunctuation(next)) {
+        if (isAsciiPunctuation(next)) {
           textBuf.writeCharCode(next);
           i += 2;
           continue;
@@ -170,7 +169,7 @@ List<MdInline> parseMarkdownInlines(
       while (i + ticks < len && text.codeUnitAt(i + ticks) == 0x60) {
         ticks++;
       }
-      final closeStart = _findClosingBackticks(text, i + ticks, ticks);
+      final closeStart = findClosingBackticks(text, i + ticks, ticks);
       if (closeStart >= 0) {
         flushText();
         var code = text.substring(i + ticks, closeStart).replaceAll('\n', ' ');
@@ -193,7 +192,7 @@ List<MdInline> parseMarkdownInlines(
     if (cu == 0x24 /* $ */ && renderMath) {
       final isDouble = i + 1 < len && text.codeUnitAt(i + 1) == 0x24;
       if (isDouble) {
-        final closeIdx = _findUnescapedClose(text, i + 2, r'$$');
+        final closeIdx = findUnescapedClose(text, i + 2, r'$$');
         if (closeIdx > i + 2) {
           final inner = text.substring(i + 2, closeIdx).trim();
           if (inner.isNotEmpty) {
@@ -211,7 +210,7 @@ List<MdInline> parseMarkdownInlines(
           }
         }
       } else {
-        final mathEnd = _matchSingleDollarMath(text, i);
+        final mathEnd = matchSingleDollarMath(text, i);
         if (mathEnd > i + 1) {
           flushText();
           final inner = text.substring(i + 1, mathEnd);
@@ -231,7 +230,7 @@ List<MdInline> parseMarkdownInlines(
 
     // 5. Inline images (`![alt](url)`).
     if (cu == 0x21 /* ! */ && i + 1 < len && text.codeUnitAt(i + 1) == 0x5B) {
-      final parsed = _tryParseLinkOrImage(text, i + 1, refs, depth);
+      final parsed = tryParseLinkOrImage(text, i + 1, refs, depth);
       if (parsed != null) {
         flushText();
         tokens.add(_NodeToken(MdImage(alt: parsed.rawLabel, url: parsed.url)));
@@ -242,7 +241,7 @@ List<MdInline> parseMarkdownInlines(
 
     // 6. Inline & reference links (`[label](url "title")`, `[label][ref]`, `[label]`).
     if (cu == 0x5B /* [ */ ) {
-      final parsed = _tryParseLinkOrImage(text, i, refs, depth);
+      final parsed = tryParseLinkOrImage(text, i, refs, depth);
       if (parsed != null) {
         flushText();
         final children = parseMarkdownInlines(
@@ -268,7 +267,7 @@ List<MdInline> parseMarkdownInlines(
 
     // 7. Inline HTML tags, comments, and angle-bracket autolinks (`<https://...>`).
     if (cu == 0x3C /* < */ ) {
-      final html = _tryParseAngleConstruct(text, i, refs, renderMath, depth);
+      final html = tryParseAngleConstruct(text, i, refs, renderMath, depth);
       if (html != null) {
         flushText();
         if (html.node != null) {
@@ -281,7 +280,7 @@ List<MdInline> parseMarkdownInlines(
 
     // 8. HTML character entities (`&amp;`, `&#39;`, `&#x2013;`).
     if (cu == 0x26 /* & */ ) {
-      final ent = _tryDecodeEntity(text, i);
+      final ent = tryDecodeEntity(text, i);
       if (ent != null) {
         textBuf.write(ent.$1);
         i = ent.$2;
@@ -292,8 +291,8 @@ List<MdInline> parseMarkdownInlines(
     // 9. Bare GFM autolinks (`https://...` / `http://...`).
     if ((cu == 0x68 || cu == 0x48) &&
         (text.startsWith('https://', i) || text.startsWith('http://', i)) &&
-        _canStartBareUrl(text, i)) {
-      final urlEnd = _scanBareUrlEnd(text, i);
+        canStartBareUrl(text, i)) {
+      final urlEnd = scanBareUrlEnd(text, i);
       if (urlEnd > i + 8) {
         flushText();
         final url = text.substring(i, urlEnd);
@@ -313,12 +312,12 @@ List<MdInline> parseMarkdownInlines(
       while (i + run < len && text.codeUnitAt(i + run) == cu) {
         run++;
       }
-      final prevRune = _prevRune(text, i);
-      final nextRune = _nextRune(text, i + run);
-      final prevWs = prevRune == null || _isUnicodeWhitespace(prevRune);
-      final nextWs = nextRune == null || _isUnicodeWhitespace(nextRune);
-      final prevPunct = prevRune != null && _isUnicodePunctuation(prevRune);
-      final nextPunct = nextRune != null && _isUnicodePunctuation(nextRune);
+      final prev = prevRune(text, i);
+      final next = nextRune(text, i + run);
+      final prevWs = prev == null || isUnicodeWhitespace(prev);
+      final nextWs = next == null || isUnicodeWhitespace(next);
+      final prevPunct = prev != null && isUnicodePunctuation(prev);
+      final nextPunct = next != null && isUnicodePunctuation(next);
       final leftFlanking = !nextWs && (!nextPunct || prevWs || prevPunct);
       final rightFlanking = !prevWs && (!prevPunct || nextWs || nextPunct);
 
@@ -373,7 +372,7 @@ String decodeHtmlEntities(String input) {
   var i = 0;
   while (i < input.length) {
     if (input.codeUnitAt(i) == 0x26) {
-      final ent = _tryDecodeEntity(input, i);
+      final ent = tryDecodeEntity(input, i);
       if (ent != null) {
         buf.write(ent.$1);
         i = ent.$2;

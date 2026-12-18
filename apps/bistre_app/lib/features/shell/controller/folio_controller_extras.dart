@@ -1,410 +1,102 @@
-part of 'folio_controller.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
-/// The `kv_meta` key core reads the history limit from (core `history_limit::KEY`).
-const String kHistoryLimitKvKey = 'settings.history_message_limit';
+import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
+import '../../../platform/power_guard_host.dart';
+import '../../chat/composer/media_options_control.dart';
+import 'folio_controller_base.dart';
+import 'folio_controller_models.dart';
+import 'ui_display_prefs.dart';
 
-/// The `kv_meta` key the display preferences live under (core `computer_use.rs` reads it).
-const String kUiPrefsKvKey = 'settings.ui_prefs';
-
-/// The history limits Settings offers, in messages; 0 sends every message.
-const List<int> kHistoryLimits = <int>[0, 10, 20, 50, 100];
-
-/// Persisted Default Models configuration (`kv_meta` key: `settings.default_models`).
-@immutable
-class DefaultModelsConfig {
-  const DefaultModelsConfig({
-    this.globalProviderId = '',
-    this.globalModelId = '',
-    this.titleFollowGlobal = true,
-    this.titleProviderId = '',
-    this.titleModelId = '',
-    this.titlePromptTemplate = '',
-    this.summaryFollowGlobal = true,
-    this.summaryProviderId = '',
-    this.summaryModelId = '',
-    this.translationFollowGlobal = true,
-    this.translationProviderId = '',
-    this.translationModelId = '',
-    this.translationTargetLanguage = 'English',
-    this.speechProviderId = '',
-    this.speechModelId = '',
-  });
-
-  final String globalProviderId;
-  final String globalModelId;
-  final bool titleFollowGlobal;
-  final String titleProviderId;
-  final String titleModelId;
-  final String titlePromptTemplate;
-  final bool summaryFollowGlobal;
-  final String summaryProviderId;
-  final String summaryModelId;
-  final bool translationFollowGlobal;
-  final String translationProviderId;
-  final String translationModelId;
-  final String translationTargetLanguage;
-
-  /// The provider speech model that reads replies aloud; empty uses the system voice.
-  final String speechProviderId;
-  final String speechModelId;
-
-  DefaultModelsConfig copyWith({
-    String? globalProviderId,
-    String? globalModelId,
-    bool? titleFollowGlobal,
-    String? titleProviderId,
-    String? titleModelId,
-    String? titlePromptTemplate,
-    bool? summaryFollowGlobal,
-    String? summaryProviderId,
-    String? summaryModelId,
-    bool? translationFollowGlobal,
-    String? translationProviderId,
-    String? translationModelId,
-    String? translationTargetLanguage,
-    String? speechProviderId,
-    String? speechModelId,
-  }) => DefaultModelsConfig(
-    globalProviderId: globalProviderId ?? this.globalProviderId,
-    globalModelId: globalModelId ?? this.globalModelId,
-    titleFollowGlobal: titleFollowGlobal ?? this.titleFollowGlobal,
-    titleProviderId: titleProviderId ?? this.titleProviderId,
-    titleModelId: titleModelId ?? this.titleModelId,
-    titlePromptTemplate: titlePromptTemplate ?? this.titlePromptTemplate,
-    summaryFollowGlobal: summaryFollowGlobal ?? this.summaryFollowGlobal,
-    summaryProviderId: summaryProviderId ?? this.summaryProviderId,
-    summaryModelId: summaryModelId ?? this.summaryModelId,
-    translationFollowGlobal:
-        translationFollowGlobal ?? this.translationFollowGlobal,
-    translationProviderId: translationProviderId ?? this.translationProviderId,
-    translationModelId: translationModelId ?? this.translationModelId,
-    translationTargetLanguage:
-        translationTargetLanguage ?? this.translationTargetLanguage,
-    speechProviderId: speechProviderId ?? this.speechProviderId,
-    speechModelId: speechModelId ?? this.speechModelId,
-  );
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'globalProviderId': globalProviderId,
-    'globalModelId': globalModelId,
-    'titleFollowGlobal': titleFollowGlobal,
-    'titleProviderId': titleProviderId,
-    'titleModelId': titleModelId,
-    'titlePromptTemplate': titlePromptTemplate,
-    'summaryFollowGlobal': summaryFollowGlobal,
-    'summaryProviderId': summaryProviderId,
-    'summaryModelId': summaryModelId,
-    'translationFollowGlobal': translationFollowGlobal,
-    'translationProviderId': translationProviderId,
-    'translationModelId': translationModelId,
-    'translationTargetLanguage': translationTargetLanguage,
-    'speechProviderId': speechProviderId,
-    'speechModelId': speechModelId,
-  };
-
-  static DefaultModelsConfig fromJson(Map<String, Object?> m) =>
-      DefaultModelsConfig(
-        globalProviderId: m['globalProviderId'] as String? ?? '',
-        globalModelId: m['globalModelId'] as String? ?? '',
-        titleFollowGlobal: m['titleFollowGlobal'] as bool? ?? true,
-        titleProviderId: m['titleProviderId'] as String? ?? '',
-        titleModelId: m['titleModelId'] as String? ?? '',
-        titlePromptTemplate: m['titlePromptTemplate'] as String? ?? '',
-        summaryFollowGlobal: m['summaryFollowGlobal'] as bool? ?? true,
-        summaryProviderId: m['summaryProviderId'] as String? ?? '',
-        summaryModelId: m['summaryModelId'] as String? ?? '',
-        translationFollowGlobal: m['translationFollowGlobal'] as bool? ?? true,
-        translationProviderId: m['translationProviderId'] as String? ?? '',
-        translationModelId: m['translationModelId'] as String? ?? '',
-        translationTargetLanguage:
-            m['translationTargetLanguage'] as String? ?? 'English',
-        speechProviderId: m['speechProviderId'] as String? ?? '',
-        speechModelId: m['speechModelId'] as String? ?? '',
-      );
-}
-
-/// Per-model limits, output modality, & USD/1M pricing overrides configured in Providers → Model Settings.
-@immutable
-class ModelConfigOverride {
-  const ModelConfigOverride({
-    this.contextLimit = 128000,
-    this.maxOutputTokens = 8192,
-    this.inputPerMillion = '',
-    this.outputPerMillion = '',
-    this.cacheReadPerMillion = '',
-    this.cacheWritePerMillion = '',
-    this.cacheWriteLongPerMillion = '',
-    this.reasoningPerMillion = '',
-    this.outputKind = '',
-  });
-
-  final int contextLimit;
-  final int maxOutputTokens;
-  final String inputPerMillion;
-  final String outputPerMillion;
-  final String cacheReadPerMillion;
-  final String cacheWritePerMillion;
-  final String cacheWriteLongPerMillion;
-  final String reasoningPerMillion;
-
-  /// Optional output kind override (`''` = auto, `'text'`, `'image'`, `'video'`, `'audio'`,
-  /// `'text_image'`, `'text_audio'`).
-  final String outputKind;
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'contextLimit': contextLimit,
-    'maxOutputTokens': maxOutputTokens,
-    'inputPerMillion': inputPerMillion,
-    'outputPerMillion': outputPerMillion,
-    'cacheReadPerMillion': cacheReadPerMillion,
-    'cacheWritePerMillion': cacheWritePerMillion,
-    'cacheWriteLongPerMillion': cacheWriteLongPerMillion,
-    'reasoningPerMillion': reasoningPerMillion,
-    if (outputKind.isNotEmpty) 'outputKind': outputKind,
-  };
-
-  static ModelConfigOverride fromJson(Map<String, Object?> m) =>
-      ModelConfigOverride(
-        contextLimit: (m['contextLimit'] as num?)?.toInt() ?? 128000,
-        maxOutputTokens: (m['maxOutputTokens'] as num?)?.toInt() ?? 8192,
-        inputPerMillion: m['inputPerMillion'] as String? ?? '',
-        outputPerMillion: m['outputPerMillion'] as String? ?? '',
-        cacheReadPerMillion: m['cacheReadPerMillion'] as String? ?? '',
-        cacheWritePerMillion: m['cacheWritePerMillion'] as String? ?? '',
-        cacheWriteLongPerMillion:
-            m['cacheWriteLongPerMillion'] as String? ?? '',
-        reasoningPerMillion: m['reasoningPerMillion'] as String? ?? '',
-        outputKind: m['outputKind'] as String? ?? '',
-      );
-}
-
-/// Per-provider Advanced sub-page configuration (`kv_meta` key: `provider.adv:<id>`).
-@immutable
-class ProviderAdvancedConfig {
-  const ProviderAdvancedConfig({
-    this.customDialect = 'openai_chat',
-    this.endpointPathOverride = '',
-    this.authHeaderMode = 'native',
-    this.autoFetchModels = true,
-    this.useStatefulChaining = false,
-    this.useLegacyFallback = true,
-    this.defaultThinkingEffort = 'adaptive',
-    this.anthropicCache1h = false,
-    this.enableServerCompaction = true,
-    this.providerTools = false,
-    this.paidProviderTools = false,
-    this.serviceTier = 'auto',
-    this.backgroundLongDecode = false,
-    this.modelOverrides = const <String, ModelConfigOverride>{},
-  });
-
-  final String customDialect;
-  final String endpointPathOverride;
-  final String authHeaderMode;
-  final bool autoFetchModels;
-  final bool useStatefulChaining;
-  final bool useLegacyFallback;
-  final String defaultThinkingEffort;
-
-  /// Anthropic: keep the prompt cache for an hour instead of five minutes.
-  final bool anthropicCache1h;
-
-  /// Anthropic: let the provider summarize older turns near the conversation limit.
-  final bool enableServerCompaction;
-
-  /// Gemini and Anthropic formats: also send the provider's own link reader and code
-  /// runner (core holds them back while a spending limit applies).
-  final bool providerTools;
-
-  /// Anthropic and OpenAI formats: also send the provider's web search (and OpenAI's code
-  /// interpreter), billed per use; core counts the fee after each reply.
-  final bool paidProviderTools;
-
-  /// Interactive provider service tier (`auto`, `standard`, `flex`, `priority`, `fast`).
-  final String serviceTier;
-
-  /// Opt-in server-side `background: true` long decode with stream resume (only active when
-  /// server storage is allowed, never under Private requests).
-  final bool backgroundLongDecode;
-  final Map<String, ModelConfigOverride> modelOverrides;
-
-  /// The API format requests use: a Custom provider's chosen one, else its own.
-  String wireFor(String dialect) => switch (dialect) {
-    'custom_openai' => customDialect,
-    'anthropic' => 'anthropic_messages',
-    'google_gemini' => 'gemini_interactions',
-    _ => 'openai_responses',
-  };
-
-  ProviderAdvancedConfig copyWith({
-    String? customDialect,
-    String? endpointPathOverride,
-    String? authHeaderMode,
-    bool? autoFetchModels,
-    bool? useStatefulChaining,
-    bool? useLegacyFallback,
-    String? defaultThinkingEffort,
-    bool? anthropicCache1h,
-    bool? enableServerCompaction,
-    bool? providerTools,
-    bool? paidProviderTools,
-    String? serviceTier,
-    bool? backgroundLongDecode,
-    Map<String, ModelConfigOverride>? modelOverrides,
-  }) => ProviderAdvancedConfig(
-    customDialect: customDialect ?? this.customDialect,
-    endpointPathOverride: endpointPathOverride ?? this.endpointPathOverride,
-    authHeaderMode: authHeaderMode ?? this.authHeaderMode,
-    autoFetchModels: autoFetchModels ?? this.autoFetchModels,
-    useStatefulChaining: useStatefulChaining ?? this.useStatefulChaining,
-    useLegacyFallback: useLegacyFallback ?? this.useLegacyFallback,
-    defaultThinkingEffort: defaultThinkingEffort ?? this.defaultThinkingEffort,
-    anthropicCache1h: anthropicCache1h ?? this.anthropicCache1h,
-    enableServerCompaction:
-        enableServerCompaction ?? this.enableServerCompaction,
-    providerTools: providerTools ?? this.providerTools,
-    paidProviderTools: paidProviderTools ?? this.paidProviderTools,
-    serviceTier: serviceTier ?? this.serviceTier,
-    backgroundLongDecode: backgroundLongDecode ?? this.backgroundLongDecode,
-    modelOverrides: modelOverrides ?? this.modelOverrides,
-  );
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'customDialect': customDialect,
-    'endpointPathOverride': endpointPathOverride,
-    'authHeaderMode': authHeaderMode,
-    'autoFetchModels': autoFetchModels,
-    'useStatefulChaining': useStatefulChaining,
-    'useLegacyFallback': useLegacyFallback,
-    'defaultThinkingEffort': defaultThinkingEffort,
-    'anthropicCache1h': anthropicCache1h,
-    'enableServerCompaction': enableServerCompaction,
-    'providerTools': providerTools,
-    'paidProviderTools': paidProviderTools,
-    'serviceTier': serviceTier,
-    'backgroundLongDecode': backgroundLongDecode,
-    'modelOverrides': <String, Object?>{
-      for (final e in modelOverrides.entries) e.key: e.value.toJson(),
-    },
-  };
-
-  static ProviderAdvancedConfig fromJson(Map<String, Object?> m) {
-    final rawModels = m['modelOverrides'];
-    final models = <String, ModelConfigOverride>{};
-    if (rawModels is Map<String, Object?>) {
-      for (final e in rawModels.entries) {
-        if (e.value is Map<String, Object?>) {
-          models[e.key] = ModelConfigOverride.fromJson(
-            e.value! as Map<String, Object?>,
-          );
-        }
-      }
-    }
-    return ProviderAdvancedConfig(
-      customDialect: m['customDialect'] as String? ?? 'openai_chat',
-      endpointPathOverride: m['endpointPathOverride'] as String? ?? '',
-      authHeaderMode: m['authHeaderMode'] as String? ?? 'native',
-      autoFetchModels: m['autoFetchModels'] as bool? ?? true,
-      useStatefulChaining: m['useStatefulChaining'] as bool? ?? false,
-      useLegacyFallback: m['useLegacyFallback'] as bool? ?? true,
-      defaultThinkingEffort: normalizeThinkingValue(
-        m['defaultThinkingEffort'] as String? ?? 'adaptive',
-      ),
-      anthropicCache1h: m['anthropicCache1h'] as bool? ?? false,
-      enableServerCompaction: m['enableServerCompaction'] as bool? ?? true,
-      providerTools: m['providerTools'] as bool? ?? false,
-      paidProviderTools: m['paidProviderTools'] as bool? ?? false,
-      serviceTier: m['serviceTier'] as String? ?? 'auto',
-      backgroundLongDecode: m['backgroundLongDecode'] as bool? ?? false,
-      modelOverrides: models,
-    );
-  }
-}
-
-extension FolioExtrasActions on FolioController {
+mixin FolioExtrasMixin on FolioControllerBase {
   /// The workspace's `.bistre/hooks.json` and whether it is approved; `null` when none.
-  EngineWorkspaceHooksStatus? get workspaceHooks => _workspaceHooks;
+  EngineWorkspaceHooksStatus? get workspaceHooks => threadStore.workspaceHooks;
 
   /// Core's built-in title prompt, shown while the title prompt setting is empty.
-  String get builtInTitlePrompt => _gateway.defaultTitlePrompt();
+  String get builtInTitlePrompt => gateway.defaultTitlePrompt();
 
   /// The URLs a provider is called at, for the settings preview.
   EngineResolvedEndpoint resolveProviderEndpoint(
     String dialect,
     String baseUrl,
-  ) => _gateway.resolveProviderEndpoint(dialect, baseUrl);
+  ) => gateway.resolveProviderEndpoint(dialect, baseUrl);
 
   /// Core's descriptor for an API format id; `null` for an unknown id.
   EngineDialectDescriptor? dialectDescriptor(String dialect) {
-    return _gateway
+    return gateway
         .dialectDescriptors()
         .where((d) => d.id == dialect)
         .firstOrNull;
   }
 
   /// Web sources of the open chat's replies, oldest first.
-  List<EngineGroundingSource> get threadGrounding => _threadGrounding;
+  List<EngineGroundingSource> get threadGrounding =>
+      threadStore.threadGrounding;
 
   /// The sources one reply used.
   List<EngineGroundingSource> groundingFor(String nodeId) =>
-      _groundingByNode[nodeId] ?? const <EngineGroundingSource>[];
+      threadStore.groundingByNode[nodeId] ?? const <EngineGroundingSource>[];
 
   /// Reloads the open chat's sources; a reply for a chat that is no longer open is dropped.
   Future<void> refreshThreadGrounding() async {
-    final threadId = _activeThread?.id;
+    final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
     try {
-      final sources = await _gateway.listThreadGrounding(threadId);
-      if (_disposed || _activeThread?.id != threadId) return;
-      _threadGrounding = sources;
+      final sources = await gateway.listThreadGrounding(threadId);
+      if (session.disposed || threadStore.activeThread?.id != threadId) return;
+      threadStore.threadGrounding = sources;
       final byNode = <String, List<EngineGroundingSource>>{};
       for (final s in sources) {
         (byNode[s.nodeId] ??= <EngineGroundingSource>[]).add(s);
       }
-      _groundingByNode = byNode;
-      _notify();
+      threadStore.groundingByNode = byNode;
+      notify();
     } catch (e) {
-      _noteNonFatal('thread_grounding', e);
+      noteNonFatal('thread_grounding', e);
     }
   }
 
   /// Reloads the hooks of the current workspace folder.
   Future<void> refreshWorkspaceHooks() async {
-    final root = _workspaceRootPath;
+    final root = threadStore.workspaceRootPath;
     if (root.isEmpty) {
-      if (_workspaceHooks == null) return;
-      _workspaceHooks = null;
-      _notify();
+      if (threadStore.workspaceHooks == null) return;
+      threadStore.workspaceHooks = null;
+      notify();
       return;
     }
     try {
-      _workspaceHooks = await _gateway.workspaceHooksStatus(root);
+      threadStore.workspaceHooks = await gateway.workspaceHooksStatus(root);
     } catch (e) {
-      _workspaceHooks = null;
-      _lastDiagnosticKey = FolioController.extractDiagnosticKey(e);
+      threadStore.workspaceHooks = null;
+      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
     }
-    _notify();
+    notify();
   }
 
   /// Approves the hooks file exactly as shown; a file changed meanwhile is refused by core.
   Future<void> approveWorkspaceHooks() async {
-    final status = _workspaceHooks;
-    final root = _workspaceRootPath;
+    final status = threadStore.workspaceHooks;
+    final root = threadStore.workspaceRootPath;
     if (status == null || root.isEmpty) return;
     try {
-      await _gateway.approveWorkspaceHooks(root, status.digest);
+      await gateway.approveWorkspaceHooks(root, status.digest);
       showToast(L10nKey.toastSettingsSaved);
     } catch (e) {
-      _lastDiagnosticKey = FolioController.extractDiagnosticKey(e);
+      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
     }
     await refreshWorkspaceHooks();
   }
 
-  DefaultModelsConfig get defaultModels => _defaultModels;
+  DefaultModelsConfig get defaultModels => catalog.defaultModels;
 
   /// The provider and speech model that read replies aloud, or null for the system voice.
   ({EngineProvider provider, String modelId})? get readAloudModel {
-    final dm = _defaultModels;
+    final dm = catalog.defaultModels;
     final model = dm.speechModelId.trim();
     if (model.isEmpty) return null;
     final provider = providers
@@ -413,143 +105,133 @@ extension FolioExtrasActions on FolioController {
     return provider == null ? null : (provider: provider, modelId: model);
   }
 
-  UiDisplayPrefs get uiPrefs => _uiPrefs;
+  UiDisplayPrefs get uiPrefs => prefs.uiPrefs;
 
   /// The latest messages a request sends, 0 for every message.
-  int get historyMessageLimit => _historyMessageLimit;
+  int get historyMessageLimit => prefs.historyMessageLimit;
 
   Future<void> setHistoryMessageLimit(int limit) async {
     if (!kHistoryLimits.contains(limit)) return;
-    _historyMessageLimit = limit;
-    _notify();
+    prefs.historyMessageLimit = limit;
+    notify();
     try {
-      await _gateway.setKvMeta(kHistoryLimitKvKey, '$limit');
+      await gateway.setKvMeta(kHistoryLimitKvKey, '$limit');
     } catch (e) {
-      _noteNonFatal('history_limit_save', e);
+      noteNonFatal('history_limit_save', e);
     }
   }
 
-  String get messageNavVisibility => _uiPrefs.messageNavVisibility;
-  List<String> get workspaceFolders => _workspaceFolders;
-  String get activeGitBranch => _activeGitBranch;
-  bool get splitViewOpen => _splitViewOpen;
-  String? get splitSecondaryThreadId => _splitSecondaryThreadId;
+  String get messageNavVisibility => prefs.uiPrefs.messageNavVisibility;
+  List<String> get workspaceFolders => threadStore.workspaceFolders;
+  String get activeGitBranch => threadStore.activeGitBranch;
+  bool get splitViewOpen => prefs.splitViewOpen;
+  String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Future<void> _loadExtendedKvPrefs() async {
+  Future<void> loadExtendedKvPrefs() async {
     try {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
-      final (rawDm, rawLimit, rawMedia, rawFolders, rawDisabled, _) = await (
-        _gateway.getKvMeta('settings.default_models'),
-        _gateway.getKvMeta(kHistoryLimitKvKey),
-        _gateway.getKvMeta(MediaOptions.kvKey),
-        _gateway.getKvMeta('agent.workspace_folders'),
-        _gateway.getKvMeta(kDisabledThinkingLevelsKvKey),
-        _loadProjects(),
+      final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
+        gateway.getKvMeta('settings.default_models'),
+        gateway.getKvMeta(kHistoryLimitKvKey),
+        gateway.getKvMeta(MediaOptions.kvKey),
+        gateway.getKvMeta('agent.workspace_folders'),
+        loadProjects(),
       ).wait;
       if (rawDm != null && rawDm.trim().isNotEmpty) {
         final decoded = jsonDecode(rawDm);
         if (decoded is Map<String, Object?>) {
-          _defaultModels = DefaultModelsConfig.fromJson(decoded);
+          catalog.defaultModels = DefaultModelsConfig.fromJson(decoded);
         }
       }
       final limit = int.tryParse(rawLimit ?? '') ?? 0;
-      _historyMessageLimit = kHistoryLimits.contains(limit) ? limit : 0;
+      prefs.historyMessageLimit = kHistoryLimits.contains(limit) ? limit : 0;
       // The tray and run-at-startup are re-applied each launch: the host forgets the tray,
       // and an update may have moved the app.
-      if (_uiPrefs.systemTrayEnabled) {
+      if (prefs.uiPrefs.systemTrayEnabled) {
         unawaited(BistreDesktopHost.setTrayEnabled(true));
       }
-      if (_uiPrefs.runOnStartup) {
+      if (prefs.uiPrefs.runOnStartup) {
         unawaited(BistreDesktopHost.setAutoStart(true));
       }
       unawaited(
-        BistreDesktopHost.setQuickEntryHotkey(_uiPrefs.quickEntryShortcut),
+        BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
       );
       if (rawMedia != null && rawMedia.trim().isNotEmpty) {
         final decoded = jsonDecode(rawMedia);
         if (decoded is Map<String, Object?>) {
-          _mediaOptions = MediaOptions.fromJson(decoded);
+          prefs.mediaOptions = MediaOptions.fromJson(decoded);
         }
       }
-      if (rawDisabled != null && rawDisabled.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawDisabled);
-        if (decoded is List<Object?>) {
-          _disabledThinkingLevels = decoded.whereType<String>().toSet();
-        }
-      }
+      prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
+          .toSet();
       if (rawFolders != null && rawFolders.trim().isNotEmpty) {
         final decoded = jsonDecode(rawFolders);
         if (decoded is List<Object?>) {
-          _workspaceFolders = decoded
+          threadStore.workspaceFolders = decoded
               .whereType<String>()
               .map((s) => s.trim())
               .where((s) => s.isNotEmpty)
               .toList();
         }
-      } else if (_workspaceRootPath.isNotEmpty) {
-        _workspaceFolders = <String>[_workspaceRootPath];
+      } else if (threadStore.workspaceRootPath.isNotEmpty) {
+        threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
       }
-      unawaited(_refreshGitBranch());
+      unawaited(refreshGitBranch());
     } catch (e) {
-      _noteNonFatal('load_extended_prefs', e);
+      noteNonFatal('load_extended_prefs', e);
     }
   }
 
   /// Saves the composer's format choice across image, video, and audio modalities.
   Future<void> setMediaOptions(MediaOptions next) async {
-    _mediaOptions = next;
-    _notify();
+    prefs.mediaOptions = next;
+    notify();
     try {
-      await _gateway.setKvMeta(MediaOptions.kvKey, jsonEncode(next.toJson()));
+      await gateway.setKvMeta(MediaOptions.kvKey, jsonEncode(next.toJson()));
     } catch (e) {
-      _noteNonFatal('media_options_save', e);
+      noteNonFatal('media_options_save', e);
     }
   }
 
   /// Toggles whether a slider thinking level (`off` .. `max`) is shown in the picker.
   Future<void> toggleDisabledThinkingLevel(String levelKey) async {
-    final next = Set<String>.of(_disabledThinkingLevels);
+    final next = Set<String>.of(prefs.disabledThinkingLevels);
     if (!next.add(levelKey)) next.remove(levelKey);
-    _disabledThinkingLevels = next;
-    _notify();
-    try {
-      await _gateway.setKvMeta(
-        kDisabledThinkingLevelsKvKey,
-        jsonEncode(next.toList()..sort()),
-      );
-    } catch (e) {
-      _noteNonFatal('disabled_thinking_levels_save', e);
-    }
+    prefs.disabledThinkingLevels = next;
+    notify();
+    await updateSettings(
+      prefs.settings.copyWith(disabledThinkingLevels: next.toList()..sort()),
+    );
   }
 
   Future<void> saveDefaultModels(DefaultModelsConfig next) async {
-    _defaultModels = next;
-    _notify();
+    catalog.defaultModels = next;
+    notify();
     try {
-      await _gateway.setKvMeta(
+      await gateway.setKvMeta(
         'settings.default_models',
         jsonEncode(next.toJson()),
       );
       showToast(L10nKey.toastSettingsSaved);
     } catch (e) {
-      _noteNonFatal('save_default_models', e);
+      noteNonFatal('save_default_models', e);
     }
   }
 
   Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false}) async {
-    _uiPrefs = next;
-    _notify();
+    prefs.uiPrefs = next;
+    notify();
     try {
-      await _gateway.setKvMeta(kUiPrefsKvKey, jsonEncode(next.toJson()));
+      await gateway.setKvMeta(kUiPrefsKvKey, jsonEncode(next.toJson()));
       if (!quiet) showToast(L10nKey.toastSettingsSaved);
     } catch (e) {
-      _noteNonFatal('save_ui_prefs', e);
+      noteNonFatal('save_ui_prefs', e);
     }
   }
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
     try {
-      final raw = await _gateway.getKvMeta('provider.adv:$providerId');
+      final raw = await gateway.getKvMeta('provider.adv:$providerId');
       if (raw != null && raw.trim().isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map<String, Object?>) {
@@ -557,7 +239,7 @@ extension FolioExtrasActions on FolioController {
         }
       }
     } catch (e) {
-      _noteNonFatal('load_provider_adv', e);
+      noteNonFatal('load_provider_adv', e);
     }
     return const ProviderAdvancedConfig();
   }
@@ -567,14 +249,14 @@ extension FolioExtrasActions on FolioController {
     ProviderAdvancedConfig cfg,
   ) async {
     try {
-      await _gateway.setKvMeta(
+      await gateway.setKvMeta(
         'provider.adv:$providerId',
         jsonEncode(cfg.toJson()),
       );
-      _contextLimitModel = '';
-      _notify();
+      catalog.contextLimitModel = '';
+      notify();
     } catch (e) {
-      _noteNonFatal('save_provider_adv', e);
+      noteNonFatal('save_provider_adv', e);
     }
   }
 
@@ -584,7 +266,7 @@ extension FolioExtrasActions on FolioController {
     await fetchModelsForProvider(providerId);
     sw.stop();
     final models = modelsForProvider(providerId);
-    if (_lastDiagnosticKey == null) {
+    if (session.lastDiagnosticKey == null) {
       showToast(
         L10nKey.toastProviderConnectionOk,
         args: <String, Object?>{
@@ -598,7 +280,7 @@ extension FolioExtrasActions on FolioController {
       final p = providers.where((x) => x.id == providerId).firstOrNull;
       final url = p == null
           ? ''
-          : _gateway.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
+          : gateway.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
       showToast(
         L10nKey.toastProviderConnectionFailed,
         args: <String, Object?>{'url': url},
@@ -611,61 +293,67 @@ extension FolioExtrasActions on FolioController {
   Future<void> addWorkspaceFolder(String path) async {
     final clean = path.trim();
     if (clean.isEmpty) return;
-    if (!_workspaceFolders.contains(clean)) {
-      _workspaceFolders = <String>[..._workspaceFolders, clean];
+    if (!threadStore.workspaceFolders.contains(clean)) {
+      threadStore.workspaceFolders = <String>[
+        ...threadStore.workspaceFolders,
+        clean,
+      ];
     }
-    await _gateway.setKvMeta(
+    await gateway.setKvMeta(
       'agent.workspace_folders',
-      jsonEncode(_workspaceFolders),
+      jsonEncode(threadStore.workspaceFolders),
     );
-    await setWorkspaceRootPath(_workspaceFolders.first);
-    unawaited(_refreshGitBranch());
+    await setWorkspaceRootPath(threadStore.workspaceFolders.first);
+    unawaited(refreshGitBranch());
   }
 
   Future<void> removeWorkspaceFolder(String path) async {
-    _workspaceFolders = _workspaceFolders.where((f) => f != path).toList();
-    await _gateway.setKvMeta(
+    threadStore.workspaceFolders = threadStore.workspaceFolders
+        .where((f) => f != path)
+        .toList();
+    await gateway.setKvMeta(
       'agent.workspace_folders',
-      jsonEncode(_workspaceFolders),
+      jsonEncode(threadStore.workspaceFolders),
     );
     await setWorkspaceRootPath(
-      _workspaceFolders.isEmpty ? '' : _workspaceFolders.first,
+      threadStore.workspaceFolders.isEmpty
+          ? ''
+          : threadStore.workspaceFolders.first,
     );
-    unawaited(_refreshGitBranch());
+    unawaited(refreshGitBranch());
   }
 
   Future<void> clearWorkspaceFolders() async {
-    _workspaceFolders = const <String>[];
-    _activeGitBranch = '';
-    await _gateway.setKvMeta('agent.workspace_folders', '[]');
+    threadStore.workspaceFolders = const <String>[];
+    threadStore.activeGitBranch = '';
+    await gateway.setKvMeta('agent.workspace_folders', '[]');
     await setWorkspaceRootPath('');
   }
 
-  Future<void> _refreshGitBranch() async {
+  Future<void> refreshGitBranch() async {
     final root = workspaceRootPath.trim();
-    _branchRoot = root;
+    threadStore.branchRoot = root;
     if (root.isEmpty || !BistreDesktopHost.isSafeLocalFolder(root)) {
-      if (_activeGitBranch.isNotEmpty) {
-        _activeGitBranch = '';
-        _notify();
+      if (threadStore.activeGitBranch.isNotEmpty) {
+        threadStore.activeGitBranch = '';
+        notify();
       }
       return;
     }
     try {
-      final headFile = File('$root/.git/HEAD');
-      if (!headFile.existsSync()) {
-        _activeGitBranch = '';
-        _notify();
-        return;
-      }
-      final raw = headFile.readAsStringSync().trim();
+      final raw = (await File('$root/.git/HEAD').readAsString()).trim();
+      if (session.disposed || threadStore.branchRoot != root) return;
       const prefix = 'ref: refs/heads/';
-      _activeGitBranch = raw.startsWith(prefix)
+      threadStore.activeGitBranch = raw.startsWith(prefix)
           ? raw.substring(prefix.length).trim()
           : (raw.length > 8 ? raw.substring(0, 8) : raw);
-      _notify();
+      notify();
     } on FileSystemException {
-      _activeGitBranch = '';
+      if (session.disposed || threadStore.branchRoot != root) return;
+      if (threadStore.activeGitBranch.isNotEmpty) {
+        threadStore.activeGitBranch = '';
+        notify();
+      }
     }
   }
 
@@ -720,31 +408,157 @@ extension FolioExtrasActions on FolioController {
       }
       return imported.length;
     } catch (e) {
-      _noteNonFatal('mcp_import', e);
+      noteNonFatal('mcp_import', e);
       return 0;
     }
   }
 
   Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) async {
     try {
-      return await _gateway.listNodes(threadId);
+      return await gateway.listNodes(threadId);
     } catch (e) {
-      _noteNonFatal('split_preview_nodes', e);
+      noteNonFatal('split_preview_nodes', e);
       return const <EngineNode>[];
     }
   }
 
   void toggleSplitView({String? secondaryThreadId}) {
-    if (_splitViewOpen && secondaryThreadId == null) {
-      _splitViewOpen = false;
-      _splitSecondaryThreadId = null;
+    if (prefs.splitViewOpen && secondaryThreadId == null) {
+      prefs.splitViewOpen = false;
+      prefs.splitSecondaryThreadId = null;
     } else {
-      _splitViewOpen = true;
-      _splitSecondaryThreadId =
+      prefs.splitViewOpen = true;
+      prefs.splitSecondaryThreadId =
           secondaryThreadId ??
-          _threads.where((t) => t.id != _activeThread?.id).firstOrNull?.id ??
-          _activeThread?.id;
+          threadStore.threads
+              .where((t) => t.id != threadStore.activeThread?.id)
+              .firstOrNull
+              ?.id ??
+          threadStore.activeThread?.id;
     }
-    _notify();
+    notify();
+  }
+
+  @override
+  Future<void> handleHostActionRequested(HostActionRequestedEvent event) async {
+    if (event.requestId.isEmpty) return;
+    Map<String, Object?> parsed;
+    try {
+      final decoded = jsonDecode(event.actionJson);
+      parsed = decoded is Map<String, Object?>
+          ? decoded
+          : const <String, Object?>{};
+    } on FormatException {
+      await gateway.respondHostAction(
+        requestId: event.requestId,
+        ok: false,
+        outputText: 'Malformed host action payload.',
+      );
+      return;
+    }
+    if (parsed['action'] == 'termux_shell') {
+      final res = await BistrePowerGuardHost.runTermuxShell(
+        command: parsed['command'] as String? ?? '',
+        workDir: parsed['work_dir'] as String?,
+        timeoutMs: (parsed['timeout_ms'] as num?)?.toInt() ?? 30000,
+      );
+      await gateway.respondHostAction(
+        requestId: event.requestId,
+        ok: res.ok,
+        outputText: res.outputText,
+      );
+      return;
+    }
+    final res = await BistreDesktopHost.runComputerUseAction(parsed);
+    await gateway.respondHostAction(
+      requestId: event.requestId,
+      ok: res['ok'] as bool? ?? false,
+      outputText: res['outputText'] as String? ?? '',
+      imageBase64: res['imageBase64'] as String?,
+    );
+  }
+
+  /// Restores a chat deleted less than 8 s ago.
+  @override
+  Future<void> undoDeleteThread(String threadId) async {
+    final timer = threadStore.pendingThreadDeletes.remove(threadId);
+    if (timer == null) return;
+    timer.cancel();
+    dismissToast();
+    try {
+      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+      showToast(L10nKey.toastRestored);
+    } catch (e) {
+      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
+    }
+    notify();
+  }
+
+  /// Commits every chat still inside its Undo window (app pause, close, or dispose).
+  @override
+  Future<void> flushPendingDeletes() async {
+    final ids = threadStore.pendingThreadDeletes.keys.toList();
+    for (final id in ids) {
+      threadStore.pendingThreadDeletes.remove(id)?.cancel();
+      try {
+        await gateway.deleteThread(id);
+      } catch (e) {
+        noteNonFatal('flush_pending_delete', e);
+      }
+    }
+  }
+
+  Future<void> renameThread(String threadId, String newTitle) async {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) return;
+    threadStore.manuallyRenamedThreads.add(threadId);
+    try {
+      final updated = await gateway.updateThread(
+        threadId: threadId,
+        title: trimmed,
+      );
+      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+      if (threadStore.activeThread?.id == threadId) {
+        if (threadStore.activeThread?.id == updated.id) {
+          threadStore.activeThread = updated;
+        }
+      }
+      notify();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  Future<void> rewindCheckpoint(String checkpointId) async {
+    final active = threadStore.activeThread;
+    final root = workspaceRootPath;
+    if (active == null || root.isEmpty) return;
+    try {
+      await gateway.rewindCheckpoint(
+        workspaceRoot: root,
+        checkpointId: checkpointId,
+      );
+      threadStore.checkpoints = await gateway.listCheckpoints(active.id);
+      showToast(L10nKey.toolRewoundToast);
+      notify();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  Future<void> toggleContextStartPin(String nodeId) async {
+    final active = threadStore.activeThread;
+    if (active == null) return;
+    final nextPin = threadStore.pinnedContextNodeId == nodeId ? null : nodeId;
+    try {
+      threadStore.pinnedContextNodeId = await gateway.setContextStartPin(
+        threadId: active.id,
+        nodeId: nextPin,
+      );
+      showToast(nextPin != null ? L10nKey.toastPinned : L10nKey.toastUnpinned);
+      notify();
+    } catch (e) {
+      fail(e);
+    }
   }
 }

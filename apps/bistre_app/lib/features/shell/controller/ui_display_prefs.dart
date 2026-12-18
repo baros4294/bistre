@@ -1,4 +1,7 @@
-part of 'folio_controller.dart';
+import 'package:flutter/foundation.dart' show immutable;
+
+import '../../../design/theme/bistre_theme.dart';
+import '../chrome/shortcut_combo.dart' show kDefaultQuickEntryShortcut;
 
 /// Extended Preferences & Desktop App configuration (`kv_meta` key: `settings.ui_prefs`).
 @immutable

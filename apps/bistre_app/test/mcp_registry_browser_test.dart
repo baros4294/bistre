@@ -1,4 +1,4 @@
-import 'package:bistre_app/bridge/engine_models.dart';
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';

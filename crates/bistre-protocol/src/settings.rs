@@ -181,6 +181,18 @@ pub struct AppSettings {
     /// within bounded attempts and verifies multi-step tool/goal work before finishing.
     #[serde(default = "default_true")]
     pub persistent_mode: bool,
+    /// Optional local user avatar file path.
+    #[serde(default)]
+    pub user_avatar_path: String,
+    /// Android background keep-ready toggle.
+    #[serde(default)]
+    pub android_keep_ready: bool,
+    /// Thinking-effort level keys hidden from the composer slider.
+    #[serde(default)]
+    pub disabled_thinking_levels: Vec<String>,
+    /// Saved prompt presets JSON array.
+    #[serde(default)]
+    pub prompt_presets_json: String,
 }
 
 pub(crate) const fn default_auto_compact_at_percent() -> u8 {
@@ -235,6 +247,10 @@ impl Default for AppSettings {
             user_display_name: String::new(),
             auto_compact_at_percent: default_auto_compact_at_percent(),
             persistent_mode: true,
+            user_avatar_path: String::new(),
+            android_keep_ready: false,
+            disabled_thinking_levels: Vec::new(),
+            prompt_presets_json: String::new(),
         }
     }
 }

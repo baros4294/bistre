@@ -1,7 +1,25 @@
-part of 'markdown_folio_view.dart';
+import 'dart:async';
+import 'dart:math' as math;
 
-class _FencedCodeCard extends StatefulWidget {
-  const _FencedCodeCard({
+import 'package:flutter/widgets.dart';
+
+import '../../../design/layout/line_selection.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/context_menu.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import 'code_syntax_highlighter.dart';
+import 'code_wrap_scope.dart';
+
+export 'code_wrap_scope.dart' show kCodeChunkLines;
+
+class FencedCodeCard extends StatefulWidget {
+  const FencedCodeCard({
+    super.key,
     required this.language,
     required this.code,
     required this.onCopy,
@@ -16,10 +34,10 @@ class _FencedCodeCard extends StatefulWidget {
   final bool startFolded;
 
   @override
-  State<_FencedCodeCard> createState() => _FencedCodeCardState();
+  State<FencedCodeCard> createState() => _FencedCodeCardState();
 }
 
-class _FencedCodeCardState extends State<_FencedCodeCard> {
+class _FencedCodeCardState extends State<FencedCodeCard> {
   bool _copied = false;
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
@@ -41,7 +59,7 @@ class _FencedCodeCardState extends State<_FencedCodeCard> {
   Widget? _cachedShell;
 
   @override
-  void didUpdateWidget(covariant _FencedCodeCard oldWidget) {
+  void didUpdateWidget(covariant FencedCodeCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     // The fold setting changed while this block is on screen: apply it now.
     if (oldWidget.startFolded != widget.startFolded) {
@@ -469,30 +487,9 @@ class _CodeSvgPreview extends StatelessWidget {
   const _CodeSvgPreview();
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final svgSource = _CodeBodyScope.of(context).code;
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(14),
-      child: SizedBox(
-        height: 220,
-        child: CustomPaint(
-          painter: SafeSvgPreviewPainter(
-            svgSource: svgSource,
-            fallbackStroke: theme.inkPrimary,
-            fallbackFill: theme.accentBrass,
-          ),
-          size: const Size(double.infinity, 220),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      CodeSvgPreview(svgSource: _CodeBodyScope.of(context).code);
 }
-
-/// Lines per independently built, laid-out, and painted code-fence chunk (Spec 08). While a fence
-/// streams, only the growing tail chunk is re-shaped each frame, so this bounds per-frame text
-/// layout: 8 lines cut it from ~4.0 to ~0.85 ms per slow frame in the profile trace (Spec 11).
-const int kCodeChunkLines = 8;
 
 TextSpan _highlightCode(
   String source,

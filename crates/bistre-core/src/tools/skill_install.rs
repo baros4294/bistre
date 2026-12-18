@@ -59,7 +59,7 @@ pub(crate) fn has_app_skills(storage: &StorageHandle) -> bool {
         std::fs::read_dir(dir).is_ok_and(|entries| {
             entries.flatten().any(|e| {
                 !e.file_name().to_string_lossy().starts_with('.')
-                    && e.path().join(SKILL_FILE).is_file()
+                    && std::fs::metadata(e.path().join(SKILL_FILE)).is_ok_and(|m| m.is_file())
             })
         })
     })
@@ -119,10 +119,11 @@ pub(crate) fn install_skill_markdown(
 /// Removes all installed app skills under `<data_dir>/skills` during user settings reset.
 pub(crate) fn clear_all_app_skills(data_dir: &Path) -> BistreResult<()> {
     let root = skills_dir(data_dir);
-    if !root.exists() {
-        return Ok(());
+    match std::fs::remove_dir_all(&root) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(io_err("skills_clear")(err)),
     }
-    std::fs::remove_dir_all(&root).map_err(io_err("skills_clear"))
 }
 
 /// A folder name from a skill name: lowercase letters, digits, and single hyphens.
@@ -216,17 +217,19 @@ fn write_skill(
                     format!("{base}-{n}")
                 }
             })
-            .find(|f| !root.join(f).exists())
+            .find(|f| {
+                matches!(
+                    std::fs::symlink_metadata(root.join(f)),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound
+                )
+            })
             .ok_or_else(|| invalid("skill_name_taken"))?
     };
     let staging = root.join(format!(".tmp-{}", Uuid::now_v7()));
     let staged = (|| -> std::io::Result<()> {
         for (rel, bytes) in &files.files {
             let dest = staging.join(rel);
-            if let Some(parent) = dest.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(dest, bytes)?;
+            bistre_protocol::atomic_write_bytes(&dest, bytes)?;
         }
         Ok(())
     })();
@@ -238,24 +241,28 @@ fn write_skill(
     }
     let dest = root.join(&folder);
     let old = root.join(format!(".old-{}", Uuid::now_v7()));
-    let had_old = dest.exists();
-    if had_old && let Err(err) = std::fs::rename(&dest, &old) {
-        if let Err(clean) = std::fs::remove_dir_all(&staging) {
-            tracing::warn!(error = %clean, "staged skill not removed");
+    let cleanup = |p: &Path, msg: &str| {
+        if let Err(clean) = std::fs::remove_dir_all(p) {
+            tracing::warn!(error = %clean, "{msg}");
         }
-        return Err(io_err("skill_swap")(err));
-    }
+    };
+    let had_old = match std::fs::rename(&dest, &old) {
+        Ok(()) => true,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Err(err) => {
+            cleanup(&staging, "staged skill not removed");
+            return Err(io_err("skill_swap")(err));
+        }
+    };
     if let Err(err) = std::fs::rename(&staging, &dest) {
         if had_old && let Err(back) = std::fs::rename(&old, &dest) {
             tracing::warn!(error = %back, "old skill not restored");
         }
-        if let Err(clean) = std::fs::remove_dir_all(&staging) {
-            tracing::warn!(error = %clean, "staged skill not removed");
-        }
+        cleanup(&staging, "staged skill not removed");
         return Err(io_err("skill_swap")(err));
     }
-    if had_old && let Err(err) = std::fs::remove_dir_all(&old) {
-        tracing::warn!(error = %err, "replaced skill not removed");
+    if had_old {
+        cleanup(&old, "replaced skill not removed");
     }
     let (name, description) = skills::parse_skill_frontmatter(&text, &folder);
     Ok(SkillIndexEntry {
@@ -284,13 +291,15 @@ fn read_folder(dir: &Path) -> BistreResult<SkillFiles> {
                     return Err(invalid("skill_too_large"));
                 }
                 pending.push(child);
-            } else if kind.is_file() {
-                let len = entry.metadata().map_err(io_err("skill_folder_read"))?.len();
-                if len > MAX_SKILL_BYTES {
-                    return Err(invalid("skill_too_large"));
+            } else {
+                let meta = entry.metadata().map_err(io_err("skill_folder_read"))?;
+                if meta.is_file() {
+                    if meta.len() > MAX_SKILL_BYTES {
+                        return Err(invalid("skill_too_large"));
+                    }
+                    let bytes = std::fs::read(entry.path()).map_err(io_err("skill_folder_read"))?;
+                    files.add(child, bytes)?;
                 }
-                let bytes = std::fs::read(entry.path()).map_err(io_err("skill_folder_read"))?;
-                files.add(child, bytes)?;
             }
         }
     }
@@ -336,11 +345,11 @@ fn read_zip(bytes: &[u8], subdir: Option<&Path>) -> BistreResult<SkillFiles> {
         let Some(path) = entry.enclosed_name() else {
             continue;
         };
-        let Some(rel) = path
-            .strip_prefix(&root)
-            .ok()
-            .and_then(plain_relative)
-            .filter(|r| r.components().all(|c| c.as_os_str() != ".git"))
+        let Ok(stripped) = path.strip_prefix(&root) else {
+            continue;
+        };
+        let Some(rel) =
+            plain_relative(stripped).filter(|r| r.components().all(|c| c.as_os_str() != ".git"))
         else {
             continue;
         };
@@ -537,20 +546,20 @@ mod tests {
         let src = tempdir()?;
         let skill = src.path().join("review");
         std::fs::create_dir_all(skill.join("refs"))?;
-        std::fs::write(
-            skill.join(SKILL_FILE),
-            "---\nname: Code Review\ndescription: d\n---\nv1",
+        bistre_protocol::atomic_write_bytes(
+            &skill.join(SKILL_FILE),
+            b"---\nname: Code Review\ndescription: d\n---\nv1",
         )?;
-        std::fs::write(skill.join("refs").join("a.md"), "ref")?;
+        bistre_protocol::atomic_write_bytes(&skill.join("refs").join("a.md"), b"ref")?;
         let first = install_from_path(data.path(), &skill)?;
         assert_eq!(first.name, "Code Review");
         let folder = skills_dir(data.path()).join("code-review");
-        assert!(folder.join("refs").join("a.md").is_file());
+        assert!(std::fs::metadata(folder.join("refs").join("a.md")).is_ok_and(|m| m.is_file()));
 
         let zip_path = src.path().join("pack.zip");
-        std::fs::write(
+        bistre_protocol::atomic_write_bytes(
             &zip_path,
-            zip_of(&[
+            &zip_of(&[
                 ("pack/x/SKILL.md", "---\nname: code review\n---\nv2"),
                 ("pack/x/notes.txt", "n"),
                 ("pack/readme.md", "outside"),
@@ -561,15 +570,16 @@ mod tests {
             std::fs::read_to_string(folder.join(SKILL_FILE))?,
             "---\nname: code review\n---\nv2"
         );
-        assert!(folder.join("notes.txt").is_file());
+        assert!(std::fs::metadata(folder.join("notes.txt")).is_ok_and(|m| m.is_file()));
         assert!(
-            !folder.join("refs").exists(),
-            "a reinstall replaces the old files"
+            std::fs::symlink_metadata(folder.join("refs")).is_err(),
+            "reinstall replaces old"
         );
-        assert!(!folder.join("readme.md").exists());
-        assert_eq!(list(data.path()).len(), 1);
-
-        remove(data.path(), Path::new(&list(data.path())[0].path))?;
+        assert!(std::fs::symlink_metadata(folder.join("readme.md")).is_err());
+        let listed = list(data.path());
+        assert_eq!(listed.len(), 1);
+        let first_path = &listed.first().ok_or("missing skill")?.path;
+        remove(data.path(), Path::new(first_path))?;
         assert_eq!(list(data.path()), Vec::<SkillIndexEntry>::new());
         Ok(())
     }
@@ -597,24 +607,14 @@ mod tests {
 
     #[test]
     fn github_links_map_to_their_archive_and_folder() -> TestResult {
-        assert_eq!(
-            github_archive("https://github.com/o/r")?,
-            (
-                "https://github.com/o/r/archive/HEAD.zip".to_owned(),
-                PathBuf::new()
-            )
-        );
-        assert_eq!(
-            github_archive("https://github.com/o/r/tree/main/skills/pdf")?,
-            (
-                "https://github.com/o/r/archive/main.zip".to_owned(),
-                PathBuf::from("skills").join("pdf")
-            )
-        );
-        assert_eq!(
-            github_archive("https://github.com/o/r/blob/v1/skills/pdf/SKILL.md")?.1,
-            PathBuf::from("skills").join("pdf")
-        );
+        let (url, sub) = github_archive("https://github.com/o/r")?;
+        assert_eq!(url, "https://github.com/o/r/archive/HEAD.zip");
+        assert_eq!(sub, PathBuf::new());
+        let (url, sub) = github_archive("https://github.com/o/r/tree/main/skills/pdf")?;
+        assert_eq!(url, "https://github.com/o/r/archive/main.zip");
+        assert_eq!(sub, PathBuf::from("skills").join("pdf"));
+        let (_, sub) = github_archive("https://github.com/o/r/blob/v1/skills/pdf/SKILL.md")?;
+        assert_eq!(sub, PathBuf::from("skills").join("pdf"));
         assert!(github_archive("https://example.com/o/r").is_err());
         assert!(github_archive("https://github.com/o/r/tree/main/../x").is_err());
         Ok(())
@@ -629,12 +629,8 @@ mod tests {
         assert_eq!(first.name, "Trip plan");
         assert_eq!(first.description, "Steps");
         save_text_as_skill(data.path(), "Trip plan", "Other")?;
-        assert!(
-            skills_dir(data.path())
-                .join("trip-plan-2")
-                .join(SKILL_FILE)
-                .is_file()
-        );
+        let p2 = skills_dir(data.path()).join("trip-plan-2").join(SKILL_FILE);
+        assert!(std::fs::metadata(p2).is_ok_and(|m| m.is_file()));
         assert!(save_text_as_skill(data.path(), "x", "  ").is_err());
         Ok(())
     }

@@ -6,21 +6,21 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
 
-/// Controller for [InteractiveSidebarHost], allowing the shell header, sidebar actions,
-/// and Back navigation to open, close, or query the mobile push-slide sidebar cleanly.
+export 'sidebar_dock.dart'
+    show SidebarDock, SidebarDockMotion, SidebarDockSlideFollower;
+
+/// Controller for interactive mobile push-slide drawers (1:1 drag + fling settle).
 class InteractiveSidebarController {
   _InteractiveSidebarHostState? _state;
-
-  /// Leaf notifier indicating whether the mobile sidebar is open or opening (`progress > 0`).
   final ValueNotifier<bool> openNotifier = ValueNotifier<bool>(false);
 
   bool get isOpen => _state?.isOpen ?? false;
   bool get isOpenOrOpening => _state?.isOpenOrOpening ?? false;
   double get progress => _state?.progress ?? 0.0;
 
-  void open() => _state?.open();
-  void close() => _state?.close();
-  void toggle() => _state?.toggle();
+  void open() => _state?.openInteractive();
+  void close() => _state?.closeInteractive();
+  void toggle() => _state?.toggleInteractive();
   void resetImmediate() => _state?.resetImmediate();
 
   void dispose() {
@@ -29,12 +29,7 @@ class InteractiveSidebarController {
   }
 }
 
-/// GPU-composited 1:1 finger-tracked mobile push-slide sidebar with live peek.
-///
-/// Dragging start-to-end across the chat canvas translates the chat pane 1:1 toward the end
-/// edge while revealing the left sidebar with subtle parallax depth (`-22% -> 0%`) and a
-/// proportional scrim over the peeked sliver. Releasing preserves drag velocity through a
-/// critically-damped spring (or snaps immediately when Reduce motion is enabled).
+/// Mobile interactive push-slide drawer with 1:1 edge-drag tracking and spring fling settle.
 class InteractiveSidebarHost extends StatefulWidget {
   const InteractiveSidebarHost({
     super.key,
@@ -53,20 +48,10 @@ class InteractiveSidebarHost extends StatefulWidget {
   final bool reduceMotionOverride;
   final ValueChanged<bool>? onOpenChanged;
 
-  /// Maximum mobile sidebar width in logical pixels.
   static const double maxDrawerWidth = 308.0;
-
-  /// Fraction of viewport width used by the mobile sidebar on narrow phones.
   static const double drawerWidthFactor = 0.84;
-
-  /// Directional fling velocity threshold in logical px/s to commit open or close.
   static const double flingVelocityPxPerSec = 320.0;
-
-  /// Fractional open distance threshold when releasing without a strong fling.
   static const double settleOpenThreshold = 0.42;
-
-  /// Critically-damped spring (`2 * sqrt(380) ~= 39.0`) for calm settle with zero bounce.
-  static const SpringDescription settleSpring = BistreMotion.drawerSettleSpring;
 
   @override
   State<InteractiveSidebarHost> createState() => _InteractiveSidebarHostState();
@@ -83,7 +68,9 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   bool _isFullyClosed = true;
   bool _openState = false;
   bool _dragging = false;
+  bool _dragAllowed = false;
   bool _unfocusedForDrag = false;
+  static const double _kBezelPx = 36.0;
 
   bool get isOpen => _anim.value >= 0.5;
   bool get isOpenOrOpening => _anim.value > 0.0;
@@ -93,7 +80,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   void initState() {
     super.initState();
     widget.controller._state = this;
-    _anim.addListener(_syncDiscreteState);
+    _anim.addListener(_syncState);
     if (widget.controller.openNotifier.value) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.controller.openNotifier.value = _anim.value > 0.0;
@@ -104,48 +91,44 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_anim.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
-      _anim.stop();
-      _anim.value = _openState ? 1.0 : 0.0;
-    }
+    _snapIfReduced();
   }
 
   @override
   void didUpdateWidget(covariant InteractiveSidebarHost oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      if (oldWidget.controller._state == this) {
+      if (oldWidget.controller._state == this)
         oldWidget.controller._state = null;
-      }
       widget.controller._state = this;
       widget.controller.openNotifier.value = _openState;
     }
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
-        _anim.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
-      _anim.stop();
-      _anim.value = _openState ? 1.0 : 0.0;
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
+      _snapIfReduced();
     }
   }
 
   @override
   void dispose() {
-    if (widget.controller._state == this) {
-      widget.controller._state = null;
-    }
-    _anim.removeListener(_syncDiscreteState);
+    if (widget.controller._state == this) widget.controller._state = null;
+    _anim.removeListener(_syncState);
     _anim.dispose();
     super.dispose();
   }
 
-  void _syncDiscreteState() {
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
+  void _snapIfReduced() {
+    if (!_anim.isAnimating || !_reduced) return;
+    _anim
+      ..stop()
+      ..value = _openState ? 1.0 : 0.0;
+  }
+
+  void _syncState() {
     final closedNow = _anim.value <= 0.0;
     final openNow = _anim.value >= 0.5;
     if (widget.controller.openNotifier.value != !closedNow) {
@@ -160,96 +143,66 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     }
   }
 
-  void open() {
+  void openInteractive() {
     FocusManager.instance.primaryFocus?.unfocus();
-    _settleTo(1.0);
+    _settleSpring(1.0);
   }
 
-  void close() => _settleTo(0.0);
-
-  void toggle() {
-    if (_anim.value >= 0.5) {
-      close();
-    } else {
-      open();
-    }
-  }
+  void closeInteractive() => _settleSpring(0.0);
+  void toggleInteractive() =>
+      _anim.value >= 0.5 ? closeInteractive() : openInteractive();
 
   void resetImmediate() {
     _dragging = false;
     if (_anim.value != 0.0 || _anim.isAnimating) {
-      _anim.stop();
-      _anim.value = 0.0;
+      _anim
+        ..stop()
+        ..value = 0.0;
     }
   }
 
-  void _settleTo(double target, {double velocityPerUnit = 0.0}) {
+  void _settleSpring(double target, {double velocityPerUnit = 0.0}) {
     if (!mounted) return;
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
-      _anim.stop();
-      _anim.value = target;
+    if (_reduced) {
+      _anim
+        ..stop()
+        ..value = target;
       return;
     }
-    final clampedVelocity = velocityPerUnit.clamp(-8.0, 8.0);
     final sim = SpringSimulation(
       BistreMotion.drawerSettleSpring,
       _anim.value,
       target,
-      clampedVelocity,
+      velocityPerUnit.clamp(-8.0, 8.0),
       tolerance: BistreMotion.springTolerance,
     );
     unawaited(
       _anim.animateWith(sim).then((_) {
-        // SpringSimulation stops within defaultTolerance (~1e-3) of target; snap to exact
-        // 0.0/1.0 on uninterrupted completion so Offstage and openNotifier settle cleanly.
-        if (!mounted || _dragging || _anim.isAnimating) return;
-        if (_anim.value != target) {
+        if (mounted &&
+            !_dragging &&
+            !_anim.isAnimating &&
+            _anim.value != target) {
           _anim.value = target;
         }
       }),
     );
   }
 
-  static const double _openEdgeBezelPx = 36.0;
-  bool _dragAllowed = false;
-
-  void _onDragDown(DragDownDetails details, double hostWidth, bool rtl) {
-    if (!widget.gestureEnabled) {
-      _dragAllowed = false;
-      return;
-    }
-    if (_anim.value > 0.0) {
-      // Already open or partially open: allow closing swipe anywhere.
-      _dragAllowed = true;
-      return;
-    }
-    // Closed: require touch-down inside the start-edge bezel (checked before drag slop)
-    // so horizontal scroll inside code blocks/tables is never stolen by the sidebar drawer.
-    final fromStart = rtl
-        ? hostWidth - details.localPosition.dx
-        : details.localPosition.dx;
-    _dragAllowed = fromStart <= _openEdgeBezelPx;
+  void _onDragDown(DragDownDetails d, double hostW, bool rtl) {
+    final fromStart = rtl ? hostW - d.localPosition.dx : d.localPosition.dx;
+    _dragAllowed =
+        widget.gestureEnabled && (_anim.value > 0.0 || fromStart <= _kBezelPx);
   }
 
-  void _onDragStart(DragStartDetails details) {
-    if (!widget.gestureEnabled) return;
-    _dragging = false;
-    _unfocusedForDrag = false;
-  }
-
-  void _onDragUpdate(DragUpdateDetails details, double drawerWidth, bool rtl) {
-    if (!widget.gestureEnabled || !_dragAllowed || drawerWidth <= 0) return;
-    final rawDelta = details.primaryDelta ?? 0.0;
-    final signedDelta = rtl ? -rawDelta : rawDelta;
+  void _onDragUpdate(DragUpdateDetails d, double drawerW, bool rtl) {
+    if (!widget.gestureEnabled || !_dragAllowed || drawerW <= 0) return;
+    final signed = rtl ? -(d.primaryDelta ?? 0.0) : (d.primaryDelta ?? 0.0);
     if (!_dragging) {
-      if (_anim.value <= 0.0 && signedDelta <= 0.0) return;
+      if (_anim.value <= 0.0 && signed <= 0.0) return;
       _dragging = true;
       if (_anim.isAnimating) _anim.stop();
     }
-    final next = (_anim.value + signedDelta / drawerWidth).clamp(0.0, 1.0);
+    final next = (_anim.value + signed / drawerW).clamp(0.0, 1.0);
     _anim.value = next;
     if (!_unfocusedForDrag && next > 0.08) {
       _unfocusedForDrag = true;
@@ -257,30 +210,19 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     }
   }
 
-  void _onDragEnd(DragEndDetails details, double drawerWidth, bool rtl) {
+  void _onDragEnd(DragEndDetails d, double drawerW, bool rtl) {
     if (!_dragging) return;
     _dragging = false;
-    final signedVx = (rtl ? -1.0 : 1.0) * details.velocity.pixelsPerSecond.dx;
-    final bool shouldOpen;
-    if (signedVx > InteractiveSidebarHost.flingVelocityPxPerSec) {
-      shouldOpen = true;
-    } else if (signedVx < -InteractiveSidebarHost.flingVelocityPxPerSec) {
-      shouldOpen = false;
-    } else {
-      shouldOpen = _anim.value >= InteractiveSidebarHost.settleOpenThreshold;
-    }
-    if (shouldOpen) FocusManager.instance.primaryFocus?.unfocus();
-    _settleTo(
-      shouldOpen ? 1.0 : 0.0,
-      velocityPerUnit: drawerWidth > 0 ? signedVx / drawerWidth : 0.0,
-    );
-  }
-
-  void _onDragCancel() {
-    if (!_dragging) return;
-    _dragging = false;
-    _settleTo(
-      _anim.value >= InteractiveSidebarHost.settleOpenThreshold ? 1.0 : 0.0,
+    final vx = (rtl ? -1.0 : 1.0) * d.velocity.pixelsPerSecond.dx;
+    final open = vx > InteractiveSidebarHost.flingVelocityPxPerSec
+        ? true
+        : vx < -InteractiveSidebarHost.flingVelocityPxPerSec
+        ? false
+        : _anim.value >= InteractiveSidebarHost.settleOpenThreshold;
+    if (open) FocusManager.instance.primaryFocus?.unfocus();
+    _settleSpring(
+      open ? 1.0 : 0.0,
+      velocityPerUnit: drawerW > 0 ? vx / drawerW : 0.0,
     );
   }
 
@@ -290,26 +232,38 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final sidebarLayer = RepaintBoundary(child: widget.sidebar);
     final chatLayer = RepaintBoundary(child: widget.child);
-
     return LayoutBuilder(
       builder: (context, constraints) {
-        final drawerWidth = math.min(
+        final drawerW = math.min(
           InteractiveSidebarHost.maxDrawerWidth,
           constraints.maxWidth * InteractiveSidebarHost.drawerWidthFactor,
         );
+        final enabled = widget.gestureEnabled;
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onHorizontalDragDown: widget.gestureEnabled
+          onHorizontalDragDown: enabled
               ? (d) => _onDragDown(d, constraints.maxWidth, rtl)
               : null,
-          onHorizontalDragStart: widget.gestureEnabled ? _onDragStart : null,
-          onHorizontalDragUpdate: widget.gestureEnabled
-              ? (d) => _onDragUpdate(d, drawerWidth, rtl)
+          onHorizontalDragStart: enabled
+              ? (_) => _dragging = _unfocusedForDrag = false
               : null,
-          onHorizontalDragEnd: widget.gestureEnabled
-              ? (d) => _onDragEnd(d, drawerWidth, rtl)
+          onHorizontalDragUpdate: enabled
+              ? (d) => _onDragUpdate(d, drawerW, rtl)
               : null,
-          onHorizontalDragCancel: widget.gestureEnabled ? _onDragCancel : null,
+          onHorizontalDragEnd: enabled
+              ? (d) => _onDragEnd(d, drawerW, rtl)
+              : null,
+          onHorizontalDragCancel: enabled
+              ? () {
+                  if (!_dragging) return;
+                  _dragging = false;
+                  _settleSpring(
+                    _anim.value >= InteractiveSidebarHost.settleOpenThreshold
+                        ? 1.0
+                        : 0.0,
+                  );
+                }
+              : null,
           child: ClipRect(
             child: Stack(
               fit: StackFit.expand,
@@ -318,7 +272,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                   top: 0,
                   bottom: 0,
                   start: 0,
-                  width: drawerWidth,
+                  width: drawerW,
                   child: Offstage(
                     offstage: _isFullyClosed,
                     child: TickerMode(
@@ -326,16 +280,14 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                       child: AnimatedBuilder(
                         animation: _anim,
                         child: sidebarLayer,
-                        builder: (context, cachedSidebar) {
-                          final sign = rtl ? -1.0 : 1.0;
-                          final sidebarDx =
-                              sign *
-                              (-drawerWidth * 0.22 * (1.0 - _anim.value));
-                          return Transform.translate(
-                            offset: Offset(sidebarDx, 0),
-                            child: cachedSidebar,
-                          );
-                        },
+                        builder: (_, cached) => Transform.translate(
+                          offset: Offset(
+                            (rtl ? -1.0 : 1.0) *
+                                (-drawerW * 0.22 * (1.0 - _anim.value)),
+                            0,
+                          ),
+                          child: cached,
+                        ),
                       ),
                     ),
                   ),
@@ -349,12 +301,10 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                       child: chatLayer,
                     ),
                   ),
-                  builder: (context, cachedChat) {
+                  builder: (_, cachedChat) {
                     final t = _anim.value;
-                    final sign = rtl ? -1.0 : 1.0;
-                    final chatDx = sign * (drawerWidth * t);
                     return Transform.translate(
-                      offset: Offset(chatDx, 0),
+                      offset: Offset((rtl ? -1.0 : 1.0) * drawerW * t, 0),
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -370,7 +320,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                           if (t > 0.0)
                             GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              onTap: close,
+                              onTap: closeInteractive,
                               child: ColoredBox(
                                 color: theme.scrim.withValues(
                                   alpha: theme.scrim.a * t,

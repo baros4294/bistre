@@ -1,0 +1,334 @@
+import 'engine_settings_record.dart';
+import 'engine_usage.dart';
+
+class EngineThread {
+  const EngineThread({
+    required this.id,
+    required this.workspaceId,
+    required this.title,
+    required this.mode,
+    this.topic = 'general',
+    this.assistantId = 'default_assistant',
+    this.isPinned = false,
+    this.activeHeadNodeId,
+    this.providerIdOverride,
+    this.modelIdOverride,
+    this.systemPromptOverride,
+    this.temperatureMilli,
+    this.maxOutputTokens,
+    this.topPMilli,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  final String id, workspaceId, title, mode, topic, assistantId;
+  final bool isPinned;
+  final String? activeHeadNodeId, providerIdOverride, modelIdOverride;
+  final String? systemPromptOverride;
+  final int? temperatureMilli, maxOutputTokens, topPMilli;
+  final int createdAtMs, updatedAtMs;
+
+  bool get hasAnyOverride =>
+      providerIdOverride != null ||
+      modelIdOverride != null ||
+      systemPromptOverride != null ||
+      temperatureMilli != null ||
+      maxOutputTokens != null ||
+      topPMilli != null;
+
+  EngineThread withWorkspace(String workspace) => EngineThread(
+    id: id,
+    workspaceId: workspace,
+    title: title,
+    mode: mode,
+    topic: topic,
+    assistantId: assistantId,
+    isPinned: isPinned,
+    activeHeadNodeId: activeHeadNodeId,
+    providerIdOverride: providerIdOverride,
+    modelIdOverride: modelIdOverride,
+    systemPromptOverride: systemPromptOverride,
+    temperatureMilli: temperatureMilli,
+    maxOutputTokens: maxOutputTokens,
+    topPMilli: topPMilli,
+    createdAtMs: createdAtMs,
+    updatedAtMs: updatedAtMs,
+  );
+
+  static EngineThread fromJson(Map<String, Object?> m) => EngineThread(
+    id: jsonStr(m, 'id'),
+    workspaceId: jsonStr(m, 'workspace_id'),
+    title: jsonStr(m, 'title'),
+    mode: jsonStr(m, 'mode', 'act'),
+    topic: jsonStr(m, 'topic', 'general'),
+    assistantId: jsonStr(m, 'assistant_id', 'default_assistant'),
+    isPinned: jsonBool(m, 'is_pinned'),
+    activeHeadNodeId: m['active_head_node_id'] as String?,
+    providerIdOverride: m['provider_id_override'] as String?,
+    modelIdOverride: m['model_id_override'] as String?,
+    systemPromptOverride: m['system_prompt_override'] as String?,
+    temperatureMilli: jsonOptInt(m, 'temperature_milli'),
+    maxOutputTokens: jsonOptInt(m, 'max_output_tokens'),
+    topPMilli: jsonOptInt(m, 'top_p_milli'),
+    createdAtMs: jsonInt(m, 'created_at_ms'),
+    updatedAtMs: jsonInt(m, 'updated_at_ms'),
+  );
+}
+
+class EngineProject {
+  const EngineProject({
+    this.id = '',
+    required this.name,
+    this.folderPath = '',
+    this.instructions = '',
+    this.createdAtMs = 0,
+  });
+
+  final String id, name, folderPath, instructions;
+  final int createdAtMs;
+
+  EngineProject copyWith({
+    String? name,
+    String? folderPath,
+    String? instructions,
+  }) => EngineProject(
+    id: id,
+    name: name ?? this.name,
+    folderPath: folderPath ?? this.folderPath,
+    instructions: instructions ?? this.instructions,
+    createdAtMs: createdAtMs,
+  );
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'name': name,
+    'folder_path': folderPath,
+    'instructions': instructions,
+    'created_at_ms': createdAtMs,
+  };
+
+  static EngineProject fromJson(Map<String, Object?> m) => EngineProject(
+    id: jsonStr(m, 'id'),
+    name: jsonStr(m, 'name'),
+    folderPath: jsonStr(m, 'folder_path'),
+    instructions: jsonStr(m, 'instructions'),
+    createdAtMs: jsonInt(m, 'created_at_ms'),
+  );
+}
+
+class EngineNode {
+  const EngineNode({
+    required this.id,
+    required this.threadId,
+    this.parentId,
+    required this.role,
+    required this.content,
+    this.providerMetaJson,
+    required this.createdAtMs,
+    this.attachments = const <EngineNodeAttachment>[],
+    this.interrupted = false,
+    this.truncated = false,
+  });
+
+  final String id, threadId, role, content;
+  final String? parentId, providerMetaJson;
+  final int createdAtMs;
+  final List<EngineNodeAttachment> attachments;
+  final bool interrupted, truncated;
+
+  bool get isIncomplete => interrupted || truncated;
+
+  NodeUsageMeta? get usageMeta {
+    final cached = _usageCache[this];
+    if (cached != null) return cached.meta;
+    final meta = NodeUsageMeta.tryParse(providerMetaJson);
+    _usageCache[this] = _UsageBox(meta);
+    return meta;
+  }
+
+  static final Expando<_UsageBox> _usageCache = Expando<_UsageBox>('usageMeta');
+
+  static EngineNode fromJson(Map<String, Object?> m) {
+    final rawAtt = m['attachments'];
+    return EngineNode(
+      id: jsonStr(m, 'id'),
+      threadId: jsonStr(m, 'thread_id'),
+      parentId: m['parent_id'] as String?,
+      role: jsonStr(m, 'role', 'user'),
+      content: jsonStr(m, 'content'),
+      providerMetaJson: m['provider_meta_json'] as String?,
+      createdAtMs: jsonInt(m, 'created_at_ms'),
+      attachments: rawAtt is List<Object?>
+          ? [
+              for (final a in rawAtt.whereType<Map<String, Object?>>())
+                EngineNodeAttachment.fromJson(a),
+            ]
+          : const <EngineNodeAttachment>[],
+      interrupted: jsonBool(m, 'interrupted'),
+      truncated: jsonBool(m, 'truncated'),
+    );
+  }
+}
+
+class _UsageBox {
+  const _UsageBox(this.meta);
+  final NodeUsageMeta? meta;
+}
+
+class EngineNodeAttachment {
+  const EngineNodeAttachment({
+    required this.name,
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.blobRelPath,
+  });
+
+  final String name, mimeType, blobRelPath;
+  final int sizeBytes;
+
+  static EngineNodeAttachment fromJson(Map<String, Object?> m) =>
+      EngineNodeAttachment(
+        name: jsonStr(m, 'name'),
+        mimeType: jsonStr(m, 'mime_type'),
+        sizeBytes: jsonInt(m, 'size_bytes'),
+        blobRelPath: jsonStr(m, 'blob_rel_path'),
+      );
+}
+
+class EngineSearchHit {
+  const EngineSearchHit({
+    required this.nodeId,
+    required this.threadId,
+    required this.role,
+    required this.snippet,
+    required this.createdAtMs,
+  });
+
+  final String nodeId, threadId, role, snippet;
+  final int createdAtMs;
+
+  static EngineSearchHit fromJson(Map<String, Object?> m) => EngineSearchHit(
+    nodeId: jsonStr(m, 'node_id'),
+    threadId: jsonStr(m, 'thread_id'),
+    role: jsonStr(m, 'role', 'user'),
+    snippet: jsonStr(m, 'snippet'),
+    createdAtMs: jsonInt(m, 'created_at_ms'),
+  );
+}
+
+class EngineAgentRun {
+  const EngineAgentRun({
+    required this.id,
+    required this.threadId,
+    this.parentRunId,
+    this.rootNodeId,
+    required this.mode,
+    required this.status,
+    required this.stepIndex,
+    required this.maxSteps,
+    required this.unattendedPolicy,
+    this.worktreePath,
+    this.retryAfterMs,
+    required this.lastHeartbeatMs,
+    required this.costMicros,
+    this.errorKey,
+    this.partialTextBuffer = '',
+    this.partialThinkingBuffer = '',
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  final String id, threadId, mode, status, unattendedPolicy;
+  final String? parentRunId, rootNodeId, worktreePath, errorKey;
+  final String partialTextBuffer, partialThinkingBuffer;
+  final int stepIndex, maxSteps, lastHeartbeatMs, costMicros;
+  final int createdAtMs, updatedAtMs;
+  final int? retryAfterMs;
+
+  bool get isActive =>
+      status == 'running' ||
+      status == 'waiting_approval' ||
+      status == 'waiting_for_tasks' ||
+      status == 'backoff_wait' ||
+      status == 'sleep_paused';
+  bool get isSubagent => parentRunId != null && parentRunId!.isNotEmpty;
+  bool get isIndeterminateHalt => status == 'indeterminate_halt';
+
+  static EngineAgentRun fromJson(Map<String, Object?> m) => EngineAgentRun(
+    id: jsonStr(m, 'id'),
+    threadId: jsonStr(m, 'thread_id'),
+    parentRunId: m['parent_run_id'] as String?,
+    rootNodeId: m['root_node_id'] as String?,
+    mode: jsonStr(m, 'mode', 'act'),
+    status: jsonStr(m, 'status', 'failed'),
+    stepIndex: jsonInt(m, 'step_index'),
+    maxSteps: jsonInt(m, 'max_steps'),
+    unattendedPolicy: jsonStr(m, 'unattended_policy', 'pause_and_notify'),
+    worktreePath: m['worktree_path'] as String?,
+    retryAfterMs: jsonOptInt(m, 'retry_after_ms'),
+    lastHeartbeatMs: jsonInt(m, 'last_heartbeat_ms'),
+    costMicros: jsonInt(m, 'cost_micros'),
+    errorKey: m['error_key'] as String?,
+    partialTextBuffer: jsonStr(m, 'partial_text_buffer'),
+    partialThinkingBuffer: jsonStr(m, 'partial_thinking_buffer'),
+    createdAtMs: jsonInt(m, 'created_at_ms'),
+    updatedAtMs: jsonInt(m, 'updated_at_ms'),
+  );
+}
+
+class EngineSteeringMessage {
+  const EngineSteeringMessage({
+    required this.id,
+    required this.threadId,
+    this.runId,
+    required this.content,
+    required this.status,
+    required this.createdAtMs,
+  });
+
+  final String id, threadId, content, status;
+  final String? runId;
+  final int createdAtMs;
+
+  static EngineSteeringMessage fromJson(Map<String, Object?> m) =>
+      EngineSteeringMessage(
+        id: jsonStr(m, 'id'),
+        threadId: jsonStr(m, 'thread_id'),
+        runId: m['run_id'] as String?,
+        content: jsonStr(m, 'content'),
+        status: jsonStr(m, 'status'),
+        createdAtMs: jsonInt(m, 'created_at_ms'),
+      );
+}
+
+class EnginePowerGuardStatus {
+  const EnginePowerGuardStatus({
+    this.platform = 'windows',
+    this.keepAwakeActive = false,
+    this.batteryOverrideActive = false,
+    this.daemonConnected = false,
+    this.onAcPower = true,
+    this.sleepPreventedReason = '',
+    this.androidFgsActive = false,
+    this.androidBatteryUnrestricted = false,
+    this.activeRunCount = 0,
+  });
+
+  final String platform, sleepPreventedReason;
+  final bool keepAwakeActive, batteryOverrideActive, daemonConnected;
+  final bool onAcPower, androidFgsActive, androidBatteryUnrestricted;
+  final int activeRunCount;
+
+  static EnginePowerGuardStatus fromJson(Map<String, Object?> m) =>
+      EnginePowerGuardStatus(
+        platform: jsonStr(m, 'platform', 'windows'),
+        keepAwakeActive: jsonBool(m, 'keep_awake_active'),
+        batteryOverrideActive: jsonBool(m, 'battery_override_active'),
+        daemonConnected: jsonBool(m, 'daemon_connected'),
+        onAcPower: jsonBool(m, 'on_ac_power', true),
+        sleepPreventedReason: jsonStr(m, 'sleep_prevented_reason'),
+        androidFgsActive: jsonBool(m, 'android_fgs_active'),
+        androidBatteryUnrestricted: jsonBool(m, 'android_battery_unrestricted'),
+        activeRunCount: jsonInt(m, 'active_run_count'),
+      );
+}

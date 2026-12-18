@@ -106,7 +106,7 @@ async fn prune_worktrees(scratch: &Path, source_root: &Path, keep: usize) {
     let dir = scratch.to_path_buf();
     let git_marker = source_root.join(".git");
     let listed = crate::off_worker::blocking(move || {
-        let used_git_worktree = git_marker.exists();
+        let used_git_worktree = std::fs::symlink_metadata(&git_marker).is_ok();
         let mut found = Vec::new();
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -195,13 +195,17 @@ pub fn poll_due_cron_jobs(
 }
 
 fn parse_interval_ms(spec: &str) -> BistreResult<i64> {
-    if spec.len() < 2 {
+    let Some((num_part, unit)) = spec
+        .len()
+        .checked_sub(1)
+        .filter(|&split| split > 0)
+        .and_then(|split| spec.split_at_checked(split))
+    else {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "invalid_interval",
         ));
-    }
-    let (num_part, unit) = spec.split_at(spec.len() - 1);
+    };
     let count: i64 = num_part.trim().parse().map_err(|_| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_interval_num")
     })?;
@@ -247,24 +251,24 @@ struct CronSpec {
 impl CronSpec {
     fn parse(expr: &str) -> BistreResult<Self> {
         let fields: Vec<&str> = expr.split_whitespace().collect();
-        if fields.len() != 5 {
+        let [min_f, hour_f, day_f, month_f, dow_f] = fields.as_slice() else {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "invalid_cron_expr",
             ));
-        }
-        let mut weekdays = parse_cron_field(fields[4], 0, 7)?;
+        };
+        let mut weekdays = parse_cron_field(dow_f, 0, 7)?;
         if weekdays & (1 << 7) != 0 {
             weekdays |= 1;
         }
         Ok(Self {
-            minutes: parse_cron_field(fields[0], 0, 59)?,
-            hours: parse_cron_field(fields[1], 0, 23)?,
-            days: parse_cron_field(fields[2], 1, 31)?,
-            months: parse_cron_field(fields[3], 1, 12)?,
+            minutes: parse_cron_field(min_f, 0, 59)?,
+            hours: parse_cron_field(hour_f, 0, 23)?,
+            days: parse_cron_field(day_f, 1, 31)?,
+            months: parse_cron_field(month_f, 1, 12)?,
             weekdays: weekdays & 0x7f,
-            days_restricted: fields[2] != "*",
-            weekdays_restricted: fields[4] != "*",
+            days_restricted: *day_f != "*",
+            weekdays_restricted: *dow_f != "*",
         })
     }
 
@@ -287,7 +291,9 @@ impl CronSpec {
             let epoch_day = start_day.saturating_add(day_offset);
             let (_, month, day) = civil_from_days(epoch_day);
             // 1970-01-01 was a Thursday (weekday 4).
-            let weekday = u32::try_from((epoch_day + 4).rem_euclid(7)).ok()?;
+            let Ok(weekday) = u32::try_from((epoch_day + 4).rem_euclid(7)) else {
+                return None;
+            };
             if self.months & (1 << month) == 0 || !self.day_matches(day, weekday) {
                 continue;
             }
@@ -399,10 +405,15 @@ mod tests {
         }
         std::fs::create_dir_all(scratch.path().join("keep-me"))?;
         prune_worktrees(scratch.path(), src.path(), MAX_SCHEDULED_WORKTREES - 1).await;
-        let left: Vec<_> = made.iter().filter(|p| p.is_dir()).collect();
+        let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+        let exists = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+        let left: Vec<_> = made.iter().filter(|p| is_dir(p)).collect();
         assert_eq!(left.len(), MAX_SCHEDULED_WORKTREES - 1);
-        assert!(!made[0].exists() && !made[2].exists() && made[3].exists());
-        assert!(scratch.path().join("keep-me").is_dir());
+        let [m0, _, m2, m3, ..] = made.as_slice() else {
+            return Err("expected at least 4 worktrees".into());
+        };
+        assert!(!exists(m0) && !exists(m2) && exists(m3));
+        assert!(is_dir(&scratch.path().join("keep-me")));
         Ok(())
     }
 
@@ -454,74 +465,60 @@ mod tests {
         Ok(())
     }
 
-    /// A job whose schedule is invalid is turned off and never fires (it used to become
-    /// "every hour").
+    fn sample_job(
+        name: &str,
+        schedule_expr: &str,
+        prompt: &str,
+        next_run_ms: i64,
+    ) -> CronJobRecord {
+        CronJobRecord {
+            id: String::new(),
+            name: name.to_owned(),
+            workspace_id: "default".to_owned(),
+            assistant_id: "default_assistant".to_owned(),
+            schedule_expr: schedule_expr.to_owned(),
+            prompt: prompt.to_owned(),
+            mode: ThreadMode::Act,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            use_worktree: false,
+            enabled: true,
+            next_run_ms,
+            last_run_id: None,
+            last_status: "idle".to_owned(),
+        }
+    }
+
     #[test]
     fn a_bad_schedule_turns_its_job_off() -> TestResult {
         let dir = tempdir()?;
         let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
         let now = 1_700_000_000_000_i64;
-        storage.upsert_cron_job(CronJobRecord {
-            id: String::new(),
-            name: "Broken".to_owned(),
-            workspace_id: "default".to_owned(),
-            assistant_id: "default_assistant".to_owned(),
-            schedule_expr: "99 * * * *".to_owned(),
-            prompt: "x".to_owned(),
-            mode: ThreadMode::Act,
-            unattended_policy: UnattendedPolicy::PauseAndNotify,
-            use_worktree: false,
-            enabled: true,
-            next_run_ms: now - 1,
-            last_run_id: None,
-            last_status: "idle".to_owned(),
-        })?;
+        storage.upsert_cron_job(sample_job("Broken", "99 * * * *", "x", now - 1))?;
         assert_eq!(poll_due_cron_jobs(&storage, now)?.len(), 0);
         let job = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-        assert!(!job.enabled);
-        assert_eq!(job.last_status, "invalid_schedule");
+        assert!(!job.enabled && job.last_status == "invalid_schedule");
         Ok(())
     }
 
     #[test]
     fn evaluates_intervals_and_five_field_cron_and_polls_due_jobs() -> TestResult {
         let base_ms = 1_700_000_000_000_i64;
-        assert_eq!(
-            compute_next_run_unix_ms("every 15m", base_ms)?,
-            base_ms + 15 * 60_000
-        );
-        let next_cron = Some(compute_next_run_unix_ms("*/5 * * * *", base_ms)?);
-        assert!(next_cron.is_some_and(|t| t > base_ms && ((t / 60_000) % 5 == 0)));
+        let next = compute_next_run_unix_ms("every 15m", base_ms)?;
+        assert_eq!(next, base_ms + 15 * 60_000);
+        let cron = compute_next_run_unix_ms("*/5 * * * *", base_ms)?;
+        assert!(cron > base_ms && (cron / 60_000) % 5 == 0);
         assert!(compute_next_run_unix_ms("bad expr", base_ms).is_err());
-
         let dir = tempdir()?;
         let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
-
-        let job = CronJobRecord {
-            id: String::new(),
-            name: "Morning digest".to_owned(),
-            workspace_id: "default".to_owned(),
-            assistant_id: "default_assistant".to_owned(),
-            schedule_expr: "every 30m".to_owned(),
-            prompt: "Summarize active tasks".to_owned(),
-            mode: ThreadMode::Act,
-            unattended_policy: UnattendedPolicy::PauseAndNotify,
-            use_worktree: false,
-            enabled: true,
-            next_run_ms: base_ms - 1_000,
-            last_run_id: None,
-            last_status: "idle".to_owned(),
-        };
+        let job = sample_job("Morning digest", "every 30m", "Summarize", base_ms - 1_000);
         assert!(storage.upsert_cron_job(job).is_ok());
-
         let due = poll_due_cron_jobs(&storage, base_ms)?;
-        assert_eq!(due.len(), 1);
-        assert_eq!(due[0].next_run_ms, base_ms + 30 * 60_000);
-        assert_eq!(due[0].last_status, "triggered");
-
-        // Second poll at the same timestamp must NOT double-fire.
-        let due_again = poll_due_cron_jobs(&storage, base_ms)?;
-        assert_eq!(due_again.len(), 0);
+        let [first] = due.as_slice() else {
+            return Err("expected 1 due job".into());
+        };
+        assert_eq!(first.next_run_ms, base_ms + 30 * 60_000);
+        assert_eq!(first.last_status, "triggered");
+        assert_eq!(poll_due_cron_jobs(&storage, base_ms)?.len(), 0);
         Ok(())
     }
 }

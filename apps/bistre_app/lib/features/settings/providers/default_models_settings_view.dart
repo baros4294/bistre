@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -464,12 +463,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       ],
     );
     if (widget.embedded) return content;
-    return SmoothScrollable(
-      builder: (_, scroll) => SingleChildScrollView(
-        controller: scroll,
-        padding: settingsPagePadding(context, top: 22, bottom: 40),
-        child: content,
-      ),
+    return SingleChildScrollView(
+      padding: settingsPagePadding(context, top: 22, bottom: 40),
+      child: content,
     );
   }
 }

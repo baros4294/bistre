@@ -190,10 +190,9 @@ fn mark_provider_cooldown(provider: &'static str, duration: Duration) {
 
 fn cooldown_for_status(status: u16, headers: &HeaderMap) -> Duration {
     if status == 429 {
-        if let Some(secs) = headers
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<u64>().ok())
+        if let Some(val) = headers.get(reqwest::header::RETRY_AFTER)
+            && let Ok(raw) = val.to_str()
+            && let Ok(secs) = raw.trim().parse::<u64>()
         {
             return Duration::from_secs(secs.clamp(5, 900));
         }
@@ -459,13 +458,14 @@ async fn probe_one_searx(
 ) -> Option<Vec<SearchHit>> {
     let url = build_searxng_url(base, encoded_query);
     let headers = json_headers();
-    let fetched = tokio::time::timeout(
+    let Ok(Ok(fetched)) = tokio::time::timeout(
         SEARX_PROBE_TIMEOUT,
         web.get_with_headers(&url, &headers, SEARCH_RESPONSE_MAX_BYTES),
     )
     .await
-    .ok()
-    .and_then(Result::ok)?;
+    else {
+        return None;
+    };
     if !(200..300).contains(&fetched.status) {
         mark_searx_failed(base);
         return None;
@@ -486,15 +486,15 @@ async fn query_public_searxng_pool(
     limit: usize,
 ) -> Vec<SearchHit> {
     let candidates = load_searx_candidates(web).await;
-    if candidates.len() >= 2 {
+    if let [first, second, rest @ ..] = candidates.as_slice() {
         let (a, b) = tokio::join!(
-            probe_one_searx(web, &candidates[0], encoded_query, limit),
-            probe_one_searx(web, &candidates[1], encoded_query, limit),
+            probe_one_searx(web, first, encoded_query, limit),
+            probe_one_searx(web, second, encoded_query, limit),
         );
         if let Some(hits) = a.or(b) {
             return hits;
         }
-        if let Some(third) = candidates.get(2)
+        if let Some(third) = rest.first()
             && let Some(hits) = probe_one_searx(web, third, encoded_query, limit).await
         {
             return hits;
@@ -527,7 +527,9 @@ async fn query_ddg_paced(
     drop(last);
 
     let url = format!("{DDG_HTML_BASE}?q={encoded_query}");
-    let fetched = web.get(&url, SEARCH_RESPONSE_MAX_BYTES).await.ok()?;
+    let Ok(fetched) = web.get(&url, SEARCH_RESPONSE_MAX_BYTES).await else {
+        return None;
+    };
     let body = String::from_utf8_lossy(&fetched.body);
     if is_bot_challenge(fetched.status, &body) {
         tracing::info!(
@@ -555,12 +557,13 @@ async fn fetch_public_or_loopback(
                 BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_search")
             })?;
         let status = resp.status().as_u16();
-        let content_type = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default()
-            .to_owned();
+        let content_type = if let Some(val) = resp.headers().get(reqwest::header::CONTENT_TYPE)
+            && let Ok(s) = val.to_str()
+        {
+            s.to_owned()
+        } else {
+            String::new()
+        };
         let body = read_body_capped(
             resp,
             SEARCH_RESPONSE_MAX_BYTES,
@@ -638,7 +641,9 @@ async fn load_searx_candidates(web: &PublicWebTransport) -> Vec<String> {
     guard.cursor = guard.cursor.wrapping_add(1);
     let mut chosen = Vec::with_capacity(MAX_SEARX_ATTEMPTS);
     for offset in 0..len {
-        let host = &guard.instances[(start + offset) % len];
+        let Some(host) = guard.instances.get((start + offset) % len) else {
+            continue;
+        };
         if !guard.cooldowns.contains_key(host) {
             chosen.push(host.clone());
             if chosen.len() >= MAX_SEARX_ATTEMPTS {
@@ -684,33 +689,24 @@ mod tests {
     use crate::test_support::{MockServer, Scripted};
 
     #[test]
-    fn backend_parse_accepts_auto_searxng_ddg_custom_and_rejects_bad_scheme() {
+    fn backend_parse_accepts_auto_searxng_ddg_custom_and_rejects_bad_scheme() -> BistreResult<()> {
+        assert_eq!(WebSearchBackend::parse("")?, WebSearchBackend::Auto);
+        assert_eq!(WebSearchBackend::parse("auto")?, WebSearchBackend::Auto);
         assert_eq!(
-            WebSearchBackend::parse("").ok(),
-            Some(WebSearchBackend::Auto)
+            WebSearchBackend::parse("duckduckgo")?,
+            WebSearchBackend::DuckDuckGo
         );
         assert_eq!(
-            WebSearchBackend::parse("auto").ok(),
-            Some(WebSearchBackend::Auto)
+            WebSearchBackend::parse("searxng:http://127.0.0.1:8080")?,
+            WebSearchBackend::Searxng("http://127.0.0.1:8080".to_owned())
         );
         assert_eq!(
-            WebSearchBackend::parse("duckduckgo").ok(),
-            Some(WebSearchBackend::DuckDuckGo)
-        );
-        assert_eq!(
-            WebSearchBackend::parse("searxng:http://127.0.0.1:8080").ok(),
-            Some(WebSearchBackend::Searxng(
-                "http://127.0.0.1:8080".to_owned()
-            ))
-        );
-        assert_eq!(
-            WebSearchBackend::parse("https://search.example/q/{query}").ok(),
-            Some(WebSearchBackend::Custom(
-                "https://search.example/q/{query}".to_owned()
-            ))
+            WebSearchBackend::parse("https://search.example/q/{query}")?,
+            WebSearchBackend::Custom("https://search.example/q/{query}".to_owned())
         );
         assert!(WebSearchBackend::parse("file:///etc/passwd").is_err());
         assert!(WebSearchBackend::parse("searxng:ftp://invalid").is_err());
+        Ok(())
     }
 
     #[test]
@@ -749,7 +745,10 @@ mod tests {
         );
         let reqs = srv.finish().await;
         assert_eq!(reqs.len(), 1);
-        assert!(reqs[0].path.contains("/search?q=bistre+ai&format=json"));
+        assert!(
+            reqs.first()
+                .is_some_and(|r| r.path.contains("/search?q=bistre+ai&format=json"))
+        );
         Ok(())
     }
 

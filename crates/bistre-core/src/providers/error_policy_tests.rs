@@ -3,6 +3,7 @@
 use super::*;
 use reqwest::header::HeaderValue;
 use serde_json::json;
+use std::time::UNIX_EPOCH;
 
 /// Only a 400 that says reasoning is unsupported marks the model as "no reasoning";
 /// a signature, adaptive/disabled syntax rejection, or unrelated 400 does not.
@@ -115,7 +116,7 @@ fn unrelated_400_never_blindly_strips_quality_or_cache_fields() {
     let mut cursor = 0;
     let mut applied = Vec::new();
     while let Some(h) = apply_next_heal_for_dialect(
-        bistre_protocol::ProviderDialect::CustomOpenAi,
+        ProviderDialect::CustomOpenAi,
         &mut body,
         &mut cursor,
         "generic unrecognized bad request",
@@ -154,7 +155,7 @@ fn targeted_400_errors_apply_exact_surgical_heal() {
     let mut cursor = 0;
     assert_eq!(
         apply_next_heal_for_dialect(
-            bistre_protocol::ProviderDialect::CustomOpenAi,
+            ProviderDialect::CustomOpenAi,
             &mut body,
             &mut cursor,
             "Invalid value for service_tier: priority",
@@ -165,38 +166,44 @@ fn targeted_400_errors_apply_exact_surgical_heal() {
 
     assert_eq!(
         apply_next_heal_for_dialect(
-            bistre_protocol::ProviderDialect::CustomOpenAi,
+            ProviderDialect::CustomOpenAi,
             &mut body,
             &mut cursor,
             "No endpoints found matching ZDR data policy",
         ),
         Some(Http400Heal::StripOpenRouterZdr)
     );
-    assert!(body["provider"].get("zdr").is_none());
-    assert_eq!(body["provider"]["data_collection"], "deny");
+    assert!(body.pointer("/provider/zdr").is_none());
+    assert_eq!(
+        body.pointer("/provider/data_collection"),
+        Some(&json!("deny"))
+    );
 
     // An explicit effort-value rejection is never silently downgraded or dropped so the user sees it.
     assert_eq!(
         apply_next_heal_for_dialect(
-            bistre_protocol::ProviderDialect::CustomOpenAi,
+            ProviderDialect::CustomOpenAi,
             &mut body,
             &mut cursor,
             "Invalid reasoning_effort value: max",
         ),
         None
     );
-    assert_eq!(body["reasoning_effort"], "max");
+    assert_eq!(body.get("reasoning_effort"), Some(&json!("max")));
 
     assert_eq!(
         apply_next_heal_for_dialect(
-            bistre_protocol::ProviderDialect::CustomOpenAi,
+            ProviderDialect::CustomOpenAi,
             &mut body,
             &mut cursor,
             "Tool type web_search is not supported",
         ),
         Some(Http400Heal::StripBuiltinTools)
     );
-    assert_eq!(body["tools"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        body.get("tools").and_then(Value::as_array).map(Vec::len),
+        Some(1)
+    );
 }
 
 #[test]
@@ -209,16 +216,56 @@ fn fallback_input_file_substitutes_real_extracted_text_when_available() {
             ]
         }]
     });
-    let mut extracted = std::collections::HashMap::new();
+    let mut extracted = HashMap::new();
     extracted.insert(
         "report.pdf".to_owned(),
         "Quarter revenue summary".to_owned(),
     );
     assert!(fallback_input_files_with_extracted(&mut body, &extracted));
     assert_eq!(
-        body["input"][0]["content"][0]["text"],
-        json!("Quarter revenue summary")
+        body.pointer("/input/0/content/0/text"),
+        Some(&json!("Quarter revenue summary"))
     );
+}
+
+#[test]
+fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
+    let mut wire = WireRequest {
+        dialect: ProviderDialect::OpenAi,
+        url: "https://api.openai.com/v1/responses".to_owned(),
+        method: reqwest::Method::POST,
+        headers: HeaderMap::new(),
+        auth: crate::providers::AuthMode::Native,
+        body: Some(json!({
+            "input": [{
+                "role": "user",
+                "content": [
+                    {"type": "input_file", "filename": "report.pdf", "file_data": "data:application/pdf;base64,AA=="}
+                ]
+            }]
+        })),
+        fallback: None,
+    };
+    let mut extracted = HashMap::new();
+    extracted.insert("report.pdf".to_owned(), "Extracted PDF body".to_owned());
+    let mut cursor = 0;
+    let mut heals = Vec::new();
+    let mut notices = Vec::new();
+    assert!(try_apply_wire_heal(
+        &mut wire,
+        &mut cursor,
+        "Unsupported part type: input_file",
+        &extracted,
+        &mut heals,
+        &mut notices,
+    ));
+    assert_eq!(heals, vec!["heal_fallback_input_file".to_owned()]);
+    let text = wire
+        .body
+        .as_ref()
+        .and_then(|b| b.pointer("/input/0/content/0/text"))
+        .and_then(Value::as_str);
+    assert_eq!(text, Some("Extracted PDF body"));
 }
 
 #[test]
@@ -239,14 +286,25 @@ fn effort_heals_cover_anthropic_and_gemini_interactions_fields() {
         }
     });
     assert!(Http400Heal::DropReasoning.apply(&mut gemini));
-    assert!(gemini["generation_config"].get("thinking_level").is_none());
-    assert!(gemini["generation_config"].get("thinking_budget").is_none());
     assert!(
-        gemini["generation_config"]
-            .get("thinking_summaries")
+        gemini
+            .pointer("/generation_config/thinking_level")
             .is_none()
     );
-    assert_eq!(gemini["generation_config"]["temperature"], 1);
+    assert!(
+        gemini
+            .pointer("/generation_config/thinking_budget")
+            .is_none()
+    );
+    assert!(
+        gemini
+            .pointer("/generation_config/thinking_summaries")
+            .is_none()
+    );
+    assert_eq!(
+        gemini.pointer("/generation_config/temperature"),
+        Some(&json!(1))
+    );
 }
 
 #[test]
@@ -260,24 +318,24 @@ fn anthropic_400_never_renames_max_tokens_and_transient_400_is_tagged() {
     });
     let mut cursor = 0;
     let h1 = apply_next_heal_for_dialect(
-        bistre_protocol::ProviderDialect::Anthropic,
+        ProviderDialect::Anthropic,
         &mut body,
         &mut cursor,
         "temperature may only be set to 1 when thinking is enabled",
     );
     assert_eq!(h1, Some(Http400Heal::StripSamplingParams));
     assert!(body.get("temperature").is_none());
-    assert_eq!(body["max_tokens"], 4096);
+    assert_eq!(body.get("max_tokens"), Some(&json!(4096)));
 
     while apply_next_heal_for_dialect(
-        bistre_protocol::ProviderDialect::Anthropic,
+        ProviderDialect::Anthropic,
         &mut body,
         &mut cursor,
         "generic bad request",
     )
     .is_some()
     {}
-    assert_eq!(body["max_tokens"], 4096);
+    assert_eq!(body.get("max_tokens"), Some(&json!(4096)));
     assert!(body.get("max_completion_tokens").is_none());
 
     let err = failure_error(FailureKind::Transient, 400, None, None);
@@ -305,19 +363,21 @@ fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
     });
     let mut cursor = 0;
     let h1 = apply_next_heal_for_dialect(
-        bistre_protocol::ProviderDialect::Anthropic,
+        ProviderDialect::Anthropic,
         &mut anth,
         &mut cursor,
         "Invalid signature in thinking block",
     );
     assert_eq!(h1, Some(Http400Heal::StripOpaqueThoughtSignatures));
     assert_eq!(
-        anth["messages"][1]["content"].as_array().map(Vec::len),
+        anth.pointer("/messages/1/content")
+            .and_then(Value::as_array)
+            .map(Vec::len),
         Some(1)
     );
 
     let h2 = apply_next_heal_for_dialect(
-        bistre_protocol::ProviderDialect::Anthropic,
+        ProviderDialect::Anthropic,
         &mut anth,
         &mut cursor,
         "top-level cache_control is not supported on Bedrock",
@@ -327,17 +387,17 @@ fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
         Some(Http400Heal::DowngradeAnthropicTopLevelCacheToBlock)
     );
     assert!(anth.get("cache_control").is_none());
-    assert!(anth["system"][0].get("cache_control").is_some());
+    assert!(anth.pointer("/system/0/cache_control").is_some());
 
     let h3 = apply_next_heal_for_dialect(
-        bistre_protocol::ProviderDialect::Anthropic,
+        ProviderDialect::Anthropic,
         &mut anth,
         &mut cursor,
         "cache_control is not supported by this proxy",
     );
     assert_eq!(h3, Some(Http400Heal::StripPromptCacheControl));
     assert!(anth.get("cache_control").is_none());
-    assert!(anth["system"][0].get("cache_control").is_none());
+    assert!(anth.pointer("/system/0/cache_control").is_none());
 }
 
 #[test]

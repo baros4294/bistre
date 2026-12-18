@@ -160,16 +160,16 @@ pub(crate) fn extract_thought_tail(thinking: &str, max_chars: usize) -> String {
     }
     let skip = total.saturating_sub(max_chars);
     let byte_start = trimmed.char_indices().nth(skip).map_or(0, |(idx, _)| idx);
-    let slice = &trimmed[byte_start..];
-    if let Some(para) = slice.find("\n\n")
-        && para < slice.len() / 2
+    let slice = trimmed.get(byte_start..).unwrap_or(trimmed);
+    if let Some((head, tail)) = slice.split_once("\n\n")
+        && head.len() < slice.len() / 2
     {
-        return slice[para + 2..].trim().to_owned();
+        return tail.trim().to_owned();
     }
-    if let Some(nl) = slice.find('\n')
-        && nl < slice.len() / 3
+    if let Some((head, tail)) = slice.split_once('\n')
+        && head.len() < slice.len() / 3
     {
-        return slice[nl + 1..].trim().to_owned();
+        return tail.trim().to_owned();
     }
     slice.trim().to_owned()
 }

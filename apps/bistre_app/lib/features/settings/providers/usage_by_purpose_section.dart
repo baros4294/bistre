@@ -1,7 +1,8 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/engine_models.dart';
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -57,10 +58,7 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
                       <String, Object?>{
                         'requests': u.requests,
                         'cost': l10n.isolate(
-                          FolioController.formatMicrosUsd(
-                            u.costMicros,
-                            showSubCent: true,
-                          ),
+                          formatMicrosUsd(u.costMicros, showSubCent: true),
                         ),
                       },
                     ),

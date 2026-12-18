@@ -8,7 +8,6 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -16,6 +15,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
+import 'inline_title_editor.dart' show ManageProvidersRow;
 
 class _ModelOption {
   const _ModelOption({
@@ -62,6 +62,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   String _providerFilter = '';
   String _vendorFilter = '';
   String _openFilterMenu = ''; // '' | 'provider' | 'family'
+  List<_ModelOption> _cachedOptions = const <_ModelOption>[];
+  FuzzySearchIndex<_ModelOption>? _cachedIndex;
+  String _cachedOptionsKey = '';
 
   @override
   void dispose() {
@@ -70,7 +73,24 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     super.dispose();
   }
 
-  List<_ModelOption> _buildAllOptions(FolioController ctrl) {
+  List<_ModelOption> _ensureOptionsAndIndex(FolioController ctrl) {
+    final keyBuf = StringBuffer();
+    for (final p in ctrl.providers) {
+      final loaded = ctrl.modelsForProvider(p.id);
+      keyBuf
+        ..write(p.id)
+        ..write(':')
+        ..write(p.isReady ? 1 : 0)
+        ..write(':')
+        ..write(p.defaultModel)
+        ..write(':')
+        ..write(loaded.length)
+        ..write('|');
+    }
+    final sig = keyBuf.toString();
+    if (_cachedIndex != null && _cachedOptionsKey == sig) {
+      return _cachedOptions;
+    }
     final out = <_ModelOption>[];
     for (final p in ctrl.providers) {
       final loaded = ctrl.modelsForProvider(p.id);
@@ -84,6 +104,16 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         out.add(_ModelOption(provider: p, modelId: id, vendorGroup: vendor));
       }
     }
+    _cachedOptions = out;
+    _cachedOptionsKey = sig;
+    _cachedIndex = FuzzySearchIndex<_ModelOption>(
+      out,
+      fieldsOf: (opt) => <String>[
+        opt.modelId,
+        opt.provider.name,
+        opt.vendorGroup,
+      ],
+    );
     return out;
   }
 
@@ -120,7 +150,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             alignStart: true,
           );
 
-    final allOptions = _buildAllOptions(ctrl);
+    final allOptions = _ensureOptionsAndIndex(ctrl);
     final providerCounts = <(String, String, int)>[];
     final byProvider = <String, int>{};
     final providerNames = <String, String>{};
@@ -147,20 +177,11 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     final query = _queryCtrl.text.trim();
-    final baseFiltered = <_ModelOption>[
-      for (final opt in allOptions)
-        if ((_providerFilter.isEmpty || opt.provider.id == _providerFilter) &&
-            (_vendorFilter.isEmpty ||
-                opt.vendorGroup.toLowerCase() == _vendorFilter.toLowerCase()))
-          opt,
-    ];
-    final matched = query.isEmpty
-        ? baseFiltered
-        : fuzzyFilter<_ModelOption>(
-            baseFiltered,
-            query,
-            (opt) => <String>[opt.modelId, opt.provider.name, opt.vendorGroup],
-          );
+    final vendorLower = _vendorFilter.toLowerCase();
+    bool matchesScope(_ModelOption opt) =>
+        (_providerFilter.isEmpty || opt.provider.id == _providerFilter) &&
+        (vendorLower.isEmpty || opt.vendorGroup.toLowerCase() == vendorLower);
+    final matched = _cachedIndex!.search(query, where: matchesScope);
     final filtered = query.isEmpty
         ? <_ModelOption>[
             for (final o in matched)
@@ -413,35 +434,31 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                         Flexible(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxHeight: 280),
-                            child: SmoothScrollable(
-                              builder: (_, scroll) => ListView.separated(
-                                controller: scroll,
-                                shrinkWrap: true,
-                                padding: EdgeInsetsDirectional.zero,
-                                itemCount: filtered.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 4),
-                                itemBuilder: (context, i) {
-                                  final opt = filtered[i];
-                                  final selected =
-                                      opt.provider.id == activeProvId &&
-                                      opt.modelId == activeModelId;
-                                  return _ModelOptionRow(
-                                    option: opt,
-                                    selected: selected,
-                                    showProviderBadge:
-                                        providerCounts.length > 1,
-                                    onSelect: () => _selectOption(opt),
-                                  );
-                                },
-                              ),
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              padding: EdgeInsetsDirectional.zero,
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 4),
+                              itemBuilder: (context, i) {
+                                final opt = filtered[i];
+                                final selected =
+                                    opt.provider.id == activeProvId &&
+                                    opt.modelId == activeModelId;
+                                return _ModelOptionRow(
+                                  option: opt,
+                                  selected: selected,
+                                  showProviderBadge: providerCounts.length > 1,
+                                  onSelect: () => _selectOption(opt),
+                                );
+                              },
                             ),
                           ),
                         ),
                       const SizedBox(height: BistreSpacing.s8),
                       const FolioDivider(),
                       const SizedBox(height: BistreSpacing.s4),
-                      _ManageProvidersRow(
+                      ManageProvidersRow(
                         label: l10n.t(L10nKey.settingsTabProviders),
                         onTap: () {
                           widget.onDismiss();
@@ -661,89 +678,6 @@ class _ModelBadge extends StatelessWidget {
           color: color,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    );
-  }
-}
-
-class _ManageProvidersRow extends StatefulWidget {
-  const _ManageProvidersRow({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  State<_ManageProvidersRow> createState() => _ManageProvidersRowState();
-}
-
-class _ManageProvidersRowState extends State<_ManageProvidersRow> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      label: widget.label,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: _hovered ? theme.hoverTint : null,
-                borderRadius: BistreRadius.control,
-                border: _focused
-                    ? Border.all(color: theme.accentBrass, width: 1.8)
-                    : null,
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    BistreIcon(
-                      BistreUiIcon.settings,
-                      size: 14,
-                      color: theme.accentBrass,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: InkText(
-                        widget.label,
-                        role: InkTextRole.labelStrong,
-                        color: theme.accentBrass,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
         ),
       ),
     );

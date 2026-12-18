@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -79,26 +78,23 @@ class ComposerTriggerMenu extends StatelessWidget {
               Flexible(
                 child: ScrollEdgeFade(
                   fadeColor: theme.bgElevated,
-                  child: SmoothScrollable(
-                    builder: (_, scroll) => ListView.builder(
-                      controller: scroll,
-                      shrinkWrap: true,
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      itemCount: items.length,
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        final selected = index == selectedIndex;
-                        return _TriggerRow(
-                          item: item,
-                          selected: selected,
-                          onHover: () => onHoverIndex(index),
-                          onTap: () => onSelect(item),
-                        );
-                      },
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
                     ),
+                    itemCount: items.length,
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      final selected = index == selectedIndex;
+                      return _TriggerRow(
+                        item: item,
+                        selected: selected,
+                        onHover: () => onHoverIndex(index),
+                        onTap: () => onSelect(item),
+                      );
+                    },
                   ),
                 ),
               ),

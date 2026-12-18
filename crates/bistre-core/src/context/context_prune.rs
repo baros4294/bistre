@@ -200,7 +200,13 @@ mod tests {
             false
         ));
         assert_eq!(cat.canonical_schemas.len(), 1);
-        assert_eq!(cat.canonical_schemas[0]["name"], CONTEXT_PRUNE);
+        assert_eq!(
+            cat.canonical_schemas
+                .first()
+                .and_then(|s| s.get("name"))
+                .and_then(Value::as_str),
+            Some(CONTEXT_PRUNE)
+        );
     }
 
     #[test]

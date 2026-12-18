@@ -1,7 +1,26 @@
-part of 'folio_message_feed.dart';
+import 'dart:async';
 
-class _PinnedContextBanner extends StatelessWidget {
-  const _PinnedContextBanner({required this.onClear});
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import '../markdown/markdown_folio_view.dart';
+import '../timeline/live_run_status_bar.dart';
+import '../timeline/tool_timeline_view.dart';
+import '../timeline/turn_timeline.dart';
+import '../timeline/unified_thinking_tool_drawer.dart';
+
+export 'earlier_messages_button.dart'
+    show PassageBranchPager, buildPassageMenuEntries;
+
+class PinnedContextBanner extends StatelessWidget {
+  const PinnedContextBanner({super.key, required this.onClear});
 
   final VoidCallback onClear;
 
@@ -44,18 +63,22 @@ class _PinnedContextBanner extends StatelessWidget {
 
 /// A summary standing in for earlier messages. The user can correct it (Edit) or bring the
 /// full messages back (Undo); both wait while a reply is being written.
-class _CompactionSummaryCard extends StatefulWidget {
-  const _CompactionSummaryCard({required this.node, required this.ctrl});
+class CompactionSummaryCard extends StatefulWidget {
+  const CompactionSummaryCard({
+    super.key,
+    required this.node,
+    required this.ctrl,
+  });
 
   final EngineNode node;
   final FolioController ctrl;
 
   @override
-  State<_CompactionSummaryCard> createState() => _CompactionSummaryCardState();
+  State<CompactionSummaryCard> createState() => _CompactionSummaryCardState();
 }
 
-class _CompactionSummaryCardState extends State<_CompactionSummaryCard>
-    with AutomaticKeepAliveClientMixin<_CompactionSummaryCard> {
+class _CompactionSummaryCardState extends State<CompactionSummaryCard>
+    with AutomaticKeepAliveClientMixin<CompactionSummaryCard> {
   final TextEditingController _text = TextEditingController();
   final FocusNode _focus = FocusNode();
   bool _editing = false;
@@ -201,8 +224,9 @@ class _CompactionSummaryCardState extends State<_CompactionSummaryCard>
   }
 }
 
-class _StreamingPassageCard extends StatelessWidget {
-  const _StreamingPassageCard({
+class StreamingPassageCard extends StatelessWidget {
+  const StreamingPassageCard({
+    super.key,
     required this.controller,
     required this.assistantName,
     required this.provider,
@@ -389,8 +413,8 @@ class _StreamingPassageCard extends StatelessWidget {
 }
 
 /// Centers one feed item inside the reading measure while the scroll surface stays full width.
-class _ReadingColumn extends StatelessWidget {
-  const _ReadingColumn({super.key, required this.child});
+class ReadingColumn extends StatelessWidget {
+  const ReadingColumn({super.key, required this.child});
 
   final Widget child;
 
@@ -413,8 +437,8 @@ class _ReadingColumn extends StatelessWidget {
   }
 }
 
-class _ProviderSetupBanner extends StatelessWidget {
-  const _ProviderSetupBanner({required this.onOpenProviders});
+class ProviderSetupBanner extends StatelessWidget {
+  const ProviderSetupBanner({super.key, required this.onOpenProviders});
 
   final VoidCallback onOpenProviders;
 
@@ -511,8 +535,8 @@ BistreUiIcon attachmentIconFor(String mimeType, String name) {
 }
 
 /// A work check core sent while the chat's goal was open: a quiet line, not a message.
-class _GoalCheckNote extends StatelessWidget {
-  const _GoalCheckNote();
+class GoalCheckNote extends StatelessWidget {
+  const GoalCheckNote({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -540,8 +564,8 @@ class _GoalCheckNote extends StatelessWidget {
 }
 
 /// A reactive wakeup note core injected when a background shell task or subagent finished.
-class _BackgroundTaskWakeupNote extends StatelessWidget {
-  const _BackgroundTaskWakeupNote();
+class BackgroundTaskWakeupNote extends StatelessWidget {
+  const BackgroundTaskWakeupNote({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -569,7 +593,7 @@ class _BackgroundTaskWakeupNote extends StatelessWidget {
 }
 
 /// Mutes ink and accents for excluded messages without allocating an `Opacity` `saveLayer`.
-BistreThemeData _excludedMutedTheme(BistreThemeData theme) => BistreThemeData(
+BistreThemeData excludedMutedTheme(BistreThemeData theme) => BistreThemeData(
   isDark: theme.isDark,
   bgCanvas: theme.bgCanvas,
   bgSurface: theme.bgSurface,
@@ -592,102 +616,3 @@ BistreThemeData _excludedMutedTheme(BistreThemeData theme) => BistreThemeData(
   reducedEffects: theme.reducedEffects,
   syntaxThemeId: theme.syntaxThemeId,
 );
-
-extension _PassageMenuEntries on _PassageItemState {
-  /// Right-click menu mirroring the message action bar plus translate, pin & turn details.
-  List<ContextMenuEntry> _buildPassageMenuEntries(
-    BistreLocalizationController l10n,
-    bool isAssistant,
-  ) {
-    final w = widget;
-    final edit = w.onEditResend;
-    final regenerate = w.onRegenerate;
-    final translate = w.onTranslate;
-    final pin = w.onToggleContextPin;
-    final pinReply = w.onTogglePinReply;
-    final inspectTurn = w.onInspectTurnDetails;
-    final delete = w.onDelete;
-    final exclude = w.onToggleExcluded;
-    return <ContextMenuEntry>[
-      if (isAssistant)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatActionReply),
-          icon: BistreUiIcon.reply,
-          onSelected: w.onReply,
-        ),
-      if (!isAssistant && edit != null)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatActionEdit),
-          icon: BistreUiIcon.edit,
-          onSelected: _startEdit,
-        ),
-      if (isAssistant && w.onEditReply != null)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatActionEditReply),
-          icon: BistreUiIcon.edit,
-          onSelected: _startEdit,
-        ),
-      if (exclude != null)
-        ContextMenuEntry(
-          label: l10n.t(
-            w.isExcluded
-                ? L10nKey.chatActionIncludeContext
-                : L10nKey.chatActionExcludeContext,
-          ),
-          icon: w.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-          onSelected: exclude,
-        ),
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatActionCopy),
-        icon: BistreUiIcon.copy,
-        onSelected: w.onCopy,
-      ),
-      if (regenerate != null)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatActionRegenerate),
-          icon: BistreUiIcon.refresh,
-          onSelected: regenerate,
-        ),
-      if (translate != null)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatActionTranslate),
-          icon: BistreUiIcon.globe,
-          onSelected: translate,
-        ),
-      if (pinReply != null)
-        ContextMenuEntry(
-          label: w.isPinnedReply
-              ? l10n.t(L10nKey.chatUnpinReply)
-              : l10n.t(L10nKey.chatPinReply),
-          icon: w.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-          onSelected: pinReply,
-        ),
-      if (w.onSaveAsSkill case final saveSkill? when isAssistant)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatActionSaveSkill),
-          icon: BistreUiIcon.bookOpen,
-          onSelected: saveSkill,
-        ),
-      if (inspectTurn != null)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatTurnDetails),
-          icon: BistreUiIcon.info,
-          onSelected: inspectTurn,
-        ),
-      if (pin != null)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatPinContextStart),
-          // The same icon as the reply's action bar, never the reply pin's.
-          icon: BistreUiIcon.branchTree,
-          onSelected: pin,
-        ),
-      if (delete != null)
-        ContextMenuEntry(
-          label: l10n.t(L10nKey.chatActionDelete),
-          icon: BistreUiIcon.trash,
-          onSelected: delete,
-          destructive: true,
-        ),
-    ];
-  }
-}

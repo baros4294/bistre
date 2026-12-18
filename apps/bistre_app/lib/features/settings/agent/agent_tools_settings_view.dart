@@ -7,7 +7,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -35,7 +34,7 @@ class AgentToolsSettingsView extends StatefulWidget {
 }
 
 class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
-  final SmoothScrollController _scrollCtrl = SmoothScrollController();
+  final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _mcpNameCtrl = TextEditingController();
   final FocusNode _mcpNameFocus = FocusNode();
   final TextEditingController _mcpUrlCtrl = TextEditingController();

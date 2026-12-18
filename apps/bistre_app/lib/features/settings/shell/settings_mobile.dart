@@ -1,4 +1,22 @@
-part of 'settings_workspace.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../design/layout/bistre_safe_area.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import '../agent/agent_tools_settings_view.dart';
+import '../appearance/appearance_settings_view.dart';
+import '../library/assistants_settings_view.dart';
+import '../library/projects_settings_view.dart';
+import '../providers/budget_safety_settings_view.dart';
+import '../providers/providers_settings_view.dart';
+import 'diagnostic_log_card.dart' show MobileSettingsCard;
+import 'settings_workspace.dart';
+import 'updates_storage_settings_view.dart';
 
 /// Compact phone Settings layout:
 /// - one compact header: Settings and a quiet Chat button at the root; on a page, a
@@ -7,7 +25,7 @@ part of 'settings_workspace.dart';
 ///   one-line summary, chevron), never a sideways tab strip;
 /// - Android back and a start-edge swipe step back: search, then page, then close;
 /// - root and pages cross-fade, keeping matching setting labels under each card while searching.
-mixin _MobileSettings on State<SettingsWorkspace> {
+mixin MobileSettingsMixin on State<SettingsWorkspace> {
   final TextEditingController _mobileQuery = TextEditingController();
   final FocusNode _mobileQueryFocus = FocusNode();
 
@@ -21,10 +39,10 @@ mixin _MobileSettings on State<SettingsWorkspace> {
   static const double _backSwipeBezelPx = 32.0;
 
   /// Registered by the active Settings page (e.g. Provider sub-pages) for back stepping.
-  void _registerSubpageBack(bool Function()? handler);
+  void registerSubpageBack(bool Function()? handler);
 
   /// Full back step delegated to `_SettingsWorkspaceState`.
-  bool _handleBack();
+  bool handleBack();
 
   /// Set by the workspace on every layout; back steps only apply to the phone layout.
   bool wideLayout = true;
@@ -92,7 +110,7 @@ mixin _MobileSettings on State<SettingsWorkspace> {
     final stackTitle = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
     final pageEntry = page == null
         ? null
-        : _kSettingsTabs.firstWhere((t) => t.$1 == page);
+        : kSettingsTabs.firstWhere((t) => t.$1 == page);
 
     final header = ColoredBox(
       color: theme.bgSurface,
@@ -238,11 +256,11 @@ mixin _MobileSettings on State<SettingsWorkspace> {
           children: [
             if (ctrl.highlightedSettingKey != null &&
                 ctrl.highlightedSettingKey!.isNotEmpty)
-              _HighlightedSettingBanner(
+              HighlightedSettingBanner(
                 label: ctrl.highlightedSettingKey!,
                 onDismiss: ctrl.clearHighlightedSetting,
               ),
-            Expanded(child: _buildActivePage(ctrl, page)),
+            Expanded(child: buildActivePage(ctrl, page)),
           ],
         ),
       );
@@ -253,8 +271,8 @@ mixin _MobileSettings on State<SettingsWorkspace> {
         includeKeyboard: true,
       );
       final visible = [
-        for (final t in _kSettingsTabs)
-          if (_tabMatches(l10n, t, q)) t,
+        for (final t in kSettingsTabs)
+          if (settingsTabMatches(l10n, t, q)) t,
       ];
       body = visible.isEmpty
           ? Padding(
@@ -282,13 +300,13 @@ mixin _MobileSettings on State<SettingsWorkspace> {
               separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (_, i) {
                 final t = visible[i];
-                return _MobileSettingsCard(
+                return MobileSettingsCard(
                   icon: t.$3,
                   label: l10n.t(t.$2),
                   summary: _summary(l10n, t.$1),
-                  matches: _matchingLabels(l10n, t.$1, q),
+                  matches: settingsMatchingLabels(l10n, t.$1, q),
                   onTap: () {
-                    final m = _matchingLabels(l10n, t.$1, q);
+                    final m = settingsMatchingLabels(l10n, t.$1, q);
                     _openMobilePage(t.$1, m.isEmpty ? null : m.first);
                   },
                 );
@@ -320,7 +338,7 @@ mixin _MobileSettings on State<SettingsWorkspace> {
                 _dragDx += rtl ? -d.delta.dx : d.delta.dx;
               },
               onHorizontalDragEnd: (_) {
-                if (_backSwipeAllowed && _dragDx > 72) _handleBack();
+                if (_backSwipeAllowed && _dragDx > 72) handleBack();
                 _dragDx = 0;
                 _backSwipeAllowed = false;
               },
@@ -361,142 +379,24 @@ mixin _MobileSettings on State<SettingsWorkspace> {
     ],
   );
 
-  Widget _buildActivePage(FolioController ctrl, SettingsTab tab) {
+  Widget buildActivePage(FolioController ctrl, SettingsTab tab) {
     return switch (tab) {
       SettingsTab.providers => ProvidersSettingsView(
         controller: ctrl,
-        onRegisterBackHandler: _registerSubpageBack,
+        onRegisterBackHandler: registerSubpageBack,
       ),
       SettingsTab.assistants => AssistantsSettingsView(
         controller: ctrl,
-        onRegisterBackHandler: _registerSubpageBack,
+        onRegisterBackHandler: registerSubpageBack,
       ),
       SettingsTab.projects => ProjectsSettingsView(
         controller: ctrl,
-        onRegisterBackHandler: _registerSubpageBack,
+        onRegisterBackHandler: registerSubpageBack,
       ),
       SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
       SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
       SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),
       SettingsTab.updates => UpdatesStorageSettingsView(controller: ctrl),
     };
-  }
-}
-
-/// One page in the phone list: tinted icon box, name, summary, chevron.
-class _MobileSettingsCard extends StatelessWidget {
-  const _MobileSettingsCard({
-    required this.icon,
-    required this.label,
-    required this.summary,
-    required this.matches,
-    required this.onTap,
-  });
-
-  final BistreUiIcon icon;
-  final String label;
-  final String summary;
-  final List<String> matches;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      label: label,
-      hint: summary,
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              onTap();
-              return null;
-            },
-          ),
-        },
-        mouseCursor: SystemMouseCursors.click,
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgElevated,
-                borderRadius: BistreRadius.surface,
-                border: Border.all(color: theme.borderHairline),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 14,
-                  vertical: 13,
-                ),
-                child: Row(
-                  children: [
-                    SizedBox.square(
-                      dimension: 36,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.accentBrass.withValues(alpha: 0.14),
-                          borderRadius: BistreRadius.control,
-                          border: Border.all(
-                            color: theme.accentBrass.withValues(alpha: 0.45),
-                          ),
-                        ),
-                        child: Center(
-                          child: BistreIcon(
-                            icon,
-                            size: 18,
-                            color: theme.accentBrass,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: BistreSpacing.s12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkText(label, role: InkTextRole.labelStrong),
-                          const SizedBox(height: 2),
-                          InkText(
-                            summary,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkSecondary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          for (final m in matches)
-                            InkText(
-                              m,
-                              role: InkTextRole.captionMeta,
-                              color: theme.accentBrass,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    BistreIcon(
-                      BistreUiIcon.chevronEnd,
-                      size: 16,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

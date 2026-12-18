@@ -98,8 +98,9 @@ impl PublicWebTransport {
                 let location = resp
                     .headers()
                     .get(reqwest::header::LOCATION)
-                    .and_then(|v| v.to_str().ok())
-                    .ok_or_else(|| blocked("redirect_without_location"))?;
+                    .ok_or_else(|| blocked("redirect_without_location"))?
+                    .to_str()
+                    .map_err(|_| blocked("redirect_without_location"))?;
                 let next = current
                     .join(location)
                     .map_err(|_| blocked("redirect_invalid"))?;
@@ -192,9 +193,8 @@ async fn read_capped(
     let content_type = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
+        .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())))
+        .unwrap_or_default();
     let mut body = Vec::new();
     let mut truncated = false;
     while let Some(chunk) = resp
@@ -204,7 +204,9 @@ async fn read_capped(
     {
         let room = max_bytes.saturating_sub(body.len());
         if chunk.len() > room {
-            body.extend_from_slice(&chunk[..room]);
+            if let Some(head) = chunk.get(..room) {
+                body.extend_from_slice(head);
+            }
             truncated = true;
             break;
         }
@@ -427,21 +429,18 @@ mod tests {
             "http://169.254.169.254/latest/meta-data",
             "http://0x7f000001/",
         ] {
-            let res = validate_public_url(bad);
-            assert!(res.is_err(), "{bad} must be rejected");
+            assert!(validate_public_url(bad).is_err(), "{bad} must be rejected");
         }
     }
 
     #[tokio::test]
     async fn transport_refuses_loopback_even_via_dns_names() {
         let transport = PublicWebTransport::new();
-        let direct = transport.get("http://127.0.0.1:9/", 1024).await;
-        assert_eq!(
-            direct.err().map(|e| e.key),
-            Some(DiagnosticKey::NetworkDestinationBlocked)
-        );
-        let named = transport.get("http://localhost:9/", 1024).await;
-        assert!(named.is_err());
+        let res = transport.get("http://127.0.0.1:9/", 1024).await;
+        let key = res.err().map(|e| e.key);
+        let blocked = Some(DiagnosticKey::NetworkDestinationBlocked);
+        assert_eq!(key, blocked);
+        assert!(transport.get("http://localhost:9/", 1024).await.is_err());
     }
 
     proptest::proptest! {

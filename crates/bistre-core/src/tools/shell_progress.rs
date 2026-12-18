@@ -162,30 +162,35 @@ pub(crate) fn sanitize_terminal_output(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut clean = String::with_capacity(raw.len());
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == 0x1b {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+    while let Some(&b) = bytes.get(i) {
+        if b == 0x1b {
+            if bytes.get(i + 1) == Some(&b'[') {
                 i += 2;
-                while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                while let Some(&c) = bytes.get(i) {
                     i += 1;
+                    if (0x40..=0x7e).contains(&c) {
+                        break;
+                    }
                 }
-                i = (i + 1).min(bytes.len());
                 continue;
             }
-            if i + 1 < bytes.len() && bytes[i + 1] == b']' {
+            if bytes.get(i + 1) == Some(&b']') {
                 i += 2;
-                while i < bytes.len() && bytes[i] != 0x07 {
-                    if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                while let Some(&c) = bytes.get(i) {
+                    if c == 0x07 {
                         i += 1;
+                        break;
+                    }
+                    if c == 0x1b && bytes.get(i + 1) == Some(&b'\\') {
+                        i += 2;
                         break;
                     }
                     i += 1;
                 }
-                i = (i + 1).min(bytes.len());
                 continue;
             }
         }
-        if let Some(ch) = raw[i..].chars().next() {
+        if let Some(ch) = raw.get(i..).and_then(|s| s.chars().next()) {
             clean.push(ch);
             i += ch.len_utf8();
         } else {

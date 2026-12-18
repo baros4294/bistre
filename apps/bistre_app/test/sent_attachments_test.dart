@@ -1,6 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
-import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_engine_gateway.dart';

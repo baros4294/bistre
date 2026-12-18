@@ -4,10 +4,135 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use reqwest::header::HeaderMap;
+
+use crate::error_policy::MAX_ERROR_BODY_SCAN_BYTES;
 
 /// The most providers tracked at once (entries are dropped when they expire).
 const MAX_TRACKED_PROVIDERS: usize = 256;
+const MIN_HINT_MS: u64 = 1_000;
+
+/// Extracts `retry_after_ms=N` from a failure detail code.
+pub(crate) fn retry_after_from_detail(detail: Option<&str>) -> Option<u64> {
+    let raw = detail?
+        .split(';')
+        .find_map(|part| part.strip_prefix("retry_after_ms="))?;
+    let Ok(ms) = raw.parse() else {
+        return None;
+    };
+    Some(ms)
+}
+
+/// Parses the server retry hint in milliseconds (`>= 1 s`, unclamped above so long waits fail fast).
+pub(crate) fn parse_retry_hint(headers: &HeaderMap, body: &str, now: SystemTime) -> Option<u64> {
+    let header = |name: &str| {
+        let Ok(s) = headers.get(name)?.to_str() else {
+            return None;
+        };
+        Some(s.trim())
+    };
+    let header_ms = header("retry-after-ms").and_then(|v| {
+        let Ok(ms) = v.parse::<u64>() else {
+            return None;
+        };
+        (ms > 0).then_some(ms)
+    });
+    let raw_ms = header_ms
+        .or_else(|| header("retry-after").and_then(|v| parse_retry_after_value(v, now)))
+        .or_else(|| parse_gemini_retry_delay(body))?;
+    Some(raw_ms.max(MIN_HINT_MS))
+}
+
+/// `Retry-After`: delta-seconds or an RFC 7231 IMF-fixdate.
+pub(crate) fn parse_retry_after_value(value: &str, now: SystemTime) -> Option<u64> {
+    if let Ok(secs) = value.parse::<u64>() {
+        return Some(secs.saturating_mul(1000));
+    }
+    let target = parse_imf_fixdate(value)?;
+    let now_secs = match now.duration_since(UNIX_EPOCH) {
+        Ok(dur) => dur.as_secs(),
+        Err(_) => return None,
+    };
+    Some(target.saturating_sub(now_secs).saturating_mul(1000))
+}
+
+/// Parses `Sun, 06 Nov 1994 08:49:37 GMT` into Unix seconds.
+pub(crate) fn parse_imf_fixdate(value: &str) -> Option<u64> {
+    let parts: Vec<&str> = value.split_whitespace().collect();
+    let [dow, day_s, mon_s, year_s, hms_s, tz] = parts.as_slice() else {
+        return None;
+    };
+    if *tz != "GMT" || !dow.ends_with(',') {
+        return None;
+    }
+    let Ok(day) = day_s.parse::<u64>() else {
+        return None;
+    };
+    let month = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    .iter()
+    .position(|m| m == mon_s)?;
+    let Ok(year) = year_s.parse::<i64>() else {
+        return None;
+    };
+    let mut hms = hms_s.split(':');
+    let (Ok(hh), Ok(mm), Ok(ss), None) = (
+        hms.next()?.parse::<u64>(),
+        hms.next()?.parse::<u64>(),
+        hms.next()?.parse::<u64>(),
+        hms.next(),
+    ) else {
+        return None;
+    };
+    if !(1970..=9999).contains(&year) || !(1..=31).contains(&day) || hh > 23 || mm > 59 || ss > 60 {
+        return None;
+    }
+    let (Ok(month_u32), Ok(day_u32)) = (u32::try_from(month + 1), u32::try_from(day)) else {
+        return None;
+    };
+    let epoch_days = days_from_civil(year, month_u32, day_u32);
+    let Ok(time_secs) = i64::try_from(hh * 3600 + mm * 60 + ss) else {
+        return None;
+    };
+    let secs = epoch_days.checked_mul(86_400)? + time_secs;
+    let Ok(secs) = u64::try_from(secs) else {
+        return None;
+    };
+    Some(secs)
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's algorithm).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let m = i64::from(month);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Finds `"retryDelay": "12.5s"` (Gemini `google.rpc.RetryInfo`) in the bounded body.
+pub(crate) fn parse_gemini_retry_delay(body: &str) -> Option<u64> {
+    let end = body.floor_char_boundary(MAX_ERROR_BODY_SCAN_BYTES);
+    let lower = body.get(..end).unwrap_or(body).to_ascii_lowercase();
+    let (_, rest) = lower.split_once("\"retrydelay\"")?;
+    let (_, value) = rest.split_once('"')?;
+    let (raw, _) = value.split_once('"')?;
+    let text = raw.trim().strip_suffix('s')?;
+    let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+    let Ok(secs) = whole.parse::<u64>() else {
+        return None;
+    };
+    let frac_padded = format!("{frac:0<3}");
+    let Ok(frac_ms) = frac_padded.get(..3)?.parse::<u64>() else {
+        return None;
+    };
+    Some(secs.saturating_mul(1000).saturating_add(frac_ms))
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct ProviderBackoff {

@@ -4,10 +4,8 @@
 //! the app hands the APK to the system installer. A desktop receipt is removed at hand-over,
 //! so an update is offered once.
 
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use bistre_crypto::Sha256Stream;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::ota::{StagedUpdateReceipt, is_semver_newer, normalize_sha256};
@@ -72,25 +70,26 @@ pub(crate) fn pending_staged_update(
 /// `running` (an update that installed, or one handed over earlier).
 pub(crate) fn clear_finished_updates(data_dir: &Path, running: &str) -> BistreResult<()> {
     let dir = staging_dir(data_dir);
-    if !dir.exists() || pending_staged_update(data_dir, running)?.is_some() {
+    if pending_staged_update(data_dir, running)?.is_some() {
         return Ok(());
     }
-    std::fs::remove_dir_all(&dir).map_err(|_| io_error("ota_staging_clear"))
+    match std::fs::remove_dir_all(&dir) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(io_error("ota_staging_clear")),
+    }
 }
 
 fn sha256_file(path: &Path) -> BistreResult<String> {
-    let mut file = std::fs::File::open(path).map_err(|_| integrity("ota_payload_missing"))?;
-    let mut hasher = Sha256Stream::new();
-    let mut buf = vec![0_u8; 64 * 1024];
-    loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|_| io_error("ota_payload_read"))?;
-        if n == 0 {
-            return Ok(hasher.finalize_hex());
-        }
-        hasher.update(&buf[..n]);
-    }
+    bistre_crypto::sha256_file(path)
+        .map(|(hex, _)| hex)
+        .map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                integrity("ota_payload_missing")
+            } else {
+                io_error("ota_payload_read")
+            }
+        })
 }
 
 /// Checks the staged payload again and hands it to the platform installer. Blocking file
@@ -283,18 +282,16 @@ mod tests {
         let slot = staging_dir(dir).join(version);
         std::fs::create_dir_all(&slot)?;
         let payload = slot.join("payload.bin");
-        std::fs::write(&payload, body)?;
-        let mut hasher = Sha256Stream::new();
-        hasher.update(body);
+        bistre_protocol::atomic_write_bytes(&payload, body)?;
         let receipt = StagedUpdateReceipt {
             version: version.to_owned(),
             payload_path: payload.to_string_lossy().into_owned(),
-            sha256: hasher.finalize_hex(),
+            sha256: bistre_crypto::sha256_hex(body),
             reinstall,
         };
-        std::fs::write(
-            staging_dir(dir).join(RECEIPT),
-            serde_json::to_vec(&receipt)?,
+        bistre_protocol::atomic_write_bytes(
+            &staging_dir(dir).join(RECEIPT),
+            &serde_json::to_vec(&receipt)?,
         )?;
         Ok(payload)
     }
@@ -317,7 +314,7 @@ mod tests {
         );
         clear_finished_updates(dir.path(), "1.2.0")?;
         assert!(
-            !staging_dir(dir.path()).exists(),
+            std::fs::symlink_metadata(staging_dir(dir.path())).is_err(),
             "an installed update is cleared"
         );
         Ok(())
@@ -333,14 +330,14 @@ mod tests {
                 .map(|e| e.key),
             Some(DiagnosticKey::OtaActiveRunsDeferred)
         );
-        std::fs::write(&payload, b"tampered")?;
+        bistre_protocol::atomic_write_bytes(&payload, b"tampered")?;
         let err = install_staged_update(dir.path(), "1.0.0", 0).err();
         assert_eq!(
             err.as_ref().map(|e| e.key),
             Some(DiagnosticKey::OtaIntegrityFailed)
         );
         assert!(
-            payload.exists(),
+            std::fs::symlink_metadata(&payload).is_ok(),
             "a refused payload stays for a fresh download"
         );
         assert!(pending_staged_update(dir.path(), "1.0.0")?.is_some());

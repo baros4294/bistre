@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -137,6 +136,71 @@ class _GoalStrip extends StatelessWidget {
   }
 }
 
+class ComposerQuoteBanner extends StatelessWidget {
+  const ComposerQuoteBanner({
+    super.key,
+    required this.quote,
+    required this.onClear,
+  });
+
+  final String quote;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.bgSurface.withValues(alpha: 0.55),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              BistreSpacing.s12,
+              8,
+              8,
+              8,
+            ),
+            child: Row(
+              children: [
+                BistreIcon(
+                  BistreUiIcon.reply,
+                  size: 13,
+                  color: theme.accentBrass,
+                ),
+                const SizedBox(width: BistreSpacing.s8),
+                Expanded(
+                  child: InkText(
+                    l10n.t(L10nKey.chatReplyingTo, <String, Object?>{
+                      'excerpt': quote,
+                    }),
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkSecondary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                BistreIconButton(
+                  icon: BistreUiIcon.close,
+                  size: 13,
+                  dimension: 24,
+                  semanticsLabel: l10n.t(L10nKey.chatReplyClear),
+                  onPressed: onClear,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const FolioDivider(),
+      ],
+    );
+  }
+}
+
 class _SideAnswerCard extends StatelessWidget {
   const _SideAnswerCard({required this.controller});
 
@@ -209,14 +273,11 @@ class _SideAnswerCard extends StatelessWidget {
                   )
                 : ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: maxHeight),
-                    child: SmoothScrollable(
-                      builder: (_, scroll) => SingleChildScrollView(
-                        controller: scroll,
-                        child: MarkdownFolioView(
-                          markdown: answer,
-                          onCopyCode: (code) => unawaited(ctrl.copyText(code)),
-                          renderMath: ctrl.uiPrefs.renderMathFormulas,
-                        ),
+                    child: SingleChildScrollView(
+                      child: MarkdownFolioView(
+                        markdown: answer,
+                        onCopyCode: (code) => unawaited(ctrl.copyText(code)),
+                        renderMath: ctrl.uiPrefs.renderMathFormulas,
                       ),
                     ),
                   ),

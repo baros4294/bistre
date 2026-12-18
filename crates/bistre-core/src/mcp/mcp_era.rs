@@ -60,7 +60,10 @@ pub(crate) enum ProbeVerdict {
 /// The JSON-RPC error code inside a `mcp_rpc_error_<code>` detail.
 fn rpc_error_code(err: &BistreError) -> Option<i64> {
     let detail = err.detail_code.as_deref()?.strip_prefix("mcp_rpc_error_")?;
-    detail.split(';').next()?.parse().ok()
+    let Ok(code) = detail.split(';').next()?.parse() else {
+        return None;
+    };
+    Some(code)
 }
 
 /// Classifies the answer to a `server/discover` probe (MCP `2026-07-28` versioning).
@@ -260,9 +263,10 @@ mod tests {
     }
 
     #[test]
-    fn the_probe_tells_modern_from_legacy_and_never_falls_back_on_a_modern_error() {
+    fn the_probe_tells_modern_from_legacy_and_never_falls_back_on_a_modern_error()
+    -> BistreResult<()> {
         let modern = json!({"result": {"resultType": "complete", "supportedVersions": ["2025-11-25", "2026-07-28"]}});
-        assert_eq!(probe_verdict(Ok(modern)).ok(), Some(ProbeVerdict::Modern));
+        assert_eq!(probe_verdict(Ok(modern))?, ProbeVerdict::Modern);
         let other = json!({"result": {"supportedVersions": ["2027-01-01"]}});
         let err = probe_verdict(Ok(other)).err().and_then(|e| e.detail_code);
         assert_eq!(
@@ -273,22 +277,13 @@ mod tests {
             probe_verdict(rpc_err(-32022)).is_err(),
             "unsupported version"
         );
+        assert_eq!(probe_verdict(rpc_err(-32601))?, ProbeVerdict::Legacy);
+        assert_eq!(probe_verdict(rpc_err(-32602))?, ProbeVerdict::Legacy);
         assert_eq!(
-            probe_verdict(rpc_err(-32601)).ok(),
-            Some(ProbeVerdict::Legacy)
+            probe_verdict(detail("mcp_stdio_timeout"))?,
+            ProbeVerdict::Legacy
         );
-        assert_eq!(
-            probe_verdict(rpc_err(-32602)).ok(),
-            Some(ProbeVerdict::Legacy)
-        );
-        assert_eq!(
-            probe_verdict(detail("mcp_stdio_timeout")).ok(),
-            Some(ProbeVerdict::Legacy)
-        );
-        assert_eq!(
-            probe_verdict(detail("mcp_http_404")).ok(),
-            Some(ProbeVerdict::Legacy)
-        );
+        assert_eq!(probe_verdict(detail("mcp_http_404"))?, ProbeVerdict::Legacy);
         assert!(
             probe_verdict(detail("mcp_http_503")).is_err(),
             "a 5xx is surfaced"
@@ -297,6 +292,7 @@ mod tests {
             probe_verdict(detail("mcp_stdio_eof")).is_err(),
             "a crash is surfaced"
         );
+        Ok(())
     }
 
     #[test]
@@ -316,16 +312,25 @@ mod tests {
     #[test]
     fn modern_meta_is_added_to_every_params_shape() {
         let p = with_modern_meta(json!({"name": "t"}));
-        assert_eq!(p["name"], "t");
+        assert_eq!(p.get("name").and_then(Value::as_str), Some("t"));
         assert_eq!(
-            p["_meta"]["io.modelcontextprotocol/protocolVersion"],
-            MCP_PROTOCOL_2026
+            p.pointer("/_meta/io.modelcontextprotocol~1protocolVersion")
+                .and_then(Value::as_str),
+            Some(MCP_PROTOCOL_2026)
         );
-        assert!(p["_meta"]["io.modelcontextprotocol/clientCapabilities"].is_object());
+        assert!(
+            p.pointer("/_meta/io.modelcontextprotocol~1clientCapabilities")
+                .is_some_and(Value::is_object)
+        );
         assert_eq!(
-            p["_meta"]["io.modelcontextprotocol/clientInfo"]["name"],
-            "Bistre"
+            p.pointer("/_meta/io.modelcontextprotocol~1clientInfo/name")
+                .and_then(Value::as_str),
+            Some("Bistre")
         );
-        assert!(with_modern_meta(Value::Null)["_meta"].is_object());
+        assert!(
+            with_modern_meta(Value::Null)
+                .get("_meta")
+                .is_some_and(Value::is_object)
+        );
     }
 }

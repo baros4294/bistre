@@ -7,7 +7,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -36,7 +35,7 @@ class UpdatesStorageSettingsView extends StatefulWidget {
 
 class _UpdatesStorageSettingsViewState
     extends State<UpdatesStorageSettingsView> {
-  final SmoothScrollController _scrollCtrl = SmoothScrollController();
+  final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _feedUrlCtrl = TextEditingController();
   final FocusNode _feedUrlFocus = FocusNode();
   bool _showOtaDetails = false;

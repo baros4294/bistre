@@ -9,13 +9,6 @@ const Set<String> exactGeneratedDartFiles = <String>{
   'apps/bistre_app/lib/bridge/frb_generated.io.dart',
   'apps/bistre_app/lib/bridge/frb_generated.web.dart',
   'apps/bistre_app/lib/bridge/api.dart',
-  'apps/bistre_app/lib/bridge/api/chat.dart',
-  'apps/bistre_app/lib/bridge/api/harness.dart',
-  'apps/bistre_app/lib/bridge/api/library.dart',
-  'apps/bistre_app/lib/bridge/api/media.dart',
-  'apps/bistre_app/lib/bridge/api/projects.dart',
-  'apps/bistre_app/lib/bridge/api/providers.dart',
-  'apps/bistre_app/lib/bridge/api/runs.dart',
 };
 
 const Set<String> exactGeneratedRustFiles = <String>{

@@ -153,7 +153,14 @@ pub struct ParsedTurnWireMeta {
 #[must_use]
 pub fn blake3_short_hash(input: &str) -> String {
     let hex = blake3::hash(input.as_bytes()).to_hex();
-    hex.as_str()[..16].to_owned()
+    hex.as_str().get(..16).unwrap_or(hex.as_str()).to_owned()
+}
+
+fn decode_meta_field<T: serde::de::DeserializeOwned>(val: &Value, key: &str) -> Option<T> {
+    let Ok(v) = serde_json::from_value(val.get(key)?.clone()) else {
+        return None;
+    };
+    Some(v)
 }
 
 /// Parses wire replay metadata from `NodeRecord.provider_meta_json` leniently (backward compatible
@@ -166,23 +173,11 @@ pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
     let Ok(val) = serde_json::from_str::<Value>(raw) else {
         return ParsedTurnWireMeta::default();
     };
-    let origin = val
-        .get("origin")
-        .and_then(|v| serde_json::from_value::<TurnOriginMeta>(v.clone()).ok());
-    let server_state = val
-        .get("server_state")
-        .and_then(|v| serde_json::from_value::<ServerStateMeta>(v.clone()).ok());
-    let reasoning_blocks = val
-        .get("reasoning_blocks")
-        .and_then(|v| serde_json::from_value::<Vec<ReasoningBlock>>(v.clone()).ok())
-        .unwrap_or_default();
-    let tool_calls = val
-        .get("tool_calls")
-        .and_then(|v| serde_json::from_value::<Vec<StoredToolCall>>(v.clone()).ok())
-        .unwrap_or_default();
-    let tool_result = val
-        .get("tool_result")
-        .and_then(|v| serde_json::from_value::<StoredToolResult>(v.clone()).ok());
+    let origin = decode_meta_field(&val, "origin");
+    let server_state = decode_meta_field(&val, "server_state");
+    let reasoning_blocks = decode_meta_field(&val, "reasoning_blocks").unwrap_or_default();
+    let tool_calls = decode_meta_field(&val, "tool_calls").unwrap_or_default();
+    let tool_result = decode_meta_field(&val, "tool_result");
     let thinking_text = val
         .get("thinking_text")
         .and_then(Value::as_str)
@@ -309,7 +304,7 @@ pub fn chain_plan_guarded(
     let idx = history
         .iter()
         .rposition(|n| n.role == NodeRole::Assistant)?;
-    let meta = parse_turn_wire_meta(history[idx].provider_meta_json.as_deref());
+    let meta = parse_turn_wire_meta(history.get(idx)?.provider_meta_json.as_deref());
     let id = eligible_server_chain_id(
         meta.origin.as_ref(),
         meta.server_state.as_ref(),
@@ -558,20 +553,18 @@ mod tests {
     /// The app gets the usage and thinking it shows, never the opaque reasoning payload.
     #[test]
     fn the_app_gets_slim_node_metadata() {
-        let raw = serde_json::json!({
-            "model_id": "m",
-            "input_tokens": 12,
-            "thinking_text": "because",
+        use serde_json::json;
+        let raw = json!({
+            "model_id": "m", "input_tokens": 12, "thinking_text": "because",
             "reasoning_blocks": [{ "kind": "anthropic_thinking", "thinking": "x", "signature": "s".repeat(4096) }],
-            "server_state": { "response_id": "resp_1" },
-            "attachments": [],
+            "server_state": { "response_id": "resp_1" }, "attachments": [],
         })
         .to_string();
         let slim = ui_node_meta(Some(&raw)).unwrap_or_default();
         let val: Value = serde_json::from_str(&slim).unwrap_or(Value::Null);
-        assert_eq!(val["model_id"], "m");
-        assert_eq!(val["input_tokens"], 12);
-        assert_eq!(val["thinking_text"], "because");
+        assert_eq!(val.get("model_id"), Some(&json!("m")));
+        assert_eq!(val.get("input_tokens"), Some(&json!(12)));
+        assert_eq!(val.get("thinking_text"), Some(&json!("because")));
         assert!(val.get("reasoning_blocks").is_none());
         assert!(val.get("server_state").is_none());
         assert!(slim.len() < raw.len() / 4);
@@ -614,7 +607,9 @@ mod tests {
                 NodeRole::User
             ]
         );
-        let synthetic = parse_turn_wire_meta(fixed[3].provider_meta_json.as_deref());
+        let synth_node = fixed.get(3);
+        let synthetic =
+            parse_turn_wire_meta(synth_node.and_then(|n| n.provider_meta_json.as_deref()));
         let res = synthetic.tool_result.unwrap_or_else(|| StoredToolResult {
             call_id: String::new(),
             name: String::new(),
@@ -625,7 +620,10 @@ mod tests {
             (res.call_id.as_str(), res.name.as_str(), res.is_error),
             ("c2", "grep", true)
         );
-        assert_eq!(fixed[3].content, TOOL_CALL_DID_NOT_RUN);
+        assert_eq!(
+            synth_node.map(|n| n.content.as_str()),
+            Some(TOOL_CALL_DID_NOT_RUN)
+        );
     }
 
     /// A compaction only invalidates reasoning made before it; a turn made after the
@@ -648,9 +646,13 @@ mod tests {
             node(NodeRole::Assistant, 30),
         ];
         let at = latest_compaction_ms(&history);
-        assert!(made_before_compaction(at, &history[0]));
-        assert!(!made_before_compaction(at, &history[2]));
-        assert!(!made_before_compaction(None, &history[0]));
+        let [h0, _, h2] = history.as_slice() else {
+            assert_eq!(history.len(), 3);
+            return;
+        };
+        assert!(made_before_compaction(at, h0));
+        assert!(!made_before_compaction(at, h2));
+        assert!(!made_before_compaction(None, h0));
     }
 
     use super::*;
@@ -797,15 +799,11 @@ mod tests {
         };
         let same = ctx(ProviderDialect::Anthropic, "m-a", "sys", "tools");
         assert!(cross_provider_reasoning_handoff_for_node(&meta, &same, true).is_none());
-
         let switched = ctx(ProviderDialect::OpenAi, "m-b", "sys", "tools");
         let handoff = cross_provider_reasoning_handoff_for_node(&meta, &switched, true);
-        assert!(handoff.is_some());
-        assert!(handoff.unwrap_or_default().contains("chars omitted"));
+        assert!(handoff.is_some_and(|h| h.contains("chars omitted")));
     }
 
-    /// The same model id on another provider (two `OpenAI`-compatible gateways) gets no opaque
-    /// reasoning, so it gets the plain-text handoff instead of losing the reasoning.
     #[test]
     fn a_provider_switch_with_the_same_model_id_gets_the_handoff() {
         let meta = ParsedTurnWireMeta {
@@ -813,7 +811,7 @@ mod tests {
             thinking_text: Some("because".to_owned()),
             ..ParsedTurnWireMeta::default()
         };
-        let other_gateway = ReplayContext::new(
+        let other = ReplayContext::new(
             ProviderDialect::CustomOpenAi,
             "prov-2",
             "v/m",
@@ -821,6 +819,6 @@ mod tests {
             "tools",
             Some("thread-1"),
         );
-        assert!(cross_provider_reasoning_handoff_for_node(&meta, &other_gateway, true).is_some());
+        assert!(cross_provider_reasoning_handoff_for_node(&meta, &other, true).is_some());
     }
 }

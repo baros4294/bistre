@@ -1,6 +1,16 @@
-part of 'ink_primitives.dart';
+import 'dart:async';
+import 'dart:ui' as ui;
 
-/// Optional inherited tint override for monochrome [EngravedIcon]s (e.g. disabled buttons)
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+import 'package:vector_graphics/vector_graphics.dart';
+
+import '../overlays/hover_hint.dart';
+import '../theme/bistre_theme.dart';
+
+enum WaxSealStatus { ok, warn, error, neutral }
+
+/// Optional inherited tint override for monochrome `EngravedIcon`s (e.g. disabled buttons)
 /// so icons adopt muted ink directly without `ColorFiltered` `saveLayer` overhead.
 class BistreIconTintScope extends InheritedWidget {
   const BistreIconTintScope({
@@ -19,7 +29,29 @@ class BistreIconTintScope extends InheritedWidget {
       color != oldWidget.color;
 }
 
-class _EngravedIconState extends State<EngravedIcon> {
+/// Releases cached exact-DPR tinted icon textures (called on OS memory pressure).
+void clearEngravedVectorRasterCache() =>
+    _VectorPicturePainter.clearRasterCache();
+
+class EngravedVectorPicture extends StatefulWidget {
+  const EngravedVectorPicture({
+    super.key,
+    required this.assetPath,
+    required this.semanticsLabel,
+    required this.size,
+    this.color,
+  });
+
+  final String assetPath;
+  final String semanticsLabel;
+  final double size;
+  final Color? color;
+
+  @override
+  State<EngravedVectorPicture> createState() => _EngravedVectorPictureState();
+}
+
+class _EngravedVectorPictureState extends State<EngravedVectorPicture> {
   static final Map<String, PictureInfo> _pictureCache = <String, PictureInfo>{};
   static final Map<String, Future<PictureInfo>> _inFlight =
       <String, Future<PictureInfo>>{};
@@ -35,29 +67,23 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 
   @override
-  void didUpdateWidget(EngravedIcon oldWidget) {
+  void didUpdateWidget(EngravedVectorPicture oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.assetPath != widget.assetPath) {
-      _syncPicture();
-    }
+    if (oldWidget.assetPath != widget.assetPath) _syncPicture();
   }
 
   void _syncPicture() {
     final path = widget.assetPath;
-    if (_loadedPath == path && _picturePath == path && _pictureInfo != null) {
+    if (_loadedPath == path && _picturePath == path && _pictureInfo != null)
       return;
-    }
     _loadedPath = path;
-
     final cached = _pictureCache[path];
     if (cached != null) {
       _pictureInfo = cached;
       _picturePath = path;
       return;
     }
-
-    // Clear stale picture immediately so a prior assetPath can never paint or
-    // poison the raster cache under the new assetPath while loading asynchronously.
+    // Clear stale picture before async load so prior assetPath never poisons raster cache.
     _pictureInfo = null;
     _picturePath = null;
     unawaited(_loadAndApply(path));
@@ -112,14 +138,15 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 }
 
-class _SealGlyphPainter extends CustomPainter {
-  const _SealGlyphPainter({required this.color, required this.status});
+class SealGlyphPainter extends CustomPainter {
+  const SealGlyphPainter({required this.color, required this.status});
 
   final Color color;
   final WaxSealStatus status;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!size.width.isFinite || !size.height.isFinite) return;
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
@@ -128,12 +155,14 @@ class _SealGlyphPainter extends CustomPainter {
       case WaxSealStatus.ok:
         canvas.drawCircle(center, size.width * 0.42, paint);
       case WaxSealStatus.warn:
-        final path = Path()
-          ..moveTo(size.width / 2, 0)
-          ..lineTo(size.width, size.height)
-          ..lineTo(0, size.height)
-          ..close();
-        canvas.drawPath(path, paint);
+        canvas.drawPath(
+          Path()
+            ..moveTo(size.width / 2, 0)
+            ..lineTo(size.width, size.height)
+            ..lineTo(0, size.height)
+            ..close(),
+          paint,
+        );
       case WaxSealStatus.error:
         canvas.drawRect(
           Rect.fromCenter(
@@ -145,36 +174,21 @@ class _SealGlyphPainter extends CustomPainter {
         );
       case WaxSealStatus.neutral:
         final r = size.width * 0.38;
-        final diamond = Path()
-          ..moveTo(center.dx, center.dy - r)
-          ..lineTo(center.dx + r, center.dy)
-          ..lineTo(center.dx, center.dy + r)
-          ..lineTo(center.dx - r, center.dy)
-          ..close();
-        canvas.drawPath(diamond, paint);
+        canvas.drawPath(
+          Path()
+            ..moveTo(center.dx, center.dy - r)
+            ..lineTo(center.dx + r, center.dy)
+            ..lineTo(center.dx, center.dy + r)
+            ..lineTo(center.dx - r, center.dy)
+            ..close(),
+          paint,
+        );
     }
   }
 
   @override
-  bool shouldRepaint(_SealGlyphPainter oldDelegate) =>
+  bool shouldRepaint(SealGlyphPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.status != status;
-}
-
-class _QuillSelectionGestureDetectorBuilder
-    extends TextSelectionGestureDetectorBuilder {
-  _QuillSelectionGestureDetectorBuilder({required _QuillInputState state})
-    : _state = state,
-      super(delegate: state);
-
-  final _QuillInputState _state;
-
-  @override
-  void onSingleTapUp(TapDragUpDetails details) {
-    super.onSingleTapUp(details);
-    if (!_state.widget.focusNode.hasFocus) {
-      _state.widget.focusNode.requestFocus();
-    }
-  }
 }
 
 class _VectorPicturePainter extends CustomPainter {
@@ -292,17 +306,51 @@ class _VectorPicturePainter extends CustomPainter {
       oldDelegate.assetPath != assetPath;
 }
 
-class _FolioOverlayFade extends StatefulWidget {
-  const _FolioOverlayFade({required this.controller, required this.child});
+/// Overlay controller whose [hide] fades the overlay out over `BistreMotion.leaving` before
+/// removing it (DESIGN §6: overlays never snap shut). [toggle] and Escape go through [hide];
+/// [hideNow] removes it at once. Reduce motion removes it at once too.
+class FolioOverlayController extends OverlayPortalController {
+  _FolioOverlayFadeState? _fade;
+
+  @override
+  void show() {
+    _fade?._resetVisible();
+    super.show();
+  }
+
+  @override
+  void hide() {
+    final fade = _fade;
+    if (fade == null || !isShowing) {
+      super.hide();
+      return;
+    }
+    fade._fadeOut(() {
+      if (isShowing) super.hide();
+    });
+  }
+
+  @override
+  void toggle() => (isShowing && !(_fade?._closing ?? false)) ? hide() : show();
+
+  void hideNow() => super.hide();
+}
+
+class FolioOverlayFade extends StatefulWidget {
+  const FolioOverlayFade({
+    super.key,
+    required this.controller,
+    required this.child,
+  });
 
   final FolioOverlayController controller;
   final Widget child;
 
   @override
-  State<_FolioOverlayFade> createState() => _FolioOverlayFadeState();
+  State<FolioOverlayFade> createState() => _FolioOverlayFadeState();
 }
 
-class _FolioOverlayFadeState extends State<_FolioOverlayFade>
+class _FolioOverlayFadeState extends State<FolioOverlayFade>
     with SingleTickerProviderStateMixin {
   late final AnimationController _opacity = AnimationController(
     vsync: this,
@@ -344,9 +392,8 @@ class _FolioOverlayFadeState extends State<_FolioOverlayFade>
 
   @override
   void dispose() {
-    if (identical(widget.controller._fade, this)) {
+    if (identical(widget.controller._fade, this))
       widget.controller._fade = null;
-    }
     if (_overlayTracked) {
       _overlayTracked = false;
       HoverHint.endOverlay();
@@ -356,9 +403,7 @@ class _FolioOverlayFadeState extends State<_FolioOverlayFade>
   }
 
   void _resetVisible() {
-    if (_closing && mounted) {
-      setState(() => _closing = false);
-    }
+    if (_closing && mounted) setState(() => _closing = false);
     if (!_overlayTracked) {
       _overlayTracked = true;
       HoverHint.beginOverlay();
@@ -370,31 +415,29 @@ class _FolioOverlayFadeState extends State<_FolioOverlayFade>
     }
   }
 
+  void _endOverlay() {
+    if (!_overlayTracked) return;
+    _overlayTracked = false;
+    HoverHint.endOverlay();
+  }
+
   void _fadeOut(VoidCallback done) {
     if (_closing) return;
     if (BistreMotion.shouldReduceMotion(context)) {
-      if (_overlayTracked) {
-        _overlayTracked = false;
-        HoverHint.endOverlay();
-      }
+      _endOverlay();
       done();
       return;
     }
     setState(() => _closing = true);
     _opacity.reverse().then((_) {
-      if (_overlayTracked) {
-        _overlayTracked = false;
-        HoverHint.endOverlay();
-      }
+      _endOverlay();
       if (_closing) done();
     }).ignore();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      ignoring: _closing,
-      child: FadeTransition(opacity: _curved, child: widget.child),
-    );
-  }
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: _closing,
+    child: FadeTransition(opacity: _curved, child: widget.child),
+  );
 }

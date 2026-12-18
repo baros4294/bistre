@@ -366,9 +366,9 @@ fn price_cache_round_trips_and_ignores_other_formats() -> Result<(), Box<dyn std
     assert!(!reloaded.sync_due());
 
     // Mutate only `format` on the populated valid cache so the format guard is genuinely tested.
-    let mut cached: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-    cached["format"] = json!(999);
-    std::fs::write(&path, serde_json::to_vec(&cached)?)?;
+    let mut cached: serde_json::Map<_, _> = serde_json::from_slice(&std::fs::read(&path)?)?;
+    cached.insert("format".to_owned(), json!(999));
+    bistre_protocol::atomic_write_bytes(&path, &serde_json::to_vec(&cached)?)?;
     let other = PricingRegistry::with_cache(path);
     assert!(other.snapshot().lookup(ANY, "model-a").is_none());
     assert!(other.sync_due());

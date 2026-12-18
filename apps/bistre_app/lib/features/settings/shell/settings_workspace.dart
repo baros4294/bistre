@@ -11,18 +11,10 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../agent/agent_tools_settings_view.dart';
-import '../appearance/appearance_settings_view.dart';
-import '../library/assistants_settings_view.dart';
-import '../library/projects_settings_view.dart';
-import '../providers/budget_safety_settings_view.dart';
-import '../providers/providers_settings_view.dart';
-import 'updates_storage_settings_view.dart';
-
-part 'settings_mobile.dart';
+import 'settings_mobile.dart';
 
 /// Settings pages in list order (wide nav and phone list): 7 focused pages (ADR-0022).
-const List<(SettingsTab, L10nKey, BistreUiIcon)> _kSettingsTabs =
+const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
     <(SettingsTab, L10nKey, BistreUiIcon)>[
       (SettingsTab.providers, L10nKey.settingsTabProviders, BistreUiIcon.key),
       (
@@ -63,18 +55,19 @@ class SettingsWorkspace extends StatefulWidget {
 }
 
 class _SettingsWorkspaceState extends State<SettingsWorkspace>
-    with _MobileSettings {
+    with MobileSettingsMixin {
   FolioController get controller => widget.controller;
   bool Function()? _subpageBack;
 
-  void _registerSubpageBack(bool Function()? handler) {
+  @override
+  void registerSubpageBack(bool Function()? handler) {
     _subpageBack = handler;
   }
 
   @override
   void initState() {
     super.initState();
-    widget.onRegisterBackHandler?.call(_handleBack);
+    widget.onRegisterBackHandler?.call(handleBack);
   }
 
   @override
@@ -82,7 +75,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
       oldWidget.onRegisterBackHandler?.call(null);
-      widget.onRegisterBackHandler?.call(_handleBack);
+      widget.onRegisterBackHandler?.call(handleBack);
     }
   }
 
@@ -96,7 +89,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
 
   /// Android back order: active sub-page, mobile search, mobile page, then close Settings.
   @override
-  bool _handleBack() {
+  bool handleBack() {
     if (!mounted) return false;
     if (_subpageBack?.call() == true) return true;
     if (stepBack()) return true;
@@ -146,7 +139,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                               end: false,
                               includeKeyboard: true,
                               child: _SearchableSettingsNav(
-                                tabs: _kSettingsTabs,
+                                tabs: kSettingsTabs,
                                 selected: ctrl.settingsTab,
                                 onSelected: ctrl.openSettingsAt,
                               ),
@@ -165,7 +158,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                             children: [
                               if (ctrl.highlightedSettingKey != null &&
                                   ctrl.highlightedSettingKey!.isNotEmpty)
-                                _HighlightedSettingBanner(
+                                HighlightedSettingBanner(
                                   label: ctrl.highlightedSettingKey!,
                                   onDismiss: ctrl.clearHighlightedSetting,
                                 ),
@@ -176,7 +169,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                                   fade: false,
                                   reduceMotionOverride:
                                       ctrl.reduceMotionOverride,
-                                  child: _buildActivePage(
+                                  child: buildActivePage(
                                     ctrl,
                                     ctrl.settingsTab,
                                   ),
@@ -414,7 +407,7 @@ const Map<SettingsTab, List<String>> settingsSearchPrefixes =
     };
 
 /// Whether [tab] matches the lower-cased query by its name or any label on it.
-bool _tabMatches(
+bool settingsTabMatches(
   BistreLocalizationController l10n,
   (SettingsTab, L10nKey, BistreUiIcon) tab,
   String q,
@@ -429,7 +422,7 @@ bool _tabMatches(
 
 /// The settings on [tab] whose label matches [q] (short labels only, not hints), so the
 /// results say which setting matched.
-List<String> _matchingLabels(
+List<String> settingsMatchingLabels(
   BistreLocalizationController l10n,
   SettingsTab tab,
   String q,
@@ -478,7 +471,9 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     final l10n = BistreLocalizations.of(context);
     final theme = BistreTheme.of(context);
     final q = _query.text.trim().toLowerCase();
-    final visible = widget.tabs.where((t) => _tabMatches(l10n, t, q)).toList();
+    final visible = widget.tabs
+        .where((t) => settingsTabMatches(l10n, t, q))
+        .toList();
     return ListView(
       primary: false,
       padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
@@ -503,7 +498,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
             onTap: () => widget.onSelected(t.$1),
           ),
           const SizedBox(height: 3),
-          for (final label in _matchingLabels(l10n, t.$1, q))
+          for (final label in settingsMatchingLabels(l10n, t.$1, q))
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 36, bottom: 3),
               child: PressFeedback(
@@ -540,8 +535,9 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
   }
 }
 
-class _HighlightedSettingBanner extends StatelessWidget {
-  const _HighlightedSettingBanner({
+class HighlightedSettingBanner extends StatelessWidget {
+  const HighlightedSettingBanner({
+    super.key,
     required this.label,
     required this.onDismiss,
   });

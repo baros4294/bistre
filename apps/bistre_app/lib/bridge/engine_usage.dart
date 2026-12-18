@@ -1,4 +1,4 @@
-part of 'engine_models.dart';
+import 'dart:convert';
 
 /// Parsed token usage, thinking trace, & model attribution metadata stored on assistant DAG nodes.
 class NodeUsageMeta {
@@ -43,18 +43,9 @@ class NodeUsageMeta {
   final int cacheCreationInputTokens;
   final int reasoningTokens;
   final int firstTokenMs;
-
-  /// Time from request dispatch to the first visible reply character (`first_visible_ms`),
-  /// distinct from `firstTokenMs` when the model thinks before answering.
   final int firstVisibleMs;
-
-  /// `true` when core estimated token counts locally (e.g. cancelled stream or local server
-  /// without `stream_options`).
   final bool usageEstimated;
   final int costMicros;
-
-  /// `false` when the model has no published price (`cost_known` in Rust): the reply counts as
-  /// `$0` toward the spending limit and the UI shows the quiet breakdown popup instead of a price.
   final bool costKnown;
   final bool cancelled;
   final String thinkingText;
@@ -62,29 +53,18 @@ class NodeUsageMeta {
   final int elapsedMs;
   final int decodeMs;
   final int decodeTokens;
-
-  /// `true` when core already subtracted the first SSE chunk's tokens from [decodeTokens].
   final bool decodeTokensNet;
   final int generatedOutputTokens;
   final int outputChunks;
   final String requestId;
   final int compactedCount;
-
-  /// A work check core sent while the chat's goal was open (a user turn Bistre wrote).
   final bool goalCheck;
-
-  /// A background-task wakeup note core injected when a shell task or subagent finished.
   final bool bgTaskWakeup;
-
-  /// The reply this version was edited from; empty for a written reply.
   final String editedFrom;
 
   bool get hasTokens => inputTokens > 0 || outputTokens > 0;
   bool get hasThinking => thinkingText.trim().isNotEmpty;
 
-  /// Decode throughput (`1 / TPOT`) when multi-chunk streaming timing is measurable
-  /// (`decodeMs >= 50`, `outputChunks >= 2`); otherwise falls back to end-to-end throughput
-  /// over wall `elapsedMs`.
   double? get tokensPerSecond {
     if (decodeMs >= 50 && outputChunks >= 2) {
       if (decodeTokensNet && decodeTokens >= 1) {
@@ -148,9 +128,7 @@ class NodeUsageMeta {
   }
 }
 
-/// Whole-turn aggregated usage across all provider requests in a multi-step agent turn,
-/// paired with the final request's usage so the popover can switch between `Last request`
-/// and `Whole turn`.
+/// Whole-turn aggregated usage across all provider requests in a multi-step agent turn.
 class TurnUsageSummary {
   const TurnUsageSummary({
     required this.requestCount,
@@ -190,7 +168,6 @@ class TurnUsageSummary {
 
   bool get isMultiRequest => requestCount > 1;
 
-  /// Converts the whole-turn aggregate into a [NodeUsageMeta] view for shared rendering.
   NodeUsageMeta asNodeMeta({required NodeUsageMeta base}) => NodeUsageMeta(
     providerId: base.providerId,
     providerName: base.providerName,
@@ -218,21 +195,10 @@ class TurnUsageSummary {
 
   static TurnUsageSummary? aggregate(List<NodeUsageMeta> requests) {
     if (requests.isEmpty) return null;
-    var input = 0;
-    var output = 0;
-    var cached = 0;
-    var cacheWrite = 0;
-    var reasoning = 0;
-    var cost = 0;
-    var allKnown = true;
-    var anyEst = false;
-    var elapsed = 0;
-    var decodeMs = 0;
-    var decodeTokens = 0;
-    var allNet = true;
-    var chunks = 0;
-    var firstTok = 0;
-    var firstVis = 0;
+    var input = 0, output = 0, cached = 0, cacheWrite = 0, reasoning = 0;
+    var cost = 0, elapsed = 0, decodeMs = 0, decodeTokens = 0, chunks = 0;
+    var firstTok = 0, firstVis = 0;
+    var allKnown = true, anyEst = false, allNet = true;
     for (final m in requests) {
       input += m.inputTokens;
       output += m.generatedOutputTokens > 0

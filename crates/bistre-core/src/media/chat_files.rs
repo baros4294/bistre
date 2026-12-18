@@ -114,7 +114,10 @@ mod tests {
             .map(|f| (f.name.as_str(), f.from_user))
             .collect();
         assert_eq!(names, [("a.png", true), ("b.png", false)]);
-        assert_eq!(files[1].node_id, reply.id);
+        assert_eq!(
+            files.get(1).map(|f| f.node_id.as_str()),
+            Some(reply.id.as_str())
+        );
         Ok(())
     }
 }

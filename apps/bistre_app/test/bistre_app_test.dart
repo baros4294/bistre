@@ -1,8 +1,8 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/layout/formatters.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -252,18 +252,6 @@ void main() {
         TextDirection.rtl,
       );
 
-      final hotPack = jsonEncode(<String, Object?>{
-        'locale': 'fr',
-        'direction': 'ltr',
-        'entries': <String, Object?>{
-          'settings.back_to_chat': <String, Object?>{'message': 'Retour'},
-          'app.title': <String, Object?>{'message': 'Bistre'},
-        },
-      });
-      l10n.applyHotLocalePack(hotPack);
-      await tester.pump();
-      expect(find.text('Retour'), findsOneWidget);
-
       controller.closeSettings();
       await tester.pump(const Duration(seconds: 3));
 
@@ -368,9 +356,11 @@ void main() {
       FolioController.extractDiagnosticKey('Unexpected stack trace'),
       'diag.internal.error',
     );
-    expect(FolioController.formatMicrosUsd(0), r'$0.00');
-    expect(FolioController.formatMicrosUsd(5000000), r'$5.00');
-    expect(FolioController.formatMicrosUsd(12340000), r'$12.34');
+    expect(formatMicrosUsd(0), r'$0.00');
+    expect(formatMicrosUsd(5000000), r'$5.00');
+    expect(formatMicrosUsd(12340000), r'$12.34');
+    expect(formatMicrosUsd(1200, showSubCent: true), r'$0.0012');
+    expect(formatMicrosUsd(75000, exact: true, includeSymbol: false), '0.075');
     expect(FolioController.parseUsdToMicros('12.50'), 12500000);
     expect(FolioController.parseUsdToMicros(r'$0.75'), 750000);
   });

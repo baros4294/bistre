@@ -4,7 +4,6 @@
 //! ZERO business logic, prompt assembly, SQL queries, or retry loops belong here.
 
 pub mod api;
-mod dto_mapping;
 #[allow(
     clippy::all,
     clippy::pedantic,

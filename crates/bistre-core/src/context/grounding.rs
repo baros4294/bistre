@@ -13,9 +13,15 @@
 //! fields it needs from the node metadata).
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+static RE_MARKDOWN_LINK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    crate::compile_static_regex!(r"\[([^\]]+)\]\((https?://[^\s\)]+)\)", "grounding")
+});
 
 /// At most this many sources are kept per reply.
 pub(crate) const MAX_SOURCES_PER_TURN: usize = 64;
@@ -44,7 +50,9 @@ impl GroundingSource {
         if url.is_empty() || url.len() > MAX_URL_BYTES {
             return None;
         }
-        let parsed = reqwest::Url::parse(url).ok()?;
+        let Ok(parsed) = reqwest::Url::parse(url) else {
+            return None;
+        };
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
             return None;
         }
@@ -170,10 +178,13 @@ pub(crate) fn extract_sources_from_tool_call(
     let mut out = Vec::new();
     match tool_name {
         "web_fetch" => {
-            let url = serde_json::from_str::<Value>(args_json)
-                .ok()
-                .and_then(|v| v.get("url").and_then(Value::as_str).map(ToOwned::to_owned))
-                .unwrap_or_default();
+            let url = match serde_json::from_str::<Value>(args_json) {
+                Ok(v) => v
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .map_or_default(ToOwned::to_owned),
+                Err(_) => String::new(),
+            };
             let mut title = String::new();
             let mut snippet = None;
             for line in output_text.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -201,15 +212,15 @@ pub(crate) fn extract_sources_from_tool_call(
         "web_search" => {
             for line in output_text.lines().map(str::trim) {
                 // Format produced by `tool_web_search_with_endpoint`: `1. Title: https://...`
-                if let Some(http_idx) = line.find("https://").or_else(|| line.find("http://")) {
-                    let url_part = line[http_idx..]
+                if let Some(http_idx) = line.find("https://").or_else(|| line.find("http://"))
+                    && let Some((before, from_http)) = line.split_at_checked(http_idx)
+                {
+                    let url_part = from_http
                         .split_whitespace()
                         .next()
                         .unwrap_or("")
                         .trim_end_matches([')', ']', ',', '.']);
-                    let title_raw = line[..http_idx]
-                        .trim_end_matches([':', '-', '(', '['])
-                        .trim();
+                    let title_raw = before.trim_end_matches([':', '-', '(', '[']).trim();
                     let title = title_raw
                         .split_once(". ")
                         .filter(|(num, _)| num.chars().all(|c| c.is_ascii_digit()))
@@ -229,7 +240,7 @@ pub(crate) fn extract_sources_from_tool_call(
 
 /// Extracts markdown `[label](https://...)` links from a reply when web tools ran.
 pub(crate) fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
-    let Ok(re) = regex::Regex::new(r"\[([^\]]{1,200})\]\((https?://[^\s\)]{1,2048})\)") else {
+    let Some(re) = RE_MARKDOWN_LINK.as_ref() else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -239,7 +250,9 @@ pub(crate) fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSo
         }
         let title = cap.get(1).map_or("", |m| m.as_str());
         let url = cap.get(2).map_or("", |m| m.as_str());
-        if let Some(src) = GroundingSource::parse(url, title, None) {
+        if title.chars().count() <= 200
+            && let Some(src) = GroundingSource::parse(url, title, None)
+        {
             out.push(src);
         }
     }
@@ -286,10 +299,10 @@ pub(crate) fn bind_sources_to_reply_lines(sources: &mut [GroundingSource], reply
         if src.cited_text.is_some() {
             continue;
         }
-        let host = reqwest::Url::parse(&src.url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
-            .unwrap_or_default();
+        let host = match reqwest::Url::parse(&src.url) {
+            Ok(u) => u.host_str().map_or_default(str::to_ascii_lowercase),
+            Err(_) => String::new(),
+        };
         let title_words: Vec<String> = src
             .title
             .split(|c: char| !c.is_alphanumeric())
@@ -390,12 +403,8 @@ mod tests {
             r#"{"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"t","annotations":[{"type":"url_citation","start_index":0,"end_index":1,"url":"https://news.example/a","title":"News"}]}]}}"#,
             r#"{"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","annotations":[{"type":"url_citation","url":"https://news.example/a","title":"News"}]}]}]}}"#,
         ]);
-        assert_eq!(
-            got.len(),
-            1,
-            "the repeat in response.completed is deduplicated"
-        );
-        assert_eq!(got[0].title(), "News");
+        assert_eq!(got.len(), 1, "response.completed repeat is deduplicated");
+        assert_eq!(got.first().map(GroundingSource::title), Some("News"));
     }
 
     #[test]
@@ -406,7 +415,7 @@ mod tests {
         ]);
         assert_eq!(got.len(), 1);
         assert_eq!(
-            got[0].cited_text(),
+            got.first().and_then(GroundingSource::cited_text),
             Some("Claude Elwood Shannon (April 30, 1916 \u{2013} February 24, 2001)")
         );
     }
@@ -424,8 +433,7 @@ mod tests {
             .join(",");
         let got = collect(&[&format!("[{many}]")]);
         assert_eq!(got.len(), MAX_SOURCES_PER_TURN);
-        let long_title = "t".repeat(1000);
-        let s = GroundingSource::parse("https://x.example/", &long_title, None);
+        let s = GroundingSource::parse("https://x.example/", &"t".repeat(1000), None);
         assert_eq!(s.map(|s| s.title().chars().count()), Some(300));
     }
 

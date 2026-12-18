@@ -53,10 +53,19 @@ fn a_parallel_unsigned_call_does_not_borrow_a_signature() {
     ]))]);
     assert_eq!(st.out.tool_calls.len(), 2);
     assert_eq!(
-        st.out.tool_calls[0].thought_signature.as_deref(),
+        st.out
+            .tool_calls
+            .first()
+            .and_then(|c| c.thought_signature.as_deref()),
         Some("sig-search-docs")
     );
-    assert_eq!(st.out.tool_calls[1].thought_signature, None);
+    assert_eq!(
+        st.out
+            .tool_calls
+            .get(1)
+            .and_then(|c| c.thought_signature.as_deref()),
+        None
+    );
 }
 
 fn origin() -> TurnOriginMeta {
@@ -101,7 +110,11 @@ fn replay_model_turn(content: &str, meta: &Value, with_results: &[&str]) -> Valu
         &empty,
         Some(&ctx),
     );
-    contents[1]["parts"].clone()
+    contents
+        .get(1)
+        .and_then(|v| v.get("parts"))
+        .cloned()
+        .unwrap_or(Value::Null)
 }
 
 /// A stored text signature goes back on the text part it came with.
@@ -128,9 +141,16 @@ fn parallel_calls_replay_with_only_the_first_signed() {
         ]
     });
     let parts = replay_model_turn("", &meta, &["c1", "c2"]);
-    assert_eq!(parts[0]["thoughtSignature"], "sig-search-docs", "{parts}");
-    assert_eq!(parts[1]["functionCall"]["name"], "fetch_markdown");
-    assert!(parts[1].get("thoughtSignature").is_none(), "{parts}");
+    assert_eq!(
+        parts.pointer("/0/thoughtSignature"),
+        Some(&json!("sig-search-docs")),
+        "{parts}"
+    );
+    assert_eq!(
+        parts.pointer("/1/functionCall/name"),
+        Some(&json!("fetch_markdown"))
+    );
+    assert!(parts.pointer("/1/thoughtSignature").is_none(), "{parts}");
 }
 
 /// A detached signature part stays a separate part; it is not moved onto the call.
@@ -145,12 +165,13 @@ fn a_detached_signature_stays_a_separate_part() {
     });
     let parts = replay_model_turn("", &meta, &["c1"]);
     assert_eq!(
-        parts[0]["thoughtSignature"], "sig-fetch-markdown",
+        parts.pointer("/0/thoughtSignature"),
+        Some(&json!("sig-fetch-markdown")),
         "{parts}"
     );
     assert_eq!(
-        parts[1],
-        json!({ "text": "", "thoughtSignature": "sig-detached" })
+        parts.get(1),
+        Some(&json!({ "text": "", "thoughtSignature": "sig-detached" }))
     );
 }
 
@@ -216,9 +237,9 @@ fn a_signed_picture_is_replayed_as_the_models_own_part() -> Result<(), Box<dyn s
             Some(&ctx),
         )
     };
-    let inline = |turn: &Value| {
-        turn["parts"]
-            .as_array()
+    let inline = |turn: Option<&Value>| {
+        turn.and_then(|t| t.get("parts"))
+            .and_then(Value::as_array)
             .into_iter()
             .flatten()
             .filter(|p| p.get("inline_data").is_some())
@@ -226,13 +247,18 @@ fn a_signed_picture_is_replayed_as_the_models_own_part() -> Result<(), Box<dyn s
             .collect::<Vec<_>>()
     };
     let own = contents("sig-pic", "m");
-    let model_pictures = inline(&own[1]);
+    let model_pictures = inline(own.get(1));
     assert_eq!(model_pictures.len(), 1, "{own:?}");
-    assert_eq!(model_pictures[0]["thoughtSignature"], "sig-pic");
-    assert!(inline(&own[2]).is_empty(), "sent once: {own:?}");
+    assert_eq!(
+        model_pictures
+            .first()
+            .and_then(|p| p.get("thoughtSignature")),
+        Some(&json!("sig-pic"))
+    );
+    assert!(inline(own.get(2)).is_empty(), "sent once: {own:?}");
     for other in [contents("sig-pic", "other-model"), contents("", "m")] {
-        assert!(inline(&other[1]).is_empty(), "{other:?}");
-        assert_eq!(inline(&other[2]).len(), 1, "{other:?}");
+        assert!(inline(other.get(1)).is_empty(), "{other:?}");
+        assert_eq!(inline(other.get(2)).len(), 1, "{other:?}");
     }
     Ok(())
 }

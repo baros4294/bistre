@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -12,6 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'provider_share_import.dart' show ProviderFieldRow;
 
 /// Providers → Advanced sub-page:
 /// - API format / custom dialect, endpoint path override, auth header mode
@@ -646,20 +648,38 @@ class _ProviderModelConfigSubpageState
           _outCtrl.text = '${info.maxOutputTokens}';
         }
         if (info.inputPerMtokMicros != null) {
-          _inPriceCtrl.text = microsAsDollars(info.inputPerMtokMicros!);
+          _inPriceCtrl.text = formatMicrosUsd(
+            info.inputPerMtokMicros!,
+            exact: true,
+            includeSymbol: false,
+          );
         }
         if (info.outputPerMtokMicros != null) {
-          _outPriceCtrl.text = microsAsDollars(info.outputPerMtokMicros!);
+          _outPriceCtrl.text = formatMicrosUsd(
+            info.outputPerMtokMicros!,
+            exact: true,
+            includeSymbol: false,
+          );
         }
         if (info.cachedInputPerMtokMicros != null) {
-          _cacheReadCtrl.text = microsAsDollars(info.cachedInputPerMtokMicros!);
+          _cacheReadCtrl.text = formatMicrosUsd(
+            info.cachedInputPerMtokMicros!,
+            exact: true,
+            includeSymbol: false,
+          );
         }
         if (info.cacheWritePerMtokMicros != null) {
-          _cacheWriteCtrl.text = microsAsDollars(info.cacheWritePerMtokMicros!);
+          _cacheWriteCtrl.text = formatMicrosUsd(
+            info.cacheWritePerMtokMicros!,
+            exact: true,
+            includeSymbol: false,
+          );
         }
         if (info.cacheWrite1hPerMtokMicros != null) {
-          _cacheLongCtrl.text = microsAsDollars(
+          _cacheLongCtrl.text = formatMicrosUsd(
             info.cacheWrite1hPerMtokMicros!,
+            exact: true,
+            includeSymbol: false,
           );
         }
       });
@@ -727,13 +747,13 @@ class _ProviderModelConfigSubpageState
         BistreSettingsSection(
           title: l10n.t(L10nKey.settingsModelLimitsHeading),
           children: [
-            _FieldRow(
+            ProviderFieldRow(
               label: l10n.t(L10nKey.settingsModelContextLimit),
               ctrl: _ctxCtrl,
               focus: _ctxFocus,
               placeholder: l10n.t(L10nKey.placeholderNumberTokens),
             ),
-            _FieldRow(
+            ProviderFieldRow(
               label: l10n.t(L10nKey.settingsModelReplyLimit),
               ctrl: _outCtrl,
               focus: _outFocus,
@@ -761,37 +781,37 @@ class _ProviderModelConfigSubpageState
         BistreSettingsSection(
           title: l10n.t(L10nKey.settingsModelPricingHeading),
           children: [
-            _FieldRow(
+            ProviderFieldRow(
               label: l10n.t(L10nKey.settingsModelPriceInput),
               ctrl: _inPriceCtrl,
               focus: _inPriceFocus,
               placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
-            _FieldRow(
+            ProviderFieldRow(
               label: l10n.t(L10nKey.settingsModelPriceOutput),
               ctrl: _outPriceCtrl,
               focus: _outPriceFocus,
               placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
-            _FieldRow(
+            ProviderFieldRow(
               label: l10n.t(L10nKey.settingsModelPriceReused),
               ctrl: _cacheReadCtrl,
               focus: _cacheReadFocus,
               placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
-            _FieldRow(
+            ProviderFieldRow(
               label: l10n.t(L10nKey.settingsModelPriceSaved),
               ctrl: _cacheWriteCtrl,
               focus: _cacheWriteFocus,
               placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
-            _FieldRow(
+            ProviderFieldRow(
               label: l10n.t(L10nKey.settingsModelPriceSavedLong),
               ctrl: _cacheLongCtrl,
               focus: _cacheLongFocus,
               placeholder: l10n.t(L10nKey.placeholderPricePerMillion),
             ),
-            _FieldRow(
+            ProviderFieldRow(
               label: l10n.t(L10nKey.settingsModelPriceReasoning),
               ctrl: _reasonCtrl,
               focus: _reasonFocus,
@@ -814,49 +834,4 @@ class _ProviderModelConfigSubpageState
       ],
     );
   }
-}
-
-class _FieldRow extends StatelessWidget {
-  const _FieldRow({
-    required this.label,
-    required this.ctrl,
-    required this.focus,
-    required this.placeholder,
-  });
-
-  final String label;
-  final TextEditingController ctrl;
-  final FocusNode focus;
-  final String placeholder;
-
-  @override
-  Widget build(BuildContext context) {
-    return BistreSettingRow(
-      label: label,
-      trailing: SizedBox(
-        width: 140,
-        child: QuillInput(
-          controller: ctrl,
-          focusNode: focus,
-          placeholder: placeholder,
-          maxLines: 1,
-          compact: true,
-          submitOnEnter: false,
-          onSubmitted: () {},
-        ),
-      ),
-    );
-  }
-}
-
-/// Exact dollars from micro-USD with at least two decimals: `75000` is `0.075`, never a
-/// rounded `0.07` that would be saved as the model's price.
-String microsAsDollars(int micros) {
-  final whole = micros ~/ 1000000;
-  final frac = (micros % 1000000)
-      .toString()
-      .padLeft(6, '0')
-      .replaceFirst(RegExp(r'0+$'), '')
-      .padRight(2, '0');
-  return '$whole.$frac';
 }

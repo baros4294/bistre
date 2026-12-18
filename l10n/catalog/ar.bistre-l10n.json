@@ -2508,20 +2508,6 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "composer.media.fallback_audio": {
-      "message": "سيُحوَّل الصوت إلى نص قبل الإرسال",
-      "context": "Pre-send note on audio chip when model lacks native audio input",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
-    "composer.media.fallback_video": {
-      "message": "ستُستخرج إطارات الفيديو قبل الإرسال",
-      "context": "Pre-send note on video chip when model lacks native video input",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
     "composer.mention.diff_desc": {
       "message": "تضمين تغييرات Git الحالية",
       "context": "Description for @diff mention",

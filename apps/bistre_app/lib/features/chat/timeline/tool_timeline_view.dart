@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -234,22 +233,19 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
               ),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: widget.maxHeight),
-              child: SmoothScrollable(
-                builder: (_, scroll) => SingleChildScrollView(
-                  controller: scroll,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgCanvas,
-                      borderRadius: BistreRadius.control,
-                      border: Border.all(color: theme.borderHairline),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.all(8),
-                      // Diffs are source code: always left-to-right, even in RTL chats.
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: body,
-                      ),
+              child: SingleChildScrollView(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.bgCanvas,
+                    borderRadius: BistreRadius.control,
+                    border: Border.all(color: theme.borderHairline),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.all(8),
+                    // Diffs are source code: always left-to-right, even in RTL chats.
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: body,
                     ),
                   ),
                 ),

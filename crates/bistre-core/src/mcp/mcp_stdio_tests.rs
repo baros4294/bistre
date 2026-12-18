@@ -13,13 +13,38 @@ use crate::mcp_stdio::{
     call_stdio_mcp_tool, close_stdio_session, discover_stdio_mcp_server, reset_stdio_restart_budget,
 };
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
 const MARKER: &str = "bistre-mcp-mock-server";
+
+fn run_mock_huge(
+    out: &mut std::io::StdoutLock<'_>,
+    note: &impl Fn(&str) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    note("beat")?;
+    let chunk = "a".repeat(64 * 1024);
+    for _ in 0..40 {
+        write!(out, "{chunk}")?;
+    }
+    out.flush()?;
+    for _ in 0..600 {
+        note("beat")?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "The mock server is its own synchronous child process; nothing async runs on this thread."
+        )]
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
 
 /// The mock server. libtest prints its own banner to stdout first, which also exercises the
 /// non-JSON stdout quarantine.
 #[test]
 fn mock_stdio_server_entry() -> std::io::Result<()> {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     if !args.iter().any(|a| a == MARKER) {
         return Ok(());
     }
@@ -103,31 +128,16 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
                         reply(json!({ "content": [{ "type": "text", "text": text }] }))
                     )?;
                 }
-                Some("huge") => {
-                    // Record that the server started handling `huge` before flooding stdout so
-                    // the caller can verify the heartbeat file was created and then stopped.
-                    note("beat")?;
-                    // An endless line with no newline, then stay alive until killed.
-                    let chunk = "a".repeat(64 * 1024);
-                    for _ in 0..40 {
-                        write!(out, "{chunk}")?;
-                    }
-                    out.flush()?;
-                    for _ in 0..600 {
-                        note("beat")?;
-                        #[expect(
-                            clippy::disallowed_methods,
-                            reason = "The mock server is its own synchronous child process; nothing async runs on this thread."
-                        )]
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
-                }
+                Some("huge") => run_mock_huge(&mut out, &note)?,
                 Some("slow") => {
                     // Never answers; records the cancel notice it gets instead.
                     for next in lines.by_ref() {
                         let next: Value = serde_json::from_str(&next?).unwrap_or(Value::Null);
-                        if next["method"] == "notifications/cancelled" {
-                            note(&format!("cancelled {}", next["params"]["requestId"]))?;
+                        if next.get("method").and_then(Value::as_str)
+                            == Some("notifications/cancelled")
+                        {
+                            let req_id = next.pointer("/params/requestId").unwrap_or(&Value::Null);
+                            note(&format!("cancelled {req_id}"))?;
                             break;
                         }
                     }
@@ -291,23 +301,29 @@ async fn calls_share_one_session_per_server() -> Result<(), Box<dyn std::error::
 /// Requests from the server are answered by method (ping -> `{}`, anything not
 /// negotiated -> -32601), and one reusing our id is never taken as our response.
 #[tokio::test]
-async fn server_requests_are_answered_not_taken_as_responses()
--> Result<(), Box<dyn std::error::Error>> {
+async fn server_requests_are_answered_not_taken_as_responses() -> TestResult {
     let server = mock_server("r43-requests", None)?;
     let _session = SessionGuard(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "server_requests", &json!({}), None).await?;
     let answers: Vec<Value> = out
         .text
         .lines()
-        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter_map(|l| {
+            let Ok(v) = serde_json::from_str(l) else {
+                return None;
+            };
+            Some(v)
+        })
         .collect();
-    assert_eq!(answers.len(), 2, "{}", out.text);
+    let [first, second] = answers.as_slice() else {
+        return Err(format!("expected 2 answers: {}", out.text).into());
+    };
     assert_eq!(
-        answers[0]["error"]["code"], -32601,
-        "roots/list was not negotiated"
+        first.pointer("/error/code").and_then(Value::as_i64),
+        Some(-32601)
     );
-    assert_eq!(answers[1]["id"], "p1");
-    assert_eq!(answers[1]["result"], json!({}));
+    assert_eq!(second.get("id").and_then(Value::as_str), Some("p1"));
+    assert_eq!(second.get("result"), Some(&json!({})));
     Ok(())
 }
 
@@ -315,17 +331,15 @@ async fn server_requests_are_answered_not_taken_as_responses()
 /// quickly instead of growing memory, the broken child is killed (its heartbeat stops), and
 /// the next call starts a fresh process.
 #[tokio::test]
-async fn a_broken_session_is_killed_and_replaced() -> Result<(), Box<dyn std::error::Error>> {
+async fn a_broken_session_is_killed_and_replaced() -> TestResult {
     let dir = tempfile::tempdir()?;
     let beat = dir.path().join("beat.txt");
     let server = mock_server("r16-reconnect", Some(&beat))?;
     let _session = SessionGuard(server.id.clone());
     let before = pid_of(&server).await?;
     let started = std::time::Instant::now();
-    let err = call_stdio_mcp_tool(&server, "huge", &json!({}), None)
-        .await
-        .err()
-        .ok_or("an endless line must fail")?;
+    let res = call_stdio_mcp_tool(&server, "huge", &json!({}), None).await;
+    let err = res.err().ok_or("an endless line must fail")?;
     assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_line_too_long"));
     assert!(started.elapsed() < Duration::from_secs(20));
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -341,15 +355,12 @@ async fn a_broken_session_is_killed_and_replaced() -> Result<(), Box<dyn std::er
 
 /// A server that exits mid-call fails that call (never resent) and the next call reconnects.
 #[tokio::test]
-async fn a_crashed_server_is_restarted_for_the_next_call() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn a_crashed_server_is_restarted_for_the_next_call() -> TestResult {
     let server = mock_server("crash-restart", None)?;
     let _session = SessionGuard(server.id.clone());
     let before = pid_of(&server).await?;
-    let err = call_stdio_mcp_tool(&server, "die", &json!({}), None)
-        .await
-        .err()
-        .ok_or("a crashed call fails")?;
+    let res = call_stdio_mcp_tool(&server, "die", &json!({}), None).await;
+    let err = res.err().ok_or("a crashed call fails")?;
     assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_eof"));
     assert_ne!(pid_of(&server).await?, before);
     Ok(())
@@ -371,8 +382,7 @@ async fn wait_for_note(path: &Path, prefix: &str) -> Option<String> {
 /// A `2026-07-28` server has no `initialize` (this one rejects it): the client probes with
 /// `server/discover` and then sends the version in every request's `_meta`.
 #[tokio::test]
-async fn a_modern_server_gets_meta_on_every_request_and_no_handshake()
--> Result<(), Box<dyn std::error::Error>> {
+async fn a_modern_server_gets_meta_on_every_request_and_no_handshake() -> TestResult {
     let server = mock_server_era("modern-meta", None, true)?;
     let _session = SessionGuard(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "meta", &json!({}), None).await?;
@@ -383,8 +393,7 @@ async fn a_modern_server_gets_meta_on_every_request_and_no_handshake()
 /// A modern session opens `subscriptions/listen`, and a tool list change notice that arrives
 /// among the answers marks the server's list for relisting.
 #[tokio::test]
-async fn a_modern_session_listens_for_tool_list_changes() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn a_modern_session_listens_for_tool_list_changes() -> TestResult {
     let server = mock_server_era("modern-listen", None, true)?;
     let _session = SessionGuard(server.id.clone());
     call_stdio_mcp_tool(&server, "pid", &json!({}), None).await?;
@@ -394,7 +403,7 @@ async fn a_modern_session_listens_for_tool_list_changes() -> Result<(), Box<dyn 
 
 /// A legacy server answers the probe with an error and gets `initialize`, then plain requests.
 #[tokio::test]
-async fn a_legacy_server_falls_back_to_initialize() -> Result<(), Box<dyn std::error::Error>> {
+async fn a_legacy_server_falls_back_to_initialize() -> TestResult {
     let server = mock_server("legacy-meta", None)?;
     let _session = SessionGuard(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "meta", &json!({}), None).await?;
@@ -405,8 +414,7 @@ async fn a_legacy_server_falls_back_to_initialize() -> Result<(), Box<dyn std::e
 /// A modern server may answer a long call with a task: Bistre declares the tasks extension,
 /// polls `tasks/get`, and reads the finished task's result as the tool's answer.
 #[tokio::test]
-async fn a_task_handle_is_polled_until_the_tool_finishes() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn a_task_handle_is_polled_until_the_tool_finishes() -> TestResult {
     let server = mock_server_era("tasks", None, true)?;
     let _session = SessionGuard(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "long", &json!({}), None).await?;
@@ -416,8 +424,7 @@ async fn a_task_handle_is_polled_until_the_tool_finishes() -> Result<(), Box<dyn
 
 /// A `2025-03-26` server negotiates its own older version and still serves tools.
 #[tokio::test]
-async fn a_2025_03_26_server_is_used_at_its_own_version() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn a_2025_03_26_server_is_used_at_its_own_version() -> TestResult {
     let mut server = mock_server("march-2025", None)?;
     server.args.push("v2025-03-26".to_owned());
     let _session = SessionGuard(server.id.clone());
@@ -430,21 +437,18 @@ async fn a_2025_03_26_server_is_used_at_its_own_version() -> Result<(), Box<dyn 
 
 /// An interim `input_required` result fails closed: it is never read as the tool's answer.
 #[tokio::test]
-async fn an_input_required_result_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
+async fn an_input_required_result_fails_closed() -> TestResult {
     let server = mock_server_era("needs-input", None, true)?;
     let _session = SessionGuard(server.id.clone());
-    let err = call_stdio_mcp_tool(&server, "needs_input", &json!({}), None)
-        .await
-        .err()
-        .ok_or("an interim result is not a tool result")?;
+    let res = call_stdio_mcp_tool(&server, "needs_input", &json!({}), None).await;
+    let err = res.err().ok_or("an interim result is not a tool result")?;
     assert_eq!(err.detail_code.as_deref(), Some("mcp_input_required"));
     Ok(())
 }
 
-/// A caller that stops waiting (a cancelled run drops the call) tells the server with
-/// `notifications/cancelled`, so a tool call nobody will read stops running.
+/// A caller that stops waiting tells the server with `notifications/cancelled`.
 #[tokio::test]
-async fn a_dropped_call_sends_cancelled_to_the_server() -> Result<(), Box<dyn std::error::Error>> {
+async fn a_dropped_call_sends_cancelled_to_the_server() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("cancel-on-drop", Some(&notes))?;
@@ -453,23 +457,18 @@ async fn a_dropped_call_sends_cancelled_to_the_server() -> Result<(), Box<dyn st
     let pending = call_stdio_mcp_tool(&server, "slow", &args, None);
     let waited = tokio::time::timeout(Duration::from_millis(1500), pending).await;
     assert!(waited.is_err(), "the slow tool never answers");
-    let line = wait_for_note(&notes, "cancelled ").await;
-    assert!(line.is_some(), "the server got no cancel notice");
+    assert!(wait_for_note(&notes, "cancelled ").await.is_some());
     Ok(())
 }
 
 /// Closing a session closes the server's stdin and lets it exit on its own before any kill.
 #[tokio::test]
-async fn closing_a_session_lets_the_server_exit_on_its_own()
--> Result<(), Box<dyn std::error::Error>> {
+async fn closing_a_session_lets_the_server_exit_on_its_own() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("graceful-close", Some(&notes))?;
     pid_of(&server).await?;
     close_stdio_session(&server.id);
-    assert!(
-        wait_for_note(&notes, "eof").await.is_some(),
-        "the server was killed first"
-    );
+    assert!(wait_for_note(&notes, "eof").await.is_some());
     Ok(())
 }

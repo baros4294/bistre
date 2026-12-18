@@ -81,7 +81,7 @@ impl Workspace {
     ) -> Result<(String, PathBuf), Box<dyn std::error::Error>> {
         let ws = self.root.join(name);
         std::fs::create_dir_all(&ws)?;
-        std::fs::write(ws.join("note.txt"), "hello\n")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("note.txt"), b"hello\n")?;
         let provider = self
             .engine
             .create_provider(
@@ -331,7 +331,7 @@ async fn a_denied_call_is_not_asked_again_in_the_same_run() -> TestResult {
     assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
     let seen = server.finish().await;
     assert_eq!(seen.len(), 3, "the model still gets its answer and replies");
-    let replay = String::from_utf8_lossy(&seen[2].body).into_owned();
+    let replay = String::from_utf8_lossy(&seen.get(2).ok_or("turn 3")?.body).into_owned();
     assert!(replay.contains("already denied"), "{replay}");
     Ok(())
 }
@@ -461,7 +461,7 @@ async fn an_unreadable_permission_map_blocks_everything_but_reads() -> TestResul
     );
     assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
     let seen = server.finish().await;
-    let replay = String::from_utf8_lossy(&seen[1].body).into_owned();
+    let replay = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
     assert!(replay.contains("blocked by security policy"), "{replay}");
     Ok(())
 }
@@ -484,7 +484,7 @@ async fn malformed_tool_arguments_are_an_error_not_an_empty_call() -> TestResult
         .await?;
     assert_eq!(finish(&mut rx, &thread).await?, 0, "nothing to approve");
     let seen = server.finish().await;
-    let replay = String::from_utf8_lossy(&seen[1].body).into_owned();
+    let replay = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
     assert!(replay.contains("not valid JSON"), "{replay}");
     assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
     Ok(())
@@ -505,9 +505,9 @@ async fn pre_tool_hooks_need_approval_and_a_failing_one_blocks_the_call() -> Tes
     let (thread, dir) = ws.thread("chat", &server).await?;
     ws.set_workspace(&dir).await?;
     std::fs::create_dir_all(dir.join(".bistre"))?;
-    std::fs::write(
-        dir.join(".bistre").join("hooks.json"),
-        r#"[{"event":"pre_tool_use","tool_filter":"edit","command":"exit 3"}]"#,
+    bistre_protocol::atomic_write_bytes(
+        &dir.join(".bistre").join("hooks.json"),
+        br#"[{"event":"pre_tool_use","tool_filter":"edit","command":"exit 3"}]"#,
     )?;
     let root = dir.to_string_lossy().into_owned();
     let mut rx = ws.engine.subscribe_events();
@@ -541,8 +541,8 @@ async fn pre_tool_hooks_need_approval_and_a_failing_one_blocks_the_call() -> Tes
         "a failing pre-tool hook blocks the call"
     );
     let seen = server.finish().await;
-    let first = String::from_utf8_lossy(&seen[1].body).into_owned();
-    let second = String::from_utf8_lossy(&seen[3].body).into_owned();
+    let first = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
+    let second = String::from_utf8_lossy(&seen.get(3).ok_or("turn 4")?.body).into_owned();
     assert!(first.contains("not approved yet"), "{first}");
     assert!(second.contains("failed (exit 3)"), "{second}");
     Ok(())
@@ -583,7 +583,7 @@ async fn plan_mode_refuses_every_write_even_when_the_model_calls_one() -> TestRe
     assert_eq!(finish(&mut rx, &thread).await?, 0, "no approval is offered");
     assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
     let seen = server.finish().await;
-    let replay = String::from_utf8_lossy(&seen[1].body).into_owned();
+    let replay = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
     assert!(replay.contains("read-only"), "{replay}");
     Ok(())
 }
@@ -629,7 +629,7 @@ async fn deleting_a_file_asks_even_when_edits_are_allowed() -> TestResult {
     assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hi\n");
     respond(&ws, &req, ToolApprovalDecision::Deny).await?;
     assert_eq!(finish(&mut rx, &thread).await?, 0);
-    assert!(dir.join("note.txt").exists());
+    assert!(std::fs::symlink_metadata(dir.join("note.txt")).is_ok());
     drop(server.finish().await);
     Ok(())
 }
@@ -839,7 +839,7 @@ async fn a_scheduled_run_under_skip_refuses_approvals_and_goes_on() -> TestResul
     assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
     let seen = server.finish().await;
     assert_eq!(seen.len(), 2);
-    let replay = String::from_utf8_lossy(&seen[1].body).into_owned();
+    let replay = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
     assert!(
         replay.contains("skips actions that need approval"),
         "{replay}"

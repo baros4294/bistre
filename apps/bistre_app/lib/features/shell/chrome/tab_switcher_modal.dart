@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -237,53 +236,48 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   )
                 else
                   Flexible(
-                    child: SmoothScrollable(
-                      builder: (_, scroll) => ListView.separated(
-                        controller: scroll,
-                        shrinkWrap: true,
-                        itemCount: rows.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BistreSpacing.s8),
-                        itemBuilder: (context, rowIndex) {
-                          final pair = rows[rowIndex];
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (var c = 0; c < pair.length; c++) ...[
-                                if (c > 0)
-                                  const SizedBox(width: BistreSpacing.s8),
-                                Expanded(
-                                  child: _TabCard(
-                                    thread: pair[c],
-                                    assistantName:
-                                        ctrl.assistantNameFor(
-                                          pair[c].assistantId,
-                                        ) ??
-                                        l10n.t(L10nKey.shellRoleAssistant),
-                                    modelLabel: _modelLabelFor(pair[c], ctrl),
-                                    selected: pair[c].id == activeId,
-                                    streaming: ctrl.isThreadStreaming(
-                                      pair[c].id,
-                                    ),
-                                    reduceMotionOverride:
-                                        ctrl.reduceMotionOverride,
-                                    onSelect: () {
-                                      widget.onClose();
-                                      unawaited(ctrl.selectThread(pair[c].id));
-                                    },
-                                    onClose: () =>
-                                        unawaited(ctrl.closeTab(pair[c].id)),
-                                  ),
-                                ),
-                              ],
-                              if (columns == 2 && pair.length == 1) ...[
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: rows.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: BistreSpacing.s8),
+                      itemBuilder: (context, rowIndex) {
+                        final pair = rows[rowIndex];
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var c = 0; c < pair.length; c++) ...[
+                              if (c > 0)
                                 const SizedBox(width: BistreSpacing.s8),
-                                const Expanded(child: SizedBox.shrink()),
-                              ],
+                              Expanded(
+                                child: _TabCard(
+                                  thread: pair[c],
+                                  assistantName:
+                                      ctrl.assistantNameFor(
+                                        pair[c].assistantId,
+                                      ) ??
+                                      l10n.t(L10nKey.shellRoleAssistant),
+                                  modelLabel: _modelLabelFor(pair[c], ctrl),
+                                  selected: pair[c].id == activeId,
+                                  streaming: ctrl.isThreadStreaming(pair[c].id),
+                                  reduceMotionOverride:
+                                      ctrl.reduceMotionOverride,
+                                  onSelect: () {
+                                    widget.onClose();
+                                    unawaited(ctrl.selectThread(pair[c].id));
+                                  },
+                                  onClose: () =>
+                                      unawaited(ctrl.closeTab(pair[c].id)),
+                                ),
+                              ),
                             ],
-                          );
-                        },
-                      ),
+                            if (columns == 2 && pair.length == 1) ...[
+                              const SizedBox(width: BistreSpacing.s8),
+                              const Expanded(child: SizedBox.shrink()),
+                            ],
+                          ],
+                        );
+                      },
                     ),
                   ),
               ],

@@ -432,9 +432,13 @@ mod tests {
         };
         let hop = build_continuation_hop_request(&baseline, "tok_abc123", None, false);
         let body = hop.body.unwrap_or(Value::Null);
-        assert_eq!(body["continuationToken"], json!("tok_abc123"));
-        assert_eq!(body["contents"].as_array().map(Vec::len), Some(1));
-        assert_eq!(body["generationConfig"]["maxOutputTokens"], json!(262_144));
+        assert_eq!(body.get("continuationToken"), Some(&json!("tok_abc123")));
+        let count = body.get("contents").and_then(Value::as_array).map(Vec::len);
+        assert_eq!(count, Some(1));
+        assert_eq!(
+            body.pointer("/generationConfig/maxOutputTokens"),
+            Some(&json!(262_144))
+        );
     }
 
     #[test]
@@ -455,12 +459,12 @@ mod tests {
         };
         let hop_stored = build_continuation_hop_request(&baseline, "ct_1", Some("int_99"), true);
         let b1 = hop_stored.body.unwrap_or(Value::Null);
-        assert_eq!(b1["continuation_token"], json!("ct_1"));
-        assert_eq!(b1["previous_interaction_id"], json!("int_99"));
+        assert_eq!(b1.get("continuation_token"), Some(&json!("ct_1")));
+        assert_eq!(b1.get("previous_interaction_id"), Some(&json!("int_99")));
 
         let hop_private = build_continuation_hop_request(&baseline, "ct_1", Some("int_99"), false);
         let b2 = hop_private.body.unwrap_or(Value::Null);
-        assert_eq!(b2["continuation_token"], json!("ct_1"));
+        assert_eq!(b2.get("continuation_token"), Some(&json!("ct_1")));
         assert!(b2.get("previous_interaction_id").is_none());
     }
 
@@ -474,14 +478,8 @@ mod tests {
             None,
             Some(42),
         );
-        assert_eq!(
-            oai.map(|r| r.url),
-            Some(
-                "https://api.openai.com/v1/responses/resp_123?stream=true&starting_after=42"
-                    .to_owned()
-            )
-        );
-
+        let want_oai = "https://api.openai.com/v1/responses/resp_123?stream=true&starting_after=42";
+        assert_eq!(oai.map(|r| r.url).as_deref(), Some(want_oai));
         let gem = build_background_resume_request(
             ProviderDialect::GoogleGemini,
             "https://generativelanguage.googleapis.com",
@@ -490,9 +488,7 @@ mod tests {
             Some("ev_77"),
             None,
         );
-        assert_eq!(
-            gem.map(|r| r.url),
-            Some("https://generativelanguage.googleapis.com/v1beta/interactions/int_456?stream=true&last_event_id=ev_77".to_owned())
-        );
+        let want_gem = "https://generativelanguage.googleapis.com/v1beta/interactions/int_456?stream=true&last_event_id=ev_77";
+        assert_eq!(gem.map(|r| r.url).as_deref(), Some(want_gem));
     }
 }

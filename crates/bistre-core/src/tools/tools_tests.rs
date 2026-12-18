@@ -96,8 +96,8 @@ fn self_healing_tool_parser_recovers_xml_leaks_and_deduplicates() {
     let raw = "Sure!\n<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>\n<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>";
     let (calls, cleaned) = heal_and_dedup_tool_calls(Vec::new(), raw);
     assert_eq!(calls.len(), 1);
-    assert!(calls[0].healed_from_text);
-    assert_eq!(calls[0].name, "read");
+    assert!(calls.first().is_some_and(|c| c.healed_from_text));
+    assert_eq!(calls.first().map(|c| c.name.as_str()), Some("read"));
     assert_eq!(cleaned, "Sure!");
 }
 
@@ -106,7 +106,13 @@ fn stale_read_guard_near_miss_hints_crlf_edits_and_truncation_footer() -> TestRe
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     assert!(std::fs::create_dir_all(&ws).is_ok());
-    assert!(std::fs::write(ws.join("win.txt"), "alpha\r\n    beta  gamma\r\nomega\r\n").is_ok());
+    assert!(
+        bistre_protocol::atomic_write_bytes(
+            &ws.join("win.txt"),
+            b"alpha\r\n    beta  gamma\r\nomega\r\n"
+        )
+        .is_ok()
+    );
     let storage = StorageHandle::open(dir.path().join("t.sqlite"))?;
     let thread = storage.create_thread(
         None,
@@ -122,7 +128,13 @@ fn stale_read_guard_near_miss_hints_crlf_edits_and_truncation_footer() -> TestRe
     let d1 = file_digest(&ws, "win.txt").unwrap_or_default();
     ledger.record("thread-a", "win.txt", &d1);
     assert!(ledger.check_fresh("thread-a", "./win.txt", &d1).is_ok());
-    assert!(std::fs::write(ws.join("win.txt"), "alpha\r\n    beta  gamma\r\nomega!\r\n").is_ok());
+    assert!(
+        bistre_protocol::atomic_write_bytes(
+            &ws.join("win.txt"),
+            b"alpha\r\n    beta  gamma\r\nomega!\r\n"
+        )
+        .is_ok()
+    );
     let d2 = file_digest(&ws, "win.txt").unwrap_or_default();
     assert_eq!(
         ledger
@@ -172,7 +184,7 @@ fn stale_read_guard_near_miss_hints_crlf_edits_and_truncation_footer() -> TestRe
     for i in 0..450 {
         push_line(&mut lines, format_args!("line {i}"));
     }
-    assert!(std::fs::write(ws.join("long.txt"), lines).is_ok());
+    assert!(bistre_protocol::atomic_write_bytes(&ws.join("long.txt"), lines.as_bytes()).is_ok());
     let read =
         tool_read(&ws, "long.txt", None, None).map_or_else(|_| String::new(), |o| o.output_text);
     assert!(read.contains(TRUNCATED_READ_FOOTER));
@@ -207,14 +219,15 @@ fn tool_read_with_media_ingests_workspace_images_into_attachments() -> TestResul
     std::fs::create_dir_all(&ws)?;
     std::fs::create_dir_all(&data)?;
     let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01";
-    std::fs::write(ws.join("shot.png"), png_bytes)?;
+    bistre_protocol::atomic_write_bytes(&ws.join("shot.png"), png_bytes)?;
 
     let out = tool_read_with_media(&ws, "shot.png", None, None, Some(&data))?;
     assert!(out.ok);
     assert_eq!(out.media_attachments.len(), 1);
-    assert_eq!(out.media_attachments[0].mime_type, "image/png");
-    assert_eq!(out.media_attachments[0].name, "shot.png");
-    assert!(data.join(&out.media_attachments[0].blob_rel_path).exists());
+    let att = out.media_attachments.first().ok_or("missing attachment")?;
+    assert_eq!(att.mime_type, "image/png");
+    assert_eq!(att.name, "shot.png");
+    assert!(std::fs::symlink_metadata(data.join(&att.blob_rel_path)).is_ok());
 
     // Without data_dir, binary images stay rejected as non-UTF-8.
     assert!(tool_read(&ws, "shot.png", None, None).is_err());

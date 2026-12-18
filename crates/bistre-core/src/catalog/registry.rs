@@ -239,7 +239,10 @@ impl ModelRates {
             .per_mchar_micros
             .or(Some(self.input_per_mtok))
             .filter(|&r| r > 0)?;
-        let total = u128::from(chars) * u128::try_from(rate).ok()? / 1_000_000;
+        let Ok(rate) = u128::try_from(rate) else {
+            return None;
+        };
+        let total = u128::from(chars) * rate / 1_000_000;
         Some(MoneyMicros::from_micros(
             i64::try_from(total).unwrap_or(i64::MAX),
         ))
@@ -355,9 +358,13 @@ pub(crate) fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
     if t.is_empty() || t.starts_with('-') {
         return None;
     }
-    let (mantissa, exp) = match t.find(['e', 'E']) {
-        Some(i) => (&t[..i], t[i + 1..].parse::<i32>().ok()?),
-        None => (t, 0),
+    let (mantissa, exp) = if let Some((m, e)) = t.split_once(['e', 'E']) {
+        let Ok(exp) = e.parse::<i32>() else {
+            return None;
+        };
+        (m, exp)
+    } else {
+        (t, 0)
     };
     let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     if !int_part
@@ -368,17 +375,19 @@ pub(crate) fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
         return None;
     }
     let digits = format!("{int_part}{frac_part}");
-    let frac_len = i32::try_from(frac_part.len()).ok()?;
     // A catalog number's exponent is untrusted: overflow makes the price unknown.
-    let shift = i32::try_from(scale)
-        .ok()?
-        .checked_add(exp)?
-        .checked_sub(frac_len)?;
+    let (Ok(frac_len), Ok(scale_i32)) = (i32::try_from(frac_part.len()), i32::try_from(scale))
+    else {
+        return None;
+    };
+    let shift = scale_i32.checked_add(exp)?.checked_sub(frac_len)?;
     let significant = digits.trim_start_matches('0');
     let mut value: i128 = if significant.is_empty() {
         0
+    } else if let Ok(v) = significant.parse::<i128>() {
+        v
     } else {
-        significant.parse::<i128>().ok()?
+        return None;
     };
     // Zero never overflows or reaches zero, so the loops below would run `shift` times.
     if value == 0 {
@@ -396,7 +405,10 @@ pub(crate) fn parse_decimal_scaled(text: &str, scale: u32) -> Option<i64> {
             }
         }
     }
-    i64::try_from(value).ok()
+    let Ok(v) = i64::try_from(value) else {
+        return None;
+    };
+    Some(v)
 }
 
 /// One model as one source lists it.
@@ -469,10 +481,11 @@ impl CatalogScope {
                 label: Some("gemini".to_owned()),
             };
         }
-        let host = reqwest::Url::parse(provider.base_url.trim())
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
-            .filter(|h| h.parse::<std::net::IpAddr>().is_err() && !h.starts_with('['));
+        let host = reqwest::Url::parse(provider.base_url.trim()).map_or(None, |u| {
+            u.host_str()
+                .map(str::to_ascii_lowercase)
+                .filter(|h| h.parse::<std::net::IpAddr>().is_err() && !h.starts_with('['))
+        });
         let label = host.and_then(|h| {
             let mut labels = h.rsplit('.');
             labels.next();
@@ -678,25 +691,24 @@ impl PricingRegistry {
     /// is loaded immediately and counts as the last successful sync.
     pub(crate) fn with_cache(path: PathBuf) -> Self {
         let mut registry = Self::new();
-        let cache = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<PriceCache>(&bytes)
-                .map_err(|err| tracing::debug!(%err, "price cache unreadable; rebuilt on sync"))
-                .ok(),
-            Err(err) => {
-                tracing::debug!(%err, "no price cache yet");
-                None
-            }
-        };
-        if let Some(cache) = cache.filter(|c| c.format == PRICE_CACHE_FORMAT) {
-            let age_ms =
-                u64::try_from(unix_now_ms().saturating_sub(cache.fetched_at_ms)).unwrap_or(0);
+        let cache = std::fs::read(&path)
+            .map_err(|err| tracing::debug!(%err, "no price cache yet"))
+            .and_then(|bytes| {
+                serde_json::from_slice::<PriceCache>(&bytes)
+                    .map_err(|err| tracing::debug!(%err, "price cache unreadable; rebuilt on sync"))
+            });
+        if let Ok(cache) = cache
+            && cache.format == PRICE_CACHE_FORMAT
+        {
+            let age = u64::try_from(unix_now_ms().saturating_sub(cache.fetched_at_ms)).unwrap_or(0);
+            let (rates, extras, namespaces) = (cache.rates, cache.extras, cache.namespaces);
             registry.table_tx.send_replace(Arc::new(RateTable {
-                rates: cache.rates,
-                extras: cache.extras,
-                namespaces: cache.namespaces,
+                rates,
+                extras,
+                namespaces,
             }));
             lock_or_recover(&registry.clock, "clock").last_success =
-                Instant::now().checked_sub(Duration::from_millis(age_ms));
+                Instant::now().checked_sub(Duration::from_millis(age));
         }
         registry.cache_path = Some(path);
         registry
@@ -714,16 +726,7 @@ impl PricingRegistry {
         };
         let written = serde_json::to_vec(&cache)
             .map_err(std::io::Error::other)
-            .and_then(|bytes| {
-                use std::io::Write as _;
-                let tmp = path.with_extension("json.tmp");
-                let mut file = std::fs::File::create(&tmp)?;
-                file.write_all(&bytes)?;
-                // `sync_all` needs a writable handle on Windows.
-                file.sync_all()?;
-                drop(file);
-                std::fs::rename(&tmp, path)
-            });
+            .and_then(|bytes| bistre_protocol::atomic_write_bytes(path, &bytes));
         if let Err(err) = written {
             tracing::warn!(error = %err, "price cache write failed; prices refresh again next start");
         }
@@ -796,9 +799,8 @@ impl PricingRegistry {
                 // Within one refresh an earlier source wins and later ones fill its gaps; the
                 // refresh as a whole wins over the prices known before it.
                 fresh.merge_gaps(entries);
-                registry
-                    .table_tx
-                    .send_replace(Arc::new(base.refreshed_from(&fresh)));
+                let updated = Arc::new(base.refreshed_from(&fresh));
+                registry.table_tx.send_replace(updated);
             }
             {
                 let mut clock = lock_or_recover(&registry.clock, "clock");
@@ -825,10 +827,10 @@ impl PricingRegistry {
         let task = lock_or_recover(&self.sync_task, "sync_task").take();
         if let Some(task) = task {
             task.abort();
-            match task.await {
-                Ok(()) => {}
-                Err(err) if err.is_cancelled() => {}
-                Err(err) => tracing::warn!(%err, "price refresh ended with a panic"),
+            if let Err(err) = task.await
+                && !err.is_cancelled()
+            {
+                tracing::warn!(%err, "price refresh ended with a panic");
             }
         }
         self.syncing.store(false, Ordering::Release);
@@ -846,10 +848,7 @@ impl PricingRegistry {
             return None;
         }
         let wait = async {
-            loop {
-                if rx.changed().await.is_err() {
-                    return None;
-                }
+            while rx.changed().await.is_ok() {
                 if let Some(r) = rx.borrow().lookup(scope, model) {
                     return Some(r);
                 }
@@ -857,11 +856,12 @@ impl PricingRegistry {
                     return None;
                 }
             }
+            None
         };
-        tokio::time::timeout(REGISTRY_MODEL_WAIT, wait)
-            .await
-            .ok()
-            .flatten()
+        let Ok(rates) = tokio::time::timeout(REGISTRY_MODEL_WAIT, wait).await else {
+            return None;
+        };
+        rates
     }
 }
 

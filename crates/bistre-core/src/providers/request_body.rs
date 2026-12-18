@@ -123,13 +123,12 @@ pub(crate) fn build_stream_request(
 }
 
 fn is_official_openai_base(base: &str) -> bool {
-    reqwest::Url::parse(base)
-        .ok()
-        .and_then(|u| {
-            u.host_str()
-                .map(|h| h.eq_ignore_ascii_case("api.openai.com"))
-        })
-        .unwrap_or(false)
+    match reqwest::Url::parse(base) {
+        Ok(u) => u
+            .host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("api.openai.com")),
+        Err(_) => false,
+    }
 }
 
 /// Full dialect-specific streaming request builder with replay context, tools, caching, and options.

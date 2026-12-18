@@ -60,17 +60,32 @@ fn wire_tool_formatting_matches_all_four_dialects() {
         ..ActiveToolCatalog::default()
     };
     let oai = cat.wire_tools_for_dialect(ProviderDialect::OpenAi);
-    assert_eq!(oai[0]["type"], "function");
-    assert_eq!(oai[0]["name"], "read");
+    assert_eq!(
+        oai.first().and_then(|v| v.get("type")),
+        Some(&json!("function"))
+    );
+    assert_eq!(
+        oai.first().and_then(|v| v.get("name")),
+        Some(&json!("read"))
+    );
 
     let anth = cat.wire_tools_for_dialect(ProviderDialect::Anthropic);
-    assert!(anth[0].get("input_schema").is_some());
+    assert!(anth.first().and_then(|v| v.get("input_schema")).is_some());
 
     let gem = cat.wire_tools_for_dialect(ProviderDialect::GoogleGemini);
-    assert_eq!(gem[0]["type"], "function");
+    assert_eq!(
+        gem.first().and_then(|v| v.get("type")),
+        Some(&json!("function"))
+    );
 
     let custom = cat.wire_tools_for_dialect(ProviderDialect::CustomOpenAi);
-    assert_eq!(custom[0]["function"]["name"], "read");
+    assert_eq!(
+        custom
+            .first()
+            .and_then(|v| v.get("function"))
+            .and_then(|f| f.get("name")),
+        Some(&json!("read"))
+    );
 }
 
 #[expect(
@@ -87,7 +102,7 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
     let dir = tempdir()?;
     let ws = dir.path().join("workspace");
     std::fs::create_dir_all(&ws)?;
-    std::fs::write(ws.join("note.txt"), "hello wave2 tool loop\n")?;
+    bistre_protocol::atomic_write_bytes(&ws.join("note.txt"), b"hello wave2 tool loop\n")?;
 
     let turn_counter = Arc::new(AtomicUsize::new(0));
     let counter_clone = Arc::clone(&turn_counter);
@@ -101,7 +116,8 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
             };
             let mut req_buf = vec![0_u8; 32_768];
             let n = sock.read(&mut req_buf).await.unwrap_or(0);
-            let req_text = String::from_utf8_lossy(&req_buf[..n]).into_owned();
+            let req_text =
+                String::from_utf8_lossy(req_buf.get(..n).unwrap_or_default()).into_owned();
             let step = counter_clone.fetch_add(1, AtomicOrd::SeqCst);
             let body = match step {
                 0 => concat!(
@@ -235,23 +251,19 @@ async fn a_large_tool_output_is_saved_whole_without_leftover_temp_files()
     let dir = tempdir()?;
     let text = "x".repeat(TOOL_OUTPUT_SPILL_BYTES + 1);
     let preview = spill_off_worker(dir.path(), "t1", "call_1", &text).await;
-    assert!(
-        preview.contains("read(path=\"blob:"),
-        "{}",
-        &preview[..preview.len().min(160)]
-    );
+    let head: String = preview.chars().take(160).collect();
+    assert!(preview.contains("read(path=\"blob:"), "{head}");
     let entries: Vec<_> = std::fs::read_dir(dir.path().join("tool_blobs"))?
         .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
         .collect::<Result<_, _>>()?;
-    assert_eq!(entries.len(), 1, "one blob and no temp file: {entries:?}");
-    let saved = std::fs::read_to_string(dir.path().join("tool_blobs").join(&entries[0]))?;
+    let [entry] = entries.as_slice() else {
+        return Err(format!("one blob and no temp file: {entries:?}").into());
+    };
+    let saved = std::fs::read_to_string(dir.path().join("tool_blobs").join(entry))?;
     assert_eq!(saved.len(), text.len());
     // Same thread can read its spilled blob; another thread is refused fail-closed.
-    let read_ok =
-        crate::tool_spill::read_thread_blob(dir.path(), "t1", &entries[0], Some(1), Some(5))?;
+    let read_ok = crate::tool_spill::read_thread_blob(dir.path(), "t1", entry, Some(1), Some(5))?;
     assert!(read_ok.ok);
-    assert!(
-        crate::tool_spill::read_thread_blob(dir.path(), "t2", &entries[0], None, None).is_err()
-    );
+    assert!(crate::tool_spill::read_thread_blob(dir.path(), "t2", entry, None, None).is_err());
     Ok(())
 }

@@ -43,37 +43,35 @@ struct DaemonCli {
 /// Hard cap on synthetic chats a perf seed may create.
 const MAX_SYNTHETIC_CHATS: u32 = 1000;
 
-fn parse_cli() -> DaemonCli {
-    let mut data_dir: Option<PathBuf> = None;
-    let mut health_check = false;
-    let mut active_scoped = false;
-    let mut seed_synthetic = 0_u32;
-    let mut args = std::env::args().skip(1);
+fn parse_cli() -> BistreResult<DaemonCli> {
+    let (mut data_dir, mut health_check, mut active_scoped, mut seed_synthetic) =
+        (None, false, false, 0_u32);
+    let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--health-check" => health_check = true,
-            "--active-scoped" => active_scoped = true,
-            "--seed-synthetic" => {
-                seed_synthetic = args
-                    .next()
-                    .and_then(|v| v.parse::<u32>().ok())
-                    .unwrap_or(0)
-                    .min(MAX_SYNTHETIC_CHATS);
-            }
-            "--data-dir" => {
-                if let Some(val) = args.next() {
-                    data_dir = Some(PathBuf::from(val));
+        match arg.to_str() {
+            Some("--health-check") => health_check = true,
+            Some("--active-scoped") => active_scoped = true,
+            Some("--seed-synthetic") => {
+                if let Some(val) = args.next()
+                    && let Ok(s) = val.into_string()
+                    && let Ok(n) = s.parse::<u32>()
+                {
+                    seed_synthetic = n.min(MAX_SYNTHETIC_CHATS);
                 }
             }
+            Some("--data-dir") => data_dir = args.next().map(PathBuf::from),
             _ => {}
         }
     }
-    DaemonCli {
-        data_dir: data_dir.unwrap_or_else(default_data_dir),
+    Ok(DaemonCli {
+        data_dir: match data_dir {
+            Some(dir) => dir,
+            None => default_data_dir()?,
+        },
         health_check,
         active_scoped,
         seed_synthetic,
-    }
+    })
 }
 
 /// Seeds `count` synthetic chats (6 alternating turns each) for the repeatable perf harness.
@@ -334,6 +332,39 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHand
     })
 }
 
+async fn bootstrap_daemon() -> Result<(DaemonCli, WriterLock, Arc<InProcessEngine>), ExitCode> {
+    let cli = parse_cli().map_err(|err| {
+        tracing::error!(diagnostic = %err, "failed to resolve daemon data directory");
+        ExitCode::FAILURE
+    })?;
+    std::fs::create_dir_all(&cli.data_dir).map_err(|err| {
+        tracing::error!(error = %err, "failed to create daemon data directory");
+        ExitCode::FAILURE
+    })?;
+    let lock = match WriterLock::try_acquire(&cli.data_dir) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            tracing::error!("diag.runtime.already_running");
+            return Err(ExitCode::from(2));
+        }
+        Err(err) => {
+            tracing::error!(diagnostic = %err, "single-instance lock unavailable");
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    let engine = InProcessEngine::open_with_power_guard(
+        &cli.data_dir,
+        platform_power_backend(),
+        bistre_core::vault_key::resolve_vault_key(&cli.data_dir).await,
+    )
+    .map_err(|err| {
+        tracing::error!(diagnostic = %err, "engine bootstrap failed");
+        ExitCode::FAILURE
+    })?;
+    engine.power_coordinator().set_daemon_connected(true);
+    Ok((cli, lock, engine))
+}
+
 // Two workers: enough for IPC plus one run, and far less idle RSS than one per core.
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> ExitCode {
@@ -342,36 +373,10 @@ async fn main() -> ExitCode {
         .with_target(false)
         .init();
 
-    let cli = parse_cli();
-    if let Err(err) = std::fs::create_dir_all(&cli.data_dir) {
-        tracing::error!(error = %err, "failed to create daemon data directory");
-        return ExitCode::FAILURE;
-    }
-
-    let lock = match WriterLock::try_acquire(&cli.data_dir) {
-        Ok(Some(lock)) => lock,
-        Ok(None) => {
-            tracing::error!("diag.runtime.already_running");
-            return ExitCode::from(2);
-        }
-        Err(err) => {
-            tracing::error!(diagnostic = %err, "single-instance lock unavailable");
-            return ExitCode::FAILURE;
-        }
+    let (cli, lock, engine) = match bootstrap_daemon().await {
+        Ok(ctx) => ctx,
+        Err(code) => return code,
     };
-
-    let engine = match InProcessEngine::open_with_power_guard(
-        &cli.data_dir,
-        platform_power_backend(),
-        bistre_core::vault_key::resolve_vault_key(&cli.data_dir).await,
-    ) {
-        Ok(engine) => engine,
-        Err(err) => {
-            tracing::error!(diagnostic = %err, "engine bootstrap failed");
-            return ExitCode::FAILURE;
-        }
-    };
-    engine.power_coordinator().set_daemon_connected(true);
 
     if cli.seed_synthetic > 0 {
         let seeded = seed_synthetic_chats(&engine, cli.seed_synthetic);
@@ -617,26 +622,30 @@ impl AcceptBackoff {
     }
 }
 
-fn default_data_dir() -> PathBuf {
+fn default_data_dir() -> BistreResult<PathBuf> {
+    let env_path = |key: &str| {
+        std::env::var_os(key)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     #[cfg(windows)]
+    if let Some(dir) = env_path("LOCALAPPDATA")
+        .map(|p| p.join("Bistre").join("data"))
+        .or_else(|| env_path("USERPROFILE").map(|p| p.join("AppData\\Local\\Bistre\\data")))
     {
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            return PathBuf::from(local_app_data).join("Bistre").join("data");
-        }
+        return Ok(dir);
     }
     #[cfg(not(windows))]
+    if let Some(dir) = env_path("XDG_DATA_HOME")
+        .map(|p| p.join("bistre"))
+        .or_else(|| env_path("HOME").map(|p| p.join(".local/share/bistre")))
     {
-        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-            return PathBuf::from(xdg).join("bistre");
-        }
-        if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("bistre");
-        }
+        return Ok(dir);
     }
-    std::env::temp_dir().join("bistre-daemon")
+    Err(BistreError::with_detail(
+        DiagnosticKey::InvalidInput,
+        "daemon_data_dir_unresolved",
+    ))
 }
 
 /// Creates one named-pipe instance with the owner-only security descriptor.
@@ -691,13 +700,11 @@ mod housekeeping_tests {
     /// second) and sleeps at most until the next deadline cap.
     #[test]
     fn housekeeping_waits_within_its_bounds() {
+        let hr = Duration::from_secs(3600);
         assert_eq!(housekeeping_wait(Duration::ZERO, false), MIN_SCHEDULE_SLEEP);
+        assert_eq!(housekeeping_wait(hr, false), MAX_SCHEDULE_SLEEP);
         assert_eq!(
-            housekeeping_wait(Duration::from_secs(3600), false),
-            MAX_SCHEDULE_SLEEP
-        );
-        assert_eq!(
-            housekeeping_wait(Duration::from_secs(3600), true),
+            housekeeping_wait(hr, true),
             MAX_SCHEDULE_SLEEP.min(IDLE_EXIT_GRACE)
         );
     }
@@ -736,24 +743,19 @@ mod housekeeping_tests {
         Ok(())
     }
 
-    /// Streaming deltas do not wake the housekeeping; run start and end do.
     #[test]
     fn only_run_state_events_wake_the_housekeeping() {
-        let delta = EngineEvent::DeltaBatch {
+        assert!(!wakes_housekeeping(&EngineEvent::DeltaBatch {
             thread_id: "t".to_owned(),
             chunks: Vec::new(),
-        };
-        assert!(!wakes_housekeeping(&delta));
-        let finished = EngineEvent::RunFinished {
+        }));
+        assert!(wakes_housekeeping(&EngineEvent::RunFinished {
             thread_id: "t".to_owned(),
             node_id: "n".to_owned(),
             cancelled: false,
-        };
-        assert!(wakes_housekeeping(&finished));
+        }));
     }
 
-    /// Reconciling a power event must never re-publish onto `PowerCoordinator::subscribe()`,
-    /// otherwise `power_task` loops infinitely on the first suspend/resume notification.
     #[tokio::test]
     async fn power_reconcile_does_not_loop_back_into_coordinator()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -766,10 +768,7 @@ mod housekeeping_tests {
         let first = rx.try_recv()?;
         assert_eq!(first, SystemPowerEvent::DidResume);
         engine.reconcile_power_event(first)?;
-        assert!(
-            rx.try_recv().is_err(),
-            "reconcile_power_event must not re-broadcast onto power_coordinator"
-        );
+        assert!(rx.try_recv().is_err());
         Ok(())
     }
 }

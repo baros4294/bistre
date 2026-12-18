@@ -71,8 +71,7 @@ pub(crate) fn parse_models_payload(
 /// Extracts incremental text delta (or non-streaming plain-JSON reply text) across all 4 dialects.
 #[cfg(test)]
 pub(crate) fn extract_sse_delta(dialect: ProviderDialect, json_str: &str) -> Option<String> {
-    let val: Value = serde_json::from_str(json_str).ok()?;
-    delta_of_frame(dialect, &val)
+    serde_json::from_str::<Value>(json_str).map_or(None, |val| delta_of_frame(dialect, &val))
 }
 
 /// The same, on a frame already parsed once.
@@ -257,8 +256,8 @@ pub(crate) fn extract_sse_thinking_delta(
     dialect: ProviderDialect,
     json_str: &str,
 ) -> Option<String> {
-    let val: Value = serde_json::from_str(json_str).ok()?;
-    thinking_delta_of_frame(dialect, &val)
+    serde_json::from_str::<Value>(json_str)
+        .map_or(None, |val| thinking_delta_of_frame(dialect, &val))
 }
 
 /// The same, on a frame already parsed once.

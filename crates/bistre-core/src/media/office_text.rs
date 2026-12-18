@@ -7,25 +7,31 @@ use std::io::Read as _;
 /// `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`). Zip-bomb bounded (`<= 4 MiB`, `<= 256` entries).
 pub fn extract_office_text(bytes: &[u8], ext: &str) -> Option<String> {
     let cursor = std::io::Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor)
-        .map_err(|err| tracing::warn!(%err, ext, "office document is not a readable zip"))
-        .ok()?;
+    let mut archive = match zip::ZipArchive::new(cursor) {
+        Ok(a) => a,
+        Err(err) => {
+            tracing::warn!(%err, ext, "office document is not a readable zip");
+            return None;
+        }
+    };
     let entry_count = archive.len().min(MAX_OFFICE_ZIP_ENTRIES);
     let mut total_read = 0_usize;
 
     let mut read_xml =
         |archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str| -> Option<String> {
-            let mut file = archive.by_name(name).ok()?;
+            let Ok(mut file) = archive.by_name(name) else {
+                return None;
+            };
             let remaining = MAX_OFFICE_ZIP_BYTES.saturating_sub(total_read);
             if remaining == 0 {
                 return None;
             }
             let mut buf = Vec::new();
             let mut limited = (&mut file).take(u64::try_from(remaining).unwrap_or(0));
-            limited
-                .read_to_end(&mut buf)
-                .map_err(|err| tracing::warn!(%err, name, "office document part not read"))
-                .ok()?;
+            if let Err(err) = limited.read_to_end(&mut buf) {
+                tracing::warn!(%err, name, "office document part not read");
+                return None;
+            }
             total_read = total_read.saturating_add(buf.len());
             Some(String::from_utf8_lossy(&buf).into_owned())
         };
@@ -109,7 +115,10 @@ pub fn extract_office_text(bytes: &[u8], ext: &str) -> Option<String> {
     }
     if trimmed.len() > MAX_EXTRACTED_TEXT_BYTES {
         let end = trimmed.floor_char_boundary(MAX_EXTRACTED_TEXT_BYTES);
-        Some(format!("{}\n[...truncated...]", &trimmed[..end]))
+        Some(format!(
+            "{}\n[...truncated...]",
+            trimmed.get(..end).unwrap_or(trimmed)
+        ))
     } else {
         Some(trimmed.to_owned())
     }
@@ -128,21 +137,24 @@ pub(crate) fn strip_xml_text(xml: &str, break_tags: &[&str]) -> String {
     let mut out = String::with_capacity(xml.len() / 4);
     let mut rest = xml;
     while let Some(lt) = rest.find('<') {
-        let text = &rest[..lt];
+        let Some((text, after_lt)) = rest.split_at_checked(lt) else {
+            break;
+        };
         if !text.is_empty() {
             out.push_str(&decode_xml_entities(text));
         }
-        let after_lt = &rest[lt..];
         let Some(gt) = after_lt.find('>') else {
             break;
         };
-        let tag = &after_lt[..=gt];
+        let Some((tag, remaining)) = after_lt.split_at_checked(gt + 1) else {
+            break;
+        };
         if break_tags.iter().any(|b| tag.starts_with(b)) && !out.ends_with('\n') {
             out.push('\n');
         } else if tag.starts_with("<w:tab") || tag.starts_with("</w:tc>") {
             out.push('\t');
         }
-        rest = &after_lt[gt + 1..];
+        rest = remaining;
     }
     out
 }
@@ -151,13 +163,14 @@ pub(crate) fn parse_xlsx_shared_strings(xml: &str) -> Vec<String> {
     let mut strings = Vec::new();
     let mut rest = xml;
     while let Some(start) = rest.find("<si") {
-        let after = &rest[start..];
-        let Some(end) = after.find("</si>") else {
+        let Some(after) = rest.get(start..) else {
             break;
         };
-        let chunk = &after[..end];
+        let Some((chunk, after_end)) = after.split_once("</si>") else {
+            break;
+        };
         strings.push(strip_xml_text(chunk, &[]).trim().to_owned());
-        rest = &after[end + 5..];
+        rest = after_end;
     }
     strings
 }
@@ -166,38 +179,40 @@ pub(crate) fn parse_xlsx_sheet(xml: &str, shared: &[String]) -> String {
     let mut out = String::new();
     let mut rest = xml;
     while let Some(row_start) = rest.find("<row") {
-        let after_row = &rest[row_start..];
-        let Some(row_end) = after_row.find("</row>") else {
+        let Some(after_row) = rest.get(row_start..) else {
             break;
         };
-        let row_chunk = &after_row[..row_end];
+        let Some((row_chunk, next_row)) = after_row.split_once("</row>") else {
+            break;
+        };
         let mut cells = Vec::new();
         let mut cell_rest = row_chunk;
         while let Some(c_start) = find_xml_open_tag(cell_rest, "c") {
-            let after_c = &cell_rest[c_start..];
-            let Some(open_end) = after_c.find('>') else {
+            let Some(after_c) = cell_rest.get(c_start..) else {
                 break;
             };
-            if after_c[..open_end].ends_with('/') {
+            let Some((open_tag, after_open)) = after_c.split_once('>') else {
+                break;
+            };
+            if open_tag.ends_with('/') {
                 cells.push(String::new());
-                cell_rest = &after_c[open_end + 1..];
+                cell_rest = after_open;
                 continue;
             }
-            let Some(c_end) = after_c.find("</c>") else {
+            let Some((cell_xml, after_close)) = after_c.split_once("</c>") else {
                 break;
             };
-            let cell_xml = &after_c[..c_end];
             let is_shared = cell_xml.contains("t=\"s\"");
-            let val = if let Some(v_start) = cell_xml.find("<v>")
-                && let Some(v_end) = cell_xml[v_start + 3..].find("</v>")
+            let val = if let Some((_, after_v)) = cell_xml.split_once("<v>")
+                && let Some((raw_val, _)) = after_v.split_once("</v>")
             {
-                let raw = cell_xml[v_start + 3..v_start + 3 + v_end].trim();
+                let raw = raw_val.trim();
                 if is_shared {
-                    raw.parse::<usize>()
-                        .ok()
-                        .and_then(|idx| shared.get(idx))
-                        .cloned()
-                        .unwrap_or_default()
+                    if let Ok(idx) = raw.parse::<usize>() {
+                        shared.get(idx).cloned().unwrap_or_default()
+                    } else {
+                        String::new()
+                    }
                 } else {
                     decode_xml_entities(raw)
                 }
@@ -205,13 +220,13 @@ pub(crate) fn parse_xlsx_sheet(xml: &str, shared: &[String]) -> String {
                 strip_xml_text(cell_xml, &[]).trim().to_owned()
             };
             cells.push(val);
-            cell_rest = &after_c[c_end + 4..];
+            cell_rest = after_close;
         }
         if !cells.is_empty() {
             out.push_str(&cells.join(", "));
             out.push('\n');
         }
-        rest = &after_row[row_end + 6..];
+        rest = next_row;
     }
     out
 }
@@ -219,10 +234,10 @@ pub(crate) fn parse_xlsx_sheet(xml: &str, shared: &[String]) -> String {
 pub(crate) fn find_xml_open_tag(haystack: &str, tag: &str) -> Option<usize> {
     let needle = format!("<{tag}");
     let mut offset = 0;
-    while let Some(pos) = haystack[offset..].find(&needle) {
+    while let Some(pos) = haystack.get(offset..)?.find(&needle) {
         let abs = offset + pos;
         let next_idx = abs + needle.len();
-        if let Some(next_ch) = haystack[next_idx..].chars().next()
+        if let Some(next_ch) = haystack.get(next_idx..)?.chars().next()
             && matches!(next_ch, ' ' | '>' | '/' | '\t' | '\n' | '\r')
         {
             return Some(abs);

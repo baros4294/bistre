@@ -184,13 +184,10 @@ mod tests {
         let dir = tempdir()?;
         let cfg_dir = dir.path().join(".bistre");
         assert!(std::fs::create_dir_all(&cfg_dir).is_ok());
-        assert!(
-            std::fs::write(
-                cfg_dir.join("hooks.json"),
-                r#"[{"event":"post_tool_use","tool_filter":"edit","command":"echo hook_ran"}]"#,
-            )
-            .is_ok()
-        );
+        bistre_protocol::atomic_write_bytes(
+            &cfg_dir.join("hooks.json"),
+            br#"[{"event":"post_tool_use","tool_filter":"edit","command":"echo hook_ran"}]"#,
+        )?;
 
         let digest = load_workspace_hooks(dir.path())?.map_or_else(String::new, |h| h.digest);
         let skipped = run_lifecycle_hooks(
@@ -209,7 +206,7 @@ mod tests {
             Some(&digest),
         )
         .await?;
-        assert!(matches!(ran, HookRun::Ran(ref v) if v.len() == 1 && v[0].ok));
+        assert!(matches!(ran, HookRun::Ran(ref v) if matches!(v.as_slice(), [one] if one.ok)));
         Ok(())
     }
 
@@ -220,9 +217,9 @@ mod tests {
         let dir = tempdir()?;
         let cfg_dir = dir.path().join(".bistre");
         std::fs::create_dir_all(&cfg_dir)?;
-        std::fs::write(
-            cfg_dir.join("hooks.json"),
-            r#"[{"event":"pre_tool_use","command":"echo one"}]"#,
+        bistre_protocol::atomic_write_bytes(
+            &cfg_dir.join("hooks.json"),
+            br#"[{"event":"pre_tool_use","command":"echo one"}]"#,
         )?;
         let approved = load_workspace_hooks(dir.path())?.map_or_else(String::new, |h| h.digest);
         let run = |digest: Option<String>| {
@@ -242,9 +239,9 @@ mod tests {
             run(Some(approved.clone())).await?,
             HookRun::Ran(_)
         ));
-        std::fs::write(
-            cfg_dir.join("hooks.json"),
-            r#"[{"event":"pre_tool_use","command":"echo two"}]"#,
+        bistre_protocol::atomic_write_bytes(
+            &cfg_dir.join("hooks.json"),
+            br#"[{"event":"pre_tool_use","command":"echo two"}]"#,
         )?;
         assert_eq!(
             run(Some(approved)).await?,

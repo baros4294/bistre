@@ -72,7 +72,9 @@ pub(crate) fn sanitize_reason(raw: &str) -> String {
 
 /// The human message of a provider error body, if it has one.
 pub(crate) fn provider_reason(body: &str) -> Option<String> {
-    let val: Value = serde_json::from_str(body.trim()).ok()?;
+    let Ok(val) = serde_json::from_str::<Value>(body.trim()) else {
+        return None;
+    };
     let msg = val
         .pointer("/error/message")
         .or_else(|| val.pointer("/response/error/message"))
@@ -229,9 +231,10 @@ mod tests {
     use super::*;
 
     fn finish(dialect: ProviderDialect, raw: &str) -> Option<FinishKind> {
-        serde_json::from_str::<Value>(raw)
-            .ok()
-            .and_then(|v| finish_of_frame(dialect, &v))
+        let Ok(v) = serde_json::from_str::<Value>(raw) else {
+            return None;
+        };
+        finish_of_frame(dialect, &v)
     }
 
     #[test]

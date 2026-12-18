@@ -1,138 +1,86 @@
-part of 'folio_controller.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
-/// Pasted text longer than this many characters joins the message as a text file.
-const int kPasteAsFileChars = 8000;
+import 'package:flutter/services.dart';
 
-/// Image MIME types accepted from Android soft keyboards (`InputConnection.commitContent`).
-const List<String> kComposerInsertedImageMimeTypes = <String>[
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/webp',
-  'image/gif',
-];
+import '../../../bridge/bistre_engine.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
+import '../../chat/timeline/tool_timeline_view.dart';
+import 'folio_controller_base.dart';
+import 'folio_controller_models.dart';
 
-String? _imageExtensionForMimeOrBytes(String mimeType, Uint8List bytes) {
-  switch (mimeType.trim().toLowerCase()) {
-    case 'image/png':
-      return 'png';
-    case 'image/jpeg':
-    case 'image/jpg':
-      return 'jpg';
-    case 'image/webp':
-      return 'webp';
-    case 'image/gif':
-      return 'gif';
-  }
-  if (bytes.length >= 8 &&
-      bytes[0] == 0x89 &&
-      bytes[1] == 0x50 &&
-      bytes[2] == 0x4E &&
-      bytes[3] == 0x47 &&
-      bytes[4] == 0x0D &&
-      bytes[5] == 0x0A &&
-      bytes[6] == 0x1A &&
-      bytes[7] == 0x0A) {
-    return 'png';
-  }
-  if (bytes.length >= 6 &&
-      bytes[0] == 0x47 &&
-      bytes[1] == 0x49 &&
-      bytes[2] == 0x46 &&
-      bytes[3] == 0x38 &&
-      (bytes[4] == 0x37 || bytes[4] == 0x39) &&
-      bytes[5] == 0x61) {
-    return 'gif';
-  }
-  if (bytes.length >= 3 &&
-      bytes[0] == 0xFF &&
-      bytes[1] == 0xD8 &&
-      bytes[2] == 0xFF) {
-    return 'jpg';
-  }
-  if (bytes.length >= 12 &&
-      bytes[0] == 0x52 &&
-      bytes[1] == 0x49 &&
-      bytes[2] == 0x46 &&
-      bytes[3] == 0x46 &&
-      bytes[8] == 0x57 &&
-      bytes[9] == 0x45 &&
-      bytes[10] == 0x42 &&
-      bytes[11] == 0x50) {
-    return 'webp';
-  }
-  return null;
-}
-
-/// Studio, memory, skills, and automation actions of [FolioController].
-extension FolioStudioActions on FolioController {
+mixin FolioStudioMixin on FolioControllerBase {
   // --- Session Tree, Multimodal Attachments & Provider QoL ---
 
-  bool get sessionTreeOpen => _sessionTreeOpen;
+  bool get sessionTreeOpen => prefs.sessionTreeOpen;
 
-  bool get sessionTreePromptsOnly => _sessionTreePromptsOnly;
+  bool get sessionTreePromptsOnly => prefs.sessionTreePromptsOnly;
 
-  List<ComposerAttachment> get attachments => _attachments;
+  List<ComposerAttachment> get attachments => media.attachments;
 
-  List<EngineNode> get allThreadNodes => _nodes;
+  List<EngineNode> get allThreadNodes => threadStore.nodes;
 
   void openSessionTree({bool onlyUserPrompts = false}) {
     // The tree shows the whole chat.
     unawaited(loadAllEarlierNodes());
-    _sessionTreeOpen = true;
-    _sessionTreePromptsOnly = onlyUserPrompts;
-    _commandPaletteOpen = false;
-    _notify();
+    prefs.sessionTreeOpen = true;
+    prefs.sessionTreePromptsOnly = onlyUserPrompts;
+    prefs.commandPaletteOpen = false;
+    notify();
   }
 
   void closeSessionTree() {
-    if (!_sessionTreeOpen) return;
-    _sessionTreeOpen = false;
-    _notify();
+    if (!prefs.sessionTreeOpen) return;
+    prefs.sessionTreeOpen = false;
+    notify();
   }
 
   /// Selects every ancestor branch index needed so `targetNodeId` appears on the active visible branch.
   void focusBranchNode(String targetNodeId) {
-    final byId = <String, EngineNode>{for (final n in _nodes) n.id: n};
-    final grouped = _childrenByParent;
+    final byId = <String, EngineNode>{
+      for (final n in threadStore.nodes) n.id: n,
+    };
+    final grouped = threadStore.childrenByParent;
     var cursor = byId[targetNodeId];
     var guard = 0;
-    while (cursor != null && guard < _nodes.length + 1) {
+    while (cursor != null && guard < threadStore.nodes.length + 1) {
       guard++;
-      final parentKey = _parentKeyOf(cursor);
+      final parentKey = threadStore.parentKeyOf(cursor);
       final siblings = grouped[parentKey];
       if (siblings != null) {
         final idx = siblings.indexWhere((s) => s.id == cursor!.id);
         if (idx >= 0) {
-          _selectedChildIndex[parentKey] = idx;
-          _branchSelectionVersion++;
+          threadStore.selectedChildIndex[parentKey] = idx;
+          threadStore.branchSelectionVersion++;
         }
       }
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
     }
-    _notify();
+    notify();
   }
 
   /// Attaches a file to the composer, enforcing a max of 4 image attachments per recall window.
   void addAttachment(ComposerAttachment item) {
-    final currentImages = _attachments.where((a) => a.isImage).length;
+    final currentImages = media.attachments.where((a) => a.isImage).length;
     if (item.isImage && currentImages >= 4) {
-      final oldestImageIdx = _attachments.indexWhere((a) => a.isImage);
-      final trimmed = List<ComposerAttachment>.of(_attachments);
+      final oldestImageIdx = media.attachments.indexWhere((a) => a.isImage);
+      final trimmed = List<ComposerAttachment>.of(media.attachments);
       if (oldestImageIdx >= 0) trimmed.removeAt(oldestImageIdx);
       trimmed.add(item);
-      _attachments = trimmed;
+      media.attachments = trimmed;
     } else {
-      _attachments = <ComposerAttachment>[..._attachments, item];
+      media.attachments = <ComposerAttachment>[...media.attachments, item];
     }
-    _notify();
+    notify();
   }
 
   void removeAttachment(String id) {
-    _attachments = _attachments
+    media.attachments = media.attachments
         .where((a) => a.id != id)
         .toList(growable: false);
-    _notify();
+    notify();
   }
 
   void attachInlineFileComment(String filePath, String lineRange) {
@@ -179,7 +127,7 @@ extension FolioStudioActions on FolioController {
       try {
         copied = await BistreDesktopHost.clipboardAttachments();
       } catch (e) {
-        _noteNonFatal('clipboard_attachments', e);
+        noteNonFatal('clipboard_attachments', e);
       }
       if (copied != null && copied.files.isNotEmpty) {
         copied.files.forEach(attachLocalFile);
@@ -197,7 +145,7 @@ extension FolioStudioActions on FolioController {
       );
       return null;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return null;
     }
   }
@@ -210,23 +158,23 @@ extension FolioStudioActions on FolioController {
     required String imageFileName,
   }) async {
     if (bytes == null || bytes.isEmpty) {
-      _noteNonFatal('keyboard_insert_empty', mimeType);
+      noteNonFatal('keyboard_insert_empty', mimeType);
       return false;
     }
     if (bytes.length > kMaxPastedImageBytes) {
-      _noteNonFatal('keyboard_insert_too_large', bytes.length);
+      noteNonFatal('keyboard_insert_too_large', bytes.length);
       return false;
     }
-    final ext = _imageExtensionForMimeOrBytes(mimeType, bytes);
+    final ext = kImageMimeExt[mimeType.trim().toLowerCase()];
     if (ext == null) {
-      _noteNonFatal('keyboard_insert_unsupported_mime', mimeType);
+      noteNonFatal('keyboard_insert_unsupported_mime', mimeType);
       return false;
     }
     try {
       attachLocalFile(await _writePastedFile('$imageFileName.$ext', bytes));
       return true;
     } catch (e) {
-      _fail(e);
+      fail(e);
       return false;
     }
   }
@@ -285,27 +233,44 @@ extension FolioStudioActions on FolioController {
       'xml' => 'application/xml',
       _ => 'text/plain',
     };
-    int size = 0;
-    try {
-      size = File(clean).lengthSync();
-    } catch (e) {
-      _noteNonFatal('attachment_size', e);
-    }
+    final id =
+        'att_${DateTime.now().millisecondsSinceEpoch}_${++media.attachmentSeq}';
     addAttachment(
       ComposerAttachment(
-        id: 'att_${DateTime.now().millisecondsSinceEpoch}_${++_attachmentSeq}',
+        id: id,
         name: name,
         mimeType: mime,
         path: clean,
-        sizeBytes: size,
         isImage: isImg,
       ),
     );
+    unawaited(_populateAttachmentSize(id, clean));
+  }
+
+  Future<void> _populateAttachmentSize(String id, String path) async {
+    try {
+      final size = await File(path).length();
+      if (session.disposed) return;
+      final idx = media.attachments.indexWhere((a) => a.id == id);
+      if (idx < 0 || media.attachments[idx].sizeBytes == size) return;
+      final cur = media.attachments[idx];
+      media.attachments[idx] = ComposerAttachment(
+        id: cur.id,
+        name: cur.name,
+        mimeType: cur.mimeType,
+        path: cur.path,
+        sizeBytes: size,
+        isImage: cur.isImage,
+      );
+      notify();
+    } catch (e) {
+      noteNonFatal('attachment_size', e);
+    }
   }
 
   Future<(String, String)> loadProviderOverrides(String providerId) async {
     try {
-      final raw = await _gateway.getKvMeta('provider.overrides:$providerId');
+      final raw = await gateway.getKvMeta('provider.overrides:$providerId');
       if (raw == null || raw.trim().isEmpty) return ('', '');
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, Object?>) {
@@ -315,7 +280,7 @@ extension FolioStudioActions on FolioController {
         );
       }
     } catch (e) {
-      _noteNonFatal('provider_overrides_load', e);
+      noteNonFatal('provider_overrides_load', e);
     }
     return ('', '');
   }
@@ -327,40 +292,40 @@ extension FolioStudioActions on FolioController {
   }) async {
     try {
       // Rust validates both fields and binds the headers to the provider's origin.
-      await _gateway.saveProviderOverrides(
+      await gateway.saveProviderOverrides(
         providerId: providerId,
         headersJson: headersJson,
         bodyJson: bodyJson,
       );
       showToast(L10nKey.toastSettingsSaved);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   // --- Memory, Progressive Skills & Scheduled Automations ---
 
-  List<EngineMemoryEntry> get memoryEntries => _memoryEntries;
+  List<EngineMemoryEntry> get memoryEntries => catalog.memoryEntries;
 
-  List<EngineSkillIndex> get discoveredSkills => _discoveredSkills;
+  List<EngineSkillIndex> get discoveredSkills => catalog.discoveredSkills;
 
-  List<EngineCronJob> get cronJobs => _cronJobs;
+  List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
   Future<void> refreshMemorySkillsAndCron() async {
     try {
-      _memoryEntries = await _gateway.listMemoryEntries();
-      _cronJobs = await _gateway.listCronJobs();
-      if (_workspaceRootPath.isNotEmpty) {
-        _discoveredSkills = await _gateway.discoverWorkspaceSkills(
-          _workspaceRootPath,
+      catalog.memoryEntries = await gateway.listMemoryEntries();
+      catalog.cronJobs = await gateway.listCronJobs();
+      if (threadStore.workspaceRootPath.isNotEmpty) {
+        catalog.discoveredSkills = await gateway.discoverWorkspaceSkills(
+          threadStore.workspaceRootPath,
         );
       } else {
-        _discoveredSkills = const <EngineSkillIndex>[];
+        catalog.discoveredSkills = const <EngineSkillIndex>[];
       }
-      _notify();
+      notify();
     } catch (e) {
-      _noteNonFatal('memory_cron_skills_refresh', e);
+      noteNonFatal('memory_cron_skills_refresh', e);
     }
   }
 
@@ -371,23 +336,23 @@ extension FolioStudioActions on FolioController {
     final clean = content.trim();
     if (clean.isEmpty) return;
     try {
-      await _gateway.upsertMemoryEntry(
+      await gateway.upsertMemoryEntry(
         scope: scope,
         scopeId: 'default',
         key: 'note_${DateTime.now().millisecondsSinceEpoch}',
         content: clean,
       );
-      _memoryEntries = await _gateway.listMemoryEntries();
+      catalog.memoryEntries = await gateway.listMemoryEntries();
       showToast(L10nKey.toastSettingsSaved);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   Future<void> toggleMemoryPinned(EngineMemoryEntry entry) async {
     try {
-      await _gateway.upsertMemoryEntry(
+      await gateway.upsertMemoryEntry(
         id: entry.id,
         scope: entry.scope,
         scopeId: entry.scopeId,
@@ -395,30 +360,33 @@ extension FolioStudioActions on FolioController {
         content: entry.content,
         pinned: !entry.pinned,
       );
-      _memoryEntries = await _gateway.listMemoryEntries();
-      _notify();
+      catalog.memoryEntries = await gateway.listMemoryEntries();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   Future<void> deleteMemoryEntry(String entryId) async {
     try {
-      await _gateway.deleteMemoryEntry(entryId);
-      _memoryEntries = await _gateway.listMemoryEntries();
+      await gateway.deleteMemoryEntry(entryId);
+      catalog.memoryEntries = await gateway.listMemoryEntries();
       showToast(L10nKey.toastDeleted);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   Future<String> loadSkillBody(String skillPath) async {
-    if (_workspaceRootPath.isEmpty) return '';
+    if (threadStore.workspaceRootPath.isEmpty) return '';
     try {
-      return await _gateway.loadSkillBody(_workspaceRootPath, skillPath);
+      return await gateway.loadSkillBody(
+        threadStore.workspaceRootPath,
+        skillPath,
+      );
     } catch (e) {
-      _noteNonFatal('skill_body', e);
+      noteNonFatal('skill_body', e);
       return '';
     }
   }
@@ -429,28 +397,29 @@ extension FolioStudioActions on FolioController {
     required String prompt,
   }) async {
     try {
-      await _gateway.upsertCronJob(
+      await gateway.upsertCronJob(
         EngineCronJob(
           name: name.trim(),
           scheduleExpr: scheduleExpr.trim(),
           prompt: prompt.trim(),
           assistantId: activeAssistantId,
-          unattendedPolicy: _settings.unattendedPolicy,
+          unattendedPolicy: prefs.settings.unattendedPolicy,
           // Sandbox auto approves only inside the run's own worktree, so its jobs get one.
-          useWorktree: _settings.unattendedPolicy == 'sandbox_worktree_auto',
+          useWorktree:
+              prefs.settings.unattendedPolicy == 'sandbox_worktree_auto',
         ),
       );
-      _cronJobs = await _gateway.listCronJobs();
+      catalog.cronJobs = await gateway.listCronJobs();
       showToast(L10nKey.toastSettingsSaved);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   Future<void> toggleCronJobEnabled(EngineCronJob job, bool enabled) async {
     try {
-      await _gateway.upsertCronJob(
+      await gateway.upsertCronJob(
         EngineCronJob(
           id: job.id,
           name: job.name,
@@ -467,26 +436,26 @@ extension FolioStudioActions on FolioController {
           lastStatus: job.lastStatus,
         ),
       );
-      _cronJobs = await _gateway.listCronJobs();
-      _notify();
+      catalog.cronJobs = await gateway.listCronJobs();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   Future<void> deleteCronJob(String jobId) async {
     try {
-      await _gateway.deleteCronJob(jobId);
-      _cronJobs = await _gateway.listCronJobs();
+      await gateway.deleteCronJob(jobId);
+      catalog.cronJobs = await gateway.listCronJobs();
       showToast(L10nKey.toastDeleted);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   void recordToolActivity(ToolActivityEntry entry) =>
-      _recordToolActivityFor(entry);
+      recordToolActivityFor(entry);
 
   /// Answers the paused call [callId] with `approve_once`, `approve_for_thread`, `deny`, or
   /// `stop`, addressed to the exact chat and run that asked (never the active chat).
@@ -497,7 +466,7 @@ extension FolioStudioActions on FolioController {
     final entry = rows[idx];
     if (entry.threadId.isEmpty || entry.runId.isEmpty) return;
     try {
-      await _gateway.respondToolApproval(
+      await gateway.respondToolApproval(
         threadId: entry.threadId,
         runId: entry.runId,
         callId: callId,
@@ -506,43 +475,43 @@ extension FolioStudioActions on FolioController {
       final refused = decision == 'deny' || decision == 'stop';
       recordToolActivity(entry.withStatus(refused ? 'failed' : 'running'));
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   // --- Next Request Inspector & Draft Reply ---
 
-  EngineInspectedRequest? get inspectedRequest => _inspectedRequest;
+  EngineInspectedRequest? get inspectedRequest => threadStore.inspectedRequest;
 
-  String? get inspectedRequestError => _inspectedRequestError;
+  String? get inspectedRequestError => threadStore.inspectedRequestError;
 
   Future<void> _loadInspectedRequest(String threadId) async {
     try {
-      final req = await _gateway.inspectNextRequest(
+      final req = await gateway.inspectNextRequest(
         threadId: threadId,
         draft: '',
       );
-      if (_disposed || _activeThread?.id != threadId) return;
-      _inspectedRequest = req;
-      _inspectedRequestError = null;
+      if (session.disposed || threadStore.activeThread?.id != threadId) return;
+      threadStore.inspectedRequest = req;
+      threadStore.inspectedRequestError = null;
     } catch (e) {
-      if (_disposed || _activeThread?.id != threadId) return;
-      _inspectedRequest = null;
-      _inspectedRequestError = FolioController.extractDiagnosticKey(e);
+      if (session.disposed || threadStore.activeThread?.id != threadId) return;
+      threadStore.inspectedRequest = null;
+      threadStore.inspectedRequestError = FolioControllerBase.extractDiagKey(e);
     }
   }
 
   Future<void> refreshPromptInspector() async {
-    final active = _activeThread;
+    final active = threadStore.activeThread;
     if (active == null) return;
     try {
       await _loadInspectedRequest(active.id);
-      _notify();
+      notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   /// Text Draft my reply wrote for the composer to add; a new epoch per draft.
-  ({int epoch, String text})? get draftInsert => _draftInsert;
+  ({int epoch, String text})? get draftInsert => threadStore.draftInsert;
 }

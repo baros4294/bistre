@@ -54,7 +54,10 @@ pub fn run_ota_manifest_cli(args: &[String]) -> ExitCode {
                 Ok(j) => j,
                 Err(err) => return fail("build", &err),
             };
-            if let Err(err) = std::fs::write(Path::new(dist).join("manifest.json"), json + "\n") {
+            if let Err(err) = bistre_protocol::atomic_write_bytes(
+                &Path::new(dist).join("manifest.json"),
+                (json + "\n").as_bytes(),
+            ) {
                 return fail("build", &err);
             }
             done(&format!("manifest.json written for {tag}"))

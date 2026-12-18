@@ -103,15 +103,17 @@ async fn gemini_title_generation_uses_step_list_1024_budget_and_succeeds_first_t
     assert_eq!(updated.title, "SQLite WAL Concurrent Reads");
 
     let recorded = server.finish().await;
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].path, "/v1beta/interactions");
-    let body = recorded[0].body_json()?;
-    assert_eq!(body["model"], "gemini-title-test");
-    assert_eq!(body["store"], json!(false));
-    assert_eq!(body["input"][0]["type"], "user_input");
+    let [req] = recorded.as_slice() else {
+        return Err(format!("expected 1 request, got {}", recorded.len()).into());
+    };
+    assert_eq!(req.path, "/v1beta/interactions");
+    let body = req.body_json()?;
+    assert_eq!(body.get("model"), Some(&json!("gemini-title-test")));
+    assert_eq!(body.get("store"), Some(&json!(false)));
+    assert_eq!(body.pointer("/input/0/type"), Some(&json!("user_input")));
     assert_eq!(
-        body["generation_config"]["max_output_tokens"],
-        json!(TITLE_MAX_OUTPUT_TOKENS)
+        body.pointer("/generation_config/max_output_tokens"),
+        Some(&json!(TITLE_MAX_OUTPUT_TOKENS))
     );
     Ok(())
 }

@@ -107,7 +107,7 @@ pub async fn notify(title: &str, body: &str, play_sound: bool) -> BistreResult<(
 /// Opens an existing local folder in the file manager through `xdg-open`.
 pub async fn open_folder(path: &str) -> BistreResult<()> {
     let dir = Path::new(path);
-    if !dir.is_absolute() || !dir.is_dir() {
+    if !dir.is_absolute() || !std::fs::metadata(dir).is_ok_and(|m| m.is_dir()) {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "open_folder_not_a_directory",
@@ -137,7 +137,10 @@ pub async fn open_web_link(url: &str) -> BistreResult<()> {
 
 fn checked_open_file(path: &str) -> BistreResult<&Path> {
     let file = Path::new(path);
-    if crate::process_util::is_blocked_open_path(path) || !file.is_absolute() || !file.is_file() {
+    if crate::process_util::is_blocked_open_path(path)
+        || !file.is_absolute()
+        || !std::fs::metadata(file).is_ok_and(|m| m.is_file())
+    {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "open_file_refused",
@@ -205,7 +208,7 @@ pub fn uri_list_files(list: &str) -> Vec<String> {
         let Some(decoded) = percent_decode(path) else {
             continue;
         };
-        if Path::new(&decoded).is_file() {
+        if std::fs::metadata(&decoded).is_ok_and(|m| m.is_file()) {
             out.push(decoded);
         }
     }
@@ -216,17 +219,23 @@ fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
+    while let Some(&b) = bytes.get(i) {
+        if b == b'%' {
             let hex = text.get(i + 1..i + 3)?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
+            let Ok(val) = u8::from_str_radix(hex, 16) else {
+                return None;
+            };
+            out.push(val);
             i += 3;
         } else {
-            out.push(bytes[i]);
+            out.push(b);
             i += 1;
         }
     }
-    String::from_utf8(out).ok()
+    let Ok(decoded) = String::from_utf8(out) else {
+        return None;
+    };
+    Some(decoded)
 }
 
 /// Reads one clipboard type; `None` when the tool reports nothing of that type.
@@ -401,23 +410,37 @@ pub fn wav_player_commands(path: &Path) -> [(&'static str, Vec<String>); 3] {
     ]
 }
 
+fn private_runtime_dir() -> Option<std::path::PathBuf> {
+    let env_dir = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+    };
+    env_dir("XDG_RUNTIME_DIR")
+        .or_else(|| env_dir("XDG_CACHE_HOME"))
+        .map(|d| d.join("bistre"))
+        .or_else(|| env_dir("HOME").map(|h| h.join(".cache/bistre")))
+}
+
 /// Plays a short RIFF/WAVE clip on Linux through the first installed player (`pw-play`, `paplay`,
-/// or `aplay`), cleaning up its temp file afterward. Returns `Ok(false)` when no CLI player is
-/// installed on `PATH`.
+/// or `aplay`), cleaning up its temp file afterward. Returns `Ok(false)` when no player is on `PATH`.
 pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
     if wav.len() < 44
         || wav.len() > MAX_SOUND_CLIP_BYTES
-        || &wav[..4] != b"RIFF"
-        || &wav[8..12] != b"WAVE"
+        || wav.get(..4) != Some(b"RIFF".as_slice())
+        || wav.get(8..12) != Some(b"WAVE".as_slice())
     {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "invalid_wav_clip",
         ));
     }
+    let Some(base_dir) = private_runtime_dir() else {
+        tracing::info!("no private user runtime/cache dir for chime wav");
+        return Ok(false);
+    };
     let seq = TEMP_WAV_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_path =
-        std::env::temp_dir().join(format!("bistre_chime_{}_{seq}.wav", std::process::id()));
+    let tmp_path = base_dir.join(format!("bistre_chime_{}_{seq}.wav", std::process::id()));
     let Some((program, args)) = wav_player_commands(&tmp_path)
         .into_iter()
         .find(|(prog, _)| find_on_path(prog).is_some())
@@ -425,37 +448,31 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
         tracing::info!("no linux wav player (pw-play, paplay, aplay) on PATH");
         return Ok(false);
     };
-    let write_path = tmp_path.clone();
-    let wav_owned = wav.to_vec();
-    tokio::task::spawn_blocking(move || std::fs::write(&write_path, &wav_owned))
-        .await
-        .map_err(|err| {
-            BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                format!("chime_write_join:{err}"),
-            )
-        })?
-        .map_err(|err| {
+    let (write_path, wav_owned) = (tmp_path.clone(), wav.to_vec());
+    crate::off_worker::blocking(move || {
+        bistre_protocol::atomic_write_bytes(&write_path, &wav_owned).map_err(|err| {
             BistreError::with_detail(
                 DiagnosticKey::StorageIoError,
                 format!("chime_write_failed:{err}"),
             )
-        })?;
+        })
+    })
+    .await?;
     let mut cmd = no_window_command(program);
     cmd.args(&args);
     let run_result = run_bounded(cmd, SOUND_PLAY_TIMEOUT).await;
-    let cleanup_path = tmp_path;
-    match tokio::task::spawn_blocking(move || std::fs::remove_file(&cleanup_path)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => {
-            tracing::debug!(error = %err, "failed to remove temporary chime wav");
-        }
-        Err(err) => {
-            tracing::debug!(error = %err, "chime cleanup task join failed");
-        }
+    if let Err(err) = crate::off_worker::blocking(move || {
+        std::fs::remove_file(&tmp_path)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "chime_cleanup"))
+    })
+    .await
+    {
+        tracing::debug!(
+            key = err.key.as_key(),
+            "failed to remove temporary chime wav"
+        );
     }
-    let out = run_result?;
-    Ok(out.status.success())
+    Ok(run_result?.status.success())
 }
 
 #[cfg(test)]
@@ -466,15 +483,10 @@ mod tests {
     fn a_uri_list_gives_its_local_files_only() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("a b.png");
-        std::fs::write(&file, b"x")?;
+        bistre_protocol::atomic_write_bytes(&file, b"x")?;
         let uri = format!("file://{}", file.to_string_lossy().replace(' ', "%20"));
-        let list = format!(
-            "# comment
-{uri}
-https://example.com/x.png
-file://other-host/etc/passwd
-"
-        );
+        let list =
+            format!("# comment\n{uri}\nhttps://example.com/x.png\nfile://other-host/etc/passwd\n");
         let files = uri_list_files(&list);
         if cfg!(windows) {
             // Windows paths are not `/`-rooted, so no Linux URI resolves there.
@@ -506,7 +518,7 @@ file://other-host/etc/passwd
         let note = dir.path().join("note.txt");
         let script = dir.path().join("run.sh");
         for f in [&note, &script] {
-            std::fs::write(f, b"x")?;
+            bistre_protocol::atomic_write_bytes(f, b"x")?;
         }
         let text = |p: &Path| p.to_string_lossy().into_owned();
         assert!(checked_open_file(&text(&note)).is_ok());
@@ -526,12 +538,9 @@ file://other-host/etc/passwd
         let args = notification_args("--help", "-u critical\u{7}", true);
         let dashes = args.iter().position(|a| a == "--");
         assert_eq!(dashes, Some(args.len() - 3), "{args:?}");
-        assert_eq!(args[args.len() - 2], "--help");
-        assert_eq!(
-            args[args.len() - 1],
-            "-u critical",
-            "control characters dropped"
-        );
+        assert_eq!(args.get(args.len() - 2).map(String::as_str), Some("--help"));
+        let last = args.last().map(String::as_str);
+        assert_eq!(last, Some("-u critical"));
         assert!(args.contains(&"string:sound-name:message-new-instant".to_owned()));
         let silent = notification_args("a", "b", false);
         assert!(silent.contains(&"--hint".to_owned()));
@@ -540,13 +549,10 @@ file://other-host/etc/passwd
 
     #[test]
     fn wav_player_commands_target_the_exact_path() {
-        let path = Path::new("/tmp/bistre_chime.wav");
-        let cmds = wav_player_commands(path);
-        assert_eq!(cmds[0].0, "pw-play");
-        assert_eq!(cmds[1].0, "paplay");
-        assert_eq!(cmds[2].0, "aplay");
-        assert_eq!(cmds[0].1, vec!["/tmp/bistre_chime.wav"]);
-        assert_eq!(cmds[2].1, vec!["-q", "/tmp/bistre_chime.wav"]);
+        let [a, b, c] = wav_player_commands(Path::new("/tmp/bistre_chime.wav"));
+        assert_eq!([a.0, b.0, c.0], ["pw-play", "paplay", "aplay"]);
+        assert_eq!(a.1, ["/tmp/bistre_chime.wav"]);
+        assert_eq!(c.1, ["-q", "/tmp/bistre_chime.wav"]);
     }
 
     #[tokio::test]
@@ -560,42 +566,33 @@ file://other-host/etc/passwd
     fn long_text_is_cut_by_characters() {
         let body = "é".repeat(MAX_NOTIFICATION_CHARS + 50);
         let args = notification_args("t", &body, false);
-        assert_eq!(
-            args.last().map(|b| b.chars().count()),
-            Some(MAX_NOTIFICATION_CHARS)
-        );
+        let n = args.last().map(|b| b.chars().count());
+        assert_eq!(n, Some(MAX_NOTIFICATION_CHARS));
     }
 
     #[test]
     fn picker_titles_stay_one_argument() {
         let [(zenity, z), (kdialog, k)] = folder_picker_commands("Choose --directory");
         assert_eq!((zenity, kdialog), ("zenity", "kdialog"));
-        assert_eq!(
-            z.last().map(String::as_str),
-            Some("--title=Choose --directory")
-        );
-        assert_eq!(k[1], "Choose --directory");
+        let z_last = z.last().map(String::as_str);
+        assert_eq!(z_last, Some("--title=Choose --directory"));
+        assert_eq!(k.get(1).map(String::as_str), Some("Choose --directory"));
     }
 
     #[test]
     fn speak_commands_end_options_before_text() {
-        let cmds = speak_commands("--rate=99 hello\u{7}");
-        assert_eq!(cmds[0].0, "spd-say");
-        assert_eq!(cmds[0].1, ["--wait", "--", "--rate=99 hello"]);
-        assert_eq!(cmds[1].0, "espeak-ng");
-        assert_eq!(cmds[1].1, ["--", "--rate=99 hello"]);
-        assert_eq!(cmds[2].0, "espeak");
-        assert_eq!(cmds[2].1, ["--", "--rate=99 hello"]);
+        let [a, b, c] = speak_commands("--rate=99 hello\u{7}");
+        assert_eq!([a.0, b.0, c.0], ["spd-say", "espeak-ng", "espeak"]);
+        assert_eq!(a.1, ["--wait", "--", "--rate=99 hello"]);
+        assert_eq!(b.1, ["--", "--rate=99 hello"]);
+        assert_eq!(c.1, ["--", "--rate=99 hello"]);
     }
 
     #[tokio::test]
     async fn only_an_existing_absolute_folder_opens() {
         for bad in ["relative/dir", "/definitely/not/a/bistre/dir"] {
-            assert_eq!(
-                open_folder(bad).await.err().map(|e| e.key),
-                Some(DiagnosticKey::InvalidInput),
-                "{bad}"
-            );
+            let key = open_folder(bad).await.err().map(|e| e.key);
+            assert_eq!(key, Some(DiagnosticKey::InvalidInput), "{bad}");
         }
     }
 }

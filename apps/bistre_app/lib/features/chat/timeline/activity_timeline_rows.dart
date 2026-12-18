@@ -1,59 +1,27 @@
-part of 'unified_thinking_tool_drawer.dart';
+import 'dart:async';
 
-/// Accessible keyboard + touch tap surface for borderless activity timeline disclosure rows.
-class _ActivityRowTap extends StatelessWidget {
-  const _ActivityRowTap({
-    required this.semanticsLabel,
-    required this.onPressed,
-    required this.child,
-    this.toggled,
-  });
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-  final String semanticsLabel;
-  final VoidCallback? onPressed;
-  final Widget child;
-  final bool? toggled;
+import '../../../design/controls/bistre_haptics.dart';
+import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../feed/plain_preview.dart';
+import '../markdown/markdown_folio_view.dart';
+import 'activity_timeline_helpers.dart';
+import 'inline_sources_drawer.dart' show ActivityRowTap;
+import 'tool_timeline_view.dart';
 
-  @override
-  Widget build(BuildContext context) {
-    if (onPressed == null) return child;
-    return TapTargetExpander(
-      minSize: minTapTarget,
-      child: Semantics(
-        button: true,
-        toggled: toggled,
-        label: semanticsLabel,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                onPressed?.call();
-                return null;
-              },
-            ),
-          },
-          child: DefaultSelectionStyle.merge(
-            mouseCursor: MouseCursor.defer,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onPressed,
-              child: child,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+export 'inline_sources_drawer.dart' show ActivityRowTap;
 
 /// Collapsed `Thought <duration>` disclosure row inside a tool turn (zero `#N` numbering).
-class _CollapsibleThoughtRow extends StatefulWidget {
-  const _CollapsibleThoughtRow({
+class CollapsibleThoughtRow extends StatefulWidget {
+  const CollapsibleThoughtRow({
     super.key,
     required this.text,
     required this.durationMs,
@@ -73,10 +41,10 @@ class _CollapsibleThoughtRow extends StatefulWidget {
   final ValueChanged<String>? onQuote;
 
   @override
-  State<_CollapsibleThoughtRow> createState() => _CollapsibleThoughtRowState();
+  State<CollapsibleThoughtRow> createState() => CollapsibleThoughtRowState();
 }
 
-class _CollapsibleThoughtRowState extends State<_CollapsibleThoughtRow> {
+class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
   late bool _open = widget.initiallyOpen;
 
   @override
@@ -95,7 +63,7 @@ class _CollapsibleThoughtRowState extends State<_CollapsibleThoughtRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _ActivityRowTap(
+        ActivityRowTap(
           semanticsLabel: label,
           toggled: _open,
           onPressed: () => setState(() => _open = !_open),
@@ -157,8 +125,8 @@ class _CollapsibleThoughtRowState extends State<_CollapsibleThoughtRow> {
 }
 
 /// Borderless grouped row for consecutive completed reads or skill loads.
-class _GroupedActionRow extends StatefulWidget {
-  const _GroupedActionRow({
+class GroupedActionRow extends StatefulWidget {
+  const GroupedActionRow({
     super.key,
     required this.icon,
     required this.label,
@@ -174,10 +142,10 @@ class _GroupedActionRow extends StatefulWidget {
   final ValueChanged<String>? onRewindCheckpoint;
 
   @override
-  State<_GroupedActionRow> createState() => _GroupedActionRowState();
+  State<GroupedActionRow> createState() => GroupedActionRowState();
 }
 
-class _GroupedActionRowState extends State<_GroupedActionRow> {
+class GroupedActionRowState extends State<GroupedActionRow> {
   bool _open = false;
 
   @override
@@ -187,7 +155,7 @@ class _GroupedActionRowState extends State<_GroupedActionRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _ActivityRowTap(
+        ActivityRowTap(
           semanticsLabel: widget.label,
           toggled: _open,
           onPressed: () => setState(() => _open = !_open),
@@ -224,7 +192,7 @@ class _GroupedActionRowState extends State<_GroupedActionRow> {
               children: [
                 for (var i = 0; i < widget.entries.length; i++) ...[
                   if (i > 0) const SizedBox(height: 4),
-                  _ToolTimelineRow(
+                  ToolTimelineRow(
                     key: ValueKey<String>(widget.entries[i].id),
                     entry: widget.entries[i],
                     onOpenLink: widget.onOpenLink,
@@ -241,8 +209,8 @@ class _GroupedActionRowState extends State<_GroupedActionRow> {
 }
 
 /// One borderless tool row along the guide rail.
-class _ToolTimelineRow extends StatefulWidget {
-  const _ToolTimelineRow({
+class ToolTimelineRow extends StatefulWidget {
+  const ToolTimelineRow({
     super.key,
     required this.entry,
     this.onApproveOnce,
@@ -262,16 +230,16 @@ class _ToolTimelineRow extends StatefulWidget {
   final ValueChanged<String>? onOpenLink;
 
   @override
-  State<_ToolTimelineRow> createState() => _ToolTimelineRowState();
+  State<ToolTimelineRow> createState() => ToolTimelineRowState();
 }
 
-class _ToolTimelineRowState extends State<_ToolTimelineRow> {
+class ToolTimelineRowState extends State<ToolTimelineRow> {
   bool _expanded = false;
   bool _showAllSearchHits = false;
   bool _submittingDecision = false;
 
   @override
-  void didUpdateWidget(covariant _ToolTimelineRow oldWidget) {
+  void didUpdateWidget(covariant ToolTimelineRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.entry.id != widget.entry.id ||
         oldWidget.entry.status != widget.entry.status) {
@@ -373,7 +341,7 @@ class _ToolTimelineRowState extends State<_ToolTimelineRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _ActivityRowTap(
+        ActivityRowTap(
           semanticsLabel: target.isEmpty ? label : '$label $target',
           toggled: canExpand ? _expanded : null,
           onPressed: rowTap,

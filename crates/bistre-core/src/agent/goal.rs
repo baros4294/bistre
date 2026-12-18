@@ -351,10 +351,10 @@ pub fn dispatch(
 }
 
 fn is_check(node: &NodeRecord) -> bool {
-    node.provider_meta_json
-        .as_deref()
-        .and_then(|m| serde_json::from_str::<Value>(m).ok())
-        .is_some_and(|v| v.get(GOAL_CHECK_MARK) == Some(&Value::Bool(true)))
+    node.provider_meta_json.as_deref().is_some_and(|m| {
+        serde_json::from_str::<Value>(m)
+            .is_ok_and(|v| v.get(GOAL_CHECK_MARK) == Some(&Value::Bool(true)))
+    })
 }
 
 /// Decision returned by [`check_due_with_persistence`].

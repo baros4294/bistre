@@ -12,44 +12,31 @@ use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use std::sync::LazyLock;
 use std::time::Instant;
 
-fn static_re(pat: &str) -> Option<Regex> {
-    match Regex::new(pat) {
-        Ok(re) => Some(re),
-        Err(err) => {
-            tracing::warn!(%err, "web_tools static regex failed");
-            None
-        }
-    }
+macro_rules! web_re {
+    ($pat:literal) => {
+        LazyLock::new(|| crate::compile_static_regex!($pat, "web_tools"))
+    };
 }
-
-static RE_HTML_TITLE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| static_re(r"(?is)<title[^>]*>(.*?)</title>"));
+static RE_HTML_TITLE: LazyLock<Option<Regex>> = web_re!(r"(?is)<title[^>]*>(.*?)</title>");
 static RE_STRIP_TAGS: LazyLock<Option<Regex>> =
-    LazyLock::new(|| static_re(r"(?is)<(?:script|style)[^>]*>.*?</(?:script|style)>|<[^>]+>"));
-static RE_ANY_TAG: LazyLock<Option<Regex>> = LazyLock::new(|| static_re(r"(?is)<[^>]+>"));
-static RE_MAIN_REGION: LazyLock<Option<Regex>> =
-    LazyLock::new(|| static_re(r"(?is)<main\b[^>]*>(.*?)</main>"));
+    web_re!(r"(?is)<(?:script|style)[^>]*>.*?</(?:script|style)>|<[^>]+>");
+static RE_ANY_TAG: LazyLock<Option<Regex>> = web_re!(r"(?is)<[^>]+>");
+static RE_MAIN_REGION: LazyLock<Option<Regex>> = web_re!(r"(?is)<main\b[^>]*>(.*?)</main>");
 static RE_ARTICLE_REGION: LazyLock<Option<Regex>> =
-    LazyLock::new(|| static_re(r"(?is)<article\b[^>]*>(.*?)</article>"));
-static RE_BOILERPLATE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    static_re(
-        r"(?is)<(?:script|style|noscript|svg|nav|header|footer|aside|form)\b[^>]*>.*?</(?:script|style|noscript|svg|nav|header|footer|aside|form)>|<!--.*?-->",
-    )
-});
-static RE_PRE_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    static_re(r"(?is)<pre\b[^>]*>\s*(?:<code\b[^>]*>)?(.*?)(?:</code>)?\s*</pre>")
-});
-static RE_HEADING: LazyLock<Option<Regex>> =
-    LazyLock::new(|| static_re(r"(?is)<h([1-6])\b[^>]*>(.*?)</h[1-6]>"));
+    web_re!(r"(?is)<article\b[^>]*>(.*?)</article>");
+static RE_BOILERPLATE: LazyLock<Option<Regex>> = web_re!(
+    r"(?is)<(?:script|style|noscript|svg|nav|header|footer|aside|form)\b[^>]*>.*?</(?:script|style|noscript|svg|nav|header|footer|aside|form)>|<!--.*?-->"
+);
+static RE_PRE_CODE: LazyLock<Option<Regex>> =
+    web_re!(r"(?is)<pre\b[^>]*>\s*(?:<code\b[^>]*>)?(.*?)(?:</code>)?\s*</pre>");
+static RE_HEADING: LazyLock<Option<Regex>> = web_re!(r"(?is)<h([1-6])\b[^>]*>(.*?)</h[1-6]>");
 static RE_LINK: LazyLock<Option<Regex>> =
-    LazyLock::new(|| static_re(r#"(?is)<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>"#));
-static RE_LIST_ITEM: LazyLock<Option<Regex>> = LazyLock::new(|| static_re(r"(?is)<li\b[^>]*>"));
-static RE_BLOCK_BREAK: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    static_re(r"(?is)</(?:p|div|section|tr|li|blockquote|ul|ol|table)>|<br\s*/?>")
-});
-static RE_TABLE_CELL: LazyLock<Option<Regex>> = LazyLock::new(|| static_re(r"(?is)</(?:td|th)>"));
-static RE_INLINE_CODE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| static_re(r"(?is)<code\b[^>]*>(.*?)</code>"));
+    web_re!(r#"(?is)<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>"#);
+static RE_LIST_ITEM: LazyLock<Option<Regex>> = web_re!(r"(?is)<li\b[^>]*>");
+static RE_BLOCK_BREAK: LazyLock<Option<Regex>> =
+    web_re!(r"(?is)</(?:p|div|section|tr|li|blockquote|ul|ol|table)>|<br\s*/?>");
+static RE_TABLE_CELL: LazyLock<Option<Regex>> = web_re!(r"(?is)</(?:td|th)>");
+static RE_INLINE_CODE: LazyLock<Option<Regex>> = web_re!(r"(?is)<code\b[^>]*>(.*?)</code>");
 
 /// Maximum bytes read from the network for one `web_fetch` (socket-level stream cap).
 pub(crate) const MAX_WEB_FETCH_NETWORK_BYTES: usize = 2 * 1024 * 1024;
@@ -156,8 +143,8 @@ pub(crate) fn truncate_head_tail(text: String, max_bytes: usize, net_truncated: 
         .saturating_sub(head_end + (text.len() - tail_start));
     format!(
         "{}\n\n[... {omitted} bytes omitted ...]\n\n{}",
-        &text[..head_end],
-        &text[tail_start..]
+        text.get(..head_end).unwrap_or(&text),
+        text.get(tail_start..).unwrap_or("")
     )
 }
 
@@ -176,17 +163,17 @@ pub(crate) fn percent_decode_url(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+    while let Some(&b) = bytes.get(i) {
+        if b == b'%'
+            && let Some(pair) = bytes.get(i + 1..i + 3)
+            && let Ok(hex) = std::str::from_utf8(pair)
             && let Ok(val) = u8::from_str_radix(hex, 16)
         {
             out.push(val);
             i += 3;
             continue;
         }
-        out.push(bytes[i]);
+        out.push(b);
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
@@ -218,16 +205,16 @@ pub(crate) fn decode_html_entities(raw: &str) -> String {
     }
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
-        let tail = &rest[amp + 1..];
-        if let Some(semi) = tail.find(';').filter(|&i| i > 0 && i <= 10) {
-            let entity = &tail[..semi];
-            if let Some(ch) = decode_one_entity(entity) {
-                out.push_str(&ch);
-                rest = &tail[semi + 1..];
-                continue;
-            }
+    while let Some((before, tail)) = rest.split_once('&') {
+        out.push_str(before);
+        if let Some((entity, after_semi)) = tail.split_once(';')
+            && !entity.is_empty()
+            && entity.len() <= 10
+            && let Some(ch) = decode_one_entity(entity)
+        {
+            out.push_str(&ch);
+            rest = after_semi;
+            continue;
         }
         out.push('&');
         rest = tail;
@@ -246,18 +233,24 @@ fn decode_one_entity(entity: &str) -> Option<String> {
         "nbsp" => Some(" ".to_owned()),
         "mdash" => Some(" - ".to_owned()),
         "ndash" => Some("-".to_owned()),
-        _ if entity.starts_with("#x") || entity.starts_with("#X") => {
-            u32::from_str_radix(&entity[2..], 16)
-                .ok()
-                .and_then(char::from_u32)
-                .map(|c| c.to_string())
+        _ => {
+            if let Some(hex) = entity
+                .strip_prefix("#x")
+                .or_else(|| entity.strip_prefix("#X"))
+            {
+                let Ok(cp) = u32::from_str_radix(hex, 16) else {
+                    return None;
+                };
+                return char::from_u32(cp).map(|c| c.to_string());
+            }
+            if let Some(dec) = entity.strip_prefix('#') {
+                let Ok(cp) = dec.parse::<u32>() else {
+                    return None;
+                };
+                return char::from_u32(cp).map(|c| c.to_string());
+            }
+            None
         }
-        _ if entity.starts_with('#') => entity[1..]
-            .parse::<u32>()
-            .ok()
-            .and_then(char::from_u32)
-            .map(|c| c.to_string()),
-        _ => None,
     }
 }
 
@@ -318,11 +311,14 @@ fn convert_headings(html: &str) -> String {
         return html.to_owned();
     };
     re.replace_all(html, |caps: &regex::Captures<'_>| {
-        let lvl = caps
-            .get(1)
-            .and_then(|m| m.as_str().parse::<usize>().ok())
-            .unwrap_or(2)
-            .clamp(1, 6);
+        let lvl = if let Some(m) = caps.get(1)
+            && let Ok(n) = m.as_str().parse::<usize>()
+        {
+            n
+        } else {
+            2
+        }
+        .clamp(1, 6);
         let body = strip_html_tags(caps.get(2).map_or("", |m| m.as_str()));
         if body.is_empty() {
             String::new()
@@ -337,7 +333,7 @@ fn convert_links(html: &str, base_url: &str) -> String {
     let Some(re) = RE_LINK.as_ref() else {
         return html.to_owned();
     };
-    let parsed_base = reqwest::Url::parse(base_url).ok();
+    let parsed_base = reqwest::Url::parse(base_url);
     re.replace_all(html, |caps: &regex::Captures<'_>| {
         let href = caps.get(1).map_or("", |m| m.as_str()).trim();
         let label = strip_html_tags(caps.get(2).map_or("", |m| m.as_str()));
@@ -348,10 +344,13 @@ fn convert_links(html: &str, base_url: &str) -> String {
         {
             return label;
         }
-        let resolved = parsed_base
-            .as_ref()
-            .and_then(|b| b.join(href).ok())
-            .map_or_else(|| href.to_owned(), |u| u.to_string());
+        let resolved = if let Ok(base) = parsed_base.as_ref()
+            && let Ok(u) = base.join(href)
+        {
+            u.to_string()
+        } else {
+            href.to_owned()
+        };
         format!("[{label}]({resolved})")
     })
     .into_owned()

@@ -119,6 +119,13 @@ pub(crate) fn should_auto_compact(
     estimated_tokens >= active_limit
 }
 
+fn parse_meta_json(raw: Option<&str>) -> Option<Value> {
+    let Ok(v) = serde_json::from_str::<Value>(raw?) else {
+        return None;
+    };
+    Some(v)
+}
+
 /// Projects raw branch ancestry into the effective prompt window, honoring:
 /// 1. Any user-pinned **Fixed Context Start** node (`pinned_start_node_id`), AND
 /// 2. The latest active `NodeRole::CompactionSummary` node (sending `[CompactionSummary]` + kept suffix).
@@ -130,9 +137,14 @@ pub(crate) fn project_effective_history(
     let Some((summary_pos, kept_pos)) = latest_summary_split(start_slice) else {
         return start_slice.to_vec();
     };
-    let mut effective = vec![start_slice[summary_pos].clone()];
+    let Some(summary) = start_slice.get(summary_pos) else {
+        return start_slice.to_vec();
+    };
+    let mut effective = vec![summary.clone()];
     effective.extend(
-        start_slice[kept_pos..]
+        start_slice
+            .get(kept_pos..)
+            .unwrap_or_default()
             .iter()
             .filter(|n| n.role != NodeRole::CompactionSummary)
             .cloned(),
@@ -151,8 +163,8 @@ pub(crate) fn condensed_messages(
     let Some((_, kept_pos)) = latest_summary_split(start_slice) else {
         return Vec::new();
     };
-    start_slice[..kept_pos]
-        .iter()
+    let head = start_slice.get(..kept_pos).unwrap_or(start_slice);
+    head.iter()
         .filter(|n| n.role != NodeRole::CompactionSummary)
         .cloned()
         .collect()
@@ -163,9 +175,7 @@ pub(crate) fn condensed_messages(
 pub(crate) fn history_opens_with_summary(history: &[NodeRecord]) -> bool {
     history.first().is_some_and(|n| {
         n.role == NodeRole::CompactionSummary
-            || n.provider_meta_json
-                .as_deref()
-                .and_then(|m| serde_json::from_str::<Value>(m).ok())
+            || parse_meta_json(n.provider_meta_json.as_deref())
                 .is_some_and(|v| v.get("compaction") == Some(&Value::Bool(true)))
     })
 }
@@ -173,7 +183,8 @@ pub(crate) fn history_opens_with_summary(history: &[NodeRecord]) -> bool {
 fn from_pin<'a>(branch: &'a [NodeRecord], pinned_start_node_id: Option<&str>) -> &'a [NodeRecord] {
     pinned_start_node_id
         .and_then(|pin| branch.iter().position(|n| n.id == pin))
-        .map_or(branch, |pos| &branch[pos..])
+        .and_then(|pos| branch.get(pos..))
+        .unwrap_or(branch)
 }
 
 /// The latest summary's position and where the messages it keeps begin: its
@@ -182,10 +193,7 @@ fn latest_summary_split(nodes: &[NodeRecord]) -> Option<(usize, usize)> {
     let summary_pos = nodes
         .iter()
         .rposition(|n| n.role == NodeRole::CompactionSummary)?;
-    let kept_pos = nodes[summary_pos]
-        .provider_meta_json
-        .as_deref()
-        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+    let kept_pos = parse_meta_json(nodes.get(summary_pos)?.provider_meta_json.as_deref())
         .and_then(|v| {
             v.get("first_kept_node_id")
                 .and_then(Value::as_str)
@@ -272,10 +280,13 @@ pub(crate) fn compact_tool_outputs_cache_aware(
     if compact_count == 0 {
         return history.to_vec();
     }
-    let compact_upto_idx = tool_positions[compact_count - 1];
+    let Some(&compact_upto_idx) = tool_positions.get(compact_count - 1) else {
+        return history.to_vec();
+    };
     let cap = max_tool_chars.max(128);
     // F-01: scan ONLY the already-frozen quantum prefix so live-tail reads never mutate cached prefix nodes.
-    let latest_read_idx = collect_latest_read_positions(&history[..=compact_upto_idx]);
+    let latest_read_idx =
+        collect_latest_read_positions(history.get(..=compact_upto_idx).unwrap_or(history));
 
     if !force_chunk {
         let mut removed_chars = 0_usize;
@@ -383,11 +394,8 @@ fn merge_node_attachments(prev: &mut NodeRecord, next: &NodeRecord) {
     if next_atts.is_empty() {
         return;
     }
-    let mut prev_meta = prev
-        .provider_meta_json
-        .as_deref()
-        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-        .unwrap_or_else(|| json!({}));
+    let mut prev_meta =
+        parse_meta_json(prev.provider_meta_json.as_deref()).unwrap_or_else(|| json!({}));
     let mut combined =
         crate::attachments::parse_node_attachments(prev.provider_meta_json.as_deref());
     combined.extend(next_atts);
@@ -466,8 +474,7 @@ pub(crate) fn split_branch_by_keep_tokens(
     }
     let mut kept_tokens = 0_u64;
     let mut split_idx = regular.len().saturating_sub(2);
-    for idx in (1..regular.len()).rev() {
-        let node = regular[idx];
+    for (idx, &node) in regular.iter().enumerate().skip(1).rev() {
         let tok =
             estimate_tokens_for_text(&node.content).saturating_add(replayed_meta_tokens(node));
         if kept_tokens > 0 && kept_tokens.saturating_add(tok) > keep_recent_tokens {
@@ -477,7 +484,11 @@ pub(crate) fn split_branch_by_keep_tokens(
         split_idx = idx;
     }
     // Snap backward past any leading `NodeRole::Tool` so tool results stay paired with their call.
-    while split_idx > 1 && regular[split_idx].role == NodeRole::Tool {
+    while split_idx > 1
+        && regular
+            .get(split_idx)
+            .is_some_and(|n| n.role == NodeRole::Tool)
+    {
         split_idx -= 1;
     }
     (split_idx >= 1 && split_idx < regular.len()).then_some(split_idx)
@@ -497,14 +508,15 @@ pub(crate) fn create_hierarchical_compaction(
         .iter()
         .filter(|n| n.role != NodeRole::CompactionSummary)
         .collect();
-    let split_idx = split_branch_by_keep_tokens(&regular, keep_recent_tokens).ok_or_else(|| {
-        BistreError::with_detail(
+    let Some((to_compact, [first_kept, ..])) =
+        split_branch_by_keep_tokens(&regular, keep_recent_tokens)
+            .and_then(|i| regular.split_at_checked(i))
+    else {
+        return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "not_enough_messages_to_compact",
-        )
-    })?;
-    let to_compact = &regular[..split_idx];
-    let first_kept = regular[split_idx];
+        ));
+    };
     let parent_id = branch.last().map(|n| n.id.clone());
 
     let prior_summaries: Vec<&NodeRecord> = branch
@@ -514,8 +526,7 @@ pub(crate) fn create_hierarchical_compaction(
     let max_prior_level = prior_summaries
         .iter()
         .filter_map(|s| {
-            serde_json::from_str::<Value>(s.provider_meta_json.as_deref()?)
-                .ok()?
+            parse_meta_json(s.provider_meta_json.as_deref())?
                 .get("summary_level")?
                 .as_u64()
         })
@@ -527,10 +538,8 @@ pub(crate) fn create_hierarchical_compaction(
     let first_id = to_compact.first().map_or("", |n| n.id.as_str());
     let last_id = to_compact.last().map_or("", |n| n.id.as_str());
 
-    let base_body = custom_summary_text
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map_or_else(|| synthesize_local_summary(to_compact), str::to_owned);
+    let custom = custom_summary_text.map(str::trim).filter(|s| !s.is_empty());
+    let base_body = custom.map_or_else(|| synthesize_local_summary(to_compact), str::to_owned);
     let summary_body = append_provenance_footer(
         base_body,
         to_compact.len(),
@@ -639,25 +648,23 @@ pub(crate) fn create_reversible_compaction(
         .iter()
         .filter(|n| n.role != NodeRole::CompactionSummary)
         .collect();
-    if regular.len() <= keep_recent_turns.max(2) {
+    let split_idx = regular.len().saturating_sub(keep_recent_turns.max(2));
+    let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
+        .then(|| regular.split_at_checked(split_idx))
+        .flatten()
+    else {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "not_enough_messages_to_compact",
         ));
-    }
-
-    let split_idx = regular.len().saturating_sub(keep_recent_turns.max(2));
-    let to_compact = &regular[..split_idx];
-    let first_kept = regular[split_idx];
+    };
     let parent_id = branch.last().map(|n| n.id.clone());
     let (touched_files, blob_refs) = extract_provenance_refs(to_compact);
     let first_id = to_compact.first().map_or("", |n| n.id.as_str());
     let last_id = to_compact.last().map_or("", |n| n.id.as_str());
 
-    let base_body = custom_summary_text
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map_or_else(|| synthesize_local_summary(to_compact), str::to_owned);
+    let custom = custom_summary_text.map(str::trim).filter(|s| !s.is_empty());
+    let base_body = custom.map_or_else(|| synthesize_local_summary(to_compact), str::to_owned);
     let summary_body = append_provenance_footer(
         base_body,
         to_compact.len(),
@@ -727,16 +734,12 @@ pub(crate) fn plan_image_retention(
     }
     let mut image_ids: Vec<String> = Vec::new();
     for node in history {
-        let has_image = node
-            .provider_meta_json
-            .as_deref()
-            .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        let has_image = parse_meta_json(node.provider_meta_json.as_deref())
             .and_then(|v| v.get("attachments")?.as_array().cloned())
             .is_some_and(|arr| {
                 arr.iter().any(|a| {
-                    a.get("mime_type")
-                        .and_then(Value::as_str)
-                        .is_some_and(|m| m.starts_with("image/"))
+                    let mime = a.get("mime_type").and_then(Value::as_str);
+                    mime.is_some_and(|m| m.starts_with("image/"))
                 })
             });
         if has_image {
@@ -753,9 +756,7 @@ pub(crate) fn plan_image_retention(
     } else {
         image_ids.len() - max_recent_images
     };
-    for id in image_ids.into_iter().skip(drop_count) {
-        keep.insert(id);
-    }
+    keep.extend(image_ids.into_iter().skip(drop_count));
     keep
 }
 
@@ -768,14 +769,9 @@ pub(crate) fn recover_overflow_compaction(
     parent_id: &str,
 ) -> BistreResult<Option<String>> {
     let branch = storage.list_branch(thread_id, parent_id)?;
-    let recovered = create_hierarchical_compaction(
-        storage,
-        thread_id,
-        &branch,
-        DEFAULT_KEEP_RECENT_TOKENS,
-        None,
-    )
-    .or_else(|_| create_reversible_compaction(storage, thread_id, &branch, 4, None));
+    let keep = DEFAULT_KEEP_RECENT_TOKENS;
+    let recovered = create_hierarchical_compaction(storage, thread_id, &branch, keep, None)
+        .or_else(|_| create_reversible_compaction(storage, thread_id, &branch, 4, None));
     match recovered {
         Ok(summary) => {
             let id = summary.id.clone();
@@ -786,7 +782,7 @@ pub(crate) fn recover_overflow_compaction(
         Err(err) => {
             tracing::warn!(
                 key = err.key.as_key(),
-                "overflow recovery compaction could not shrink branch"
+                "overflow compaction could not shrink branch"
             );
             Ok(None)
         }

@@ -213,10 +213,18 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_task_is_polled_until_it_completes() -> TestResult {
         let mut done = state("completed");
-        done["result"] = json!({ "content": [{ "type": "text", "text": "built" }] });
+        if let Some(obj) = done.as_object_mut() {
+            obj.insert(
+                "result".to_owned(),
+                json!({ "content": [{ "type": "text", "text": "built" }] }),
+            );
+        }
         let mut rpc = script(&[state("working"), state("working"), done]);
         let result = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT).await?;
-        assert_eq!(result["content"][0]["text"], "built");
+        assert_eq!(
+            result.pointer("/content/0/text").and_then(Value::as_str),
+            Some("built")
+        );
         assert_eq!(rpc.methods, ["tasks/get"; 3]);
         Ok(())
     }
@@ -224,7 +232,12 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_task_that_fails_needs_input_or_runs_too_long_is_an_error() -> TestResult {
         let mut failed = state("failed");
-        failed["error"] = json!({ "code": -32603, "message": "build broke" });
+        if let Some(obj) = failed.as_object_mut() {
+            obj.insert(
+                "error".to_owned(),
+                json!({ "code": -32603, "message": "build broke" }),
+            );
+        }
         let mut rpc = script(&[failed]);
         let err = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT)
             .await

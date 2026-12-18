@@ -495,54 +495,59 @@ pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointS
     Ok(stats)
 }
 
+/// Runs `VACUUM INTO` into a unique sibling temp file, fsyncs it (write handle on Windows),
+/// and atomically renames it over `dest`, cleaning up the temp file on any error.
+pub(crate) fn vacuum_into_atomic(
+    conn: &Connection,
+    dest: &Path,
+    err_key: DiagnosticKey,
+) -> BistreResult<()> {
+    if let Some(parent) = dest.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|_| BistreError::with_detail(err_key, "backup_dir"))?;
+    }
+    let tmp = bistre_protocol::unique_sibling_tmp(dest);
+    let mut guard = bistre_protocol::TempFileGuard::new(tmp.clone());
+    let tmp_str = tmp
+        .to_str()
+        .ok_or_else(|| BistreError::with_detail(err_key, "backup_path"))?;
+    conn.execute("VACUUM INTO ?1", [tmp_str]).map_err(|err| {
+        tracing::error!(error = %err, "VACUUM INTO snapshot failed");
+        if err_key == DiagnosticKey::ExportFailed {
+            map_sqlite_err(err)
+        } else {
+            BistreError::with_detail(err_key, "backup_vacuum")
+        }
+    })?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp)
+        .and_then(|f| f.sync_all())
+        .map_err(|_| BistreError::with_detail(err_key, "backup_sync"))?;
+    std::fs::rename(&tmp, dest).map_err(|_| BistreError::with_detail(err_key, "backup_rename"))?;
+    guard.disarm();
+    Ok(())
+}
+
 /// Before migrating an existing file from `from`, writes a consistent one-time
 /// `.pre-v{from+1}.bak` snapshot atomically via `VACUUM INTO` + `sync_all` + rename.
 /// Without a backup the migration does not run.
 fn backup_before_migration(conn: &Connection, db_path: &Path, from: u32) -> BistreResult<()> {
-    if !db_path.exists() {
+    if std::fs::symlink_metadata(db_path).is_err() {
         return Ok(());
     }
     let backup_path = PathBuf::from(format!("{}.pre-v{}.bak", db_path.display(), from + 1));
-    if backup_path.exists() {
+    if std::fs::symlink_metadata(&backup_path).is_ok() {
         return Ok(());
     }
-    let fail = || {
+    vacuum_into_atomic(conn, &backup_path, DiagnosticKey::StorageMigrationFailed).map_err(|_| {
         BistreError::with_detail(
             DiagnosticKey::StorageMigrationFailed,
             format!("backup_v{from}"),
         )
-    };
-    let tmp_path = PathBuf::from(format!("{}.tmp", backup_path.display()));
-    if tmp_path.exists()
-        && let Err(err) = std::fs::remove_file(&tmp_path)
-    {
-        tracing::warn!(error = %err, "failed removing stale pre-migration backup temp file");
-        return Err(fail());
-    }
-    let tmp_str = tmp_path.to_str().ok_or_else(fail)?;
-    if let Err(err) = conn.execute("VACUUM INTO ?1", [tmp_str]) {
-        tracing::error!(error = %err, from, "VACUUM INTO pre-migration backup failed");
-        if tmp_path.exists()
-            && let Err(rm_err) = std::fs::remove_file(&tmp_path)
-        {
-            tracing::debug!(error = %rm_err, "failed cleaning up partial backup temp file");
-        }
-        return Err(fail());
-    }
-    let sync_ok = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&tmp_path)
-        .and_then(|f| f.sync_all())
-        .is_ok();
-    if !sync_ok || std::fs::rename(&tmp_path, &backup_path).is_err() {
-        if tmp_path.exists()
-            && let Err(rm_err) = std::fs::remove_file(&tmp_path)
-        {
-            tracing::debug!(error = %rm_err, "failed cleaning up unsynced backup temp file");
-        }
-        return Err(fail());
-    }
-    Ok(())
+    })
 }
 
 pub(crate) fn run_checkpoint_truncate(conn: &Connection) -> BistreResult<CheckpointStats> {
@@ -724,17 +729,10 @@ CREATE INDEX IF NOT EXISTS idx_wallet_ledger_reserved
 ///   long chat deletes in linear time; `agent_runs(thread_id)` serves the chat delete cascade.
 pub(crate) const SCHEMA_V10_PRIVACY_AND_PARENT_SQL: &str = r"
 DELETE FROM engine_events_log;
-
-DELETE FROM run_steps
-    WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads));
-
+DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads));
 DELETE FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads);
-
-CREATE INDEX IF NOT EXISTS idx_nodes_parent
-    ON nodes (parent_id);
-
-CREATE INDEX IF NOT EXISTS idx_agent_runs_thread
-    ON agent_runs (thread_id);
+CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes (parent_id);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_thread ON agent_runs (thread_id);
 ";
 
 /// Every FTS trigger (word and trigram index). Dropped together when an index is corrupt and

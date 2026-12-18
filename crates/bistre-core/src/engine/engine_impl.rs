@@ -9,9 +9,9 @@ use crate::{
     DraftRecord, EngineClient, EngineEvent, InProcessEngine, MemoryEntryRecord, MoneyMicros,
     NodeRecord, NodeRole, Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord,
     ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit,
-    SignedPackManifest, SteeringMessage, StorageStats, SystemPowerEvent, ThreadMode, ThreadPatch,
-    ThreadSummary, UpdateCheckResult, WorkspaceCheckpointRecord, broadcast, credentials, hooks,
-    mcp, ota, ota_install, providers, skills, verify_signed_pack,
+    SteeringMessage, StorageStats, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
+    UpdateCheckResult, WorkspaceCheckpointRecord, broadcast, credentials, hooks, mcp, ota,
+    ota_install, providers, skills,
 };
 use crate::{AttachmentInput, ModelCatalogInfo, StorageFileEntry};
 use bistre_protocol::lock_or_recover;
@@ -547,10 +547,12 @@ impl InProcessEngine {
                 .into_iter()
                 .find(|n| n.id == assistant_node_id && n.role == NodeRole::Assistant)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let meta = target
-                .provider_meta_json
-                .as_deref()
-                .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+            let meta = target.provider_meta_json.as_deref().and_then(|raw| {
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
+                    return None;
+                };
+                Some(v)
+            });
             let thinking_text = meta
                 .as_ref()
                 .and_then(|v| v.get("thinking_text"))
@@ -764,6 +766,35 @@ impl InProcessEngine {
         })
     }
 
+    pub fn pending_update_version(&self) -> BoxFuture<'_, BistreResult<Option<String>>> {
+        Box::pin(async move {
+            let dir = self.data_dir.clone();
+            crate::off_worker::blocking(move || {
+                Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))
+            })
+            .await
+        })
+    }
+
+    pub fn install_staged_update(&self) -> BoxFuture<'_, BistreResult<ota_install::StagedInstall>> {
+        Box::pin(async move {
+            let dir = self.data_dir.clone();
+            let active = self.active_runs.load(Ordering::Relaxed);
+            let install = crate::off_worker::blocking(move || {
+                ota_install::install_staged_update(&dir, CORE_VERSION, active)
+            })
+            .await?;
+            if install.android_apk_path.is_empty() {
+                self.update_handed_over.store(true, Ordering::SeqCst);
+            }
+            Ok(install)
+        })
+    }
+
+    pub fn update_handed_over(&self) -> bool {
+        self.update_handed_over.load(Ordering::SeqCst)
+    }
+
     pub fn stage_update(&self, expected_version: String) -> BoxFuture<'_, BistreResult<String>> {
         self.stage_verified_update(expected_version, false)
     }
@@ -853,31 +884,6 @@ impl InProcessEngine {
             s.search_nodes(&query, thread_id.as_deref(), limit)
         }))
     }
-
-    pub fn verify_data_pack(
-        &self,
-        public_key_b64: String,
-        manifest_bytes: Vec<u8>,
-        manifest_sig_text: String,
-        pack_payload: Vec<u8>,
-    ) -> BoxFuture<'_, BistreResult<SignedPackManifest>> {
-        Box::pin(async move {
-            let manifest = verify_signed_pack(
-                &public_key_b64,
-                &manifest_bytes,
-                &manifest_sig_text,
-                &pack_payload,
-            )?;
-            emit(
-                &self.events_tx,
-                EngineEvent::LocalePackVerified {
-                    pack_id: manifest.pack_id.clone(),
-                    semver: manifest.semver.clone(),
-                },
-            );
-            Ok(manifest)
-        })
-    }
 }
 
 /// Each `EngineClient` method runs the inherent method of the same name. The table in
@@ -902,22 +908,6 @@ impl EngineClient for InProcessEngine {
         voice: Option<String>,
     ) -> BoxFuture<'_, BistreResult<Vec<u8>>> {
         InProcessEngine::synthesize_speech(self, provider_id, model_id, text, voice)
-    }
-
-    fn verify_data_pack(
-        &self,
-        public_key_b64: String,
-        manifest_bytes: Vec<u8>,
-        manifest_sig_text: String,
-        pack_payload: Vec<u8>,
-    ) -> BoxFuture<'_, BistreResult<SignedPackManifest>> {
-        InProcessEngine::verify_data_pack(
-            self,
-            public_key_b64,
-            manifest_bytes,
-            manifest_sig_text,
-            pack_payload,
-        )
     }
 
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {

@@ -9,7 +9,6 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app/app_appearance.dart';
 import 'bridge/bistre_engine.dart';
-import 'core/cache/unified_mobile_cache_manager.dart';
 import 'design/motion/smooth_scroll.dart';
 import 'design/primitives/ink_primitives.dart';
 import 'design/theme/bistre_theme.dart';
@@ -289,8 +288,6 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
 
   @override
   void didHaveMemoryPressure() {
-    final nowMs = DateTime.now().millisecondsSinceEpoch.toDouble();
-    UnifiedMobileCacheManager.instance.onMemoryPressure(2, nowMs);
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
     MarkdownFolioView.clearParseCache();
@@ -344,9 +341,6 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     // Back from the background: core ends streams that died meanwhile, and the
     // chats' live state is rechecked against core's run list.
     if (state == AppLifecycleState.resumed) {
-      UnifiedMobileCacheManager.instance.resetMemoryPressureIfCooled(
-        DateTime.now().millisecondsSinceEpoch.toDouble(),
-      );
       unawaited(widget.folioController.onAppResumed());
     }
     // The process is going away without an exit request (Android activity destroyed).

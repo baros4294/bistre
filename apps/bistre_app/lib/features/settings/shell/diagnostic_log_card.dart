@@ -1,10 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -12,6 +13,125 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+
+/// One page in the phone settings list: tinted icon box, name, summary, chevron.
+class MobileSettingsCard extends StatelessWidget {
+  const MobileSettingsCard({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.summary,
+    required this.matches,
+    required this.onTap,
+  });
+
+  final BistreUiIcon icon;
+  final String label;
+  final String summary;
+  final List<String> matches;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      hint: summary,
+      excludeSemantics: true,
+      child: FocusableActionDetector(
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              onTap();
+              return null;
+            },
+          ),
+        },
+        mouseCursor: SystemMouseCursors.click,
+        child: PressFeedback(
+          pressScale: kRowPressScale,
+          hoverScale: 1,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.bgElevated,
+                borderRadius: BistreRadius.surface,
+                border: Border.all(color: theme.borderHairline),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 14,
+                  vertical: 13,
+                ),
+                child: Row(
+                  children: [
+                    SizedBox.square(
+                      dimension: 36,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: theme.accentBrass.withValues(alpha: 0.14),
+                          borderRadius: BistreRadius.control,
+                          border: Border.all(
+                            color: theme.accentBrass.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Center(
+                          child: BistreIcon(
+                            icon,
+                            size: 18,
+                            color: theme.accentBrass,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: BistreSpacing.s12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkText(label, role: InkTextRole.labelStrong),
+                          const SizedBox(height: 2),
+                          InkText(
+                            summary,
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkSecondary,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          for (final m in matches)
+                            InkText(
+                              m,
+                              role: InkTextRole.captionMeta,
+                              color: theme.accentBrass,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    BistreIcon(
+                      BistreUiIcon.chevronEnd,
+                      size: 16,
+                      color: theme.inkMuted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Secret-redacted in-memory app log row inside Settings > Updates & Storage:
 /// one-tap Copy log for bug reports, plus a collapsible monospace preview and Clear action.
@@ -114,17 +234,14 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
                   padding: const EdgeInsetsDirectional.all(10),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 240),
-                    child: SmoothScrollable(
-                      builder: (_, scroll) => SingleChildScrollView(
-                        controller: scroll,
-                        child: SelectableRegion(
-                          selectionControls: _selection,
-                          contextMenuBuilder: buildBistreSelectableContextMenu,
-                          child: InkText(
-                            _logText,
-                            role: InkTextRole.codeBlock,
-                            color: theme.inkSecondary,
-                          ),
+                    child: SingleChildScrollView(
+                      child: SelectableRegion(
+                        selectionControls: _selection,
+                        contextMenuBuilder: buildBistreSelectableContextMenu,
+                        child: InkText(
+                          _logText,
+                          role: InkTextRole.codeBlock,
+                          color: theme.inkSecondary,
                         ),
                       ),
                     ),

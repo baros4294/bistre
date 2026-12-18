@@ -3,14 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/engine_models.dart';
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../shell/controller/folio_controller.dart';
 
 /// Whole percent, the same on the ring and in this panel (40 for 39.8). A share that is
 /// not empty never reads 0, and one that is not full never reads 100.
@@ -357,7 +357,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           l10n.joinMeta(<String>[
             if (widget.sessionSpendMicros > 0)
               l10n.t(L10nKey.chatContextSessionCost, <String, Object?>{
-                'cost': FolioController.formatMicrosUsd(
+                'cost': formatMicrosUsd(
                   widget.sessionSpendMicros,
                   showSubCent: true,
                 ),

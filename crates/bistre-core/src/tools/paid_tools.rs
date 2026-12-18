@@ -195,7 +195,7 @@ mod tests {
         assert!(
             interactions_tools
                 .iter()
-                .any(|t| t["type"] == "url_context")
+                .any(|t| t.get("type") == Some(&json!("url_context")))
         );
 
         let mut gc_body = req
@@ -203,7 +203,11 @@ mod tests {
             .as_ref()
             .and_then(|f| f.body.clone())
             .unwrap_or(Value::Null);
-        let gc_tools = gc_body["tools"].as_array().cloned().unwrap_or_default();
+        let gc_tools = gc_body
+            .get("tools")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         assert!(gc_tools.iter().any(|t| t.get("google_search").is_some()));
         assert!(gc_tools.iter().any(|t| t.get("url_context").is_some()));
 
@@ -256,15 +260,15 @@ mod tests {
         )
         .body
         .unwrap_or(Value::Null);
-        body["tools"]
-            .as_array()
+        body.get("tools")
+            .and_then(Value::as_array)
             .into_iter()
             .flatten()
             .map(|t| {
                 format!(
                     "{}:{}",
-                    t["type"].as_str().unwrap_or("-"),
-                    t["name"].as_str().unwrap_or("-")
+                    t.get("type").and_then(Value::as_str).unwrap_or("-"),
+                    t.get("name").and_then(Value::as_str).unwrap_or("-")
                 )
             })
             .collect()
@@ -288,8 +292,8 @@ mod tests {
         assert_eq!(anthropic, ["web_search_20260209:web_search", "-:read"]);
         let openai = tools_of(ProviderDialect::OpenAi, both);
         assert_eq!(
-            openai[..2],
-            ["web_search:-".to_owned(), "code_interpreter:-".to_owned()]
+            openai.get(..2),
+            Some(["web_search:-".to_owned(), "code_interpreter:-".to_owned()].as_slice())
         );
         assert_eq!(openai.len(), 3, "{openai:?}");
         assert!(

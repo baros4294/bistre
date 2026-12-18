@@ -16,23 +16,8 @@ class ForbidFolioControllerExtensionRule extends AnalysisRule {
     severity: DiagnosticSeverity.ERROR,
   );
 
-  /// Temporary shrinking pre-2B baseline for legacy FolioController extensions.
-  static const Set<String> _pre2bLegacyExtensions = <String>{
-    'FolioQuickEntry',
-    'FolioProjects',
-    'FolioControllerPaging',
-    'FolioBootActions',
-    'FolioCatalogActions',
-    'FolioChatActions',
-    'FolioExtrasActions',
-    'FolioLibrary',
-    'FolioControllerMedia',
-    'FolioNavigationAndSettingsActions',
-    'FolioRunState',
-    'FolioSessionActions',
-    'FolioStudioActions',
-    'FolioThreadActions',
-  };
+  /// Legacy FolioController extensions allowlist (fully drained in Session 2C).
+  static const Set<String> _pre2bLegacyExtensions = <String>{};
 
   ForbidFolioControllerExtensionRule()
     : super(

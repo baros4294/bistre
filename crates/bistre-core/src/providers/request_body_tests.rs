@@ -3,6 +3,17 @@
 use super::*;
 use bistre_protocol::ServiceTier;
 
+fn at<'a>(v: &'a Value, ptr: &str) -> &'a Value {
+    v.pointer(ptr).unwrap_or(&Value::Null)
+}
+
+fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let Ok(s) = headers.get(name)?.to_str() else {
+        return None;
+    };
+    Some(s)
+}
+
 fn body(dialect: ProviderDialect, base: &str) -> Value {
     let history = crate::test_support::user_turn("hi");
     build_stream_request(
@@ -27,8 +38,8 @@ fn openrouter_only_fields_go_to_openrouter_only() {
         "https://openrouter.ai/api/v1",
     );
     assert_eq!(
-        or["provider"],
-        json!({ "data_collection": "deny", "zdr": true })
+        at(&or, "/provider"),
+        &json!({ "data_collection": "deny", "zdr": true })
     );
     for other in ["https://api.example.com/v1", "http://127.0.0.1:11434/v1"] {
         let b = body(ProviderDialect::CustomOpenAi, other);
@@ -43,7 +54,10 @@ fn openrouter_only_fields_go_to_openrouter_only() {
 #[test]
 fn openai_responses_requests_encrypted_reasoning_under_model_default_when_stateless() {
     let oai = body(ProviderDialect::OpenAi, "https://api.openai.com/v1");
-    assert_eq!(oai["include"], json!(["reasoning.encrypted_content"]));
+    assert_eq!(
+        at(&oai, "/include"),
+        &json!(["reasoning.encrypted_content"])
+    );
 
     let history = crate::test_support::user_turn("hi");
     let off = build_stream_request(
@@ -127,8 +141,8 @@ fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
     .body
     .unwrap_or(Value::Null);
     assert_eq!(
-        active["thinking"],
-        json!({"type": "adaptive", "display": "summarized"})
+        at(&active, "/thinking"),
+        &json!({"type": "adaptive", "display": "summarized"})
     );
     assert!(active.get("temperature").is_none());
     assert!(active.get("top_p").is_none());
@@ -152,8 +166,8 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
     );
     let gc = req.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
     assert_eq!(
-        gc["generationConfig"]["thinkingConfig"]["thinkingLevel"],
-        json!("XHIGH")
+        at(&gc, "/generationConfig/thinkingConfig/thinkingLevel"),
+        "XHIGH"
     );
 
     // Positive numeric custom input maps to token budget on Anthropic and Gemini.
@@ -174,11 +188,11 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
     .body
     .unwrap_or(Value::Null);
     assert_eq!(
-        anth["thinking"],
-        json!({"type": "enabled", "budget_tokens": 20_000})
+        at(&anth, "/thinking"),
+        &json!({"type": "enabled", "budget_tokens": 20_000})
     );
     assert!(anth.get("output_config").is_none());
-    assert_eq!(anth["max_tokens"], json!(21_024));
+    assert_eq!(at(&anth, "/max_tokens"), 21_024);
 
     let gem_budget = build_stream_request(
         ProviderDialect::GoogleGemini,
@@ -191,12 +205,12 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
     );
     let gem_primary = gem_budget.body.unwrap_or(Value::Null);
     assert_eq!(
-        gem_primary["generation_config"]["thinking_budget"],
-        json!(20_000)
+        at(&gem_primary, "/generation_config/thinking_budget"),
+        20_000
     );
     assert!(
-        gem_primary["generation_config"]
-            .get("thinking_level")
+        gem_primary
+            .pointer("/generation_config/thinking_level")
             .is_none()
     );
     let gem_gc = gem_budget
@@ -204,8 +218,8 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
         .and_then(|f| f.body)
         .unwrap_or(Value::Null);
     assert_eq!(
-        gem_gc["generationConfig"]["thinkingConfig"]["thinkingBudget"],
-        json!(20_000)
+        at(&gem_gc, "/generationConfig/thinkingConfig/thinkingBudget"),
+        20_000
     );
 
     // Non-numeric custom strings pass verbatim (including `"none"` on OpenAI).
@@ -224,7 +238,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
     )
     .body
     .unwrap_or(Value::Null);
-    assert_eq!(oai_custom["reasoning"]["effort"], json!("none"));
+    assert_eq!(at(&oai_custom, "/reasoning/effort"), "none");
 }
 
 /// Service tiers and opt-in `background: true` wire cleanly and respect `store: false`.
@@ -250,7 +264,7 @@ fn service_tiers_and_background_mode_wire_by_dialect() {
     )
     .body
     .unwrap_or(Value::Null);
-    assert_eq!(oai_private["service_tier"], json!("priority"));
+    assert_eq!(oai_private.get("service_tier"), Some(&json!("priority")));
     assert!(
         oai_private.get("background").is_none(),
         "background must stay off under store: false"
@@ -270,7 +284,7 @@ fn service_tiers_and_background_mode_wire_by_dialect() {
     )
     .body
     .unwrap_or(Value::Null);
-    assert_eq!(oai_stored["background"], json!(true));
+    assert_eq!(oai_stored.get("background"), Some(&json!(true)));
 }
 
 #[test]
@@ -310,8 +324,8 @@ fn picture_settings_reach_chat_requests_for_models_that_draw() {
         &options,
     );
     assert_eq!(
-        or["image_config"],
-        json!({"aspect_ratio": "16:9", "image_size": "2K"})
+        at(&or, "/image_config"),
+        &json!({"aspect_ratio": "16:9", "image_size": "2K"})
     );
     let gemini = send(
         ProviderDialect::GoogleGemini,
@@ -319,8 +333,8 @@ fn picture_settings_reach_chat_requests_for_models_that_draw() {
         &options,
     );
     assert_eq!(
-        gemini["response_format"],
-        json!({"type": "image", "aspect_ratio": "16:9", "image_size": "2K"})
+        gemini.get("response_format"),
+        Some(&json!({"type": "image", "aspect_ratio": "16:9", "image_size": "2K"}))
     );
     let other = send(
         ProviderDialect::CustomOpenAi,
@@ -372,14 +386,15 @@ fn tool_body(dialect: ProviderDialect, provider_tools: bool) -> Value {
 }
 
 fn tool_ids(body: &Value) -> Vec<String> {
-    body["tools"]
-        .as_array()
+    body.get("tools")
+        .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .map(|t| {
+            let kind = t.get("type").unwrap_or(&Value::Null);
             t.get("name")
                 .and_then(Value::as_str)
-                .map_or_else(|| t["type"].to_string(), |n| format!("{}:{n}", t["type"]))
+                .map_or_else(|| kind.to_string(), |n| format!("{kind}:{n}"))
         })
         .collect()
 }
@@ -401,11 +416,8 @@ fn provider_tools_join_bistre_tools_only_where_free_and_turned_on() {
             "null:web_search".to_owned(),
         ]
     );
-    assert_eq!(
-        anthropic["tools"][0]["max_uses"],
-        json!(MAX_PROVIDER_FETCHES)
-    );
-    assert!(anthropic["tools"][2].get("cache_control").is_some());
+    assert_eq!(at(&anthropic, "/tools/0/max_uses"), MAX_PROVIDER_FETCHES);
+    assert!(anthropic.pointer("/tools/2/cache_control").is_some());
 
     for dialect in [ProviderDialect::GoogleGemini, ProviderDialect::Anthropic] {
         assert_eq!(tool_ids(&tool_body(dialect, false)).len(), 2, "{dialect:?}");
@@ -448,8 +460,8 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
     };
 
     let openai = body(ProviderDialect::OpenAi, ReasoningEffort::High);
-    assert_eq!(openai["reasoning"]["effort"], "high");
-    assert_eq!(openai["reasoning"]["summary"], "auto");
+    assert_eq!(at(&openai, "/reasoning/effort"), "high");
+    assert_eq!(at(&openai, "/reasoning/summary"), "auto");
     for dialect in [
         ProviderDialect::OpenAi,
         ProviderDialect::CustomOpenAi,
@@ -460,21 +472,20 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
         for field in ["reasoning", "reasoning_effort", "output_config", "thinking"] {
             assert!(off.get(field).is_none(), "{dialect:?} sent {field}: {off}");
         }
-        assert!(off["generation_config"].get("thinking_level").is_none());
-        assert!(off["generation_config"].get("thinking_summaries").is_none());
+        assert!(off.pointer("/generation_config/thinking_level").is_none());
+        assert!(
+            off.pointer("/generation_config/thinking_summaries")
+                .is_none()
+        );
     }
-    assert_eq!(
-        body(ProviderDialect::OpenAi, ReasoningEffort::Max)["reasoning"]["effort"],
-        "max"
-    );
-    assert_eq!(
-        body(ProviderDialect::CustomOpenAi, ReasoningEffort::Max)["reasoning_effort"],
-        "max"
-    );
+    let oai_max = body(ProviderDialect::OpenAi, ReasoningEffort::Max);
+    let compat_max = body(ProviderDialect::CustomOpenAi, ReasoningEffort::Max);
+    assert_eq!(at(&oai_max, "/reasoning/effort"), "max");
+    assert_eq!(at(&compat_max, "/reasoning_effort"), "max");
 
     let anthropic = body(ProviderDialect::Anthropic, ReasoningEffort::ExtraHigh);
-    assert_eq!(anthropic["thinking"]["type"], "adaptive");
-    assert_eq!(anthropic["output_config"]["effort"], "xhigh");
+    assert_eq!(at(&anthropic, "/thinking/type"), "adaptive");
+    assert_eq!(at(&anthropic, "/output_config/effort"), "xhigh");
 
     let gemini = build_stream_request(
         ProviderDialect::GoogleGemini,
@@ -489,11 +500,14 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
         false,
     );
     let primary = gemini.body.clone().unwrap_or(Value::Null);
-    assert_eq!(primary["generation_config"]["thinking_level"], "max");
-    assert_eq!(primary["generation_config"]["thinking_summaries"], "auto");
+    assert_eq!(at(&primary, "/generation_config/thinking_level"), "max");
+    assert_eq!(
+        at(&primary, "/generation_config/thinking_summaries"),
+        "auto"
+    );
     let fallback = gemini.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
     assert_eq!(
-        fallback["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+        at(&fallback, "/generationConfig/thinkingConfig/thinkingLevel"),
         "MAX"
     );
 
@@ -503,18 +517,18 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
     assert!(compat_adaptive.get("reasoning_effort").is_none());
     let anth_adaptive = body(ProviderDialect::Anthropic, ReasoningEffort::Adaptive);
     assert_eq!(
-        anth_adaptive["thinking"],
-        json!({"type": "adaptive", "display": "summarized"})
+        at(&anth_adaptive, "/thinking"),
+        &json!({"type": "adaptive", "display": "summarized"})
     );
     assert!(anth_adaptive.get("output_config").is_none());
     let gem_adaptive = body(ProviderDialect::GoogleGemini, ReasoningEffort::Adaptive);
     assert!(
-        gem_adaptive["generation_config"]
-            .get("thinking_level")
+        gem_adaptive
+            .pointer("/generation_config/thinking_level")
             .is_none()
     );
     assert_eq!(
-        gem_adaptive["generation_config"]["thinking_summaries"],
+        at(&gem_adaptive, "/generation_config/thinking_summaries"),
         "auto"
     );
 }
@@ -547,15 +561,18 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
         &opts,
     );
     assert_eq!(
-        or_req
-            .headers
-            .get("x-session-id")
-            .and_then(|v| v.to_str().ok()),
+        header_str(&or_req.headers, "x-session-id"),
         Some(ctx.openai_prompt_cache_key().as_str())
     );
     let or_body = or_req.body.unwrap_or(Value::Null);
-    assert_eq!(or_body["session_id"], ctx.openai_prompt_cache_key());
-    assert_eq!(or_body["cache_control"], json!({"type": "ephemeral"}));
+    assert_eq!(
+        at(&or_body, "/session_id"),
+        ctx.openai_prompt_cache_key().as_str()
+    );
+    assert_eq!(
+        at(&or_body, "/cache_control"),
+        &json!({"type": "ephemeral"})
+    );
 
     // Utility call disables prompt-cache writes across OpenAI, Anthropic, and OpenRouter.
     let util_opts = StreamRequestOptions {
@@ -578,8 +595,8 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
     .body
     .unwrap_or(Value::Null);
     assert_eq!(
-        oai_util["prompt_cache_options"],
-        json!({"mode": "explicit"})
+        at(&oai_util, "/prompt_cache_options"),
+        &json!({"mode": "explicit"})
     );
     assert!(oai_util.get("prompt_cache_key").is_none());
 
@@ -596,15 +613,12 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
         &util_opts,
     );
     assert_eq!(
-        anth_util
-            .headers
-            .get("anthropic-version")
-            .and_then(|v| v.to_str().ok()),
+        header_str(&anth_util.headers, "anthropic-version"),
         Some(bistre_protocol::dialect::ANTHROPIC_API_VERSION)
     );
     let anth_body = anth_util.body.unwrap_or(Value::Null);
     assert!(anth_body.get("cache_control").is_none());
-    assert!(anth_body["system"][0].get("cache_control").is_none());
+    assert!(anth_body.pointer("/system/0/cache_control").is_none());
 
     // Gemini Interactions sends Api-Revision and generateContent uses camelCase serviceTier.
     let gem_opts = StreamRequestOptions {
@@ -624,13 +638,11 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
         &gem_opts,
     );
     assert_eq!(
-        gem.headers
-            .get("Api-Revision")
-            .and_then(|v| v.to_str().ok()),
+        header_str(&gem.headers, "Api-Revision"),
         Some(bistre_protocol::dialect::GEMINI_API_REVISION)
     );
     let gc_body = gem.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
-    assert_eq!(gc_body["serviceTier"], "priority");
+    assert_eq!(gc_body.get("serviceTier"), Some(&json!("priority")));
     assert!(gc_body.get("service_tier").is_none());
 }
 
@@ -681,19 +693,10 @@ fn mid_chat_a_b_a_switch_modality_gate_tool_flatten_and_gemini_step_start() {
         node("a2", NodeRole::Assistant, "r2", Some(gpt_origin)),
         node("u3", NodeRole::User, "three", None),
     ];
-    let msgs = crate::wire_history::build_anthropic_messages_with_opts(
-        &aba,
-        None,
-        &HashMap::<String, String>::new(),
-        Some(&claude_ctx),
-        None,
-        true,
-    );
-    assert!(
-        !msgs[1].to_string().contains("sig1"),
-        "A->B->A switch must strip pre-switch opaque signature: {}",
-        msgs[1]
-    );
+    let build = crate::wire_history::build_anthropic_messages_with_opts;
+    let empty = HashMap::new();
+    let msgs = build(&aba, None, &empty, Some(&claude_ctx), None, true);
+    assert!(msgs.get(1).is_some_and(|m| !m.to_string().contains("sig1")));
 
     // Multimodal-to-text-only switch degrades image attachment to a note instead of binary block.
     let att = StoredAttachment {
@@ -709,34 +712,17 @@ fn mid_chat_a_b_a_switch_modality_gate_tool_flatten_and_gemini_step_start() {
         crate::wire_history::filter_attachments_for_reads(vec![att], Some(text_only), None);
     assert_eq!(kept, [] as [StoredAttachment; 0]);
     assert_eq!(notes.len(), 1);
-    assert!(notes[0].contains("photo.png"));
+    assert!(notes.first().is_some_and(|n| n.contains("photo.png")));
 
     // Flattening tool history when tools are off converts tool_use/tool_result to plain text.
+    let call = json!({"tool_calls": [{"call_id": "c1", "name": "read", "arguments_json": "{}"}]});
+    let res = json!({"tool_result": {"call_id": "c1", "name": "read"}});
     let tool_hist = vec![
         node("u1", NodeRole::User, "check", None),
-        node(
-            "a1",
-            NodeRole::Assistant,
-            "",
-            Some(
-                json!({"tool_calls": [{"call_id": "c1", "name": "read", "arguments_json": "{}"}]}),
-            ),
-        ),
-        node(
-            "t1",
-            NodeRole::Tool,
-            "file text",
-            Some(json!({"tool_result": {"call_id": "c1", "name": "read"}})),
-        ),
+        node("a1", NodeRole::Assistant, "", Some(call)),
+        node("t1", NodeRole::Tool, "file text", Some(res)),
     ];
-    let flat = crate::wire_history::build_anthropic_messages_with_opts(
-        &tool_hist,
-        None,
-        &HashMap::<String, String>::new(),
-        None,
-        None,
-        false,
-    );
+    let flat = build(&tool_hist, None, &empty, None, None, false);
     assert!(!flat.iter().any(|m| m.to_string().contains("tool_use")));
     assert!(
         flat.iter()
@@ -794,13 +780,8 @@ fn gemini_step_start_openai_cache_write_usage_and_break_even_math() {
     assert_eq!(usage.cache_creation_1h_input_tokens, 4_000);
 
     // Prefix-cache break-even math (`R * c * B > (1 - c) * S`).
-    assert!(!crate::compaction::cache_break_even_allows(
-        1_000, 5_000, 10, 100
-    ));
-    assert!(crate::compaction::cache_break_even_allows(
-        1_000, 5_000, 50, 100
-    ));
-    assert!(crate::compaction::cache_break_even_allows(
-        1_000, 5_000, 1, 1_000
-    ));
+    let ok = crate::compaction::cache_break_even_allows;
+    assert!(!ok(1_000, 5_000, 10, 100));
+    assert!(ok(1_000, 5_000, 50, 100));
+    assert!(ok(1_000, 5_000, 1, 1_000));
 }

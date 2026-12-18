@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -12,7 +13,6 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../shell/controller/folio_controller.dart';
 
 /// Interactive per-turn token, timing, and cost summary pill.
 /// Shows the compact meta summary at rest, a hover hint on pointer rest, and opens a
@@ -388,7 +388,7 @@ class UsageBreakdownRows extends StatelessWidget {
     final u = usage;
     final prefix = u.usageEstimated ? '~' : '';
     final costValue = u.costKnown
-        ? FolioController.formatMicrosUsd(u.costMicros, showSubCent: true)
+        ? formatMicrosUsd(u.costMicros, showSubCent: true)
         : l10n.t(L10nKey.chatCostUnavailableTitle);
     final showFirstVisible =
         u.firstVisibleMs > 0 &&

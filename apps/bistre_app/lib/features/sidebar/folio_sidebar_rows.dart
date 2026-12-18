@@ -1,7 +1,21 @@
-part of 'folio_sidebar.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-class _AssistantListTile extends StatefulWidget {
-  const _AssistantListTile({
+import '../../bridge/bistre_engine.dart';
+import '../../design/controls/press_feedback.dart';
+import '../../design/overlays/context_menu.dart';
+import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
+import '../../design/theme/bistre_theme.dart';
+import '../../l10n/bistre_localizations.dart';
+import '../../l10n/l10n_keys.g.dart';
+import '../chat/feed/content_direction.dart';
+import '../shell/controller/folio_controller.dart';
+
+class AssistantListTile extends StatefulWidget {
+  const AssistantListTile({
+    super.key,
     required this.assistant,
     required this.isSelected,
     required this.canDelete,
@@ -18,10 +32,10 @@ class _AssistantListTile extends StatefulWidget {
   final VoidCallback? onDelete;
 
   @override
-  State<_AssistantListTile> createState() => _AssistantListTileState();
+  State<AssistantListTile> createState() => _AssistantListTileState();
 }
 
-class _AssistantListTileState extends State<_AssistantListTile> {
+class _AssistantListTileState extends State<AssistantListTile> {
   bool _hovered = false;
   bool _focused = false;
 
@@ -159,8 +173,9 @@ class _AssistantListTileState extends State<_AssistantListTile> {
   }
 }
 
-class _ThreadListTile extends StatefulWidget {
-  const _ThreadListTile({
+class ThreadListTile extends StatefulWidget {
+  const ThreadListTile({
+    super.key,
     required this.thread,
     required this.runState,
     required this.isSelected,
@@ -189,10 +204,10 @@ class _ThreadListTile extends StatefulWidget {
   final VoidCallback onRequestDelete;
 
   @override
-  State<_ThreadListTile> createState() => _ThreadListTileState();
+  State<ThreadListTile> createState() => _ThreadListTileState();
 }
 
-class _ThreadListTileState extends State<_ThreadListTile> {
+class _ThreadListTileState extends State<ThreadListTile> {
   bool _hovered = false;
   bool _focused = false;
 
@@ -390,8 +405,9 @@ class _ThreadListTileState extends State<_ThreadListTile> {
   }
 }
 
-class _QuietSidebarAction extends StatefulWidget {
-  const _QuietSidebarAction({
+class QuietSidebarAction extends StatefulWidget {
+  const QuietSidebarAction({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,
@@ -404,10 +420,10 @@ class _QuietSidebarAction extends StatefulWidget {
   final bool selected;
 
   @override
-  State<_QuietSidebarAction> createState() => _QuietSidebarActionState();
+  State<QuietSidebarAction> createState() => _QuietSidebarActionState();
 }
 
-class _QuietSidebarActionState extends State<_QuietSidebarAction> {
+class _QuietSidebarActionState extends State<QuietSidebarAction> {
   bool _hovered = false;
   bool _focused = false;
 
@@ -488,51 +504,6 @@ class _QuietSidebarActionState extends State<_QuietSidebarAction> {
   }
 }
 
-const EdgeInsetsDirectional _kListPadding = EdgeInsetsDirectional.fromSTEB(
-  10,
-  2,
-  10,
-  12,
-);
-
-sealed class _ChatListEntry {
-  const _ChatListEntry();
-}
-
-final class _ChatListHeader extends _ChatListEntry {
-  const _ChatListHeader(this.labelKey, {required this.isFirst});
-  final L10nKey labelKey;
-  final bool isFirst;
-}
-
-final class _ChatListThread extends _ChatListEntry {
-  const _ChatListThread(this.thread, {this.inProject = false});
-  final EngineThread thread;
-
-  /// Listed under its project's row, indented one step.
-  final bool inProject;
-}
-
-sealed class _PinnedSidebarEntry {
-  const _PinnedSidebarEntry();
-}
-
-final class _PinnedSidebarHeader extends _PinnedSidebarEntry {
-  const _PinnedSidebarHeader({required this.isReplies, required this.isFirst});
-  final bool isReplies;
-  final bool isFirst;
-}
-
-final class _PinnedSidebarThread extends _PinnedSidebarEntry {
-  const _PinnedSidebarThread(this.thread);
-  final EngineThread thread;
-}
-
-final class _PinnedSidebarNode extends _PinnedSidebarEntry {
-  const _PinnedSidebarNode(this.node);
-  final EngineNode node;
-}
-
 /// The sidebar's run mark: a 7 px dot whose colour and spoken label say whether the
 /// chat is replying, waiting for an approval, has a new reply, or stopped with a problem.
 class _RunStateMark extends StatelessWidget {
@@ -581,7 +552,7 @@ class _RunStateMark extends StatelessWidget {
 
 /// The assistant under a chat's title, only when it is not the default one (a subtitle that
 /// repeats the default on every row says nothing).
-String? _assistantSubtitle(FolioController ctrl, EngineThread thread) {
+String? sidebarAssistantSubtitle(FolioController ctrl, EngineThread thread) {
   if (ctrl.assistants.length < 2) return null;
   final assistant = ctrl.assistants
       .where((a) => a.id == thread.assistantId)

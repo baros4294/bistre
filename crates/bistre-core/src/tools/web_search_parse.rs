@@ -1,8 +1,20 @@
 //! Pure response parsers and formatters for keyless web search backends (Exa MCP, Tavily,
 //! `SearXNG`, `DuckDuckGo` HTML, and custom JSON endpoints).
 
+use std::sync::LazyLock;
+
 use regex::Regex;
 use serde_json::Value;
+
+macro_rules! ddg_re {
+    ($pat:literal) => {
+        LazyLock::new(|| crate::compile_static_regex!($pat, "web_search_parse"))
+    };
+}
+static RE_DDG_LINK: LazyLock<Option<Regex>> =
+    ddg_re!(r#"(?is)<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#);
+static RE_DDG_SNIPPET: LazyLock<Option<Regex>> =
+    ddg_re!(r#"(?is)<(?:a|div|span)[^>]*class="result__snippet"[^>]*>(.*?)</(?:a|div|span)>"#);
 
 use crate::web_search::SearchHit;
 use crate::web_tools::{percent_decode_url, strip_html_tags};
@@ -343,21 +355,13 @@ fn extract_array_hits(
         if hits.len() >= limit {
             break;
         }
-        let title = item
-            .get(title_key)
-            .and_then(Value::as_str)
-            .map_or_default(strip_html_tags);
-        let url = item
-            .get(url_key)
-            .and_then(Value::as_str)
-            .map_or_default(str::trim);
+        let field = |k| item.get(k).and_then(Value::as_str);
+        let title = field(title_key).map_or_default(strip_html_tags);
+        let url = field(url_key).map_or_default(str::trim);
         if title.is_empty() || url.is_empty() {
             continue;
         }
-        let snippet = item
-            .get(snippet_key)
-            .and_then(Value::as_str)
-            .map_or_default(strip_html_tags);
+        let snippet = field(snippet_key).map_or_default(strip_html_tags);
         hits.push(SearchHit {
             title,
             url: url.to_owned(),
@@ -369,16 +373,10 @@ fn extract_array_hits(
 
 pub(crate) fn parse_ddg_html(body: &str, limit: usize) -> Vec<SearchHit> {
     let mut hits = Vec::new();
-    let Ok(link_re) =
-        Regex::new(r#"(?is)<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#)
-    else {
+    let Some(link_re) = RE_DDG_LINK.as_ref() else {
         return hits;
     };
-    let snippet_re = Regex::new(
-        r#"(?is)<(?:a|div|span)[^>]*class="result__snippet"[^>]*>(.*?)</(?:a|div|span)>"#,
-    )
-    .ok();
-    let snippets: Vec<String> = snippet_re.as_ref().map_or_default(|re| {
+    let snippets: Vec<String> = RE_DDG_SNIPPET.as_ref().map_or_default(|re| {
         re.captures_iter(body)
             .take(limit)
             .map(|c| clip_snippet(&strip_html_tags(c.get(1).map_or("", |m| m.as_str()))))
@@ -478,10 +476,8 @@ mod tests {
         assert!(is_bot_challenge(202, "<html>anomaly.js</html>"));
         assert!(is_bot_challenge(200, "Unfortunately bots error-lite+4458"));
         assert!(is_bot_challenge(429, "Too Many Requests"));
-        assert!(!is_bot_challenge(
-            200,
-            r#"<a class="result__a" href="https://rust-lang.org">Rust</a>"#
-        ));
+        let ok_html = r#"<a class="result__a" href="https://rust-lang.org">Rust</a>"#;
+        assert!(!is_bot_challenge(200, ok_html));
     }
 
     #[test]
@@ -505,10 +501,8 @@ mod tests {
         );
 
         let err_payload = br#"{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"type":"text","text":"You've hit Exa's free MCP rate limit."}]}}"#;
-        assert_eq!(
-            parse_exa_mcp_response(err_payload, 5),
-            ExaParseResult::Error
-        );
+        let err_res = parse_exa_mcp_response(err_payload, 5);
+        assert_eq!(err_res, ExaParseResult::Error);
     }
 
     #[test]
@@ -516,23 +510,27 @@ mod tests {
         let tavily = br#"{"results":[{"title":"Rust","url":"https://rust-lang.org","content":"Systems language"}]}"#;
         let t_hits = parse_tavily_json(tavily, 5);
         assert_eq!(t_hits.len(), 1);
-        assert_eq!(t_hits[0].title, "Rust");
-        assert_eq!(t_hits[0].snippet, "Systems language");
+        let t0 = t_hits
+            .first()
+            .map(|h| (h.title.as_str(), h.snippet.as_str()));
+        assert_eq!(t0, Some(("Rust", "Systems language")));
 
         let searx = br#"{"results":[{"title":"Rust","url":"https://rust-lang.org","content":"Systems language"}]}"#;
-        let s_hits = parse_searxng_json(searx, 5);
-        assert_eq!(s_hits.len(), 1);
+        assert_eq!(parse_searxng_json(searx, 5).len(), 1);
 
         let ddg = r#"<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org">Rust Lang</a><a class="result__snippet">Reliable software</a>"#;
         let d_hits = parse_ddg_html(ddg, 5);
         assert_eq!(d_hits.len(), 1);
-        assert_eq!(d_hits[0].url, "https://rust-lang.org");
-        assert_eq!(d_hits[0].snippet, "Reliable software");
+        assert_eq!(
+            d_hits.first().map(|h| (h.url.as_str(), h.snippet.as_str())),
+            Some(("https://rust-lang.org", "Reliable software"))
+        );
 
         let organic =
             br#"{"organic":[{"title":"Doc","link":"https://doc.example","snippet":"Guide"}]}"#;
         let o_hits = parse_custom_json(organic, 5);
         assert_eq!(o_hits.len(), 1);
-        assert_eq!(o_hits[0].url, "https://doc.example");
+        let u = o_hits.first().map(|h| h.url.as_str());
+        assert_eq!(u, Some("https://doc.example"));
     }
 }

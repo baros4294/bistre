@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SignedPackManifest};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use minisign_verify::{PublicKey, Signature};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -50,6 +50,25 @@ impl Sha256Stream {
     }
 }
 
+/// Streams a file in 64 KiB chunks and returns `(lowercase_sha256_hex, size_bytes)`.
+pub fn sha256_file(path: &Path) -> std::io::Result<(String, u64)> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256Stream::new();
+    let mut buf = vec![0_u8; 64 * 1024];
+    let mut size = 0_u64;
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            return Ok((hasher.finalize_hex(), size));
+        }
+        if let Some(chunk) = buf.get(..n) {
+            hasher.update(chunk);
+        }
+        size = size.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+    }
+}
+
 /// Verifies a Minisign Ed25519 signature over `payload` against a base64-encoded public key.
 ///
 /// Rejects legacy (non-prehashed) signatures unless explicitly encoded as valid minisign format,
@@ -72,49 +91,6 @@ pub fn verify_minisign_bytes(
         BistreError::with_detail(DiagnosticKey::CryptoSignatureInvalid, "signature_mismatch")
     })?;
     Ok(())
-}
-
-/// Verifies a signed pack manifest AND verifies that `pack_payload` matches `manifest.sha256_hex`.
-pub fn verify_signed_pack(
-    public_key_b64: &str,
-    manifest_bytes: &[u8],
-    manifest_sig_text: &str,
-    pack_payload: &[u8],
-) -> BistreResult<SignedPackManifest> {
-    verify_minisign_bytes(public_key_b64, manifest_bytes, manifest_sig_text)?;
-    let manifest: SignedPackManifest = serde_json_from_slice(manifest_bytes)?;
-    let actual_hash = sha256_hex(pack_payload);
-    if !constant_time_eq_ascii(
-        actual_hash.as_bytes(),
-        manifest.sha256_hex.trim().as_bytes(),
-    ) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::CryptoSignatureInvalid,
-            "payload_sha256_mismatch",
-        ));
-    }
-    Ok(manifest)
-}
-
-fn serde_json_from_slice(bytes: &[u8]) -> BistreResult<SignedPackManifest> {
-    let text = core::str::from_utf8(bytes).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::CryptoSignatureInvalid, "manifest_utf8")
-    })?;
-    serde_json::from_str::<SignedPackManifest>(text).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::CryptoSignatureInvalid, "manifest_json")
-    })
-}
-
-/// Constant-time equality over byte slices of equal length.
-fn constant_time_eq_ascii(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff: u8 = 0;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x.to_ascii_lowercase() ^ y.to_ascii_lowercase();
-    }
-    diff == 0
 }
 
 /// Reserved entry holding a sealed constant, used to detect that the vault key changed.
@@ -335,40 +311,8 @@ impl LocalSecretVault {
 /// Atomically replaces `path` with `bytes`: owner-only (`0o600` on Unix) temp file with random
 /// 128-bit suffix (`create_new` + `O_NOFOLLOW`), `sync_all`, then rename over the target.
 pub(crate) fn write_atomic_restricted(path: &Path, bytes: &[u8]) -> BistreResult<()> {
-    use std::io::Write;
-
     let vault_err = || BistreError::new(DiagnosticKey::CryptoVaultUnavailable);
-    let mut suffix = [0_u8; 16];
-    getrandom::fill(&mut suffix).map_err(|_| vault_err())?;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", hex::encode(suffix)));
-    let tmp = PathBuf::from(tmp);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    }
-    let mut file = options.open(&tmp).map_err(|_| vault_err())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).is_err() {
-            drop(file);
-            return std::fs::remove_file(&tmp)
-                .map_err(|_| vault_err())
-                .and_then(|()| Err(vault_err()));
-        }
-    }
-    if file.write_all(bytes).is_err() || file.sync_all().is_err() {
-        drop(file);
-        return std::fs::remove_file(&tmp)
-            .map_err(|_| vault_err())
-            .and_then(|()| Err(vault_err()));
-    }
-    drop(file);
-    std::fs::rename(&tmp, path).map_err(|_| vault_err())
+    bistre_protocol::atomic_write_bytes_private(path, bytes).map_err(|_| vault_err())
 }
 
 #[cfg(windows)]
@@ -579,7 +523,13 @@ wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJA
         let dir = tempdir()?;
         let secret = b"sk-test-legacy-plaintext-445566";
         let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(secret));
-        assert!(std::fs::write(dir.path().join("bistre_vault.local.json"), legacy).is_ok());
+        assert!(
+            bistre_protocol::atomic_io::atomic_write_bytes(
+                &dir.path().join("bistre_vault.local.json"),
+                legacy.as_bytes()
+            )
+            .is_ok()
+        );
 
         let vault = sealed_vault(dir.path(), &[9_u8; 32])?;
         let got = vault.get("provider:openai")?;
@@ -610,7 +560,13 @@ wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJA
     fn keyless_vault_reads_legacy_entries_but_never_writes_plaintext() -> TestResult {
         let dir = tempdir()?;
         let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(b"sk-legacy"));
-        assert!(std::fs::write(dir.path().join("bistre_vault.local.json"), legacy).is_ok());
+        assert!(
+            bistre_protocol::atomic_io::atomic_write_bytes(
+                &dir.path().join("bistre_vault.local.json"),
+                legacy.as_bytes()
+            )
+            .is_ok()
+        );
         let vault = LocalSecretVault::with_protection(dir.path(), VaultProtection::Unavailable)?;
         let got = vault.get("provider:openai")?;
         assert_eq!(

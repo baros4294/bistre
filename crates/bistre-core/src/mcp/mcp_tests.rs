@@ -20,7 +20,10 @@ fn tools_sort_deterministically_and_skip_nameless_entries() {
     );
     let names: Vec<&str> = sorted.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["a_tool", "m_tool", "z_tool"]);
-    assert_eq!(sorted[1].input_schema, json!({ "type": "object" }));
+    assert_eq!(
+        sorted.get(1).map(|t| &t.input_schema),
+        Some(&json!({ "type": "object" }))
+    );
 }
 
 /// `ttlMs` and `cacheScope` sit on each `tools/list` result: the shortest `ttlMs` over the
@@ -66,7 +69,7 @@ async fn mcp_dual_negotiation_supports_2026_discover_and_2025_fallback() -> Test
             };
             let mut buf = [0_u8; 4096];
             let n = sock.read(&mut buf).await.unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]);
+            let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
             let (status, body) = if req.contains("server/discover") {
                 ("404 Not Found", r#"{"error":"not_supported"}"#)
             } else if req.contains("notifications/initialized") {
@@ -209,7 +212,7 @@ async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_
     assert_eq!(out.text, "sse ok");
     let seen = server.finish().await;
     assert_eq!(seen.len(), 2, "stateless 2026 server: no session to close");
-    let call = &seen[1];
+    let call = seen.get(1).ok_or("missing call")?;
     assert_eq!(call.header("mcp-method"), Some("tools/call"));
     assert!(
         call.header("accept")
@@ -218,7 +221,9 @@ async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_
     assert_eq!(call.header("authorization"), Some("Bearer local-tok"));
     let body = call.body_json()?;
     assert_eq!(
-        body["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"], MCP_PROTOCOL_2026,
+        body.pointer("/params/_meta/io.modelcontextprotocol~1protocolVersion")
+            .and_then(Value::as_str),
+        Some(MCP_PROTOCOL_2026),
         "a modern request carries its version: {body}"
     );
     Ok(())
@@ -313,8 +318,11 @@ async fn a_dropped_servers_legacy_session_is_closed_with_delete() -> TestResult 
     close_http_session(&transport, &stays, None, HttpEra::Modern).await;
     let seen = server.finish().await;
     assert_eq!(seen.len(), 1, "a modern era sends nothing");
-    assert_eq!(seen[0].method, "DELETE");
-    assert_eq!(seen[0].header("mcp-session-id"), Some("s-41"));
+    let req = seen.first().ok_or("missing DELETE")?;
+    assert_eq!(
+        (req.method.as_str(), req.header("mcp-session-id")),
+        ("DELETE", Some("s-41"))
+    );
     Ok(())
 }
 
@@ -388,10 +396,11 @@ async fn a_modern_http_server_is_discovered_without_initialize() -> TestResult {
     let seen = server.finish().await;
     let methods: Vec<&str> = seen.iter().filter_map(|r| r.header("mcp-method")).collect();
     assert_eq!(methods, ["server/discover", "tools/list"]);
-    let list = seen[1].body_json()?;
+    let list = seen.get(1).ok_or("missing list")?.body_json()?;
+    let ptr = "/params/_meta/io.modelcontextprotocol~1protocolVersion";
     assert_eq!(
-        list["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"],
-        MCP_PROTOCOL_2026
+        list.pointer(ptr).and_then(Value::as_str),
+        Some(MCP_PROTOCOL_2026)
     );
     Ok(())
 }
@@ -423,10 +432,15 @@ async fn http_discovery_follows_next_cursor_and_stops_on_a_repeat() -> TestResul
     let names: Vec<&str> = report.tools.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["alpha", "beta", "gamma"]);
     let seen = server.finish().await;
-    let cursors: Vec<Value> = seen[1..]
-        .iter()
-        .map(|r| r.body_json().map(|b| b["params"]["cursor"].clone()))
-        .collect::<Result<_, _>>()?;
+    let mut cursors = Vec::new();
+    for r in seen.get(1..).unwrap_or(&[]) {
+        cursors.push(
+            r.body_json()?
+                .pointer("/params/cursor")
+                .cloned()
+                .unwrap_or(Value::Null),
+        );
+    }
     assert_eq!(cursors, [Value::Null, json!("c2"), json!("c3")]);
     Ok(())
 }
@@ -443,17 +457,10 @@ async fn a_modern_protocol_error_never_falls_back_to_initialize() -> TestResult 
     )])
     .await?;
     let cfg = http_server("modern-error", server.base());
-    let err = discover_http_mcp_server_with_auth(&McpHttpTransport::new(), &cfg, None)
-        .await
-        .err()
-        .and_then(|e| e.detail_code)
-        .unwrap_or_default();
+    let res = discover_http_mcp_server_with_auth(&McpHttpTransport::new(), &cfg, None).await;
+    let err = res.err().and_then(|e| e.detail_code).unwrap_or_default();
     assert!(err.starts_with("mcp_rpc_error_-32022"), "{err}");
-    assert_eq!(
-        server.finish().await.len(),
-        1,
-        "no initialize after a modern error"
-    );
+    assert_eq!(server.finish().await.len(), 1);
     Ok(())
 }
 
@@ -464,13 +471,10 @@ async fn a_legacy_session_is_reused_across_calls() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
     let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let result = json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ok"}]}});
+    let init_ok = json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25"}});
     let server = MockServer::start(vec![
         Scripted::status(404),
-        Scripted::json(
-            200,
-            &json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25"}}),
-        )
-        .with_header("Mcp-Session-Id", "sess-7"),
+        Scripted::json(200, &init_ok).with_header("Mcp-Session-Id", "sess-7"),
         Scripted::status(202),
         Scripted::json(200, &result),
         Scripted::json(200, &result),
@@ -489,12 +493,10 @@ async fn a_legacy_session_is_reused_across_calls() -> TestResult {
         .map(|r| r.header("mcp-session-id"))
         .collect();
     assert_eq!(calls, [Some("sess-7"), Some("sess-7")]);
-    assert_eq!(
-        seen.iter()
-            .filter(|r| r.header("mcp-method") == Some("initialize"))
-            .count(),
-        1
-    );
+    let inits = seen
+        .iter()
+        .filter(|r| r.header("mcp-method") == Some("initialize"));
+    assert_eq!(inits.count(), 1);
     Ok(())
 }
 
@@ -502,23 +504,14 @@ async fn a_legacy_session_is_reused_across_calls() -> TestResult {
 #[tokio::test]
 async fn an_http_input_required_result_fails_closed() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
-    let server = MockServer::start(vec![
-        Scripted::json(
-            200,
-            &json!({"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{}}}),
-        ),
-        Scripted::json(
-            200,
-            &json!({"jsonrpc":"2.0","id":3,"result":{"resultType":"input_required","inputRequests":{}}}),
-        ),
-    ])
-    .await?;
+    let d = json!({"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{}}});
+    let r =
+        json!({"jsonrpc":"2.0","id":3,"result":{"resultType":"input_required","inputRequests":{}}});
+    let server = MockServer::start(vec![Scripted::json(200, &d), Scripted::json(200, &r)]).await?;
     let cfg = http_server("http-input", server.base());
     let res = call_mcp_tool_rich(&McpHttpTransport::new(), &cfg, None, "t", &json!({}), None).await;
-    assert_eq!(
-        res.err().and_then(|e| e.detail_code).as_deref(),
-        Some("mcp_input_required")
-    );
+    let code = res.err().and_then(|e| e.detail_code);
+    assert_eq!(code.as_deref(), Some("mcp_input_required"));
     drop(server.finish().await);
     Ok(())
 }

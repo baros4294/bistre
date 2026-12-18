@@ -1,7 +1,28 @@
-part of 'markdown_folio_view.dart';
+import 'dart:async';
 
-class _GfmTableCard extends StatefulWidget {
-  const _GfmTableCard({
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../design/theme/math_font_gate.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
+import '../feed/plain_preview.dart';
+import 'code_wrap_scope.dart' show MdDisplay;
+import 'markdown_inline_parser.dart';
+import 'math_folio_view.dart';
+
+export 'code_wrap_scope.dart' show MdDisplay, typedMath;
+
+class GfmTableCard extends StatefulWidget {
+  const GfmTableCard({
+    super.key,
     required this.headers,
     required this.alignments,
     required this.rows,
@@ -16,10 +37,10 @@ class _GfmTableCard extends StatefulWidget {
   final ValueChanged<String> onCopy;
 
   @override
-  State<_GfmTableCard> createState() => _GfmTableCardState();
+  State<GfmTableCard> createState() => _GfmTableCardState();
 }
 
-class _GfmTableCardState extends State<_GfmTableCard> {
+class _GfmTableCardState extends State<GfmTableCard> {
   String _copiedMode = '';
   Timer? _copiedTimer;
 
@@ -162,7 +183,7 @@ class _GfmTableCardState extends State<_GfmTableCard> {
                           ),
                           child: ConstrainedBox(
                             constraints: BoxConstraints(maxWidth: maxCellWidth),
-                            child: _InlineRichText(
+                            child: InlineRichText(
                               text: widget.headers[c],
                               baseStyle: headerStyle,
                               textAlign: c < widget.alignments.length
@@ -191,7 +212,7 @@ class _GfmTableCardState extends State<_GfmTableCard> {
                               constraints: BoxConstraints(
                                 maxWidth: maxCellWidth,
                               ),
-                              child: _InlineRichText(
+                              child: InlineRichText(
                                 text: c < widget.rows[r].length
                                     ? widget.rows[r][c]
                                     : '',
@@ -214,8 +235,8 @@ class _GfmTableCardState extends State<_GfmTableCard> {
   }
 }
 
-class _TaskCheckbox extends StatelessWidget {
-  const _TaskCheckbox({required this.checked});
+class TaskCheckbox extends StatelessWidget {
+  const TaskCheckbox({super.key, required this.checked});
 
   final bool checked;
 
@@ -254,17 +275,17 @@ class _TaskCheckbox extends StatelessWidget {
   }
 }
 
-class _MdDetailsCard extends StatefulWidget {
-  const _MdDetailsCard({required this.summary, required this.child});
+class MdDetailsCard extends StatefulWidget {
+  const MdDetailsCard({super.key, required this.summary, required this.child});
 
   final String summary;
   final Widget child;
 
   @override
-  State<_MdDetailsCard> createState() => _MdDetailsCardState();
+  State<MdDetailsCard> createState() => _MdDetailsCardState();
 }
 
-class _MdDetailsCardState extends State<_MdDetailsCard> {
+class _MdDetailsCardState extends State<MdDetailsCard> {
   bool _open = false;
 
   void _toggle() => setState(() => _open = !_open);
@@ -317,7 +338,7 @@ class _MdDetailsCardState extends State<_MdDetailsCard> {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: _InlineRichText(
+                          child: InlineRichText(
                             text: label,
                             baseStyle: BistreTypography.labelStrong(
                               theme.inkPrimary,
@@ -351,8 +372,9 @@ class _MdDetailsCardState extends State<_MdDetailsCard> {
   }
 }
 
-class _InlineRichText extends StatefulWidget {
-  const _InlineRichText({
+class InlineRichText extends StatefulWidget {
+  const InlineRichText({
+    super.key,
     required this.text,
     required this.baseStyle,
     this.textAlign = TextAlign.start,
@@ -363,10 +385,10 @@ class _InlineRichText extends StatefulWidget {
   final TextAlign textAlign;
 
   @override
-  State<_InlineRichText> createState() => _InlineRichTextState();
+  State<InlineRichText> createState() => InlineRichTextState();
 }
 
-class _InlineRichTextState extends State<_InlineRichText> {
+class InlineRichTextState extends State<InlineRichText> {
   final List<TapGestureRecognizer> _linkRecognizers = <TapGestureRecognizer>[];
   String? _cachedPlain;
   TextSpan? _cachedSpan;
@@ -629,9 +651,9 @@ class _InlineRichTextState extends State<_InlineRichText> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final rendersMath = _MdDisplay.rendersMath(context);
-    final onOpenLink = _MdDisplay.linkOpener(context);
-    final refs = _MdDisplay.refsOf(context);
+    final rendersMath = MdDisplay.rendersMath(context);
+    final onOpenLink = MdDisplay.linkOpener(context);
+    final refs = MdDisplay.refsOf(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final key = (
       widget.text,
@@ -661,38 +683,4 @@ class _InlineRichTextState extends State<_InlineRichText> {
     }
     return Text.rich(_cachedSpan!, textAlign: widget.textAlign);
   }
-}
-
-/// Display math exactly as the model wrote it (math rendering off).
-String _typedMath(String latex) => '\$\$$latex\$\$';
-
-/// Display settings shared by every block of one [MarkdownFolioView].
-class _MdDisplay extends InheritedWidget {
-  const _MdDisplay({
-    required this.renderMath,
-    required this.refs,
-    this.onOpenLink,
-    required super.child,
-  });
-
-  final bool renderMath;
-  final Map<String, MdLinkDef> refs;
-  final ValueChanged<String>? onOpenLink;
-
-  static bool rendersMath(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_MdDisplay>()?.renderMath ??
-      true;
-
-  static ValueChanged<String>? linkOpener(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_MdDisplay>()?.onOpenLink;
-
-  static Map<String, MdLinkDef> refsOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_MdDisplay>()?.refs ??
-      const <String, MdLinkDef>{};
-
-  @override
-  bool updateShouldNotify(_MdDisplay oldWidget) =>
-      renderMath != oldWidget.renderMath ||
-      onOpenLink != oldWidget.onOpenLink ||
-      !identical(refs, oldWidget.refs);
 }

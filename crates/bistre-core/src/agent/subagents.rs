@@ -32,7 +32,7 @@ pub(crate) async fn prepare_worktree_sandbox(
     let source_owned = source_root.to_path_buf();
     let scratch_owned = scratch_parent.to_path_buf();
     let is_git_repo = crate::off_worker::blocking(move || {
-        if !source_owned.is_dir() {
+        if !std::fs::symlink_metadata(&source_owned).is_ok_and(|m| m.is_dir()) {
             return Err(BistreError::with_detail(
                 DiagnosticKey::StorageNotFound,
                 "workspace_root_missing",
@@ -41,7 +41,7 @@ pub(crate) async fn prepare_worktree_sandbox(
         std::fs::create_dir_all(&scratch_owned).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_parent_dir")
         })?;
-        Ok(source_owned.join(".git").exists())
+        Ok(std::fs::symlink_metadata(source_owned.join(".git")).is_ok())
     })
     .await?;
 
@@ -56,7 +56,7 @@ pub(crate) async fn prepare_worktree_sandbox(
             .arg("HEAD");
         if let Ok(out) = run_bounded(cmd, GIT_TIMEOUT).await
             && out.status.success()
-            && target_dir.is_dir()
+            && std::fs::symlink_metadata(&target_dir).is_ok_and(|m| m.is_dir())
         {
             return Ok(SubagentSandbox {
                 sandbox_id,
@@ -96,7 +96,7 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
         }
     }
     crate::off_worker::blocking(move || {
-        if target.exists() {
+        if std::fs::symlink_metadata(&target).is_ok() {
             std::fs::remove_dir_all(&target).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_cleanup")
             })?;
@@ -131,7 +131,7 @@ fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResult<()> {
         let to = dst.join(&name);
         if ft.is_dir() {
             copy_dir_filtered(&from, &to, depth.saturating_add(1))?;
-        } else if ft.is_file() {
+        } else if !ft.is_symlink() {
             // Never copy secret files into scratch sandboxes.
             if crate::tools::is_forbidden_secret_path(&name_str) {
                 continue;
@@ -156,7 +156,7 @@ pub(crate) fn cap_subagent_summary(raw: &str) -> String {
         return trimmed.to_owned();
     }
     let cut = trimmed.floor_char_boundary(MAX_SUBAGENT_SUMMARY_BYTES);
-    let mut out = trimmed[..cut].to_owned();
+    let mut out = trimmed.get(..cut).unwrap_or(trimmed).to_owned();
     out.push_str("\n...[truncated]");
     out
 }
@@ -185,18 +185,18 @@ mod tests {
         let src = dir.path().join("project");
         let scratch = dir.path().join("sandboxes");
         assert!(std::fs::create_dir_all(&src).is_ok());
-        assert!(std::fs::write(src.join("main.rs"), "fn main() {}\n").is_ok());
-        assert!(std::fs::write(src.join(".env"), "SECRET=do-not-copy\n").is_ok());
+        bistre_protocol::atomic_write_bytes(&src.join("main.rs"), b"fn main() {}\n")?;
+        bistre_protocol::atomic_write_bytes(&src.join(".env"), b"SECRET=do-not-copy\n")?;
 
         let sb = prepare_worktree_sandbox(&src, &scratch).await?;
         assert!(!sb.used_git_worktree);
 
         let sb_root = PathBuf::from(&sb.sandbox_path);
-        assert!(sb_root.join("main.rs").exists());
-        assert!(!sb_root.join(".env").exists());
+        assert!(std::fs::symlink_metadata(sb_root.join("main.rs")).is_ok());
+        assert!(std::fs::symlink_metadata(sb_root.join(".env")).is_err());
 
         assert!(cleanup_worktree_sandbox(&sb).await.is_ok());
-        assert!(!sb_root.exists());
+        assert!(std::fs::symlink_metadata(&sb_root).is_err());
         Ok(())
     }
 }

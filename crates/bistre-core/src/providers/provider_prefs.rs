@@ -44,10 +44,11 @@ fn parse_output_kind(raw: &str) -> Option<ModalitySet> {
 impl ModelOverride {
     fn from_json(val: &Value) -> Self {
         let pos_u32 = |name: &str| {
-            val.get(name)
-                .and_then(Value::as_u64)
-                .filter(|&n| n > 0)
-                .and_then(|n| u32::try_from(n).ok())
+            let n = val.get(name).and_then(Value::as_u64).filter(|&n| n > 0)?;
+            let Ok(v) = u32::try_from(n) else {
+                return None;
+            };
+            Some(v)
         };
         let price = |name: &str| {
             val.get(name)
@@ -804,7 +805,7 @@ mod tests {
 
         let rates = adv
             .resolve_rates("custom-priced", None)
-            .ok_or("priced override must produce ModelRates")?;
+            .ok_or("missing rates")?;
         assert_eq!(rates.input_per_mtok, 2_500_000);
         assert_eq!(rates.output_per_mtok, 10_000_000);
         assert_eq!(rates.cached_input_per_mtok, Some(500_000));
@@ -818,12 +819,10 @@ mod tests {
             reasoning_tokens: 500_000,
             ..bistre_protocol::UsageMetrics::default()
         };
-        assert_eq!(
-            rates
-                .cost_for_dialect(bistre_protocol::ProviderDialect::GoogleGemini, &usage)
-                .map(MoneyMicros::as_micros),
-            Some(22_500_000)
-        );
+        let cost = rates
+            .cost_for_dialect(bistre_protocol::ProviderDialect::GoogleGemini, &usage)
+            .map(MoneyMicros::as_micros);
+        assert_eq!(cost, Some(22_500_000));
         Ok(())
     }
 

@@ -231,11 +231,11 @@ async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestRes
             Some("Bearer key-b")
         ]
     );
-    assert!(seen[1].body_json()?.get("stream_options").is_some());
-    assert!(
-        seen[2].body_json()?.get("stream_options").is_none(),
-        "healed resend must drop stream_options"
-    );
+    let [_, req1, req2] = seen.as_slice() else {
+        return Err(format!("expected 3 requests, got {}", seen.len()).into());
+    };
+    assert!(req1.body_json()?.get("stream_options").is_some());
+    assert!(req2.body_json()?.get("stream_options").is_none());
     Ok(())
 }
 
@@ -511,8 +511,8 @@ async fn an_ephemeral_upload_is_deleted_when_the_stream_fails() -> TestResult {
     let bytes = vec![7_u8; crate::attachments::MAX_INLINE_BYTES + 1];
     let hash = blake3::hash(&bytes).to_hex().to_string();
     std::fs::create_dir_all(dir.path().join("attachments"))?;
-    std::fs::write(
-        dir.path().join("attachments").join(format!("{hash}.bin")),
+    bistre_protocol::atomic_write_bytes(
+        &dir.path().join("attachments").join(format!("{hash}.bin")),
         &bytes,
     )?;
     let meta = json!({ "attachments": [{
@@ -721,6 +721,22 @@ async fn an_http_error_keeps_the_providers_reason() -> TestResult {
     Ok(())
 }
 
+fn at<'a>(v: &'a Value, ptr: &str) -> &'a Value {
+    v.pointer(ptr).unwrap_or(&Value::Null)
+}
+
+fn test_node(id: &str, role: NodeRole, content: &str, meta: Option<String>) -> NodeRecord {
+    NodeRecord {
+        id: id.to_owned(),
+        thread_id: "t".to_owned(),
+        parent_id: None,
+        role,
+        content: content.to_owned(),
+        provider_meta_json: meta,
+        created_at_ms: 1,
+    }
+}
+
 /// Newer models append top-level
 /// `instructions` after `input`, so the system prompt goes first in `input` as a `developer`
 /// message, keeping the cached prefix stable. Replayed `function_call` items carry the
@@ -732,19 +748,10 @@ fn openai_responses_put_the_system_prompt_first_and_replay_call_status() {
     ]})
     .to_string();
     let result_meta = json!({ "tool_result": { "call_id": "c1", "name": "read" } }).to_string();
-    let node = |id: &str, role, content: &str, meta: Option<String>| NodeRecord {
-        id: id.to_owned(),
-        thread_id: "t".to_owned(),
-        parent_id: None,
-        role,
-        content: content.to_owned(),
-        provider_meta_json: meta,
-        created_at_ms: 1,
-    };
     let history = vec![
-        node("u", NodeRole::User, "hi", None),
-        node("a", NodeRole::Assistant, "", Some(call_meta)),
-        node("r", NodeRole::Tool, "ok", Some(result_meta)),
+        test_node("u", NodeRole::User, "hi", None),
+        test_node("a", NodeRole::Assistant, "", Some(call_meta)),
+        test_node("r", NodeRole::Tool, "ok", Some(result_meta)),
     ];
     let wire = build_stream_request(
         ProviderDialect::OpenAi,
@@ -757,29 +764,21 @@ fn openai_responses_put_the_system_prompt_first_and_replay_call_status() {
     );
     let body = wire.body.unwrap_or_default();
     assert!(body.get("instructions").is_none(), "{body}");
-    assert_eq!(body["input"][0]["role"], "developer");
-    assert_eq!(body["input"][0]["content"], "Be brief.");
-    let call = body["input"]
+    assert_eq!(at(&body, "/input/0/role"), "developer");
+    assert_eq!(at(&body, "/input/0/content"), "Be brief.");
+    let call = at(&body, "/input")
         .as_array()
-        .and_then(|items| items.iter().find(|i| i["type"] == "function_call"))
+        .and_then(|items| items.iter().find(|i| at(i, "/type") == "function_call"))
         .cloned()
         .unwrap_or_default();
-    assert_eq!(call["status"], "completed", "{body}");
+    assert_eq!(at(&call, "/status"), "completed", "{body}");
 }
 
 /// A chained `OpenAI` request does not resend the system prompt (it stays in the stored
 /// conversation, per the prompt-caching guide) and carries `previous_response_id`.
 #[test]
 fn a_chained_openai_request_does_not_resend_the_system_prompt() {
-    let history = vec![NodeRecord {
-        id: "u".to_owned(),
-        thread_id: "t".to_owned(),
-        parent_id: None,
-        role: NodeRole::User,
-        content: "two".to_owned(),
-        provider_meta_json: None,
-        created_at_ms: 1,
-    }];
+    let history = vec![test_node("u", NodeRole::User, "two", None)];
     let opts = StreamRequestOptions {
         previous_server_id: Some("resp_1"),
         ..StreamRequestOptions::default()
@@ -797,9 +796,9 @@ fn a_chained_openai_request_does_not_resend_the_system_prompt() {
         &opts,
     );
     let body = wire.body.unwrap_or_default();
-    assert_eq!(body["previous_response_id"], "resp_1");
-    assert_eq!(body["input"].as_array().map(Vec::len), Some(1), "{body}");
-    assert_eq!(body["input"][0]["role"], "user");
+    assert_eq!(at(&body, "/previous_response_id"), "resp_1");
+    assert_eq!(at(&body, "/input").as_array().map(Vec::len), Some(1));
+    assert_eq!(at(&body, "/input/0/role"), "user");
 }
 
 /// Chaining right after a tool call still sends the tool's result (its call is in the
@@ -811,19 +810,10 @@ fn a_chained_request_after_a_tool_call_sends_the_result() {
     ]})
     .to_string();
     let result_meta = json!({ "tool_result": { "call_id": "c1", "name": "read" } }).to_string();
-    let node = |id: &str, role, content: &str, meta: Option<String>| NodeRecord {
-        id: id.to_owned(),
-        thread_id: "t".to_owned(),
-        parent_id: None,
-        role,
-        content: content.to_owned(),
-        provider_meta_json: meta,
-        created_at_ms: 1,
-    };
     let history = vec![
-        node("u", NodeRole::User, "hi", None),
-        node("a", NodeRole::Assistant, "", Some(call_meta)),
-        node("r", NodeRole::Tool, "ok", Some(result_meta)),
+        test_node("u", NodeRole::User, "hi", None),
+        test_node("a", NodeRole::Assistant, "", Some(call_meta)),
+        test_node("r", NodeRole::Tool, "ok", Some(result_meta)),
     ];
     let opts = StreamRequestOptions {
         previous_server_id: Some("resp_1"),
@@ -843,9 +833,9 @@ fn a_chained_request_after_a_tool_call_sends_the_result() {
         &opts,
     );
     let body = wire.body.unwrap_or_default();
-    assert_eq!(body["input"].as_array().map(Vec::len), Some(1), "{body}");
-    assert_eq!(body["input"][0]["type"], "function_call_output");
-    assert_eq!(body["input"][0]["call_id"], "c1");
+    assert_eq!(at(&body, "/input").as_array().map(Vec::len), Some(1));
+    assert_eq!(at(&body, "/input/0/type"), "function_call_output");
+    assert_eq!(at(&body, "/input/0/call_id"), "c1");
 }
 
 /// A wrong URL (404) is never retried: it fails at once.
@@ -918,11 +908,12 @@ async fn the_advanced_endpoint_path_and_authentication_are_used() -> TestResult 
     assert!(!query.url.contains("k1"), "the stored URL holds no key");
     dispatch(&http, query, &ring, &mut notices).await?;
     let seen = server.finish().await;
-    assert_eq!(seen[0].path, "/v1/gateway/chat");
-    assert_eq!(seen[0].header("authorization"), Some("Bearer k1"));
-    assert_eq!(seen[0].header("x-api-key"), None);
-    assert_eq!(seen[1].path, "/v1/gateway/chat?key=k1");
-    assert_eq!(seen[1].header("authorization"), None);
-    assert_eq!(seen[1].header("x-api-key"), None);
+    let (r0, r1) = (seen.first().ok_or("req 0")?, seen.get(1).ok_or("req 1")?);
+    assert_eq!(r0.path, "/v1/gateway/chat");
+    assert_eq!(r0.header("authorization"), Some("Bearer k1"));
+    assert_eq!(r0.header("x-api-key"), None);
+    assert_eq!(r1.path, "/v1/gateway/chat?key=k1");
+    assert_eq!(r1.header("authorization"), None);
+    assert_eq!(r1.header("x-api-key"), None);
     Ok(())
 }

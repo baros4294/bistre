@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -122,44 +121,36 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                       color: theme.inkMuted,
                     ),
                   )
-                : SmoothScrollable(
-                    builder: (_, scroll) => ListView.builder(
-                      controller: scroll,
-                      padding: const EdgeInsetsDirectional.all(16),
-                      itemCount: _nodes.length,
-                      itemBuilder: (context, index) {
-                        final n = _nodes[index];
-                        final isUser = n.role == 'user';
-                        return Padding(
-                          padding: const EdgeInsetsDirectional.only(bottom: 10),
-                          child: FolioSurface(
-                            tone: isUser
-                                ? FolioTone.canvas
-                                : FolioTone.elevated,
-                            borderRadius: 10,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                InkText(
-                                  isUser
-                                      ? l10n.t(L10nKey.shellRoleUser)
-                                      : l10n.t(L10nKey.shellRoleAssistant),
-                                  role: InkTextRole.captionMeta,
-                                  color: isUser
-                                      ? theme.accentBrass
-                                      : theme.inkMuted,
-                                ),
-                                const SizedBox(height: 4),
-                                InkText(
-                                  n.content,
-                                  role: InkTextRole.bodyCompact,
-                                ),
-                              ],
-                            ),
+                : ListView.builder(
+                    padding: const EdgeInsetsDirectional.all(16),
+                    itemCount: _nodes.length,
+                    itemBuilder: (context, index) {
+                      final n = _nodes[index];
+                      final isUser = n.role == 'user';
+                      return Padding(
+                        padding: const EdgeInsetsDirectional.only(bottom: 10),
+                        child: FolioSurface(
+                          tone: isUser ? FolioTone.canvas : FolioTone.elevated,
+                          borderRadius: 10,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              InkText(
+                                isUser
+                                    ? l10n.t(L10nKey.shellRoleUser)
+                                    : l10n.t(L10nKey.shellRoleAssistant),
+                                role: InkTextRole.captionMeta,
+                                color: isUser
+                                    ? theme.accentBrass
+                                    : theme.inkMuted,
+                              ),
+                              const SizedBox(height: 4),
+                              InkText(n.content, role: InkTextRole.bodyCompact),
+                            ],
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                      );
+                    },
                   ),
           ),
         ],

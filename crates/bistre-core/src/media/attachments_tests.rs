@@ -42,7 +42,7 @@ fn extracts_docx_and_xlsx_text_without_mcp() -> Result<(), Box<dyn std::error::E
 fn encodes_multimodal_attachments_across_big_3() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let png_path = dir.path().join("sample.png");
-    std::fs::write(&png_path, [137_u8, 80, 78, 71, 13, 10, 26, 10])?;
+    bistre_protocol::atomic_write_bytes(&png_path, &[137_u8, 80, 78, 71, 13, 10, 26, 10])?;
     let stored = ingest_attachment(
         dir.path(),
         &AttachmentInput {
@@ -68,14 +68,20 @@ fn encodes_multimodal_attachments_across_big_3() -> Result<(), Box<dyn std::erro
         Some(dir.path()),
         None,
     );
-    assert_eq!(oai[0]["content"][0]["type"], "input_image");
+    assert_eq!(
+        oai.first().and_then(|v| v.pointer("/content/0/type")),
+        Some(&json!("input_image"))
+    );
 
     let anth = crate::wire_history::build_anthropic_messages_with_ctx(
         std::slice::from_ref(&node),
         Some(dir.path()),
         None,
     );
-    assert_eq!(anth[0]["content"][0]["type"], "image");
+    assert_eq!(
+        anth.first().and_then(|v| v.pointer("/content/0/type")),
+        Some(&json!("image"))
+    );
 
     let gem = crate::wire_history::build_gemini_interactions_input_with_ctx(
         std::slice::from_ref(&node),
@@ -84,7 +90,10 @@ fn encodes_multimodal_attachments_across_big_3() -> Result<(), Box<dyn std::erro
         None,
         0,
     );
-    assert_eq!(gem[0]["content"][0]["type"], "image");
+    assert_eq!(
+        gem.first().and_then(|v| v.pointer("/content/0/type")),
+        Some(&json!("image"))
+    );
     Ok(())
 }
 
@@ -140,7 +149,7 @@ async fn gemini_upload_polls_processing_until_active_and_openai_uploads_file_id(
 
     let dir = tempfile::tempdir()?;
     let pdf_path = dir.path().join("doc.pdf");
-    std::fs::write(&pdf_path, b"%PDF-1.7 test content")?;
+    bistre_protocol::atomic_write_bytes(&pdf_path, b"%PDF-1.7 test content")?;
     let stored = ingest_attachment(
         dir.path(),
         &AttachmentInput {
@@ -162,7 +171,7 @@ async fn gemini_upload_polls_processing_until_active_and_openai_uploads_file_id(
             };
             let mut buf = vec![0_u8; 8192];
             let n = sock.read(&mut buf).await.unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]);
+            let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&buf));
             let body = if req.starts_with("POST /upload/v1beta/files") {
                 r#"{"file":{"name":"files/abc123","uri":"https://example.test/files/abc123","state":"PROCESSING"}}"#
                     .to_owned()

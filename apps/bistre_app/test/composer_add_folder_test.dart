@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

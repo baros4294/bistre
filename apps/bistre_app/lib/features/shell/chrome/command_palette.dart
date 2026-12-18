@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -312,144 +311,134 @@ class _CommandPaletteState extends State<CommandPalette> {
                                 ),
                               )
                             : ClipRect(
-                                child: SmoothScrollable(
-                                  builder: (_, scroll) => ListView.builder(
-                                    controller: scroll,
-                                    shrinkWrap: true,
-                                    padding:
-                                        const EdgeInsetsDirectional.fromSTEB(
-                                          8,
-                                          6,
-                                          8,
-                                          10,
-                                        ),
-                                    itemCount: entries.length,
-                                    itemBuilder: (context, index) {
-                                      final entry = entries[index];
-                                      final showHeader =
-                                          index == 0 ||
-                                          entries[index - 1].section !=
-                                              entry.section;
-                                      final isSelected = index == clampedIndex;
+                                child: ListView.builder(
+                                  shrinkWrap: true,
+                                  padding: const EdgeInsetsDirectional.fromSTEB(
+                                    8,
+                                    6,
+                                    8,
+                                    10,
+                                  ),
+                                  itemCount: entries.length,
+                                  itemBuilder: (context, index) {
+                                    final entry = entries[index];
+                                    final showHeader =
+                                        index == 0 ||
+                                        entries[index - 1].section !=
+                                            entry.section;
+                                    final isSelected = index == clampedIndex;
 
-                                      return Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          if (showHeader)
-                                            Padding(
-                                              padding:
-                                                  EdgeInsetsDirectional.fromSTEB(
-                                                    10,
-                                                    index == 0 ? 4 : 10,
-                                                    10,
-                                                    4,
-                                                  ),
-                                              child: InkText(
-                                                entry.section,
-                                                role: InkTextRole.captionMeta,
-                                                color: theme.inkMuted,
-                                              ),
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        if (showHeader)
+                                          Padding(
+                                            padding:
+                                                EdgeInsetsDirectional.fromSTEB(
+                                                  10,
+                                                  index == 0 ? 4 : 10,
+                                                  10,
+                                                  4,
+                                                ),
+                                            child: InkText(
+                                              entry.section,
+                                              role: InkTextRole.captionMeta,
+                                              color: theme.inkMuted,
                                             ),
-                                          MouseRegion(
-                                            cursor: SystemMouseCursors.click,
-                                            onEnter: (_) => setState(
-                                              () => _selectedIndex = index,
-                                            ),
-                                            child: PressFeedback(
-                                              pressScale: kRowPressScale,
-                                              hoverScale: 1,
-                                              child: PressableArea(
-                                                label: entry.label,
-                                                onPressed: () =>
-                                                    _runEntry(entry),
-                                                child: DecoratedBox(
-                                                  decoration: BoxDecoration(
-                                                    color: isSelected
-                                                        ? theme.bgSurface
-                                                        : null,
-                                                    borderRadius:
-                                                        BistreRadius.control,
-                                                    border: isSelected
-                                                        ? Border.all(
-                                                            color: theme
-                                                                .borderHairline,
-                                                          )
-                                                        : null,
-                                                  ),
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsetsDirectional.symmetric(
-                                                          horizontal: 10,
-                                                          vertical: 7,
+                                          ),
+                                        MouseRegion(
+                                          cursor: SystemMouseCursors.click,
+                                          onEnter: (_) => setState(
+                                            () => _selectedIndex = index,
+                                          ),
+                                          child: PressFeedback(
+                                            pressScale: kRowPressScale,
+                                            hoverScale: 1,
+                                            child: PressableArea(
+                                              label: entry.label,
+                                              onPressed: () => _runEntry(entry),
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  color: isSelected
+                                                      ? theme.bgSurface
+                                                      : null,
+                                                  borderRadius:
+                                                      BistreRadius.control,
+                                                  border: isSelected
+                                                      ? Border.all(
+                                                          color: theme
+                                                              .borderHairline,
+                                                        )
+                                                      : null,
+                                                ),
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsetsDirectional.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 7,
+                                                      ),
+                                                  child: Row(
+                                                    children: [
+                                                      BistreIcon(
+                                                        entry.icon,
+                                                        size: 14,
+                                                        color: isSelected
+                                                            ? theme.accentBrass
+                                                            : theme
+                                                                  .inkSecondary,
+                                                      ),
+                                                      const SizedBox(width: 10),
+                                                      Expanded(
+                                                        child: InkText(
+                                                          entry.label,
+                                                          role: isSelected
+                                                              ? InkTextRole
+                                                                    .labelStrong
+                                                              : InkTextRole
+                                                                    .bodyCompact,
+                                                          color:
+                                                              theme.inkPrimary,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
                                                         ),
-                                                    child: Row(
-                                                      children: [
-                                                        BistreIcon(
-                                                          entry.icon,
-                                                          size: 14,
-                                                          color: isSelected
-                                                              ? theme
-                                                                    .accentBrass
-                                                              : theme
-                                                                    .inkSecondary,
-                                                        ),
+                                                      ),
+                                                      if (entry
+                                                          .shortcut
+                                                          .isNotEmpty) ...[
                                                         const SizedBox(
-                                                          width: 10,
+                                                          width: 8,
                                                         ),
-                                                        Expanded(
-                                                          child: InkText(
-                                                            entry.label,
-                                                            role: isSelected
-                                                                ? InkTextRole
-                                                                      .labelStrong
-                                                                : InkTextRole
-                                                                      .bodyCompact,
-                                                            color: theme
-                                                                .inkPrimary,
-                                                            maxLines: 1,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
+                                                        // No keycaps on a touch screen.
+                                                        if (entry.isKeyCombo &&
+                                                            isTouchPlatform)
+                                                          const SizedBox.shrink()
+                                                        else if (entry
+                                                            .isKeyCombo)
+                                                          _PaletteKeycaps(
+                                                            combo:
+                                                                entry.shortcut,
+                                                          )
+                                                        else
+                                                          InkText(
+                                                            entry.shortcut,
+                                                            role: InkTextRole
+                                                                .captionMeta,
+                                                            color:
+                                                                theme.inkMuted,
                                                           ),
-                                                        ),
-                                                        if (entry
-                                                            .shortcut
-                                                            .isNotEmpty) ...[
-                                                          const SizedBox(
-                                                            width: 8,
-                                                          ),
-                                                          // No keycaps on a touch screen.
-                                                          if (entry
-                                                                  .isKeyCombo &&
-                                                              isTouchPlatform)
-                                                            const SizedBox.shrink()
-                                                          else if (entry
-                                                              .isKeyCombo)
-                                                            _PaletteKeycaps(
-                                                              combo: entry
-                                                                  .shortcut,
-                                                            )
-                                                          else
-                                                            InkText(
-                                                              entry.shortcut,
-                                                              role: InkTextRole
-                                                                  .captionMeta,
-                                                              color: theme
-                                                                  .inkMuted,
-                                                            ),
-                                                        ],
                                                       ],
-                                                    ),
+                                                    ],
                                                   ),
                                                 ),
                                               ),
                                             ),
                                           ),
-                                        ],
-                                      );
-                                    },
-                                  ),
+                                        ),
+                                      ],
+                                    );
+                                  },
                                 ),
                               ),
                       ),

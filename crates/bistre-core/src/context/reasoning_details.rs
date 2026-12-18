@@ -194,8 +194,17 @@ mod tests {
             json!({"type": "reasoning.text", "text": "no index"}),
             json!({"type": "reasoning.text", "text": "no index either"}),
         ]);
-        let data: Vec<&Value> = out.iter().map(|e| &e["data"]).collect();
-        assert_eq!(data[..3], [&json!("AAA"), &json!("BBB"), &json!("CCC")]);
+        let data: Vec<Option<&Value>> = out.iter().map(|e| e.get("data")).collect();
+        assert_eq!(
+            data.get(..3),
+            Some(
+                &[
+                    Some(&json!("AAA")),
+                    Some(&json!("BBB")),
+                    Some(&json!("CCC"))
+                ][..]
+            )
+        );
         assert_eq!(out.len(), 6, "{out:?}");
     }
 
@@ -244,7 +253,13 @@ mod tests {
         };
         assert_eq!(replay_for_target(&meta, &ctx("vendor/m1"), false), details);
         let switched = replay_for_target(&meta, &ctx("vendor/m2"), false);
-        assert_eq!(switched, [details[1].clone(), details[3].clone()]);
+        assert_eq!(
+            switched,
+            [
+                json!({"type": "reasoning.summary", "summary": "b"}),
+                json!({"type": "reasoning.text", "text": "d", "signature": null}),
+            ]
+        );
         let compacted = replay_for_target(&meta, &ctx("vendor/m1"), true);
         assert_eq!(
             compacted, switched,

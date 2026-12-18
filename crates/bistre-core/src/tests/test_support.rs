@@ -263,9 +263,9 @@ async fn read_request(sock: &mut TcpStream) -> std::io::Result<RecordedRequest> 
                 "request head incomplete or too large",
             ));
         }
-        buf.extend_from_slice(&chunk[..n]);
+        buf.extend_from_slice(chunk.get(..n).unwrap_or(&chunk));
     };
-    let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+    let head = String::from_utf8_lossy(buf.get(..header_end).unwrap_or(&buf)).into_owned();
     let mut lines = head.split("\r\n");
     let mut start = lines.next().unwrap_or_default().split(' ');
     let method = start.next().unwrap_or_default().to_owned();
@@ -283,7 +283,7 @@ async fn read_request(sock: &mut TcpStream) -> std::io::Result<RecordedRequest> 
         .unwrap_or(0);
     // Record at most `MAX_REQUEST_BYTES`, but read the whole declared body: closing with unread
     // bytes resets the connection, and the client would see a failed upload.
-    let mut body = buf[header_end + 4..].to_vec();
+    let mut body = buf.get(header_end + 4..).unwrap_or(&[]).to_vec();
     let mut read_total = body.len();
     while read_total < declared {
         let n = sock.read(&mut chunk).await?;
@@ -292,7 +292,7 @@ async fn read_request(sock: &mut TcpStream) -> std::io::Result<RecordedRequest> 
         }
         read_total += n;
         if body.len() < MAX_REQUEST_BYTES {
-            body.extend_from_slice(&chunk[..n]);
+            body.extend_from_slice(chunk.get(..n).unwrap_or(&chunk));
         }
     }
     body.truncate(declared.min(MAX_REQUEST_BYTES));
@@ -427,21 +427,17 @@ mod fixture_tests {
 
     #[tokio::test]
     async fn every_dialect_text_fixture_streams_hello_world() -> TestResult {
+        use ProviderDialect as D;
         let cases = [
-            (ProviderDialect::OpenAi, "text", "/v1", "/v1/responses"),
-            (ProviderDialect::Anthropic, "text", "/v1", "/v1/messages"),
+            (D::OpenAi, "text", "/v1", "/v1/responses"),
+            (D::Anthropic, "text", "/v1", "/v1/messages"),
             (
-                ProviderDialect::GoogleGemini,
+                D::GoogleGemini,
                 "text_interactions",
                 "",
                 "/v1beta/interactions",
             ),
-            (
-                ProviderDialect::CustomOpenAi,
-                "text",
-                "/v1",
-                "/v1/chat/completions",
-            ),
+            (D::CustomOpenAi, "text", "/v1", "/v1/chat/completions"),
         ];
         for (dialect, name, suffix, path) in cases {
             let body = sse_fixture(dialect, name)?;
@@ -451,9 +447,10 @@ mod fixture_tests {
             assert_eq!(outcome.usage.input_tokens, 12, "{dialect:?}");
             assert_eq!(outcome.usage.output_tokens, 2, "{dialect:?}");
             assert_eq!(seen.len(), 1, "{dialect:?}");
-            assert_eq!(seen[0].method, "POST", "{dialect:?}");
-            assert_eq!(seen[0].path, path, "{dialect:?}");
-            assert!(seen[0].body_json().is_ok(), "{dialect:?} body is JSON");
+            let first = seen.first().ok_or("first request")?;
+            assert_eq!(first.method, "POST", "{dialect:?}");
+            assert_eq!(first.path, path, "{dialect:?}");
+            assert!(first.body_json().is_ok(), "{dialect:?} body is JSON");
         }
         Ok(())
     }
@@ -469,7 +466,10 @@ mod fixture_tests {
         .await?;
         assert_eq!(outcome.full_text, "Hello world");
         assert_eq!(seen.len(), 2);
-        assert!(seen[1].path.contains(":streamGenerateContent"));
+        assert!(
+            seen.get(1)
+                .is_some_and(|r| r.path.contains(":streamGenerateContent"))
+        );
         Ok(())
     }
 }

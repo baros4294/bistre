@@ -9,10 +9,10 @@
 use std::panic::AssertUnwindSafe;
 use std::sync::LazyLock;
 
+use flutter_rust_bridge::DefaultHandler;
 use flutter_rust_bridge::for_generated::SimpleThreadPool;
 use flutter_rust_bridge::handler::{NoOpErrorListener, SimpleExecutor};
 use flutter_rust_bridge::rust_async::SimpleAsyncRuntime;
-use flutter_rust_bridge::DefaultHandler;
 
 /// Worker threads for the embedded Tokio runtime.
 const TOKIO_WORKERS: usize = if cfg!(target_os = "android") { 2 } else { 4 };

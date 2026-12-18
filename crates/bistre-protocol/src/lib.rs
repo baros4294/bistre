@@ -8,6 +8,10 @@
 use core::fmt;
 use serde::{Deserialize, Serialize};
 
+pub mod atomic_io;
+pub use atomic_io::{
+    TempFileGuard, atomic_write_bytes, atomic_write_bytes_private, unique_sibling_tmp,
+};
 pub mod dialect;
 pub use dialect::ProviderDialect;
 mod records;
@@ -15,12 +19,11 @@ mod settings;
 pub mod spend;
 pub use records::{
     AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, AttachmentRecord,
-    BackgroundTaskRecord, BackgroundTaskStatus, CronJobRecord, DraftRecord, GoalStatus,
-    MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SearchHit,
-    SignedPackManifest, SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment,
-    StreamChunk, SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
-    UsageMetrics, WorkspaceCheckpointRecord,
+    CronJobRecord, DraftRecord, MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus,
+    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord,
+    SearchHit, SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment, StreamChunk,
+    SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics,
+    WorkspaceCheckpointRecord,
 };
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendPurpose};
@@ -331,6 +334,7 @@ pub type BistreResult<T> = Result<T, BistreError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadMode {
+    #[serde(alias = "chat", alias = "write", alias = "code", alias = "agent")]
     Act,
     Plan,
 }
@@ -506,7 +510,10 @@ impl ReasoningEffort {
         let Self::Custom(raw) = self else {
             return None;
         };
-        raw.parse::<u32>().ok().filter(|&n| n > 0)
+        match raw.parse::<u32>() {
+            Ok(n) if n > 0 => Some(n),
+            _ => None,
+        }
     }
 
     /// Lenient parse of a stored setting value. Legacy `"default"` and `"auto"` map to
@@ -588,16 +595,11 @@ impl ServiceTier {
 
 pub mod events;
 pub use events::{
-    CursorEventRecord, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse, EngineEvent,
-    ToolApprovalDecision,
+    BackgroundTaskRecord, BackgroundTaskStatus, CursorEventRecord, DaemonEventFrame,
+    DaemonRpcRequest, DaemonRpcResponse, EngineEvent, GoalStatus, ToolApprovalDecision,
 };
 
-/// Locks `mutex`, recovering the inner value if a previous holder panicked.
-///
-/// The one sanctioned `Mutex::lock` call site (`clippy.toml` bans the raw method). Bistre's
-/// mutexes guard plain data that stays valid after a panic, so recovery is correct; it is logged
-/// with `what` so a poisoned lock is never silent, and callers never lose a write (such as a
-/// Stop request) because of an old panic.
+/// Locks `mutex`, recovering the inner value if a previous holder panicked (`clippy.toml` bans raw `Mutex::lock`).
 pub fn lock_or_recover<'a, T>(
     mutex: &'a std::sync::Mutex<T>,
     what: &'static str,
@@ -614,22 +616,17 @@ pub fn lock_or_recover<'a, T>(
 mod tests {
     use super::*;
 
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
     #[test]
-    fn money_micros_saturating_math() {
-        let one_dollar = MoneyMicros::from_micros(1_000_000);
-        assert_eq!(one_dollar.as_micros(), 1_000_000);
+    fn money_micros_and_diagnostic_keys() -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(MoneyMicros::from_micros(1_000_000).as_micros(), 1_000_000);
         assert_eq!(
             MoneyMicros(i64::MAX).saturating_add(MoneyMicros(1)),
             MoneyMicros(i64::MAX)
         );
-    }
-
-    #[test]
-    fn diagnostic_key_serializes_and_displays_stable_dot_key() -> TestResult {
-        let json = serde_json::to_string(&DiagnosticKey::StorageDiskFull)?;
-        assert_eq!(json, "\"diag.storage.disk_full\"");
+        assert_eq!(
+            serde_json::to_string(&DiagnosticKey::StorageDiskFull)?,
+            "\"diag.storage.disk_full\""
+        );
         assert_eq!(
             DiagnosticKey::CryptoSignatureInvalid.to_string(),
             "diag.crypto.signature_invalid"

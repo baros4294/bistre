@@ -858,14 +858,6 @@ class FakeEngineGateway
         .toList(growable: false);
   }
 
-  @override
-  Future<String> verifyDataPack({
-    required String publicKeyB64,
-    required List<int> manifestBytes,
-    required String manifestSigText,
-    required List<int> packPayload,
-  }) async => '1.0.0';
-
   final Map<String, String> _kvMeta = <String, String>{};
   final Map<String, String> _contextPins = <String, String>{};
 

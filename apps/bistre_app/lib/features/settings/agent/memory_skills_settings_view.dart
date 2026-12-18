@@ -6,7 +6,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -454,14 +453,11 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             const SizedBox(height: 8),
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxHeight: 200),
-                              child: SmoothScrollable(
-                                builder: (_, scroll) => SingleChildScrollView(
-                                  controller: scroll,
-                                  child: InkText(
-                                    _expandedSkillBody,
-                                    role: InkTextRole.codeBlock,
-                                    color: theme.inkSecondary,
-                                  ),
+                              child: SingleChildScrollView(
+                                child: InkText(
+                                  _expandedSkillBody,
+                                  role: InkTextRole.codeBlock,
+                                  color: theme.inkSecondary,
                                 ),
                               ),
                             ),
@@ -478,12 +474,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
       ],
     );
     if (widget.embedded) return content;
-    return SmoothScrollable(
-      builder: (_, scroll) => SingleChildScrollView(
-        controller: scroll,
-        padding: settingsPagePadding(context, top: 22, bottom: 32),
-        child: content,
-      ),
+    return SingleChildScrollView(
+      padding: settingsPagePadding(context, top: 22, bottom: 32),
+      child: content,
     );
   }
 }

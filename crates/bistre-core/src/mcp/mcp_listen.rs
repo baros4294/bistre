@@ -234,8 +234,10 @@ pub(crate) async fn listen_once(
     let is_json = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| ct.starts_with("application/json"));
+        .is_some_and(|v| {
+            v.to_str()
+                .is_ok_and(|ct| ct.starts_with("application/json"))
+        });
     let mut json_body = Vec::new();
     loop {
         let chunk = match resp.chunk().await {
@@ -325,12 +327,18 @@ mod tests {
         let req = sent.first().ok_or("no request")?;
         assert_eq!(req.header("mcp-method"), Some("subscriptions/listen"));
         let body = req.body_json()?;
-        assert_eq!(body["method"], "subscriptions/listen");
         assert_eq!(
-            body["params"]["notifications"],
-            serde_json::json!({"toolsListChanged": true})
+            body.get("method").and_then(Value::as_str),
+            Some("subscriptions/listen")
         );
-        assert!(body["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"].is_string());
+        assert_eq!(
+            body.pointer("/params/notifications"),
+            Some(&serde_json::json!({"toolsListChanged": true}))
+        );
+        assert!(
+            body.pointer("/params/_meta/io.modelcontextprotocol~1protocolVersion")
+                .is_some_and(Value::is_string)
+        );
         Ok(())
     }
 

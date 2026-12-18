@@ -18,6 +18,7 @@ const MAX_TOOLS: usize = 512;
 
 /// A row of the breakdown, in display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ContextCategoryKind {
     Messages,
     BuiltInTools,
@@ -114,6 +115,12 @@ fn schema_name(schema: &Value) -> &str {
     schema.get("name").and_then(Value::as_str).unwrap_or("")
 }
 
+fn non_empty_trimmed(opt: Option<&str>) -> Option<String> {
+    opt.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
 /// The model a thread's next turn uses: its override, else its assistant's default, else the
 /// active model from Settings.
 fn model_for(
@@ -122,45 +129,25 @@ fn model_for(
     settings: &bistre_protocol::AppSettings,
     global_model: &str,
 ) -> Option<String> {
-    thread
-        .model_id_override
-        .clone()
-        .filter(|m| !m.trim().is_empty())
-        .or_else(|| {
-            assistant
-                .map(|a| a.default_model_id.clone())
-                .filter(|m| !m.trim().is_empty())
-        })
+    non_empty_trimmed(thread.model_id_override.as_deref())
+        .or_else(|| non_empty_trimmed(assistant.map(|a| a.default_model_id.as_str())))
         // Settings > Default models before the last pick, as the run resolves it.
-        .or_else(|| (!global_model.trim().is_empty()).then(|| global_model.trim().to_owned()))
-        .or_else(|| {
-            let m = settings.active_model_id.clone();
-            (!m.trim().is_empty()).then_some(m)
-        })
+        .or_else(|| non_empty_trimmed(Some(global_model)))
+        .or_else(|| non_empty_trimmed(Some(&settings.active_model_id)))
 }
 
-/// The model and provider a thread's next turn uses: its override, else its assistant's
-/// default, else Settings > Default models, else the active pick.
+/// The provider a thread's next turn uses: its override, else its assistant's default, else
+/// Settings > Default models, else the active pick.
 fn provider_for(
     thread: &bistre_protocol::ThreadSummary,
     assistant: Option<&bistre_protocol::AssistantRecord>,
     settings: &bistre_protocol::AppSettings,
     global_provider: &str,
 ) -> Option<String> {
-    thread
-        .provider_id_override
-        .clone()
-        .filter(|p| !p.trim().is_empty())
-        .or_else(|| {
-            assistant
-                .map(|a| a.default_provider_id.clone())
-                .filter(|p| !p.trim().is_empty())
-        })
-        .or_else(|| (!global_provider.trim().is_empty()).then(|| global_provider.trim().to_owned()))
-        .or_else(|| {
-            let p = settings.active_provider_id.clone();
-            (!p.trim().is_empty()).then_some(p)
-        })
+    non_empty_trimmed(thread.provider_id_override.as_deref())
+        .or_else(|| non_empty_trimmed(assistant.map(|a| a.default_provider_id.as_str())))
+        .or_else(|| non_empty_trimmed(Some(global_provider)))
+        .or_else(|| non_empty_trimmed(Some(&settings.active_provider_id)))
 }
 
 /// Token sum and count for all attachments on `history`.
@@ -356,8 +343,9 @@ fn tool_rows(
             rows.truncated = true;
             return;
         }
-        let idx = if let Some(i) = rows.servers.iter().position(|s| s.server_id == srv.id) {
-            i
+        let server = if let Some(existing) = rows.servers.iter_mut().find(|s| s.server_id == srv.id)
+        {
+            existing
         } else {
             if rows.servers.len() >= MAX_SERVERS {
                 rows.truncated = true;
@@ -368,9 +356,12 @@ fn tool_rows(
                 label: srv.name.clone(),
                 tools: Vec::new(),
             });
-            rows.servers.len() - 1
+            let Some(last) = rows.servers.last_mut() else {
+                return;
+            };
+            last
         };
-        rows.servers[idx].tools.push(McpToolUsage {
+        server.tools.push(McpToolUsage {
             name: remote.clone(),
             tokens,
             deferred,
@@ -598,11 +589,9 @@ fn redacted_headers(headers: &reqwest::header::HeaderMap) -> Vec<(String, String
                 "authorization" | "x-api-key" | "x-goog-api-key" | "api-key"
             )
         })
-        .filter_map(|(name, value)| {
-            value
-                .to_str()
-                .ok()
-                .map(|v| (name.as_str().to_owned(), v.to_owned()))
+        .filter_map(|(name, value)| match value.to_str() {
+            Ok(v) => Some((name.as_str().to_owned(), v.to_owned())),
+            Err(_) => None,
         })
         .collect()
 }

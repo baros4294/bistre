@@ -99,7 +99,7 @@ pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, S
     let mut out = Vec::new();
     for name in ["AGENTS.md", "CLAUDE.md"] {
         let candidate = workspace_root.join(name);
-        if candidate.is_file()
+        if std::fs::metadata(&candidate).is_ok_and(|m| m.is_file())
             && let Ok(text) = std::fs::read_to_string(&candidate)
             && !text.trim().is_empty()
         {
@@ -116,10 +116,9 @@ pub(crate) fn parse_skill_frontmatter(raw: &str, fallback_name: &str) -> (String
     let Some(rest) = normalized.strip_prefix("---\n") else {
         return (name, description);
     };
-    let Some(end_idx) = rest.find("\n---") else {
+    let Some((frontmatter, _)) = rest.split_once("\n---") else {
         return (name, description);
     };
-    let frontmatter = &rest[..end_idx];
 
     for line in frontmatter.lines() {
         let trimmed = line.trim();
@@ -152,7 +151,7 @@ mod tests {
         let ws = tempdir()?;
         let outside = tempdir()?;
         let file = outside.path().join("SKILL.md");
-        std::fs::write(&file, "---\nname: x\n---\nbody")?;
+        bistre_protocol::atomic_write_bytes(&file, b"---\nname: x\n---\nbody")?;
         let err = load_skill_body(ws.path(), &file)
             .err()
             .ok_or("must be denied")?;
@@ -166,20 +165,27 @@ mod tests {
         let skill_dir = dir.path().join(".agents").join("skills").join("review");
         assert!(std::fs::create_dir_all(&skill_dir).is_ok());
         assert!(
-            std::fs::write(
-                skill_dir.join("SKILL.md"),
-                "---\nname: code-review\ndescription: Rigorous security & diff audit\n---\n# Instructions\nCheck every edge case.\n",
+            bistre_protocol::atomic_write_bytes(
+                &skill_dir.join("SKILL.md"),
+                b"---\nname: code-review\ndescription: Rigorous security & diff audit\n---\n# Instructions\nCheck every edge case.\n",
             )
             .is_ok()
         );
-        assert!(std::fs::write(dir.path().join("AGENTS.md"), "# Contract\nNo unwrap.\n").is_ok());
+        assert!(
+            bistre_protocol::atomic_write_bytes(
+                &dir.path().join("AGENTS.md"),
+                b"# Contract\nNo unwrap.\n",
+            )
+            .is_ok()
+        );
 
         let indexed = discover_workspace_skills(dir.path());
         assert_eq!(indexed.len(), 1);
-        assert_eq!(indexed[0].name, "code-review");
-        assert_eq!(indexed[0].description, "Rigorous security & diff audit");
+        let first = indexed.first().ok_or("missing skill")?;
+        assert_eq!(first.name, "code-review");
+        assert_eq!(first.description, "Rigorous security & diff audit");
 
-        let body = Some(load_skill_body(dir.path(), Path::new(&indexed[0].path))?);
+        let body = Some(load_skill_body(dir.path(), Path::new(&first.path))?);
         assert!(
             body.as_deref()
                 .is_some_and(|b| b.contains("Check every edge case"))

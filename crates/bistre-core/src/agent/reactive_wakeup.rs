@@ -435,8 +435,9 @@ mod tests {
         assert!(woke.is_ok());
         if let Ok(events) = woke {
             assert_eq!(events.len(), 1);
-            assert_eq!(events[0].status, BackgroundTaskStatus::Completed);
-            assert!(events[0].output_tail.contains("done-task"));
+            assert!(events.first().is_some_and(|e| {
+                e.status == BackgroundTaskStatus::Completed && e.output_tail.contains("done-task")
+            }));
         }
 
         // Daemon task must not register as a waking task.
@@ -501,18 +502,16 @@ mod tests {
             assert_eq!(g.max_checks, 4);
             assert_eq!(g.objective, "Ship v1.4");
         }
-        assert!(
-            check_due_with_policy(&storage, &thread.id, &reply.id, true, true, false)
-                .is_ok_and(|v| v.is_none())
-        );
-        assert!(
-            check_due_with_policy(&storage, &thread.id, &reply.id, true, false, true)
-                .is_ok_and(|v| v.is_none())
-        );
-        assert!(
-            check_due_with_policy(&storage, &thread.id, &reply.id, false, false, false)
-                .is_ok_and(|v| v.is_none())
-        );
+        for (a, b, c) in [
+            (true, true, false),
+            (true, false, true),
+            (false, false, false),
+        ] {
+            assert!(
+                check_due_with_policy(&storage, &thread.id, &reply.id, a, b, c)
+                    .is_ok_and(|v| v.is_none())
+            );
+        }
         let due = check_due_with_policy(&storage, &thread.id, &reply.id, true, false, false);
         assert!(due.is_ok_and(|v| v == Some(1)));
         let (tx, mut rx) = broadcast::channel::<EngineEvent>(8);

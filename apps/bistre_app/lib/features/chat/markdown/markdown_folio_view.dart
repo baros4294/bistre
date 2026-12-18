@@ -1,37 +1,26 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/line_selection.dart';
-import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../feed/content_direction.dart';
-import '../feed/plain_preview.dart';
-import 'code_syntax_highlighter.dart';
-import 'code_wrap_scope.dart';
 import 'markdown_block_parser.dart';
+import 'markdown_cards.dart';
+import 'markdown_code_card.dart';
 import 'markdown_inline_parser.dart';
-import 'markdown_streaming_fast_paths.dart';
+import 'markdown_streaming.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
-import 'svg_preview_painter.dart';
 
 export 'code_syntax_highlighter.dart' show highlightCodeSpans;
-
-part 'markdown_cards.dart';
-part 'markdown_code_card.dart';
+export 'markdown_code_card.dart' show kCodeChunkLines;
 
 /// Pure `package:flutter/widgets.dart` CommonMark + GFM editorial Markdown, Table, TeX Math,
 /// Mermaid Vector Diagram, and framed code renderer.
@@ -77,7 +66,7 @@ class MarkdownFolioView extends StatelessWidget {
         : parsed.blocks;
     // A message reads in its own direction, not the app's (see [contentDirection]).
     final direction = parsed.direction;
-    Widget blocks(BuildContext context) => _MdDisplay(
+    Widget blocks(BuildContext context) => MdDisplay(
       renderMath: renderMath,
       onOpenLink: onOpenLink,
       refs: parsed.refs,
@@ -189,7 +178,7 @@ class MarkdownFolioView extends StatelessWidget {
                 ? BistreSpacing.s4
                 : (block.level <= 2 ? BistreSpacing.s4 : 2),
           ),
-          child: _InlineRichText(
+          child: InlineRichText(
             text: block.text,
             baseStyle: _headingStyle(theme, block.level, inQuote: inQuote),
           ),
@@ -210,7 +199,7 @@ class MarkdownFolioView extends StatelessWidget {
       MdCodeBlock() =>
         block.language.toLowerCase() == 'mermaid'
             ? MermaidCanvasView(source: block.code, onCopySource: onCopyCode)
-            : _FencedCodeCard(
+            : FencedCodeCard(
                 language: block.language,
                 code: block.code,
                 onCopy: () => onCopyCode(block.code),
@@ -221,18 +210,18 @@ class MarkdownFolioView extends StatelessWidget {
         renderMath && (!block.open || !isStreaming)
             ? MathFolioView(latex: block.latex, onCopyLatex: onCopyCode)
             : InkText(
-                _typedMath(block.latex),
+                typedMath(block.latex),
                 role: compact ? InkTextRole.bodyCompact : InkTextRole.bodyProse,
                 color: compact ? theme.inkSecondary : theme.inkPrimary,
               ),
-      MdTable() => _GfmTableCard(
+      MdTable() => GfmTableCard(
         headers: block.headers,
         alignments: block.alignments,
         rows: block.rows,
         rawMarkdown: block.rawMarkdown,
         onCopy: onCopyCode,
       ),
-      MdDetails() => _MdDetailsCard(
+      MdDetails() => MdDetailsCard(
         summary: block.summary,
         child: _buildBlockColumn(
           context,
@@ -245,7 +234,7 @@ class MarkdownFolioView extends StatelessWidget {
       MdParagraph() => _wrapBlockDirection(
         context,
         block.text,
-        _InlineRichText(text: block.text, baseStyle: proseStyle),
+        InlineRichText(text: block.text, baseStyle: proseStyle),
       ),
     };
   }
@@ -412,7 +401,7 @@ class MarkdownFolioView extends StatelessWidget {
     required bool tight,
   }) {
     final markerWidget = item.checked != null
-        ? _TaskCheckbox(checked: item.checked!)
+        ? TaskCheckbox(checked: item.checked!)
         : ConstrainedBox(
             constraints: BoxConstraints(minWidth: compact ? 16 : 20),
             child: Padding(
@@ -566,11 +555,6 @@ class MarkdownFolioView extends StatelessWidget {
           source.contains('\r', memo.source.length)) {
         continue;
       }
-      final fast = tryFastPathProseStream(source, memo);
-      if (fast != null) {
-        _proseStreamMemos[i] = fast.$2;
-        return fast.$1;
-      }
       final tailSlice = source.substring(memo.splitOffset);
       final tailParsed = parseMarkdownBlocksWithBoundary(
         tailSlice,
@@ -622,12 +606,12 @@ class MarkdownFolioView extends StatelessWidget {
               tailParsedRefs: tailParsed.refs,
             )
           : memo.prefixRefs;
-      _proseStreamMemos[i] = armNextProseMemo(
-        source: source,
-        doc: doc,
-        splitOffset: nextSplit,
-        prefixCount: nextPrefixCount,
-        prefixRefs: nextPrefixRefs,
+      _proseStreamMemos[i] = ProseStreamMemo(
+        source,
+        doc,
+        nextSplit,
+        nextPrefixCount,
+        nextPrefixRefs,
       );
       return doc;
     }
@@ -678,13 +662,7 @@ class MarkdownFolioView extends StatelessWidget {
           : const <String, MdLinkDef>{};
       if (_proseStreamMemos.length >= 4) _proseStreamMemos.removeAt(0);
       _proseStreamMemos.add(
-        armNextProseMemo(
-          source: source,
-          doc: doc,
-          splitOffset: advOff,
-          prefixCount: advCnt,
-          prefixRefs: prefixRefs,
-        ),
+        ProseStreamMemo(source, doc, advOff, advCnt, prefixRefs),
       );
     }
     return doc;

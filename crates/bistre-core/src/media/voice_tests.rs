@@ -94,9 +94,9 @@ async fn synthesize_speech_with_options_sends_voice_speed_format_and_instruction
     assert_eq!(audio, flac);
     let reqs = srv.finish().await;
     let body = reqs.first().ok_or("no request")?.body_json()?;
-    assert_eq!(body["voice"], json!("nova"));
-    assert_eq!(body["response_format"], json!("flac"));
-    assert_eq!(body["speed"], json!(1.25));
-    assert_eq!(body["instructions"], json!("Warm tone"));
+    assert_eq!(body.get("voice"), Some(&json!("nova")));
+    assert_eq!(body.get("response_format"), Some(&json!("flac")));
+    assert_eq!(body.get("speed"), Some(&json!(1.25)));
+    assert_eq!(body.get("instructions"), Some(&json!("Warm tone")));
     Ok(())
 }

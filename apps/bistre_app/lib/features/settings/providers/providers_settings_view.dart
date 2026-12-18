@@ -4,12 +4,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/bistre_master_detail_pane.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -21,8 +18,7 @@ import 'default_models_settings_view.dart';
 import 'provider_presets.dart';
 import 'provider_share_import.dart';
 import 'provider_subpages.dart';
-
-part 'providers_settings_rows.dart';
+import 'providers_settings_rows.dart';
 
 /// Full-window Providers & Keys Studio:
 /// - Every provider (including starter OpenAI/Gemini/Anthropic) is freely editable & deletable.
@@ -49,9 +45,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   bool _lastWide = true;
   bool _showKey = false;
   bool _iconPickerOpen = false;
-  bool _newIconPickerOpen = false;
   bool _confirmDelete = false;
   bool _shareWithKey = false;
+  ProviderPreset? _createPreset;
   String _subpage = 'main'; // main | advanced | model
   String? _editingModelId;
   ProviderAdvancedConfig _advConfig = const ProviderAdvancedConfig();
@@ -76,18 +72,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   final FocusNode _headersFocus = FocusNode();
   final FocusNode _bodyFocus = FocusNode();
   String _modelFilter = '';
-
-  // Add-provider form controllers.
-  final TextEditingController _newNameCtrl = TextEditingController();
-  final TextEditingController _newUrlCtrl = TextEditingController();
-  final TextEditingController _newModelCtrl = TextEditingController();
-  final TextEditingController _newKeyCtrl = TextEditingController();
-  final FocusNode _newNameFocus = FocusNode();
-  final FocusNode _newUrlFocus = FocusNode();
-  final FocusNode _newModelFocus = FocusNode();
-  final FocusNode _newKeyFocus = FocusNode();
-  String _newDialect = 'custom_openai';
-  String _newIconSlug = 'openai';
 
   @override
   void initState() {
@@ -159,19 +143,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     _providerSearchFocus.dispose();
     _headersFocus.dispose();
     _bodyFocus.dispose();
-    _newNameCtrl.dispose();
-    _newUrlCtrl.dispose();
-    _newModelCtrl.dispose();
-    _newKeyCtrl.dispose();
-    _newNameFocus.dispose();
-    _newUrlFocus.dispose();
-    _newModelFocus.dispose();
-    _newKeyFocus.dispose();
     super.dispose();
   }
-
-  /// `setState` for the page's parts in `providers_settings_rows.dart`.
-  void _rebuild(VoidCallback fn) => setState(fn);
 
   bool _isComposingAny() =>
       _nameCtrl.value.composing.isValid ||
@@ -276,21 +249,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     return '${raw.substring(0, 4)}••••${raw.substring(raw.length - 4)}';
   }
 
-  /// Core's default server URL for an API format.
-  String _defaultBaseUrl(String dialect) =>
-      widget.controller.dialectDescriptor(dialect)?.defaultBaseUrl ?? '';
-
   void _openCreateFlow([ProviderPreset? tpl]) {
     setState(() {
       _creating = true;
       _mobileShowingDetail = true;
       _confirmDelete = false;
-      _newNameCtrl.text = tpl?.name ?? '';
-      _newDialect = tpl?.dialect ?? 'custom_openai';
-      _newUrlCtrl.text = _defaultBaseUrl(_newDialect);
-      _newModelCtrl.clear();
-      _newIconSlug = tpl?.iconSlug ?? 'server';
-      _newKeyCtrl.clear();
+      _createPreset = tpl;
     });
   }
 
@@ -347,8 +311,23 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
           ],
         );
       }
-      if (_creating) return _buildCreatePanel(theme, l10n, ctrl);
-      if (selected == null) return _buildEmptyState(theme, l10n);
+      if (_creating) {
+        return ProviderCreatePanel(
+          controller: ctrl,
+          initialPreset: _createPreset,
+          onCreated: (created) =>
+              setState(() => _loadProviderIntoForm(created)),
+          onCancel: () => setState(() => _creating = false),
+        );
+      }
+      if (selected == null) {
+        return buildProviderEmptyState(
+          theme,
+          l10n,
+          onOpenCreate: _openCreateFlow,
+          onOpenImport: _openImportFlow,
+        );
+      }
       if (_subpage == 'advanced') {
         return ProviderAdvancedSubpage(
           controller: ctrl,
@@ -399,61 +378,72 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       desktopRailWidth: 264,
       onWideChanged: (wide) => _lastWide = wide,
       masterBuilder: (context, wide) {
-        final listPane = _buildProviderList(theme, l10n, ctrl, phone: !wide);
-        return SmoothScrollable(
-          builder: (_, scroll) => ListView(
-            controller: scroll,
-            padding: wide
-                ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
-                : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            children: [
-              listPane,
-              if (!wide) ...[
-                const SizedBox(height: BistreSpacing.s24),
-                DefaultModelsSettingsView(controller: ctrl, embedded: true),
-              ],
+        final listPane = buildProviderSidebarList(
+          theme: theme,
+          l10n: l10n,
+          ctrl: ctrl,
+          searchCtrl: _providerSearchCtrl,
+          searchFocus: _providerSearchFocus,
+          creating: _creating,
+          subpage: _subpage,
+          selectedId: _selectedId,
+          phone: !wide,
+          onSearchChanged: () => setState(() {}),
+          onOpenCreate: _openCreateFlow,
+          onOpenImport: _openImportFlow,
+          onSelectProvider: (p) => setState(() {
+            _loadProviderIntoForm(p);
+            if (!wide) _mobileShowingDetail = true;
+          }),
+        );
+        return ListView(
+          padding: wide
+              ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
+              : const EdgeInsetsDirectional.all(BistreSpacing.s16),
+          children: [
+            listPane,
+            if (!wide) ...[
+              const SizedBox(height: BistreSpacing.s24),
+              DefaultModelsSettingsView(controller: ctrl, embedded: true),
             ],
-          ),
+          ],
         );
       },
       detailBuilder: (context, wide) {
         final detailPane = buildRightPane();
-        return SmoothScrollable(
-          builder: (_, scroll) => ListView(
-            controller: scroll,
-            padding: wide
-                ? settingsPagePadding(context, top: 22, bottom: 36)
-                : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            children: [
-              if (!wide && showMobileBack) ...[
-                Row(
-                  children: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsTabProviders),
-                      compact: true,
-                      leading: BistreIcon(
-                        BistreUiIcon.arrowBack,
-                        size: 13,
-                        color: theme.inkPrimary,
-                      ),
-                      onPressed: () => setState(() {
-                        _creating = false;
-                        _mobileShowingDetail = false;
-                      }),
+        return ListView(
+          padding: wide
+              ? settingsPagePadding(context, top: 22, bottom: 36)
+              : const EdgeInsetsDirectional.all(BistreSpacing.s16),
+          children: [
+            if (!wide && showMobileBack) ...[
+              Row(
+                children: [
+                  EngravedButton(
+                    label: l10n.t(L10nKey.settingsTabProviders),
+                    compact: true,
+                    leading: BistreIcon(
+                      BistreUiIcon.arrowBack,
+                      size: 13,
+                      color: theme.inkPrimary,
                     ),
-                  ],
-                ),
-                const SizedBox(height: BistreSpacing.s12),
-              ],
-              detailPane,
-              if (wide && showDefaults) ...[
-                const SizedBox(height: BistreSpacing.s24),
-                const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s24),
-                DefaultModelsSettingsView(controller: ctrl, embedded: true),
-              ],
+                    onPressed: () => setState(() {
+                      _creating = false;
+                      _mobileShowingDetail = false;
+                    }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: BistreSpacing.s12),
             ],
-          ),
+            detailPane,
+            if (wide && showDefaults) ...[
+              const SizedBox(height: BistreSpacing.s24),
+              const FolioDivider(),
+              const SizedBox(height: BistreSpacing.s24),
+              DefaultModelsSettingsView(controller: ctrl, embedded: true),
+            ],
+          ],
         );
       },
     );
@@ -894,7 +884,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                 label: l10n.t(L10nKey.settingsAppearanceFontReset),
                 compact: true,
                 onPressed: () {
-                  final def = _defaultBaseUrl(p.dialect);
+                  final def =
+                      ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
                   setState(() => _baseUrlCtrl.text = def);
                   unawaited(
                     ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
@@ -965,55 +956,61 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                       ),
                     ],
                   ),
-                  if (loadedModels.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    QuillInput(
-                      controller: _modelFilterCtrl,
-                      focusNode: _modelFilterFocus,
-                      placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
-                      maxLines: 1,
-                      submitOnEnter: false,
-                      onSubmitted: () {},
-                      onChanged: (q) =>
+                  if (loadedModels.isNotEmpty)
+                    ProviderModelsList(
+                      providerId: p.id,
+                      selectedModelId: _modelCtrl.text.trim(),
+                      models: filteredModels,
+                      filterCtrl: _modelFilterCtrl,
+                      filterFocus: _modelFilterFocus,
+                      onFilterChanged: (q) =>
                           setState(() => _modelFilter = q.trim().toLowerCase()),
+                      onSelectModel: (id) {
+                        setState(() => _modelCtrl.text = id);
+                        unawaited(ctrl.setActiveProviderAndModel(p.id, id));
+                      },
+                      onConfigureModel: (id) => setState(() {
+                        _editingModelId = id;
+                        _subpage = 'model';
+                      }),
+                      onHideModel: (id) =>
+                          unawaited(ctrl.removeModelForProvider(p.id, id)),
                     ),
-                    const SizedBox(height: 8),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 168),
-                      child: SmoothScrollable(
-                        // Lazy, so every model is reachable (the old list stopped at 60).
-                        builder: (_, scroll) => ListView.builder(
-                          controller: scroll,
-                          shrinkWrap: true,
-                          itemCount: filteredModels.length,
-                          itemBuilder: (_, index) {
-                            final m = filteredModels[index];
-                            return _SelectableModelRow(
-                              model: m,
-                              selected: _modelCtrl.text.trim() == m.id,
-                              onTap: () {
-                                setState(() => _modelCtrl.text = m.id);
-                                unawaited(
-                                  ctrl.setActiveProviderAndModel(p.id, m.id),
-                                );
-                              },
-                              onConfigure: () => setState(() {
-                                _editingModelId = m.id;
-                                _subpage = 'model';
-                              }),
-                              onHide: () => unawaited(
-                                ctrl.removeModelForProvider(p.id, m.id),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
-            ..._buildProviderFooterActions(theme, l10n, ctrl, p),
+            ...buildProviderFooterActions(
+              theme: theme,
+              l10n: l10n,
+              ctrl: ctrl,
+              provider: p,
+              shareWithKey: _shareWithKey,
+              onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
+              confirmDelete: _confirmDelete,
+              onSave: () async {
+                await ctrl.saveProviderConfig(
+                  providerId: p.id,
+                  name: _nameCtrl.text.trim(),
+                  baseUrl: _baseUrlCtrl.text.trim(),
+                  defaultModel: _modelCtrl.text.trim(),
+                );
+              },
+              onDeletePressed: () async {
+                if (!_confirmDelete) {
+                  setState(() => _confirmDelete = true);
+                  return;
+                }
+                await ctrl.deleteProvider(p.id);
+                if (mounted) {
+                  setState(() {
+                    _confirmDelete = false;
+                    _selectedId = null;
+                    _mobileShowingDetail = false;
+                    _syncSelection();
+                  });
+                }
+              },
+            ),
           ],
         ),
       ],

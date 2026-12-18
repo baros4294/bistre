@@ -1,83 +1,26 @@
-part of 'folio_controller.dart';
+import 'dart:async';
+import 'dart:convert';
 
-/// What a chat's run is doing, as the sidebar shows it.
-enum ThreadRunState { idle, running, awaitingApproval, doneUnread, failed }
+import '../../../bridge/bistre_engine.dart';
+import '../../../platform/power_guard_host.dart';
+import '../../chat/feed/plain_preview.dart';
+import '../../chat/timeline/tool_timeline_view.dart';
+import 'folio_controller_base.dart';
+import 'folio_controller_models.dart';
+import 'live_turn_notifier.dart';
 
-/// What the Android foreground service should do.
-@immutable
-class AndroidServicePlan {
-  const AndroidServicePlan({
-    required this.run,
-    required this.activeCount,
-    required this.holdLocks,
-    this.keepReady = false,
-  });
-
-  final bool run;
-  final int activeCount;
-
-  /// Whether the wake and Wi-Fi locks are held: never while idle keep-ready or waiting for the user.
-  final bool holdLocks;
-
-  /// True when the service stays quietly attached with zero wake locks to prevent OEM 2-second kills.
-  final bool keepReady;
-
-  @override
-  bool operator ==(Object other) =>
-      other is AndroidServicePlan &&
-      other.run == run &&
-      other.activeCount == activeCount &&
-      other.holdLocks == holdLocks &&
-      other.keepReady == keepReady;
-
-  @override
-  int get hashCode => Object.hash(run, activeCount, holdLocks, keepReady);
-}
-
-/// The service follows active runs, starting runs, and running background tasks, plus optional
-/// quiet keep-ready mode (zero wake locks); while every active run waits for approval it keeps
-/// no wake lock.
-AndroidServicePlan androidServicePlan({
-  required int liveRuns,
-  required int waitingForApproval,
-  required bool keepAwake,
-  int startingRuns = 0,
-  int activeBackgroundTasks = 0,
-  bool keepReadyInBackground = false,
-}) {
-  final activeWork = liveRuns + startingRuns + activeBackgroundTasks;
-  final activeRunMode = keepAwake && activeWork > 0;
-  final quietKeepReady = !activeRunMode && keepReadyInBackground;
-  return AndroidServicePlan(
-    run: activeRunMode || quietKeepReady,
-    activeCount: activeWork,
-    holdLocks: activeRunMode && activeWork > waitingForApproval,
-    keepReady: quietKeepReady,
-  );
-}
-
-/// Most workspace entries the `@` menu lists.
-const int kMaxWorkspaceEntries = 12;
-
-/// Longest tool output a timeline row keeps; the full output stays in the chat history.
-const int kMaxToolActivityOutputChars = 16 * 1024;
-
-/// Most tool rows kept per chat.
-const int kMaxToolActivitiesPerThread = 200;
-
-/// Live runs per chat: any number of chats may reply at once, each with its own Stop,
-/// live text, tool rows and approvals; nothing is keyed to "the" streaming chat.
-extension FolioRunState on FolioController {
+mixin FolioRunsMixin on FolioControllerBase {
   /// The state the sidebar shows for [threadId].
   ThreadRunState threadRunState(String threadId) {
-    if (_liveRuns.containsKey(threadId)) {
+    if (session.liveRuns.containsKey(threadId)) {
       final waiting =
-          (_toolActivitiesByThread[threadId] ?? const <ToolActivityEntry>[])
+          (session.toolActivitiesByThread[threadId] ??
+                  const <ToolActivityEntry>[])
               .any((e) => e.status == 'awaiting_approval') ||
           _latestRunOf(threadId)?.status == 'waiting_approval';
       return waiting ? ThreadRunState.awaitingApproval : ThreadRunState.running;
     }
-    if (_unreadDone.contains(threadId)) {
+    if (session.unreadDone.contains(threadId)) {
       return _latestRunOf(threadId)?.status == 'failed'
           ? ThreadRunState.failed
           : ThreadRunState.doneUnread;
@@ -87,7 +30,7 @@ extension FolioRunState on FolioController {
 
   EngineAgentRun? _latestRunOf(String threadId) {
     EngineAgentRun? latest;
-    for (final run in _agentRuns) {
+    for (final run in session.agentRuns) {
       if (run.threadId != threadId) continue;
       if (latest == null || run.updatedAtMs > latest.updatedAtMs) latest = run;
     }
@@ -97,12 +40,12 @@ extension FolioRunState on FolioController {
   /// The open chat's last run when a restart cut it off (`diag.run.interrupted`), until a
   /// new reply starts or the user closes the notice.
   EngineAgentRun? get interruptedRun {
-    final tid = _activeThread?.id;
-    if (tid == null || _liveRuns.containsKey(tid)) return null;
+    final tid = threadStore.activeThread?.id;
+    if (tid == null || session.liveRuns.containsKey(tid)) return null;
     final run = _latestRunOf(tid);
     if (run == null ||
         run.errorKey != 'diag.run.interrupted' ||
-        _dismissedInterruptions.contains(run.id)) {
+        session.dismissedInterruptions.contains(run.id)) {
       return null;
     }
     return run;
@@ -112,8 +55,8 @@ extension FolioRunState on FolioController {
   void dismissInterruptedRun() {
     final run = interruptedRun;
     if (run == null) return;
-    _dismissedInterruptions.add(run.id);
-    _notify();
+    session.dismissedInterruptions.add(run.id);
+    notify();
   }
 
   /// Try again on an interrupted reply: asks for the reply to the last message once more.
@@ -123,31 +66,31 @@ extension FolioRunState on FolioController {
         .where((n) => n.role == 'user')
         .firstOrNull;
     if (run == null || lastUser == null) return;
-    _dismissedInterruptions.add(run.id);
-    _notify();
+    session.dismissedInterruptions.add(run.id);
+    notify();
     try {
-      await _gateway.regenerateReply(
+      await gateway.regenerateReply(
         threadId: run.threadId,
         userNodeId: lastUser.id,
       );
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
-  void _onRunStarted(String threadId, String nodeId) {
-    final isNewRun = !_liveRuns.containsKey(threadId);
-    _startingRuns.remove(threadId);
-    _liveRuns[threadId] = nodeId;
-    _unreadDone.remove(threadId);
+  void onRunStarted(String threadId, String nodeId) {
+    final isNewRun = !session.liveRuns.containsKey(threadId);
+    session.startingRuns.remove(threadId);
+    session.liveRuns[threadId] = nodeId;
+    session.unreadDone.remove(threadId);
     if (isNewRun) {
       // A new run starts with no rows from earlier runs (steps of one run keep theirs).
-      _toolActivitiesByThread.remove(threadId);
+      session.toolActivitiesByThread.remove(threadId);
     }
-    if (threadId == _activeThread?.id) {
+    if (threadId == threadStore.activeThread?.id) {
       liveTurn.start(threadId, nodeId);
     } else {
-      _backgroundTurns[threadId] = LiveTurn(
+      session.backgroundTurns[threadId] = LiveTurn(
         threadId: threadId,
         nodeId: nodeId,
         runStartedAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -158,8 +101,9 @@ extension FolioRunState on FolioController {
   /// A run's step reply is in the feed once committed, so the live card drops its copy of
   /// that text and thinking and keeps only what is still running; the next step starts
   /// its own live turn.
-  void _onStepCommitted(EngineNode node) {
-    if (node.role != 'assistant' || !_liveRuns.containsKey(node.threadId)) {
+  void onStepCommitted(EngineNode node) {
+    if (node.role != 'assistant' ||
+        !session.liveRuns.containsKey(node.threadId)) {
       return;
     }
     final live = liveTurn.value;
@@ -170,9 +114,9 @@ extension FolioRunState on FolioController {
         runStartedAtMs: live.runStartedAtMs,
       );
     }
-    final background = _backgroundTurns[node.threadId];
+    final background = session.backgroundTurns[node.threadId];
     if (background != null) {
-      _backgroundTurns[node.threadId] = LiveTurn(
+      session.backgroundTurns[node.threadId] = LiveTurn(
         threadId: background.threadId,
         nodeId: background.nodeId,
         runStartedAtMs: background.runStartedAtMs,
@@ -180,24 +124,26 @@ extension FolioRunState on FolioController {
     }
   }
 
-  void _onTextDelta(String threadId, String delta, String nodeId) {
+  void onTextDelta(String threadId, String delta, String nodeId) {
     if (liveTurn.value?.threadId == threadId) {
       liveTurn.appendText(threadId, delta, nodeId: nodeId);
       return;
     }
-    final turn = _backgroundTurns[threadId];
+    final turn = session.backgroundTurns[threadId];
     if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    _backgroundTurns[threadId] = turn.copyWith(text: '${turn.text}$delta');
+    session.backgroundTurns[threadId] = turn.copyWith(
+      text: '${turn.text}$delta',
+    );
   }
 
-  void _onThinkingDelta(String threadId, String delta, String nodeId) {
+  void onThinkingDelta(String threadId, String delta, String nodeId) {
     if (liveTurn.value?.threadId == threadId) {
       liveTurn.appendThinking(threadId, delta, nodeId: nodeId);
       return;
     }
-    final turn = _backgroundTurns[threadId];
+    final turn = session.backgroundTurns[threadId];
     if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    _backgroundTurns[threadId] = turn.copyWith(
+    session.backgroundTurns[threadId] = turn.copyWith(
       thinking: '${turn.thinking}$delta',
     );
   }
@@ -207,128 +153,128 @@ extension FolioRunState on FolioController {
 
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
-  Future<void> _markThreadViewed(String threadId) async {
+  Future<void> markThreadViewed(String threadId) async {
     try {
-      final rev = await _gateway.threadHistoryRev(threadId);
-      await _gateway.setKvMeta(_viewedKey(threadId), '$rev');
+      final rev = await gateway.threadHistoryRev(threadId);
+      await gateway.setKvMeta(_viewedKey(threadId), '$rev');
     } catch (e) {
-      _noteNonFatal('thread_viewed', e);
+      noteNonFatal('thread_viewed', e);
     }
   }
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Only chats in core's recent run list are checked; one with no viewing record (older
   /// data) gets no badge.
-  Future<void> _restoreUnreadDone() async {
+  Future<void> restoreUnreadDone() async {
     final finished = <String>{
-      for (final run in _agentRuns)
+      for (final run in session.agentRuns)
         if (!run.isActive && run.status != 'cancelled') run.threadId,
-    }..remove(_activeThread?.id);
+    }..remove(threadStore.activeThread?.id);
     for (final threadId in finished) {
       try {
         final seen = int.tryParse(
-          await _gateway.getKvMeta(_viewedKey(threadId)) ?? '',
+          await gateway.getKvMeta(_viewedKey(threadId)) ?? '',
         );
         if (seen == null) continue;
-        if (await _gateway.threadHistoryRev(threadId) > seen) {
-          _unreadDone.add(threadId);
+        if (await gateway.threadHistoryRev(threadId) > seen) {
+          session.unreadDone.add(threadId);
         }
       } catch (e) {
-        _noteNonFatal('unread_restore', e);
+        noteNonFatal('unread_restore', e);
       }
     }
   }
 
   /// Returns whether [threadId]'s live run ended with this event.
-  bool _onRunFinished(
+  bool onRunFinished(
     String threadId,
     String nodeId, {
     required bool cancelled,
   }) {
-    final live = _liveRuns[threadId];
+    final live = session.liveRuns[threadId];
     if (live == null || (nodeId.isNotEmpty && live != nodeId)) return false;
     _endLiveRun(threadId);
-    if (threadId == _activeThread?.id) {
-      unawaited(_markThreadViewed(threadId));
+    if (threadId == threadStore.activeThread?.id) {
+      unawaited(markThreadViewed(threadId));
     } else if (!cancelled) {
-      _unreadDone.add(threadId);
+      session.unreadDone.add(threadId);
     }
     return true;
   }
 
   void _endLiveRun(String threadId) {
-    _startingRuns.remove(threadId);
-    _liveRuns.remove(threadId);
-    _backgroundTurns.remove(threadId);
+    session.startingRuns.remove(threadId);
+    session.liveRuns.remove(threadId);
+    session.backgroundTurns.remove(threadId);
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
-    if (threadId == _activeThread?.id) {
-      _backoffRetryAt = null;
-      _retryReasonDetail = null;
+    if (threadId == threadStore.activeThread?.id) {
+      session.backoffRetryAt = null;
+      session.retryReasonDetail = null;
     }
   }
 
   /// A chat whose `RunFinished` was lost (lagged events) is checked against core's run
   /// list; one with no active run there stops showing Stop and "Replying".
-  Future<void> _reconcileLiveRuns() async {
-    if (_liveRuns.isEmpty) return;
-    if (!await _refreshAgentRuns()) return;
+  Future<void> reconcileLiveRuns() async {
+    if (session.liveRuns.isEmpty) return;
+    if (!await refreshAgentRuns()) return;
     final stale = <String>[
-      for (final threadId in _liveRuns.keys)
-        if (!_agentRuns.any((r) => r.threadId == threadId && r.isActive))
+      for (final threadId in session.liveRuns.keys)
+        if (!session.agentRuns.any((r) => r.threadId == threadId && r.isActive))
           threadId,
     ];
     for (final threadId in stale) {
       _endLiveRun(threadId);
     }
-    if (stale.isNotEmpty) _notify();
+    if (stale.isNotEmpty) notify();
   }
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
-  Future<void> _restorePendingApprovals() async {
+  Future<void> restorePendingApprovals() async {
     final List<BistreEvent> waiting;
     try {
-      waiting = await _gateway.pendingToolApprovals();
+      waiting = await gateway.pendingToolApprovals();
     } catch (e) {
-      _noteNonFatal('pending_approvals', e);
+      noteNonFatal('pending_approvals', e);
       return;
     }
-    waiting.forEach(_handleEngineEvent);
+    waiting.forEach(handleEngineEvent);
   }
 
   /// The app came back to the foreground.
   Future<void> onAppResumed() async {
-    if (_bootState != BootState.ready) return;
+    if (session.bootState != BootState.ready) return;
     try {
-      await _gateway.notifyPowerEvent('app_resumed');
+      await gateway.notifyPowerEvent('app_resumed');
     } catch (e) {
-      _noteNonFatal('app_resumed', e);
+      noteNonFatal('app_resumed', e);
     }
-    await _reconcileLiveRuns();
-    await _restorePendingApprovals();
+    await reconcileLiveRuns();
+    await restorePendingApprovals();
     if (BistrePowerGuardHost.isAndroid) {
       await refreshAndroidHostStates();
-      await _syncAndroidService();
+      await syncAndroidService();
     }
   }
 
   /// Moves the live text between the leaf notifier and the background buffers when the open
   /// chat changes, so a chat opened mid-reply shows its text so far.
-  void _swapLiveTurnFor(String? previousThreadId, String nextThreadId) {
+  void swapLiveTurnFor(String? previousThreadId, String nextThreadId) {
     liveTurn.flush();
     final current = liveTurn.value;
     if (previousThreadId != null &&
         current != null &&
         current.threadId == previousThreadId &&
-        _liveRuns.containsKey(previousThreadId)) {
-      _backgroundTurns[previousThreadId] = current;
+        session.liveRuns.containsKey(previousThreadId)) {
+      session.backgroundTurns[previousThreadId] = current;
     }
-    final nodeId = _liveRuns[nextThreadId];
+    final nodeId = session.liveRuns[nextThreadId];
     if (nodeId == null) {
       if (current != null && current.threadId != nextThreadId) liveTurn.clear();
       return;
     }
-    final stored = _backgroundTurns.remove(nextThreadId);
+    final stored = session.backgroundTurns.remove(nextThreadId);
     liveTurn
       ..start(nextThreadId, nodeId, runStartedAtMs: stored?.runStartedAtMs)
       ..seed(
@@ -339,7 +285,7 @@ extension FolioRunState on FolioController {
   }
 
   /// Records a tool row for its own chat (a background chat's approval waits there).
-  void _recordToolActivityFor(ToolActivityEntry entry) {
+  void recordToolActivityFor(ToolActivityEntry entry) {
     final capped = entry.outputText.length > kMaxToolActivityOutputChars
         ? entry.copyWithOutput(
             entry.outputText.substring(
@@ -349,7 +295,8 @@ extension FolioRunState on FolioController {
           )
         : entry;
     final list = List<ToolActivityEntry>.of(
-      _toolActivitiesByThread[entry.threadId] ?? const <ToolActivityEntry>[],
+      session.toolActivitiesByThread[entry.threadId] ??
+          const <ToolActivityEntry>[],
     );
     final idx = list.indexWhere(
       (e) => e.id == capped.id && e.runId == capped.runId,
@@ -360,22 +307,22 @@ extension FolioRunState on FolioController {
       list.add(capped);
       if (list.length > kMaxToolActivitiesPerThread) list.removeAt(0);
     }
-    _toolActivitiesByThread[entry.threadId] = list;
-    _notify();
+    session.toolActivitiesByThread[entry.threadId] = list;
+    notify();
     // A run that starts or stops waiting for an approval changes whether locks are held.
     if (entry.status == 'awaiting_approval' || idx >= 0) {
-      unawaited(_syncAndroidService());
+      unawaited(syncAndroidService());
     }
   }
 
   /// Opens [threadId] at [nodeId]: selects the branch that holds the message, then asks
   /// the feed to scroll it into view.
   Future<void> revealNode(String threadId, String nodeId) async {
-    if (_activeThread?.id != threadId) await selectThread(threadId);
-    if (_activeThread?.id != threadId) return;
-    await _loadEarlierUntil(() => _nodes.any((n) => n.id == nodeId));
-    if (_activeThread?.id != threadId) return;
-    if (!_nodes.any((n) => n.id == nodeId)) return;
+    if (threadStore.activeThread?.id != threadId) await selectThread(threadId);
+    if (threadStore.activeThread?.id != threadId) return;
+    await loadEarlierUntil(() => threadStore.nodes.any((n) => n.id == nodeId));
+    if (threadStore.activeThread?.id != threadId) return;
+    if (!threadStore.nodes.any((n) => n.id == nodeId)) return;
     focusBranchNode(nodeId);
     revealRequest
       ..value = null
@@ -383,21 +330,21 @@ extension FolioRunState on FolioController {
   }
 
   /// Brings the Android service in line with active runs, background tasks, and keep-ready mode.
-  Future<void> _syncAndroidService() async {
+  Future<void> syncAndroidService() async {
     if (!BistrePowerGuardHost.isAndroid) return;
-    final waiting = _liveRuns.keys
+    final waiting = session.liveRuns.keys
         .where((t) => threadRunState(t) == ThreadRunState.awaitingApproval)
         .length;
-    final activeBg = _chatState.backgroundTasks
+    final activeBg = session.chatState.backgroundTasks
         .where((t) => t.status == 'running')
         .length;
     final plan = androidServicePlan(
-      liveRuns: _liveRuns.length,
+      liveRuns: session.liveRuns.length,
       waitingForApproval: waiting,
-      keepAwake: _settings.keepAwakeWhileRunning,
-      startingRuns: _startingRuns.length,
+      keepAwake: prefs.settings.keepAwakeWhileRunning,
+      startingRuns: session.startingRuns.length,
       activeBackgroundTasks: activeBg,
-      keepReadyInBackground: _chatState.androidKeepReadyInBackground,
+      keepReadyInBackground: session.chatState.androidKeepReadyInBackground,
     );
     final state = plan.run
         ? await BistrePowerGuardHost.startAndroidAgentService(
@@ -406,19 +353,20 @@ extension FolioRunState on FolioController {
             keepReady: plan.keepReady,
             summary: plan.keepReady
                 ? 'Ready in background'
-                : (_activeThread?.title ?? _defaultThreadTitle),
+                : (threadStore.activeThread?.title ??
+                      threadStore.defaultThreadTitle),
           )
         : await BistrePowerGuardHost.stopAndroidAgentService();
-    if (_disposed) return;
-    _chatState.androidPowerState = state;
+    if (session.disposed) return;
+    session.chatState.androidPowerState = state;
     try {
-      _powerStatus = await _gateway.setAndroidPowerState(
+      session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
-      _notify();
+      notify();
     } catch (e) {
-      _noteNonFatal('android_fgs_sync', e);
+      noteNonFatal('android_fgs_sync', e);
     }
   }
 }

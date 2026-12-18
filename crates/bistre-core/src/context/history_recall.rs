@@ -118,6 +118,14 @@ fn active_branch(
     Ok((branch, pin))
 }
 
+fn match_row(node: &NodeRecord, text: &str, summary_id: Option<&str>) -> Value {
+    let mut row = json!({ "id": node.id, "role": node.role.as_str(), "text": text });
+    if let (Some(sid), Some(obj)) = (summary_id, row.as_object_mut()) {
+        obj.insert("summary_id".to_owned(), json!(sid));
+    }
+    row
+}
+
 fn search(
     storage: &StorageHandle,
     thread_id: &str,
@@ -172,15 +180,7 @@ fn search(
                     break;
                 }
                 seen.insert(node.id.as_str());
-                let mut row = json!({
-                    "id": node.id,
-                    "role": node.role.as_str(),
-                    "text": hit.snippet,
-                });
-                if let Some(sid) = latest_summary_id {
-                    row["summary_id"] = json!(sid);
-                }
-                matches.push(row);
+                matches.push(match_row(node, &hit.snippet, latest_summary_id));
             }
         }
         Err(err) => {
@@ -205,16 +205,13 @@ fn search(
             }
             let at = lower
                 .find(first_word.as_str())
-                .map_or(0, |byte| lower[..byte].chars().count());
-            let mut row = json!({
-                "id": node.id,
-                "role": node.role.as_str(),
-                "text": snippet(&node.content, at),
-            });
-            if let Some(sid) = latest_summary_id {
-                row["summary_id"] = json!(sid);
-            }
-            matches.push(row);
+                .and_then(|byte| lower.get(..byte))
+                .map_or(0, |prefix| prefix.chars().count());
+            matches.push(match_row(
+                node,
+                &snippet(&node.content, at),
+                latest_summary_id,
+            ));
         }
     }
     let label = query.trim().chars().take(MAX_STEP_LABEL_CHARS).collect();
@@ -239,16 +236,18 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
     let start = pin
         .and_then(|p| branch.iter().position(|n| n.id == p))
         .unwrap_or(0);
-    let node = branch[start..]
+    let node = branch
+        .get(start..)
+        .unwrap_or_default()
         .iter()
         .find(|n| n.id == id)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "not_in_chat"))?;
     if node.role == NodeRole::CompactionSummary {
         let mut body = node.content.clone();
-        if let Some(meta) = node
+        if let Some(Ok(meta)) = node
             .provider_meta_json
             .as_deref()
-            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .map(serde_json::from_str::<Value>)
         {
             body.push_str("\n\n[summary_meta: ");
             body.push_str(&meta.to_string());
@@ -256,12 +255,10 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
         }
         return Ok(("summary".to_owned(), body));
     }
+    let bad_offset = || BistreError::with_detail(DiagnosticKey::InvalidInput, "bad_offset");
     let offset = match args.get("offset") {
         None | Some(Value::Null) => 0,
-        Some(v) => v
-            .as_u64()
-            .and_then(|o| usize::try_from(o).ok())
-            .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "bad_offset"))?,
+        Some(v) => usize::try_from(v.as_u64().ok_or_else(bad_offset)?).map_err(|_| bad_offset())?,
     };
     let total = node.content.chars().count();
     if offset > total || (offset == total && offset > 0) {
@@ -351,20 +348,23 @@ mod tests {
             SEARCH,
             &json!({ "query": "PARSER1 strict" }),
         )?;
-        let matches = found["matches"].as_array().cloned().unwrap_or_default();
-        assert_eq!(matches.len(), 1);
-        assert_eq!(matches[0]["id"], json!(branch[3].id));
-        assert_eq!(matches[0]["role"], json!("assistant"));
-        assert_eq!(found["more"], json!(false));
+        assert_eq!(
+            found.get("matches").and_then(Value::as_array).map(Vec::len),
+            Some(1)
+        );
+        let third = branch.get(3).ok_or("missing branch[3]")?;
+        assert_eq!(found.pointer("/matches/0/id"), Some(&json!(third.id)));
+        assert_eq!(found.pointer("/matches/0/role"), Some(&json!("assistant")));
+        assert_eq!(found.get("more"), Some(&json!(false)));
         let kept = run(&storage, &thread, SEARCH, &json!({ "query": "parser3" }))?;
         assert_eq!(
-            kept["matches"],
-            json!([]),
+            kept.get("matches"),
+            Some(&json!([])),
             "a message still in the prompt is not repeated"
         );
 
-        let opened = run(&storage, &thread, OPEN, &json!({ "id": branch[3].id }))?;
-        assert_eq!(opened, json!(branch[3].content));
+        let opened = run(&storage, &thread, OPEN, &json!({ "id": third.id }))?;
+        assert_eq!(opened, json!(third.content));
         Ok(())
     }
 
@@ -392,12 +392,15 @@ mod tests {
         let storage = StorageHandle::open(dir.path().join("r.db"))?;
         let (thread, _) = compacted_chat(&storage, MAX_MATCHES + 4)?;
         let found = run(&storage, &thread, SEARCH, &json!({ "query": "question" }))?;
-        assert_eq!(found["matches"].as_array().map(Vec::len), Some(MAX_MATCHES));
-        assert_eq!(found["more"], json!(true));
+        assert_eq!(
+            found.get("matches").and_then(Value::as_array).map(Vec::len),
+            Some(MAX_MATCHES)
+        );
+        assert_eq!(found.get("more"), Some(&json!(true)));
 
         let (other, other_branch) = compacted_chat(&storage, 4)?;
         assert_ne!(other, thread);
-        let foreign = json!({ "id": other_branch[0].id });
+        let foreign = json!({ "id": other_branch.first().ok_or("missing other_branch[0]")?.id });
         assert!(dispatch(&storage, &thread, OPEN, &foreign).is_err());
         assert!(dispatch(&storage, &thread, SEARCH, &json!({ "query": " " })).is_err());
         Ok(())
@@ -408,13 +411,12 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("r.db"))?;
         let (thread, branch) = compacted_chat(&storage, 4)?;
-        storage.set_kv_meta(
-            format!("thread_context_start:{thread}"),
-            branch[2].id.clone(),
-        )?;
+        let pin_id = branch.get(2).ok_or("missing branch[2]")?.id.clone();
+        let first_id = &branch.first().ok_or("missing branch[0]")?.id;
+        storage.set_kv_meta(format!("thread_context_start:{thread}"), pin_id)?;
         let found = run(&storage, &thread, SEARCH, &json!({ "query": "parser0" }))?;
-        assert_eq!(found["matches"], json!([]));
-        assert!(dispatch(&storage, &thread, OPEN, &json!({ "id": branch[0].id })).is_err());
+        assert_eq!(found.get("matches"), Some(&json!([])));
+        assert!(dispatch(&storage, &thread, OPEN, &json!({ "id": first_id })).is_err());
         Ok(())
     }
 
@@ -438,15 +440,11 @@ mod tests {
         };
 
         let mut plain = on();
-        offer(&mut plain, &nodes[..2]);
+        offer(&mut plain, nodes.get(..2).unwrap_or_default());
         assert_eq!(names(&plain), ["a", "z"]);
         let mut offered = on();
         offer(&mut offered, &projected);
-        assert_eq!(
-            names(&offered),
-            ["a", OPEN, SEARCH, "z"],
-            "kept in name order"
-        );
+        assert_eq!(names(&offered), ["a", OPEN, SEARCH, "z"]);
         let mut off = ActiveToolCatalog::default();
         offer(&mut off, &projected);
         assert!(off.canonical_schemas.is_empty(), "tools off means none");
@@ -456,7 +454,6 @@ mod tests {
             .insert(SEARCH.to_owned(), ToolPermission::Off);
         offer(&mut denied, &projected);
         assert_eq!(names(&denied), ["a", OPEN, "z"]);
-
         assert_eq!(
             crate::tools::classify_tool_risk(SEARCH, &json!({})),
             ToolRiskTier::Tier0ReadOnly

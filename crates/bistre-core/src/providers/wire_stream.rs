@@ -628,11 +628,7 @@ impl StreamState {
                 }
             }
             "content_block_start" => {
-                let idx = val
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| usize::try_from(v).ok())
-                    .unwrap_or(0);
+                let idx = json_index(val, 0);
                 let Some(cb) = val.get("content_block") else {
                     return;
                 };
@@ -678,11 +674,7 @@ impl StreamState {
                 self.anthropic_blocks.insert(idx, acc);
             }
             "content_block_delta" => {
-                let idx = val
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| usize::try_from(v).ok())
-                    .unwrap_or(0);
+                let idx = json_index(val, 0);
                 let Some(delta) = val.get("delta") else {
                     return;
                 };
@@ -726,11 +718,7 @@ impl StreamState {
                 }
             }
             "content_block_stop" => {
-                let idx = val
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| usize::try_from(v).ok())
-                    .unwrap_or(0);
+                let idx = json_index(val, 0);
                 if let Some(blk) = self.anthropic_blocks.remove(&idx) {
                     if blk.kind == "server_tool_use" {
                         self.resume_server_tool();
@@ -882,11 +870,7 @@ impl StreamState {
                 {
                     self.mark_output_token_at(std::time::Instant::now());
                 }
-                let idx = call
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| usize::try_from(v).ok())
-                    .unwrap_or(fallback_idx);
+                let idx = json_index(call, fallback_idx);
                 let entry = self.chat_calls_by_index.entry(idx).or_default();
                 if let Some(id) = call.get("id").and_then(Value::as_str)
                     && !id.is_empty()
@@ -947,6 +931,16 @@ impl StreamState {
             arguments_json: args,
             thought_signature,
         });
+    }
+}
+
+fn json_index(val: &Value, default: usize) -> usize {
+    if let Some(v) = val.get("index").and_then(Value::as_u64)
+        && let Ok(i) = usize::try_from(v)
+    {
+        i
+    } else {
+        default
     }
 }
 

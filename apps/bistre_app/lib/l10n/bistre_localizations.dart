@@ -272,16 +272,6 @@ class BistreLocalizationController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Hot-loads a verified Track-A JSON locale pack into memory and optionally activates it.
-  void applyHotLocalePack(String catalogJson, {bool activate = true}) {
-    final parsed = BistreLocaleCatalog.fromJsonString(catalogJson);
-    _catalogs[parsed.locale] = parsed;
-    if (activate) {
-      _activeLocale = parsed.locale;
-    }
-    notifyListeners();
-  }
-
   /// Resolves a compile-time checked `L10nKey` with optional ICU arguments.
   String t(L10nKey key, [Map<String, Object?> args = const {}]) {
     return tRawKey(key.key, args);

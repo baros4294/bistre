@@ -137,7 +137,9 @@ pub(crate) fn parse_custom_body(raw: &str) -> BistreResult<Option<Map<String, Va
 
 /// `scheme://host[:port]` of a base URL; `None` when it does not parse.
 pub(crate) fn origin_of(base_url: &str) -> Option<String> {
-    let url = reqwest::Url::parse(base_url.trim()).ok()?;
+    let Ok(url) = reqwest::Url::parse(base_url.trim()) else {
+        return None;
+    };
     let host = url.host_str()?;
     Some(match url.port_or_known_default() {
         Some(port) => format!("{}://{host}:{port}", url.scheme()),

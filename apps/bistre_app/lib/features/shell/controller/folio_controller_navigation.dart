@@ -1,25 +1,40 @@
-part of 'folio_controller.dart';
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
+import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
+import '../../../platform/font_manager.dart';
+import '../../chat/feed/plain_preview.dart';
+import '../chrome/shortcut_combo.dart';
+import 'folio_controller_base.dart';
+import 'folio_controller_models.dart';
+import 'ui_prefs_store.dart';
 
 /// Appearance, fonts, shortcuts, settings persistence, tabs, and navigation actions
 /// of [FolioController].
-extension FolioNavigationAndSettingsActions on FolioController {
+mixin FolioNavigationMixin on FolioControllerBase {
   // --- Fonts, Pricing & Window Bounds ---
 
   Future<void> ensureSystemFontsLoaded() async {
-    if (_systemFonts.isNotEmpty || _loadingSystemFonts) return;
-    _loadingSystemFonts = true;
-    _notify();
-    _systemFonts = await BistreFontManager.discoverSystemFonts();
-    _loadingSystemFonts = false;
-    _notify();
+    if (prefs.systemFonts.isNotEmpty || prefs.loadingSystemFonts) return;
+    prefs.loadingSystemFonts = true;
+    notify();
+    prefs.systemFonts = await BistreFontManager.discoverSystemFonts();
+    prefs.loadingSystemFonts = false;
+    notify();
   }
 
   /// Starts a public price-list refresh now (Settings -> Safety & Budget).
   Future<void> refreshPrices() async {
     try {
-      await _gateway.refreshPrices();
+      await gateway.refreshPrices();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
@@ -32,9 +47,12 @@ extension FolioNavigationAndSettingsActions on FolioController {
       preferredFamily: familyLabel,
     );
     if (loaded == null) return false;
-    _loadedProseFontFamily = loaded;
+    prefs.loadedProseFontFamily = loaded;
     await updateSettings(
-      _settings.copyWith(proseFontFamily: familyLabel, proseFontPath: filePath),
+      prefs.settings.copyWith(
+        proseFontFamily: familyLabel,
+        proseFontPath: filePath,
+      ),
       quiet: true,
     );
     showToast(L10nKey.toastFontLoaded);
@@ -50,9 +68,12 @@ extension FolioNavigationAndSettingsActions on FolioController {
       preferredFamily: familyLabel,
     );
     if (loaded == null) return false;
-    _loadedMonoFontFamily = loaded;
+    prefs.loadedMonoFontFamily = loaded;
     await updateSettings(
-      _settings.copyWith(monoFontFamily: familyLabel, monoFontPath: filePath),
+      prefs.settings.copyWith(
+        monoFontFamily: familyLabel,
+        monoFontPath: filePath,
+      ),
       quiet: true,
     );
     showToast(L10nKey.toastFontLoaded);
@@ -60,18 +81,18 @@ extension FolioNavigationAndSettingsActions on FolioController {
   }
 
   Future<void> resetProseFont() async {
-    _loadedProseFontFamily = BistreTypography.fontProse;
+    prefs.loadedProseFontFamily = BistreTypography.fontProse;
     await updateSettings(
-      _settings.copyWith(proseFontFamily: '', proseFontPath: ''),
+      prefs.settings.copyWith(proseFontFamily: '', proseFontPath: ''),
       quiet: true,
     );
     showToast(L10nKey.toastSettingsSaved);
   }
 
   Future<void> resetMonoFont() async {
-    _loadedMonoFontFamily = BistreTypography.fontMono;
+    prefs.loadedMonoFontFamily = BistreTypography.fontMono;
     await updateSettings(
-      _settings.copyWith(monoFontFamily: '', monoFontPath: ''),
+      prefs.settings.copyWith(monoFontFamily: '', monoFontPath: ''),
       quiet: true,
     );
     showToast(L10nKey.toastSettingsSaved);
@@ -79,7 +100,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
 
   /// The app is going to the background or closing: the bounds are saved at once.
   Future<void> persistCurrentWindowBounds() async {
-    if (_bootState != BootState.ready) return;
+    if (session.bootState != BootState.ready) return;
     final bounds = await BistreDesktopHost.readWindowBounds();
     if (bounds == null) return;
     await persistWindowBounds(bounds, immediate: true);
@@ -92,22 +113,23 @@ extension FolioNavigationAndSettingsActions on FolioController {
     DesktopWindowBounds bounds, {
     bool immediate = false,
   }) async {
-    if (_bootState != BootState.ready) return;
+    if (session.bootState != BootState.ready) return;
     final encoded = bounds.toJsonString();
-    if (encoded == _settings.windowBoundsJson && _pendingQuietSettings == null)
+    if (encoded == prefs.settings.windowBoundsJson &&
+        prefs.pendingQuietSettings == null)
       return;
-    final seq = ++_settingsSeq;
-    final next = _settings.copyWith(windowBoundsJson: encoded);
-    _settings = next;
-    _settingsSaveTimer?.cancel();
+    final seq = ++prefs.settingsSeq;
+    final next = prefs.settings.copyWith(windowBoundsJson: encoded);
+    prefs.settings = next;
+    prefs.settingsSaveTimer?.cancel();
     if (immediate) {
-      _pendingQuietSettings = null;
+      prefs.pendingQuietSettings = null;
       await _persistSettings(seq, next, quiet: true);
       return;
     }
-    _pendingQuietSettings = next;
-    _settingsSaveTimer = Timer(FolioController.settingsSaveDebounce, () {
-      _pendingQuietSettings = null;
+    prefs.pendingQuietSettings = next;
+    prefs.settingsSaveTimer = Timer(UiPrefsStore.settingsSaveDebounce, () {
+      prefs.pendingQuietSettings = null;
       unawaited(_persistSettings(seq, next, quiet: true));
     });
   }
@@ -119,7 +141,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
       for (final spec in ShortcutActionSpec.defaults)
         spec.id: spec.defaultCombo,
     };
-    final raw = _settings.customShortcutsJson.trim();
+    final raw = prefs.settings.customShortcutsJson.trim();
     if (raw.isNotEmpty) {
       try {
         final decoded = jsonDecode(raw);
@@ -149,19 +171,19 @@ extension FolioNavigationAndSettingsActions on FolioController {
     final next = Map<String, String>.from(shortcutBindings);
     next[actionId] = combo;
     await updateSettings(
-      _settings.copyWith(customShortcutsJson: jsonEncode(next)),
+      prefs.settings.copyWith(customShortcutsJson: jsonEncode(next)),
     );
   }
 
   Future<void> resetShortcuts() async {
-    await updateSettings(_settings.copyWith(customShortcutsJson: ''));
+    await updateSettings(prefs.settings.copyWith(customShortcutsJson: ''));
   }
 
   void setSystemBrightness(bool isDark) {
-    if (_systemIsDark == isDark) return;
-    _systemIsDark = isDark;
-    if (_settings.theme == 'system') {
-      _notify();
+    if (prefs.systemIsDark == isDark) return;
+    prefs.systemIsDark = isDark;
+    if (prefs.settings.theme == 'system') {
+      notify();
     }
   }
 
@@ -169,26 +191,34 @@ extension FolioNavigationAndSettingsActions on FolioController {
 
   /// Open chats as tabs, skipping deleted ones.
   List<EngineThread> get openTabs => <EngineThread>[
-    for (final id in _openTabIds)
-      if (_threads.where((t) => t.id == id).firstOrNull case final t?) t,
+    for (final id in threadStore.openTabIds)
+      if (threadStore.threads.where((t) => t.id == id).firstOrNull
+          case final t?)
+        t,
   ];
 
   /// Closes a tab; closing the current one switches to its neighbour.
   Future<void> closeTab(String threadId) async {
-    final index = _openTabIds.indexOf(threadId);
+    final index = threadStore.openTabIds.indexOf(threadId);
     if (index < 0) return;
-    _openTabIds.removeAt(index);
-    if (_activeThread?.id == threadId && _openTabIds.isNotEmpty) {
-      await selectThread(_openTabIds[index.clamp(0, _openTabIds.length - 1)]);
+    threadStore.openTabIds.removeAt(index);
+    if (threadStore.activeThread?.id == threadId &&
+        threadStore.openTabIds.isNotEmpty) {
+      await selectThread(
+        threadStore.openTabIds[index.clamp(
+          0,
+          threadStore.openTabIds.length - 1,
+        )],
+      );
       return;
     }
-    _notify();
+    notify();
   }
 
   /// Open non-active tabs that have no committed messages and are not streaming.
   List<EngineThread> get emptyOpenTabs => <EngineThread>[
     for (final tab in openTabs)
-      if (tab.id != _activeThread?.id &&
+      if (tab.id != threadStore.activeThread?.id &&
           tab.activeHeadNodeId == null &&
           !isThreadStreaming(tab.id))
         tab,
@@ -198,15 +228,15 @@ extension FolioNavigationAndSettingsActions on FolioController {
   void closeEmptyTabs() {
     final emptyIds = <String>{for (final t in emptyOpenTabs) t.id};
     if (emptyIds.isEmpty) return;
-    _openTabIds.removeWhere(emptyIds.contains);
-    _notify();
+    threadStore.openTabIds.removeWhere(emptyIds.contains);
+    notify();
   }
 
   /// Cycles through open tabs (`Ctrl+Tab` / `Ctrl+Shift+Tab`).
   Future<void> cycleTab(int delta) async {
     final tabs = openTabs;
     if (tabs.length < 2) return;
-    final activeId = _activeThread?.id;
+    final activeId = threadStore.activeThread?.id;
     final here = tabs.indexWhere((t) => t.id == activeId);
     final start = here < 0 ? 0 : here;
     final next = (start + delta) % tabs.length;
@@ -215,57 +245,57 @@ extension FolioNavigationAndSettingsActions on FolioController {
   }
 
   void openTabSwitcher() {
-    if (_tabSwitcherOpen) return;
-    _tabSwitcherOpen = true;
-    _commandPaletteOpen = false;
-    _notify();
+    if (prefs.tabSwitcherOpen) return;
+    prefs.tabSwitcherOpen = true;
+    prefs.commandPaletteOpen = false;
+    notify();
   }
 
   void closeTabSwitcher() {
-    if (!_tabSwitcherOpen) return;
-    _tabSwitcherOpen = false;
-    _notify();
+    if (!prefs.tabSwitcherOpen) return;
+    prefs.tabSwitcherOpen = false;
+    notify();
   }
 
   // --- Navigation & Layout Controls ---
 
   void toggleSidebar() {
-    _sidebarOpen = !_sidebarOpen;
-    sidebarOpenNotifier.value = _sidebarOpen;
-    if (_bootState != BootState.ready) return;
-    final seq = ++_settingsSeq;
-    final next = _settings.copyWith(sidebarOpen: _sidebarOpen);
-    _settings = next;
-    _settingsSaveTimer?.cancel();
-    _pendingQuietSettings = next;
+    prefs.sidebarOpen = !prefs.sidebarOpen;
+    sidebarOpenNotifier.value = prefs.sidebarOpen;
+    if (session.bootState != BootState.ready) return;
+    final seq = ++prefs.settingsSeq;
+    final next = prefs.settings.copyWith(sidebarOpen: prefs.sidebarOpen);
+    prefs.settings = next;
+    prefs.settingsSaveTimer?.cancel();
+    prefs.pendingQuietSettings = next;
     // Wait until after the 240 ms sidebar slide settles before issuing the quiet SQLite write.
-    _settingsSaveTimer = Timer(FolioController.sidebarSaveDebounce, () {
-      _pendingQuietSettings = null;
+    prefs.settingsSaveTimer = Timer(UiPrefsStore.sidebarSaveDebounce, () {
+      prefs.pendingQuietSettings = null;
       unawaited(_persistSettings(seq, next, quiet: true, notify: false));
     });
   }
 
   void toggleInspector() {
-    _inspectorOpen = !_inspectorOpen;
-    if (_inspectorOpen) {
-      _studioPaneOpen = false;
+    prefs.inspectorOpen = !prefs.inspectorOpen;
+    if (prefs.inspectorOpen) {
+      prefs.studioPaneOpen = false;
     }
-    _notify();
+    notify();
   }
 
   void toggleStudioPane() {
-    _studioPaneOpen = !_studioPaneOpen;
-    if (_studioPaneOpen) {
-      _inspectorOpen = false;
-      unawaited(_refreshRunsAndPower());
+    prefs.studioPaneOpen = !prefs.studioPaneOpen;
+    if (prefs.studioPaneOpen) {
+      prefs.inspectorOpen = false;
+      unawaited(refreshRunsAndPower());
     }
-    _notify();
+    notify();
   }
 
   void setSidebarTab(SidebarTab tab) {
-    if (_sidebarTab == tab) return;
-    _sidebarTab = tab;
-    _notify();
+    if (prefs.sidebarTab == tab) return;
+    prefs.sidebarTab = tab;
+    notify();
   }
 
   void setSidebarFilter(String query) {
@@ -273,9 +303,9 @@ extension FolioNavigationAndSettingsActions on FolioController {
   }
 
   void toggleSearchPanel() {
-    _searchPanelOpen = !_searchPanelOpen;
-    if (!_searchPanelOpen) search.clear();
-    _notify();
+    prefs.searchPanelOpen = !prefs.searchPanelOpen;
+    if (!prefs.searchPanelOpen) search.clear();
+    notify();
   }
 
   void setSearchAllThreads(bool allThreads) {
@@ -284,104 +314,104 @@ extension FolioNavigationAndSettingsActions on FolioController {
   }
 
   void openSettings([SettingsTab? tab]) {
-    _commandPaletteOpen = false;
-    _settingsOpenedExplicitly = tab != null;
+    prefs.commandPaletteOpen = false;
+    prefs.settingsOpenedExplicitly = tab != null;
     final target = tab ?? SettingsTab.providers;
-    _settingsTab = target;
-    _settingsOpen = true;
+    prefs.settingsTab = target;
+    prefs.settingsOpen = true;
     if (target == SettingsTab.appearance) {
       unawaited(ensureSystemFontsLoaded());
     }
-    _notify();
+    notify();
   }
 
   void openAssistantEditor([String? assistantId]) {
-    _editingAssistantId = assistantId;
+    catalog.editingAssistantId = assistantId;
     openSettings(SettingsTab.assistants);
   }
 
   void closeSettings() {
-    if (!_settingsOpen) return;
-    _settingsOpen = false;
-    _notify();
+    if (!prefs.settingsOpen) return;
+    prefs.settingsOpen = false;
+    notify();
   }
 
   void setSettingsTab(SettingsTab tab) {
-    _settingsTab = tab;
+    prefs.settingsTab = tab;
     if (tab == SettingsTab.appearance) {
       unawaited(ensureSystemFontsLoaded());
     }
-    _notify();
+    notify();
   }
 
   void toggleCommandPalette() {
-    _commandPaletteOpen = !_commandPaletteOpen;
-    _notify();
+    prefs.commandPaletteOpen = !prefs.commandPaletteOpen;
+    notify();
   }
 
   void closeCommandPalette() {
-    if (!_commandPaletteOpen) return;
-    _commandPaletteOpen = false;
-    _notify();
+    if (!prefs.commandPaletteOpen) return;
+    prefs.commandPaletteOpen = false;
+    notify();
   }
 
   void handleEscape() {
-    if (_previewingAttachment != null) {
+    if (media.previewingAttachment != null) {
       closeAttachmentPreview();
       return;
     }
-    if (_inspectingTurnNode != null) {
+    if (media.inspectingTurnNode != null) {
       closeTurnDetails();
       return;
     }
-    if (_pinnedPanelOpen) {
+    if (prefs.pinnedPanelOpen) {
       closePinnedPanel();
       return;
     }
-    if (_tabSwitcherOpen) {
+    if (prefs.tabSwitcherOpen) {
       closeTabSwitcher();
       return;
     }
-    if (_sessionTreeOpen) {
+    if (prefs.sessionTreeOpen) {
       closeSessionTree();
       return;
     }
-    if (_commandPaletteOpen) {
+    if (prefs.commandPaletteOpen) {
       closeCommandPalette();
       return;
     }
-    if (_settingsOpen) {
+    if (prefs.settingsOpen) {
       closeSettings();
       return;
     }
     // Esc never stops a reply from here (it may come from any text field); only the
     // empty composer, the Stop button, and the stop shortcut do.
-    if (_quotedExcerpt != null) {
+    if (threadStore.quotedExcerpt != null) {
       clearQuote();
       return;
     }
-    if (_searchPanelOpen) {
+    if (prefs.searchPanelOpen) {
       toggleSearchPanel();
       return;
     }
-    if (_inspectorOpen) {
+    if (prefs.inspectorOpen) {
       toggleInspector();
       return;
     }
-    if (_studioPaneOpen) {
+    if (prefs.studioPaneOpen) {
       toggleStudioPane();
     }
   }
 
   void replyToPassage(String content) {
     final compact = content.replaceAll(RegExp(r'\s+'), ' ').trim();
-    _quotedExcerpt = clipText(compact, 96);
-    _notify();
+    threadStore.quotedExcerpt = clipText(compact, 96);
+    notify();
   }
 
   void clearQuote() {
-    _quotedExcerpt = null;
-    _notify();
+    threadStore.quotedExcerpt = null;
+    notify();
   }
 
   /// Opens a web source in the default browser, and says so when none opened it.
@@ -404,7 +434,7 @@ extension FolioNavigationAndSettingsActions on FolioController {
     VoidCallback? onAction,
     Duration? duration,
   }) {
-    if (_disposed) return;
+    if (session.disposed) return;
     toast.show(
       ToastMessage(
         key,
@@ -417,34 +447,29 @@ extension FolioNavigationAndSettingsActions on FolioController {
     );
   }
 
-  void dismissToast() {
-    if (_disposed) return;
-    toast.dismiss();
-  }
-
   // --- Settings Persistence ---
 
   /// Applies [next] at once. Quiet changes (sliders, toggles) are saved after
-  /// [FolioController.settingsSaveDebounce] so a drag writes once; other changes
+  /// [UiPrefsStore.settingsSaveDebounce] so a drag writes once; other changes
   /// save immediately.
   Future<void> updateSettings(EngineSettings next, {bool quiet = false}) async {
-    if (_bootState != BootState.ready) return;
-    final seq = ++_settingsSeq;
-    _settings = next;
-    _sidebarOpen = next.sidebarOpen;
-    sidebarOpenNotifier.value = _sidebarOpen;
-    _onLocaleSynced?.call(next.locale);
-    _notify();
-    _settingsSaveTimer?.cancel();
+    if (session.bootState != BootState.ready) return;
+    final seq = ++prefs.settingsSeq;
+    prefs.settings = next;
+    prefs.sidebarOpen = next.sidebarOpen;
+    sidebarOpenNotifier.value = prefs.sidebarOpen;
+    onLocaleSynced?.call(next.locale);
+    notify();
+    prefs.settingsSaveTimer?.cancel();
     if (quiet) {
-      _pendingQuietSettings = next;
-      _settingsSaveTimer = Timer(FolioController.settingsSaveDebounce, () {
-        _pendingQuietSettings = null;
+      prefs.pendingQuietSettings = next;
+      prefs.settingsSaveTimer = Timer(UiPrefsStore.settingsSaveDebounce, () {
+        prefs.pendingQuietSettings = null;
         unawaited(_persistSettings(seq, next, quiet: true));
       });
       return;
     }
-    _pendingQuietSettings = null;
+    prefs.pendingQuietSettings = null;
     await _persistSettings(seq, next, quiet: false);
   }
 
@@ -455,40 +480,14 @@ extension FolioNavigationAndSettingsActions on FolioController {
     bool notify = true,
   }) async {
     try {
-      final saved = await _gateway.saveSettings(next);
+      final saved = await gateway.saveSettings(next);
       // An older save's response never overwrites a newer value.
-      if (seq != _settingsSeq) return;
-      _settings = saved;
-      if (!quiet) {
-        showToast(L10nKey.toastSettingsSaved);
-      }
-      if (notify) _notify();
+      if (seq != prefs.settingsSeq) return;
+      prefs.settings = saved;
+      if (!quiet) showToast(L10nKey.toastSettingsSaved);
+      if (notify) this.notify();
     } catch (e) {
-      _fail(e);
+      fail(e);
     }
-  }
-
-  void toggleTheme() {
-    final nextTheme = isDark ? 'day' : 'night';
-    unawaited(
-      updateSettings(_settings.copyWith(theme: nextTheme), quiet: true),
-    );
-  }
-
-  void toggleLayoutMode() {
-    unawaited(
-      updateSettings(
-        _settings.copyWith(
-          layoutMode: layoutMode == FolioLayoutMode.openFolio
-              ? 'bubbles'
-              : 'open_folio',
-        ),
-        quiet: true,
-      ),
-    );
-  }
-
-  void syncLocale(String locale) {
-    unawaited(updateSettings(_settings.copyWith(locale: locale), quiet: true));
   }
 }

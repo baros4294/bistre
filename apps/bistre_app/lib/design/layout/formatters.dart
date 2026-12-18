@@ -2,12 +2,39 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../controls/bistre_dropdown.dart';
 
-/// Formats integer micro-dollars (`MoneyMicros`) as a compact USD label.
-String formatMoneyMicros(int micros) {
-  final dollars = micros / 1000000.0;
-  if (micros == 0) return r'$0.00';
-  if (dollars.abs() < 0.01) return '\$${dollars.toStringAsFixed(4)}';
-  return '\$${dollars.toStringAsFixed(2)}';
+final RegExp _trailingZerosPattern = RegExp(r'0+$');
+
+/// Formats integer micro-USD (`1 USD = 1_000_000`) deterministically with zero floats.
+/// - Default: `$0.00` (2 decimals, truncated toward zero).
+/// - `showSubCent: true`: 4 decimals when `0 < |micros| < 10_000`.
+/// - `exact: true`: exact decimal representation with at least 2 and up to 6 decimals
+///   (e.g. `75000 -> 0.075`, `1 -> 0.000001`), used for editable price inputs.
+/// - `includeSymbol: false`: omits the leading `$` sign.
+String formatMicrosUsd(
+  int micros, {
+  bool showSubCent = false,
+  bool exact = false,
+  bool includeSymbol = true,
+}) {
+  final sign = micros < 0 ? '-' : '';
+  final symbol = includeSymbol ? r'$' : '';
+  final abs = micros.abs();
+  final dollars = abs ~/ 1000000;
+  final rem = abs % 1000000;
+  if (exact) {
+    final frac = rem
+        .toString()
+        .padLeft(6, '0')
+        .replaceFirst(_trailingZerosPattern, '')
+        .padRight(2, '0');
+    return '$sign$symbol$dollars.$frac';
+  }
+  if (showSubCent && abs > 0 && abs < 10000) {
+    final frac4 = (abs ~/ 100).toString().padLeft(4, '0');
+    return '$sign$symbol$dollars.$frac4';
+  }
+  final cents = (rem ~/ 10000).toString().padLeft(2, '0');
+  return '$sign$symbol$dollars.$cents';
 }
 
 /// Normalizes legacy trust preset names (`parchment`, `parchment_safe`) to canonical ids.

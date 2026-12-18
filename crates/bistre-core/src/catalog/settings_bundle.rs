@@ -17,8 +17,8 @@ use serde_json::Value;
 
 use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
 use crate::chat_extras::GREETING_KEY_PREFIX;
-use crate::import_policy::is_windows_unc_path;
 use crate::mcp::McpServerConfig;
+use crate::net::is_windows_unc_path;
 use crate::storage_files::MAX_IMPORT_JSON_BYTES;
 
 const BUNDLE_VERSION: u32 = 2;
@@ -76,13 +76,13 @@ struct ExportedAppSkill {
 }
 
 fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {
-    let Some(raw) = storage.get_kv_meta(key)? else {
+    let Some(raw) = storage.get_kv_meta(key)?.filter(|s| !s.trim().is_empty()) else {
         return Ok(None);
     };
-    if raw.trim().is_empty() {
-        return Ok(None);
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(val) => Ok(Some(val)),
+        Err(_) => Ok(None),
     }
-    Ok(serde_json::from_str::<Value>(&raw).ok())
 }
 
 fn export_assistants(storage: &StorageHandle) -> BistreResult<Vec<ExportedAssistant>> {
@@ -740,19 +740,17 @@ mod tests {
                 workspace_root: Some("/local/only".to_owned()),
             })?,
         )?;
-        src.set_kv_meta(
-            "settings.ui_prefs".to_owned(),
-            r#"{"enterToSend":false}"#.to_owned(),
-        )?;
-        src.set_kv_meta(
-            "settings.prompt_presets".to_owned(),
-            r#"[{"id":"p1","name":"Brief","body":"Be brief."}]"#.to_owned(),
-        )?;
-        src.set_kv_meta("agent.web_search".to_owned(), "duckduckgo".to_owned())?;
-        src.set_kv_meta(
-            "provider.adv:prov_secret".to_owned(),
-            r#"{"providerTools":true}"#.to_owned(),
-        )?;
+        for (k, v) in [
+            ("settings.ui_prefs", r#"{"enterToSend":false}"#),
+            (
+                "settings.prompt_presets",
+                r#"[{"id":"p1","name":"Brief","body":"Be brief."}]"#,
+            ),
+            ("agent.web_search", "duckduckgo"),
+            ("provider.adv:prov_secret", r#"{"providerTools":true}"#),
+        ] {
+            src.set_kv_meta(k.to_owned(), v.to_owned())?;
+        }
         let _proj = src.save_project(ProjectRecord {
             id: String::new(),
             name: "Bistre".to_owned(),
@@ -801,7 +799,7 @@ mod tests {
         let found = dst_assts
             .iter()
             .find(|a| a.id == asst.id)
-            .ok_or("imported assistant missing")?;
+            .ok_or("missing")?;
         assert_eq!(found.system_prompt, "Write concise Rust.");
         assert_eq!(
             dst.get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", asst.id))?
@@ -812,8 +810,10 @@ mod tests {
             .ok_or("assistant tool override missing")?;
         assert_eq!(ov.web_search_endpoint.as_deref(), Some("duckduckgo"));
         assert_eq!(ov.workspace_root, None);
-        assert_eq!(dst.list_projects()?.len(), 1);
-        assert_eq!(dst.list_projects()?[0].instructions, "Keep files small.");
+        let projects = dst.list_projects()?;
+        assert_eq!(projects.len(), 1);
+        let instr = projects.first().map(|p| p.instructions.as_str());
+        assert_eq!(instr, Some("Keep files small."));
         assert_eq!(dst.list_memory_entries(None)?.len(), 1);
         assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 1);
 
@@ -866,10 +866,9 @@ mod tests {
             ..SettingsBundleV2::default()
         };
         let raw = serde_json::to_string(&bundle)?;
-        let Err(err) = import_settings_json(&storage, &raw, false) else {
-            return Err("expected safety loosening error".into());
-        };
-        assert_eq!(err.key, DiagnosticKey::ImportLoosensSafety);
+        let res = import_settings_json(&storage, &raw, false);
+        let err_key = res.err().map(|e| e.key);
+        assert_eq!(err_key, Some(DiagnosticKey::ImportLoosensSafety));
         assert!(import_settings_json(&storage, &raw, true).is_ok());
         Ok(())
     }

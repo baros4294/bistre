@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -8,8 +7,6 @@ import '../../design/controls/bistre_controls.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/layout/bistre_safe_area.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/motion/smooth_scroll.dart';
-import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/user_avatar_thumb.dart';
@@ -17,12 +14,10 @@ import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/feed/content_direction.dart';
 import '../chat/feed/plain_preview.dart';
 import '../shell/controller/folio_controller.dart';
-
-part 'folio_sidebar_projects.dart';
-part 'folio_sidebar_rows.dart';
+import 'folio_sidebar_projects.dart';
+import 'folio_sidebar_rows.dart';
 
 /// Calm `268px` Warm Studio Atelier left rail:
 /// - Clean Brand header + `New chat` button + sidebar collapse
@@ -216,12 +211,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 child: ListenableBuilder(
                   listenable: ctrl.sidebarFilterQuery,
                   builder: (context, _) => switch (ctrl.sidebarTab) {
-                    SidebarTab.assistant => SmoothScrollable(
-                      builder: (_, scroll) => SingleChildScrollView(
-                        controller: scroll,
-                        padding: _kListPadding,
-                        child: _buildAssistantsList(theme, l10n, ctrl),
-                      ),
+                    SidebarTab.assistant => SingleChildScrollView(
+                      padding: kSidebarListPadding,
+                      child: _buildAssistantsList(theme, l10n, ctrl),
                     ),
                     SidebarTab.chat => _buildGroupedChatsList(
                       theme,
@@ -306,7 +298,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final assistant in ctrl.assistants)
-          _AssistantListTile(
+          AssistantListTile(
             assistant: assistant,
             isSelected: ctrl.activeAssistantId == assistant.id,
             canDelete: canDelete,
@@ -354,110 +346,107 @@ class _FolioSidebarState extends State<FolioSidebar> {
         emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
       );
     }
-    final items = <_PinnedSidebarEntry>[];
+    final items = <PinnedSidebarEntry>[];
     if (pinnedThreads.isNotEmpty) {
-      items.add(const _PinnedSidebarHeader(isReplies: false, isFirst: true));
+      items.add(const PinnedSidebarHeader(isReplies: false, isFirst: true));
       for (final t in pinnedThreads) {
-        items.add(_PinnedSidebarThread(t));
+        items.add(PinnedSidebarThread(t));
       }
     }
     if (pinnedNodes.isNotEmpty) {
       items.add(
-        _PinnedSidebarHeader(isReplies: true, isFirst: pinnedThreads.isEmpty),
+        PinnedSidebarHeader(isReplies: true, isFirst: pinnedThreads.isEmpty),
       );
       for (final n in pinnedNodes) {
-        items.add(_PinnedSidebarNode(n));
+        items.add(PinnedSidebarNode(n));
       }
     }
-    return SmoothScrollable(
-      builder: (_, scroll) => ListView.builder(
-        controller: scroll,
-        padding: _kListPadding,
-        itemCount: items.length,
-        itemBuilder: (context, index) {
-          final item = items[index];
-          return switch (item) {
-            _PinnedSidebarHeader(isReplies: false) => Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-              child: InkText(
-                l10n.t(L10nKey.sidebarTabChat),
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
+    return ListView.builder(
+      padding: kSidebarListPadding,
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final item = items[index];
+        return switch (item) {
+          PinnedSidebarHeader(isReplies: false) => Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
+            child: InkText(
+              l10n.t(L10nKey.sidebarTabChat),
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
             ),
-            _PinnedSidebarHeader(isReplies: true) => Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(
-                10,
-                item.isFirst ? 4 : 12,
-                10,
-                4,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: InkText(
-                      l10n.t(L10nKey.chatPinnedRepliesTitle),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
+          ),
+          PinnedSidebarHeader(isReplies: true) => Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              10,
+              item.isFirst ? 4 : 12,
+              10,
+              4,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkText(
+                    l10n.t(L10nKey.chatPinnedRepliesTitle),
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
                   ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-                    compact: true,
-                    onPressed: ctrl.togglePinnedPanel,
-                  ),
-                ],
-              ),
+                ),
+                EngravedButton(
+                  label: l10n.t(L10nKey.chatPinnedRepliesOpen),
+                  compact: true,
+                  onPressed: ctrl.togglePinnedPanel,
+                ),
+              ],
             ),
-            _PinnedSidebarThread(:final thread) => _buildThreadRow(
-              theme,
-              l10n,
-              ctrl,
-              thread,
-              subtitle: _assistantSubtitle(ctrl, thread),
-            ),
-            _PinnedSidebarNode(:final node) => Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 4),
-              child: PressFeedback(
-                pressScale: kRowPressScale,
-                hoverScale: 1,
-                // A pinned reply opens at that exact message.
-                child: PressableArea(
-                  label: plainPreview(node.content),
-                  onPressed: () {
-                    widget.onCloseSidebar?.call();
-                    unawaited(ctrl.revealNode(node.threadId, node.id));
-                  },
-                  child: FolioSurface(
-                    tone: FolioTone.canvas,
-                    padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
-                    borderRadius: 8,
-                    child: Row(
-                      children: [
-                        BistreIcon(
-                          BistreUiIcon.pinFilled,
-                          size: 11,
-                          color: theme.accentBrass,
+          ),
+          PinnedSidebarThread(:final thread) => _buildThreadRow(
+            theme,
+            l10n,
+            ctrl,
+            thread,
+            subtitle: sidebarAssistantSubtitle(ctrl, thread),
+          ),
+          PinnedSidebarNode(:final node) => Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: 4),
+            child: PressFeedback(
+              pressScale: kRowPressScale,
+              hoverScale: 1,
+              // A pinned reply opens at that exact message.
+              child: PressableArea(
+                label: plainPreview(node.content),
+                onPressed: () {
+                  widget.onCloseSidebar?.call();
+                  unawaited(ctrl.revealNode(node.threadId, node.id));
+                },
+                child: FolioSurface(
+                  tone: FolioTone.canvas,
+                  padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
+                  borderRadius: 8,
+                  child: Row(
+                    children: [
+                      BistreIcon(
+                        BistreUiIcon.pinFilled,
+                        size: 11,
+                        color: theme.accentBrass,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: InkText(
+                          node.content.replaceAll('\n', ' ').trim(),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkPrimary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: InkText(
-                            node.content.replaceAll('\n', ' ').trim(),
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkPrimary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-          };
-        },
-      ),
+          ),
+        };
+      },
     );
   }
 
@@ -466,32 +455,29 @@ class _FolioSidebarState extends State<FolioSidebar> {
     required BistreUiIcon icon,
     required String emptyText,
   }) {
-    return SmoothScrollable(
-      builder: (_, scroll) => SingleChildScrollView(
-        controller: scroll,
-        padding: _kListPadding,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 14,
-            vertical: 36,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              BistreIcon(
-                icon,
-                size: 20,
-                color: theme.inkMuted.withValues(alpha: 0.6),
-              ),
-              const SizedBox(height: 8),
-              InkText(
-                emptyText,
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
+    return SingleChildScrollView(
+      padding: kSidebarListPadding,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 14,
+          vertical: 36,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            BistreIcon(
+              icon,
+              size: 20,
+              color: theme.inkMuted.withValues(alpha: 0.6),
+            ),
+            const SizedBox(height: 8),
+            InkText(
+              emptyText,
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+              textAlign: TextAlign.center,
+            ),
+          ],
         ),
       ),
     );
@@ -506,8 +492,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
     bool withProjects = false,
   }) {
     final projectEntries = withProjects
-        ? _projectEntries(ctrl, threads, _collapsedProjects)
-        : const <_ChatListEntry>[];
+        ? buildSidebarProjectEntries(ctrl, threads, _collapsedProjects)
+        : const <ChatListEntry>[];
     final projectIds = <String>{
       if (withProjects)
         for (final p in ctrl.projects) p.id,
@@ -537,94 +523,91 @@ class _FolioSidebarState extends State<FolioSidebar> {
       return L10nKey.sidebarGroupOlder;
     }
 
-    final entries = <_ChatListEntry>[...projectEntries];
+    final entries = <ChatListEntry>[...projectEntries];
     L10nKey? lastBucket;
     final showDates = ctrl.uiPrefs.showChatListDates;
     for (final t in loose) {
       final bucket = bucketFor(t);
       if (showDates && bucket != lastBucket) {
         lastBucket = bucket;
-        entries.add(_ChatListHeader(bucket, isFirst: entries.isEmpty));
+        entries.add(ChatListHeader(bucket, isFirst: entries.isEmpty));
       }
-      entries.add(_ChatListThread(t));
+      entries.add(ChatListThread(t));
     }
 
-    return SmoothScrollable(
-      builder: (_, scroll) => ListView.builder(
-        controller: scroll,
-        padding: _kListPadding,
-        itemCount: entries.length,
-        itemBuilder: (context, index) {
-          final entry = entries[index];
-          return switch (entry) {
-            _ChatListHeader(:final labelKey, :final isFirst) => Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(
-                10,
-                isFirst ? 4 : 12,
-                10,
-                4,
-              ),
-              child: InkText(
-                l10n.t(labelKey),
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
+    return ListView.builder(
+      padding: kSidebarListPadding,
+      itemCount: entries.length,
+      itemBuilder: (context, index) {
+        final entry = entries[index];
+        return switch (entry) {
+          ChatListHeader(:final labelKey, :final isFirst) => Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              10,
+              isFirst ? 4 : 12,
+              10,
+              4,
             ),
-            _ChatListProjectsHeader() => Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: InkText(
-                      l10n.t(L10nKey.settingsTabProjects),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
+            child: InkText(
+              l10n.t(labelKey),
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            ),
+          ),
+          ChatListProjectsHeader() => Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkText(
+                    l10n.t(L10nKey.settingsTabProjects),
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
                   ),
-                  BistreIconButton(
-                    icon: BistreUiIcon.plus,
-                    size: 12,
-                    dimension: 24,
-                    semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
-                    onPressed: () {
-                      widget.onCloseSidebar?.call();
-                      ctrl.openProjectEditor('');
-                    },
-                  ),
-                ],
-              ),
+                ),
+                BistreIconButton(
+                  icon: BistreUiIcon.plus,
+                  size: 12,
+                  dimension: 24,
+                  semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
+                  onPressed: () {
+                    widget.onCloseSidebar?.call();
+                    ctrl.openProjectEditor('');
+                  },
+                ),
+              ],
             ),
-            _ChatListProject(:final project, :final isCollapsed) =>
-              _ProjectHeaderRow(
-                project: project,
-                isCollapsed: isCollapsed,
-                onToggle: () => setState(() {
-                  if (!_collapsedProjects.remove(project.id)) {
-                    _collapsedProjects.add(project.id);
-                  }
-                }),
-                onNewChat: () {
-                  unawaited(ctrl.createChatInProject(project.id));
-                  widget.onSelectThreadComplete();
-                },
-                onEdit: () {
-                  widget.onCloseSidebar?.call();
-                  ctrl.openProjectEditor(project.id);
-                },
-              ),
-            _ChatListThread(:final thread, :final inProject) => Padding(
-              padding: EdgeInsetsDirectional.only(start: inProject ? 14 : 0),
-              child: _buildThreadRow(
-                theme,
-                l10n,
-                ctrl,
-                thread,
-                subtitle: _assistantSubtitle(ctrl, thread),
-              ),
+          ),
+          ChatListProject(:final project, :final isCollapsed) =>
+            ProjectHeaderRow(
+              project: project,
+              isCollapsed: isCollapsed,
+              onToggle: () => setState(() {
+                if (!_collapsedProjects.remove(project.id)) {
+                  _collapsedProjects.add(project.id);
+                }
+              }),
+              onNewChat: () {
+                unawaited(ctrl.createChatInProject(project.id));
+                widget.onSelectThreadComplete();
+              },
+              onEdit: () {
+                widget.onCloseSidebar?.call();
+                ctrl.openProjectEditor(project.id);
+              },
             ),
-          };
-        },
-      ),
+          ChatListThread(:final thread, :final inProject) => Padding(
+            padding: EdgeInsetsDirectional.only(start: inProject ? 14 : 0),
+            child: _buildThreadRow(
+              theme,
+              l10n,
+              ctrl,
+              thread,
+              subtitle: sidebarAssistantSubtitle(ctrl, thread),
+            ),
+          ),
+        };
+      },
     );
   }
 
@@ -675,7 +658,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
       );
     }
 
-    return _ThreadListTile(
+    return ThreadListTile(
       thread: thread,
       runState: ctrl.threadRunState(thread.id),
       isSelected: isSelected,
@@ -720,7 +703,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             const SizedBox(width: 8),
           ],
           Expanded(
-            child: _QuietSidebarAction(
+            child: QuietSidebarAction(
               icon: BistreUiIcon.settings,
               label: l10n.t(L10nKey.sidebarSettings),
               selected: ctrl.settingsOpen,

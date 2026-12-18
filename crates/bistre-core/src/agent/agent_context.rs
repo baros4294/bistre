@@ -59,7 +59,7 @@ pub(crate) fn resolve_root_and_path<'a>(
         && let Some((head, tail)) = trimmed.split_once(['/', '\\'])
         && !tail.is_empty()
     {
-        for root in &roots[1..] {
+        for root in roots.iter().skip(1) {
             if root
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -467,6 +467,12 @@ pub(crate) struct WorkspaceToolRun<'a> {
     pub(crate) data_dir: Option<&'a Path>,
 }
 
+fn req_str<'a>(args: &'a Value, key: &str) -> BistreResult<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))
+}
+
 /// Executes workspace file tools (`read`, `edit`, `grep`, `glob`) across one or more mounted
 /// workspace roots (`agent.workspace_folders`), preserving `cap-std` confinement per root.
 pub(crate) fn run_workspace_file_tool(
@@ -474,30 +480,17 @@ pub(crate) fn run_workspace_file_tool(
     tool_name: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let storage = ctx.storage;
-    let read_ledger = ctx.read_ledger;
-    let roots = ctx.roots;
-    let thread_id = ctx.thread_id;
-    let run_id = ctx.run_id;
-    let data_dir = ctx.data_dir;
+    let (storage, read_ledger, roots) = (ctx.storage, ctx.read_ledger, ctx.roots);
+    let (thread_id, run_id, data_dir) = (ctx.thread_id, ctx.run_id, ctx.data_dir);
     let primary = roots
         .first()
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
+    let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, thread_id, run_id, n, args);
     match tool_name {
         "read" => {
-            let raw_rel = args
-                .get("path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let raw_rel = req_str(args, "path")?;
             let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
-            let start = args
-                .get("start_line")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok());
-            let end = args
-                .get("end_line")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok());
+            let (start, end) = (opt_usize(args, "start_line"), opt_usize(args, "end_line"));
             let out = crate::tools::tool_read_with_media(root, rel, start, end, data_dir)?;
             if out.media_attachments.is_empty()
                 && let Ok(digest) = file_digest(root, rel)
@@ -508,29 +501,14 @@ pub(crate) fn run_workspace_file_tool(
         }
         "edit" => {
             if args.get("edits").is_some_and(Value::is_array) {
-                return crate::fs_tools::run(
-                    storage,
-                    read_ledger,
-                    roots,
-                    thread_id,
-                    run_id,
-                    "fs_multi_edit",
-                    args,
-                );
+                return run_fs("fs_multi_edit");
             }
-            let raw_rel = args
-                .get("path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let (raw_rel, target, replacement) = (
+                req_str(args, "path")?,
+                req_str(args, "target")?,
+                req_str(args, "replacement")?,
+            );
             let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
-            let target = args
-                .get("target")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let replacement = args
-                .get("replacement")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
             let replace_all = args
                 .get("replace_all")
                 .and_then(Value::as_bool)
@@ -554,22 +532,10 @@ pub(crate) fn run_workspace_file_tool(
             }
             Ok(out)
         }
-        "write" => crate::fs_tools::run(
-            storage,
-            read_ledger,
-            roots,
-            thread_id,
-            run_id,
-            "write",
-            args,
-        ),
+        "write" => run_fs("write"),
         "grep" => {
-            let pattern = args
-                .get("pattern")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let raw_sub = args.get("subpath").and_then(Value::as_str);
-            if let Some(sub) = raw_sub {
+            let pattern = req_str(args, "pattern")?;
+            if let Some(sub) = args.get("subpath").and_then(Value::as_str) {
                 let (root, rel) = resolve_root_and_path(roots, sub).unwrap_or((primary, sub));
                 tool_grep(root, pattern, Some(rel))
             } else {
@@ -577,20 +543,27 @@ pub(crate) fn run_workspace_file_tool(
             }
         }
         "glob" => {
-            let pattern = args
-                .get("pattern")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let pattern = req_str(args, "pattern")?;
             let (root, pat) = resolve_root_and_path(roots, pattern).unwrap_or((primary, pattern));
             tool_glob(root, pat)
         }
-        name if crate::fs_tools::FS_TOOL_NAMES.contains(&name) => {
-            crate::fs_tools::run(storage, read_ledger, roots, thread_id, run_id, name, args)
-        }
+        name if crate::fs_tools::FS_TOOL_NAMES.contains(&name) => run_fs(name),
         _ => Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "unknown_tool",
         )),
+    }
+}
+
+/// Reads an optional non-negative integer JSON argument as `usize`, logging overflow.
+pub(crate) fn opt_usize(args: &Value, key: &str) -> Option<usize> {
+    let raw = args.get(key).and_then(Value::as_u64)?;
+    match usize::try_from(raw) {
+        Ok(n) => Some(n),
+        Err(err) => {
+            tracing::debug!(key, %err, "integer argument out of usize range");
+            None
+        }
     }
 }
 
@@ -601,19 +574,20 @@ mod tests {
     #[test]
     fn build_web_search_url_supports_ddg_and_custom_templates()
     -> Result<(), Box<dyn std::error::Error>> {
+        let u = build_web_search_url;
         assert_eq!(
-            build_web_search_url("duckduckgo", "rust+sqlite")?,
+            u("duckduckgo", "rust+sqlite")?,
             "https://html.duckduckgo.com/html/?q=rust+sqlite"
         );
         assert_eq!(
-            build_web_search_url("https://search.example/api?fmt=json", "rust")?,
+            u("https://search.example/api?fmt=json", "rust")?,
             "https://search.example/api?fmt=json&q=rust"
         );
         assert_eq!(
-            build_web_search_url("https://search.example/q/{query}/json", "rust")?,
+            u("https://search.example/q/{query}/json", "rust")?,
             "https://search.example/q/rust/json"
         );
-        assert!(build_web_search_url("file:///etc/passwd", "x").is_err());
+        assert!(u("file:///etc/passwd", "x").is_err());
         Ok(())
     }
 }

@@ -311,11 +311,15 @@ pub fn spawn_detached_with_env(
     }
 }
 
+fn is_regular_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file())
+}
+
 pub fn find_on_path(exe: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
         .map(|dir| dir.join(exe))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| is_regular_file(candidate))
 }
 
 /// Returns `true` when `path` points into a Windows Store `WindowsApps` directory
@@ -340,33 +344,25 @@ fn containable_pwsh_path() -> Option<&'static Path> {
     #[cfg(windows)]
     {
         static PWSH: std::sync::LazyLock<Option<PathBuf>> = std::sync::LazyLock::new(|| {
-            if let Some(path) = std::env::var_os("PATH") {
-                for dir in std::env::split_paths(&path) {
-                    let candidate = dir.join("pwsh.exe");
-                    if candidate.is_file() && !is_windows_app_exec_alias(&candidate) {
-                        return Some(candidate);
-                    }
-                }
+            let ok_file = |p: &Path| is_regular_file(p) && !is_windows_app_exec_alias(p);
+            if let Some(path) = std::env::var_os("PATH")
+                && let Some(c) = std::env::split_paths(&path)
+                    .map(|d| d.join("pwsh.exe"))
+                    .find(|c| ok_file(c))
+            {
+                return Some(c);
             }
-            if let Some(pf) = std::env::var_os("ProgramFiles") {
-                for sub in ["PowerShell\\7\\pwsh.exe", "PowerShell\\7-preview\\pwsh.exe"] {
-                    let candidate = PathBuf::from(&pf).join(sub);
-                    if candidate.is_file() && !is_windows_app_exec_alias(&candidate) {
-                        return Some(candidate);
-                    }
-                }
+            if let Some(pf) = std::env::var_os("ProgramFiles")
+                && let Some(c) = ["PowerShell\\7\\pwsh.exe", "PowerShell\\7-preview\\pwsh.exe"]
+                    .into_iter()
+                    .map(|sub| PathBuf::from(&pf).join(sub))
+                    .find(|c| ok_file(c))
+            {
+                return Some(c);
             }
-            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-                let user_msi = PathBuf::from(&local)
-                    .join("Programs")
-                    .join("PowerShell")
-                    .join("7")
-                    .join("pwsh.exe");
-                if user_msi.is_file() && !is_windows_app_exec_alias(&user_msi) {
-                    return Some(user_msi);
-                }
-            }
-            None
+            std::env::var_os("LOCALAPPDATA")
+                .map(|local| PathBuf::from(local).join("Programs\\PowerShell\\7\\pwsh.exe"))
+                .filter(|c| ok_file(c))
         });
         PWSH.as_deref()
     }
@@ -387,14 +383,16 @@ fn containable_powershell_path() -> Option<&'static Path> {
                     .join("WindowsPowerShell")
                     .join("v1.0")
                     .join("powershell.exe");
-                if canonical.is_file() && !is_windows_app_exec_alias(&canonical) {
+                if is_regular_file(&canonical) && !is_windows_app_exec_alias(&canonical) {
                     return Some(canonical);
                 }
             }
             let path = std::env::var_os("PATH")?;
             std::env::split_paths(&path)
                 .map(|dir| dir.join("powershell.exe"))
-                .find(|candidate| candidate.is_file() && !is_windows_app_exec_alias(candidate))
+                .find(|candidate| {
+                    is_regular_file(candidate) && !is_windows_app_exec_alias(candidate)
+                })
         });
         POWERSHELL.as_deref()
     }
@@ -474,13 +472,12 @@ pub fn decode_clixml(stderr: &str) -> String {
     };
     let mut out = String::new();
     let mut rest = body;
-    while let Some(start) = rest.find("<S S=\"Error\">") {
-        let after = &rest[start + "<S S=\"Error\">".len()..];
-        let Some(end) = after.find("</S>") else {
+    while let Some((_, after)) = rest.split_once("<S S=\"Error\">") {
+        let Some((chunk, next)) = after.split_once("</S>") else {
             break;
         };
-        out.push_str(&decode_clixml_text(&after[..end]));
-        rest = &after[end + "</S>".len()..];
+        out.push_str(&decode_clixml_text(chunk));
+        rest = next;
     }
     if out.is_empty() {
         stderr.to_owned()
@@ -532,10 +529,12 @@ where
             return Ok(buf);
         }
         let take = n.min(cap - buf.len());
-        buf.extend_from_slice(&chunk[..take]);
-        // A full channel drops a progress copy, never the captured output itself.
+        let Some(slice) = chunk.get(..take) else {
+            break;
+        };
+        buf.extend_from_slice(slice);
         if let Some(tx) = &progress
-            && tx.try_send(chunk[..take].to_vec()).is_err()
+            && tx.try_send(slice.to_vec()).is_err()
         {
             tracing::trace!("progress channel full; output still captured");
         }
@@ -637,7 +636,7 @@ pub const BLOCKED_OPEN_EXTENSIONS: &[&str] = &[
 /// or Windows UNC network paths that trigger SMB/NTLM authentication on probe).
 pub fn is_blocked_open_path(path: &str) -> bool {
     let trimmed = path.trim();
-    if crate::import_policy::is_windows_unc_path(trimmed) {
+    if crate::net::is_windows_unc_path(trimmed) {
         return true;
     }
     Path::new(trimmed)
@@ -702,7 +701,7 @@ mod tests {
     #[tokio::test]
     async fn output_arrives_while_the_command_still_runs() -> Result<(), Box<dyn std::error::Error>>
     {
-        let dir = std::env::temp_dir();
+        let dir = tempfile::tempdir()?;
         let shell = preferred_shell();
         let script = match shell {
             ShellKind::Pwsh | ShellKind::PowerShell => {
@@ -713,7 +712,7 @@ mod tests {
         };
         let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
         let run = run_bounded_with_progress(
-            shell_command(shell, script, &dir),
+            shell_command(shell, script, dir.path()),
             Duration::from_secs(30),
             Some(tx),
         );
@@ -739,17 +738,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bounded_run_captures_output_and_kills_on_timeout() {
-        let dir = std::env::temp_dir();
+    async fn bounded_run_captures_output_and_kills_on_timeout()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
         let shell = preferred_shell();
-        let ok = run_bounded(
-            shell_command(shell, "echo bistre", &dir),
-            Duration::from_secs(30),
-        )
-        .await;
-        assert!(ok.is_ok());
-        let out = ok.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-        assert!(out.is_ok_and(|s| s.contains("bistre")));
+        let cmd = shell_command(shell, "echo bistre", dir.path());
+        let out = run_bounded(cmd, Duration::from_secs(30)).await?;
+        assert!(String::from_utf8_lossy(&out.stdout).contains("bistre"));
 
         let sleeper = match shell {
             ShellKind::Pwsh | ShellKind::PowerShell => "Start-Sleep -Seconds 30",
@@ -757,13 +752,10 @@ mod tests {
             ShellKind::Sh => "sleep 30",
         };
         let started = std::time::Instant::now();
-        let timed_out = run_bounded(
-            shell_command(shell, sleeper, &dir),
-            Duration::from_millis(300),
-        )
-        .await;
-        assert!(timed_out.is_err());
+        let cmd = shell_command(shell, sleeper, dir.path());
+        assert!(run_bounded(cmd, Duration::from_millis(300)).await.is_err());
         assert!(started.elapsed() < Duration::from_secs(15));
+        Ok(())
     }
 
     #[test]
@@ -827,7 +819,7 @@ mod tests {
         assert!(timed_out.is_err());
         tokio::time::sleep(Duration::from_secs(4)).await;
         assert!(
-            !marker.exists(),
+            std::fs::symlink_metadata(&marker).is_err(),
             "a grandchild outlived the timed-out shell"
         );
         Ok(())
@@ -835,9 +827,10 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn spawned_children_join_the_kill_on_close_job() {
-        let dir = std::env::temp_dir();
-        let mut cmd = shell_command(preferred_shell(), "ping -n 30 127.0.0.1 > NUL", &dir);
+    async fn spawned_children_join_the_kill_on_close_job() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::tempdir()?;
+        let mut cmd = shell_command(preferred_shell(), "ping -n 30 127.0.0.1 > NUL", dir.path());
         let spawned = spawn_contained(&mut cmd);
         assert!(spawned.is_ok());
         if let Ok((mut child, containment)) = spawned {
@@ -846,5 +839,6 @@ mod tests {
             assert!(child.wait().await.is_ok());
             assert!(in_job);
         }
+        Ok(())
     }
 }

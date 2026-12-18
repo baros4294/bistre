@@ -2508,20 +2508,6 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "composer.media.fallback_audio": {
-      "message": "Audio will be transcribed before sending",
-      "context": "Pre-send note on audio chip when model lacks native audio input",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
-    "composer.media.fallback_video": {
-      "message": "Video frames will be extracted before sending",
-      "context": "Pre-send note on video chip when model lacks native video input",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
     "composer.mention.diff_desc": {
       "message": "Include current git changes",
       "context": "Description for @diff mention",

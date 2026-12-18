@@ -140,7 +140,8 @@ pub(crate) async fn compaction_follows_the_users_words_and_the_edited_summary_is
     let seen = summary_srv.finish().await;
     assert_eq!(seen.len(), 1);
     assert!(
-        seen[0]
+        seen.first()
+            .ok_or("first request")?
             .body_json()?
             .to_string()
             .contains("Keep the parser decisions"),
@@ -227,7 +228,7 @@ pub(crate) async fn default_models_title_slot_generates_and_sanitizes_thread_tit
     assert_eq!(updated.title, "Rust Wallet Shield Design");
     let seen = title_srv.finish().await;
     assert_eq!(seen.len(), 1);
-    let body = String::from_utf8_lossy(&seen[0].body);
+    let body = String::from_utf8_lossy(&seen.first().ok_or("first request")?.body);
     assert!(body.contains("Return a three word title."), "{body}");
     assert!(body.contains("\"model\":\"title-m\""), "{body}");
     assert!(chat_srv.finish().await.is_empty());
@@ -302,7 +303,7 @@ pub(crate) async fn default_models_translate_adds_sibling_version_in_target_lang
     );
     let seen = trans_srv.finish().await;
     assert_eq!(seen.len(), 1);
-    let body = String::from_utf8_lossy(&seen[0].body);
+    let body = String::from_utf8_lossy(&seen.first().ok_or("first request")?.body);
     assert!(body.contains("Vietnamese"), "{body}");
     assert!(chat_srv.finish().await.is_empty());
     Ok(())
@@ -389,9 +390,10 @@ pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_and_rej
 
     let recorded = srv.finish().await;
     assert_eq!(recorded.len(), 2);
-    let body: serde_json::Value = serde_json::from_slice(&recorded[0].body)?;
-    assert_eq!(body["model"], "override-m");
-    assert_eq!(body["max_tokens"], 1_024);
+    let body: serde_json::Value =
+        serde_json::from_slice(&recorded.first().ok_or("first request")?.body)?;
+    assert_eq!(body.get("model"), Some(&serde_json::json!("override-m")));
+    assert_eq!(body.get("max_tokens"), Some(&serde_json::json!(1_024)));
     assert!(body.get("reasoning_effort").is_none());
     Ok(())
 }
@@ -444,8 +446,11 @@ pub(crate) async fn inspect_next_request_returns_real_wire_body_without_keys_and
             .any(|(k, v)| k == "x-trace" && v == "inspect-me")
     );
     let body: serde_json::Value = serde_json::from_str(&inspected.body_json)?;
-    assert_eq!(body["seed"], 7);
-    assert_eq!(body["messages"][0]["content"], "preview draft");
+    assert_eq!(body.get("seed"), Some(&serde_json::json!(7)));
+    assert_eq!(
+        body.pointer("/messages/0/content"),
+        Some(&serde_json::json!("preview draft"))
+    );
 
     // Invalid stored header blocks inspection just like it blocks sending.
     chat.engine
@@ -506,12 +511,15 @@ pub(crate) async fn agent_web_search_setting_controls_tool_exposure() -> TestRes
 #[tokio::test]
 pub(crate) async fn agent_prompt_injects_claude_md_skills_and_memory_in_chat_mode() -> TestResult {
     let dir = tempfile::tempdir()?;
-    std::fs::write(dir.path().join("CLAUDE.md"), "Always run cargo clippy.")?;
-    let skill_dir = dir.path().join(".agents").join("skills").join("review");
+    bistre_protocol::atomic_write_bytes(
+        &dir.path().join("CLAUDE.md"),
+        b"Always run cargo clippy.",
+    )?;
+    let skill_dir = dir.path().join(".agents/skills/review");
     std::fs::create_dir_all(&skill_dir)?;
-    std::fs::write(
-        skill_dir.join("SKILL.md"),
-        "---\nname: review\ndescription: Audit pull requests carefully.\n---\nFull body here.",
+    bistre_protocol::atomic_write_bytes(
+        &skill_dir.join("SKILL.md"),
+        b"---\nname: review\ndescription: Audit pull requests carefully.\n---\nFull body here.",
     )?;
     let storage = bistre_storage::StorageHandle::open(dir.path().join("ctx.sqlite"))?;
     storage.set_kv_meta(
@@ -537,16 +545,14 @@ pub(crate) async fn agent_prompt_injects_claude_md_skills_and_memory_in_chat_mod
     )?;
     let (_, _, prompt) =
         crate::engine_runs::load_turn_context(&storage, &thread.id, &u.id, "Base")?;
-    assert!(prompt.contains("Always run cargo clippy."), "{prompt}");
-    assert!(prompt.contains("review"), "{prompt}");
-    assert!(
-        prompt.contains("Audit pull requests carefully."),
-        "{prompt}"
-    );
-    assert!(
-        prompt.contains("Prefer concise Rust functions."),
-        "{prompt}"
-    );
+    for expected in [
+        "Always run cargo clippy.",
+        "review",
+        "Audit pull requests carefully.",
+        "Prefer concise Rust functions.",
+    ] {
+        assert!(prompt.contains(expected), "{prompt}");
+    }
     Ok(())
 }
 
@@ -570,14 +576,10 @@ pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() ->
     assert!(!empty_names.contains(&"agent_memory"), "{empty_names:?}");
     assert!(!empty_names.contains(&"skill_load"), "{empty_names:?}");
 
-    std::fs::create_dir_all(dir.path().join(".agents").join("skills").join("demo"))?;
-    std::fs::write(
-        dir.path()
-            .join(".agents")
-            .join("skills")
-            .join("demo")
-            .join("SKILL.md"),
-        "---\nname: demo\ndescription: Demo skill\n---\nBody\n",
+    std::fs::create_dir_all(dir.path().join(".agents/skills/demo"))?;
+    bistre_protocol::atomic_write_bytes(
+        &dir.path().join(".agents/skills/demo/SKILL.md"),
+        b"---\nname: demo\ndescription: Demo skill\n---\nBody\n",
     )?;
     storage.upsert_memory_entry(
         None,
@@ -635,16 +637,9 @@ pub(crate) async fn a_provider_share_code_keeps_the_api_format_and_leaves_the_ke
 {
     let server = MockServer::start(Vec::new()).await?;
     let chat = local_chat(&server).await?;
-    chat.engine
-        .set_kv_meta(
-            format!("provider.adv:{}", chat.provider_id),
-            serde_json::json!({
-                "customDialect": "anthropic_messages",
-                "authHeaderMode": "query_param"
-            })
-            .to_string(),
-        )
-        .await?;
+    let adv_json = r#"{"customDialect":"anthropic_messages","authHeaderMode":"query_param"}"#;
+    let key = format!("provider.adv:{}", chat.provider_id);
+    chat.engine.set_kv_meta(key, adv_json.to_owned()).await?;
     let code = chat
         .engine
         .export_provider_share_code(chat.provider_id.clone(), false)
@@ -652,15 +647,20 @@ pub(crate) async fn a_provider_share_code_keeps_the_api_format_and_leaves_the_ke
     let copy = chat.engine.import_provider_share_code(code).await?;
     assert_ne!(copy.id, chat.provider_id);
     assert!(!copy.has_api_key);
-    let adv: serde_json::Value = serde_json::from_str(
-        &chat
-            .engine
-            .get_kv_meta(format!("provider.adv:{}", copy.id))
-            .await?
-            .ok_or("no advanced settings")?,
-    )?;
-    assert_eq!(adv["customDialect"], "anthropic_messages", "{adv}");
-    assert_eq!(adv["authHeaderMode"], "query_param", "{adv}");
+    let raw = chat
+        .engine
+        .get_kv_meta(format!("provider.adv:{}", copy.id))
+        .await?
+        .ok_or("no adv")?;
+    let adv: serde_json::Value = serde_json::from_str(&raw)?;
+    assert_eq!(
+        adv.get("customDialect"),
+        Some(&serde_json::json!("anthropic_messages"))
+    );
+    assert_eq!(
+        adv.get("authHeaderMode"),
+        Some(&serde_json::json!("query_param"))
+    );
 
     let with_key = chat
         .engine

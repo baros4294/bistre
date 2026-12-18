@@ -1,6 +1,12 @@
-part of 'desktop_host.dart';
+import 'dart:convert';
+import 'dart:io';
 
-String _linuxAutostartEntryImpl(String executable) {
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../bridge/api.dart' as core;
+
+String linuxAutostartEntryImpl(String executable) {
   // Desktop Entry `Exec` quoting: the path in double quotes; `"`, `` ` `` and `$` take a
   // backslash, and a backslash is written four times (string escaping, then quoting).
   final quoted = executable.replaceAllMapped(
@@ -14,13 +20,17 @@ String _linuxAutostartEntryImpl(String executable) {
       'X-GNOME-Autostart-enabled=true\n';
 }
 
-Future<bool> _speakTextAloudImpl(MethodChannel channel, String text) async {
+Future<bool> speakTextAloudImpl(MethodChannel channel, String text) async {
   final clean = text.trim();
   if (clean.isEmpty) return true;
   final bounded = clean.characters.take(4000).toString();
   if (Platform.isLinux) {
     try {
-      return await core.linuxSpeakTextAloud(text: bounded);
+      final raw = await core.linuxHostCall(
+        action: 'speak_text_aloud',
+        argsJson: jsonEncode(<String, Object?>{'text': bounded}),
+      );
+      return jsonDecode(raw) as bool? ?? false;
     } catch (e) {
       debugPrint('[bistre] linuxSpeakTextAloud failed: $e');
       return false;
@@ -40,7 +50,42 @@ Future<bool> _speakTextAloudImpl(MethodChannel channel, String text) async {
   }
 }
 
-Future<Map<String, Object?>> _runComputerUseActionImpl(
+Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
+  if (Platform.isLinux) {
+    try {
+      await core.linuxHostCall(action: 'stop_speaking', argsJson: '{}');
+    } catch (e) {
+      debugPrint('[bistre] linuxStopSpeaking failed: $e');
+    }
+  }
+  if (Platform.isWindows || Platform.isAndroid || Platform.isLinux) {
+    try {
+      await channel.invokeMethod<bool>('stopAudioPlayback');
+    } on PlatformException catch (e) {
+      debugPrint('[bistre] stopAudioPlayback failed: ${e.code}');
+    } on MissingPluginException {
+      // Headless test runner without platform channel.
+    }
+  }
+}
+
+Future<T?> invokeVoiceChannel<T>(
+  MethodChannel channel,
+  String method, {
+  required bool supported,
+}) async {
+  if (!supported) return null;
+  try {
+    return await channel.invokeMethod<T>(method);
+  } on PlatformException catch (e) {
+    debugPrint('[bistre] $method failed: ${e.code}');
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}
+
+Future<Map<String, Object?>> runComputerUseActionImpl(
   MethodChannel desktopChannel,
   MethodChannel phoneUseChannel,
   Map<String, Object?> action,

@@ -4,7 +4,6 @@
 //! non-zero, and each platform names exactly the file it can install.
 
 use std::collections::BTreeMap;
-use std::io::Read as _;
 use std::num::NonZeroU64;
 use std::path::Path;
 
@@ -69,11 +68,13 @@ impl OtaTarget {
         if !in_package_dir {
             return None;
         }
-        Some(if Path::new(DPKG_FILE_LIST).is_file() {
-            Self::LinuxX64Deb
-        } else {
-            Self::LinuxX64Rpm
-        })
+        Some(
+            if std::fs::metadata(DPKG_FILE_LIST).is_ok_and(|m| m.is_file()) {
+                Self::LinuxX64Deb
+            } else {
+                Self::LinuxX64Rpm
+            },
+        )
     }
 
     /// The target a manifest names (`linux-x64-deb`); `None` for a name this build does not know.
@@ -202,22 +203,14 @@ impl OtaManifestV2 {
 
 /// Hashes a file in 64 KiB chunks: `(sha256 hex, size)`.
 fn hash_file(path: &Path) -> BistreResult<(String, u64)> {
-    let mut file = std::fs::File::open(path)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "asset_missing"))?;
-    let mut hasher = bistre_crypto::Sha256Stream::new();
-    let mut buf = vec![0_u8; 64 * 1024];
-    let mut size = 0_u64;
-    loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "asset_read"))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-        size += u64::try_from(n).unwrap_or(u64::MAX);
-    }
-    Ok((hasher.finalize_hex(), size))
+    bistre_crypto::sha256_file(path).map_err(|err| {
+        let detail = if err.kind() == std::io::ErrorKind::NotFound {
+            "asset_missing"
+        } else {
+            "asset_read"
+        };
+        BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail)
+    })
 }
 
 /// Release side (`src/bin/ota_manifest.rs build`): the manifest for the files in `dist`,
@@ -359,12 +352,15 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         for target in OtaTarget::ALL {
-            std::fs::write(
-                dir.path().join(target.asset_file_name("v0.3.0")),
+            bistre_protocol::atomic_write_bytes(
+                &dir.path().join(target.asset_file_name("v0.3.0")),
                 b"payload",
             )?;
         }
-        std::fs::write(dir.path().join("bistre-v0.3.0-engine.cdx.json"), b"{}")?;
+        bistre_protocol::atomic_write_bytes(
+            &dir.path().join("bistre-v0.3.0-engine.cdx.json"),
+            b"{}",
+        )?;
         assert!(
             build_release_manifest(dir.path(), "v0.3.0", "0.2.0", "owner/repo", "").is_err(),
             "a tag other than the built version is refused"

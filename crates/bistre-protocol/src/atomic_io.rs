@@ -1,0 +1,115 @@
+//! Shared crash-safe atomic file writer (unique sibling temp file + `sync_all` + drop-guard
+//! cleanup + rename).
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Returns a unique sibling temporary path in the same directory as `dest` so `rename` stays on
+/// one filesystem and concurrent writers never collide on a fixed `.tmp` name.
+pub fn unique_sibling_tmp(dest: &Path) -> PathBuf {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let stem = dest
+        .file_name()
+        .map_or_else(|| "file".into(), |n| n.to_string_lossy());
+    let name = format!(".{stem}.{pid}.{seq}.tmp");
+    match dest.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(name),
+        _ => PathBuf::from(name),
+    }
+}
+
+/// Removes a temporary file on drop unless explicitly disarmed after a successful rename.
+#[derive(Debug)]
+pub struct TempFileGuard {
+    path: Option<PathBuf>,
+}
+
+impl TempFileGuard {
+    pub const fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    pub fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take()
+            && let Err(err) = std::fs::remove_file(&path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!(error = %err, "could not remove temporary file");
+        }
+    }
+}
+
+fn write_atomic_inner(dest: &Path, bytes: &[u8], _private_mode: bool) -> std::io::Result<()> {
+    if let Some(parent) = dest.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = unique_sibling_tmp(dest);
+    let mut guard = TempFileGuard::new(tmp.clone());
+
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    if _private_mode {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+
+    let mut file = opts.open(&tmp)?;
+    #[cfg(unix)]
+    if _private_mode {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+
+    std::fs::rename(&tmp, dest)?;
+    guard.disarm();
+    Ok(())
+}
+
+/// Atomically writes `bytes` to `dest` via a unique sibling temp file, `sync_all`, and rename.
+pub fn atomic_write_bytes(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_inner(dest, bytes, false)
+}
+
+/// Same as [`atomic_write_bytes`], additionally restricting permissions to `0o600` on Unix.
+pub fn atomic_write_bytes_private(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_inner(dest, bytes, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn atomic_write_replaces_file_and_leaves_no_temp_sibling() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let dest = dir.path().join("state.json");
+        atomic_write_bytes(&dest, b"v1")?;
+        assert_eq!(std::fs::read(&dest)?, b"v1");
+        atomic_write_bytes(&dest, b"v2-longer")?;
+        assert_eq!(std::fs::read(&dest)?, b"v2-longer");
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+        Ok(())
+    }
+}

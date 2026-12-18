@@ -141,7 +141,7 @@ fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestR
     }
 
     let storage = StorageHandle::open(&db_path)?;
-    assert!(PathBuf::from(format!("{}.pre-v2.bak", db_path.display())).exists());
+    assert!(std::fs::metadata(format!("{}.pre-v2.bak", db_path.display())).is_ok());
     assert_eq!(storage.list_assistants()?.len(), 1);
 
     let newer =
@@ -232,7 +232,7 @@ fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestR
         assert_eq!(reopened.list_providers()?.len(), 2);
         let backup_file = dir.path().join("snapshot.sqlite");
         assert!(reopened.backup_database(&backup_file).is_ok());
-        assert!(backup_file.exists());
+        assert!(std::fs::metadata(&backup_file).is_ok());
         // Overwriting an existing backup is atomic and leaves no temp files behind.
         assert!(reopened.backup_database(&backup_file).is_ok());
         let leftovers = std::fs::read_dir(dir.path()).map_or(usize::MAX, |it| {
@@ -306,7 +306,7 @@ fn default_assistant_and_crud_invariants() -> TestResult {
 
     let assistants = storage.list_assistants()?;
     assert_eq!(assistants.len(), 1);
-    assert_eq!(assistants[0].name, "Default");
+    assert_eq!(assistants.first().map(|a| a.name.as_str()), Some("Default"));
     assert!(
         storage
             .delete_assistant(DEFAULT_ASSISTANT_ID.to_owned())
@@ -793,7 +793,7 @@ fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestRes
     }
 
     let repaired = StorageHandle::open(&db_path)?;
-    assert!(PathBuf::from(format!("{}.pre-v13.bak", db_path.display())).exists());
+    assert!(std::fs::metadata(format!("{}.pre-v13.bak", db_path.display())).is_ok());
     let res_id = repaired.reserve_wallet_spend_with_chat_cap(
         None,
         "zai".to_owned(),
@@ -814,8 +814,11 @@ fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestRes
     )?;
     let usage = repaired.wallet_usage_by_purpose(0)?;
     assert_eq!(usage.len(), 1);
-    assert_eq!(usage[0].purpose, SpendPurpose::Chat);
-    assert_eq!(usage[0].cost, MoneyMicros::from_micros(500));
+    assert_eq!(usage.first().map(|u| u.purpose), Some(SpendPurpose::Chat));
+    assert_eq!(
+        usage.first().map(|u| u.cost),
+        Some(MoneyMicros::from_micros(500))
+    );
     Ok(())
 }
 
@@ -858,29 +861,20 @@ fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("events.db");
     let storage = StorageHandle::open(&db_path)?;
-    let c1 = storage.append_engine_event_log(
-        Some("t1".to_owned()),
-        &bistre_protocol::EngineEvent::DraftSaved {
-            thread_id: "t1".to_owned(),
-            updated_at_ms: 1,
-        },
-    )?;
+    let ev = |ms| bistre_protocol::EngineEvent::DraftSaved {
+        thread_id: "t1".to_owned(),
+        updated_at_ms: ms,
+    };
+    let c1 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(1))?;
     // Inject a corrupt JSON row directly between two valid rows.
-    let conn = open_writer_connection(&db_path)?;
-    conn.execute(
+    open_writer_connection(&db_path)?.execute(
         "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES ('t1', '{bad json', 2)",
         [],
     )?;
-    let c3 = storage.append_engine_event_log(
-        Some("t1".to_owned()),
-        &bistre_protocol::EngineEvent::DraftSaved {
-            thread_id: "t1".to_owned(),
-            updated_at_ms: 3,
-        },
-    )?;
+    let c3 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(3))?;
     let page = storage.read_engine_events_after(0, 2)?;
     assert_eq!(page.len(), 2);
-    assert_eq!(page[0].cursor, c1);
-    assert_eq!(page[1].cursor, c3);
+    assert_eq!(page.first().map(|e| e.cursor), Some(c1));
+    assert_eq!(page.get(1).map(|e| e.cursor), Some(c3));
     Ok(())
 }

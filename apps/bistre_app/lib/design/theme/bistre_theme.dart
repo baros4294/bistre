@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 
-import 'bistre_palette_solver.dart';
-import 'bistre_perceptual_color.dart';
+import 'bistre_contrast.dart';
 import 'bistre_theme_metrics.dart';
+export 'bistre_contrast.dart';
 export 'bistre_theme_metrics.dart';
 
 /// HSV color space helper and gradient stop provider for [BistreColorPicker].
@@ -86,188 +86,6 @@ class BistreHsv {
   int get hashCode => Object.hash(hue, saturation, value);
 }
 
-/// Optional per-surface custom `#RRGGBB` theme token overrides persisted in `settings.ui_prefs`.
-@immutable
-class BistreCustomThemeOverrides {
-  const BistreCustomThemeOverrides({
-    this.bgCanvas,
-    this.bgSurface,
-    this.bgElevated,
-    this.inkPrimary,
-    this.inkSecondary,
-    this.inkMuted,
-    this.accentWax,
-    this.accentBrass,
-    this.borderHairline,
-    this.statusOk,
-    this.statusWarn,
-    this.statusErr,
-    this.autoContrast = true,
-  });
-
-  static const BistreCustomThemeOverrides empty = BistreCustomThemeOverrides();
-
-  final String? bgCanvas;
-  final String? bgSurface;
-  final String? bgElevated;
-  final String? inkPrimary;
-  final String? inkSecondary;
-  final String? inkMuted;
-  final String? accentWax;
-  final String? accentBrass;
-  final String? borderHairline;
-  final String? statusOk;
-  final String? statusWarn;
-  final String? statusErr;
-  final bool autoContrast;
-
-  bool get isEmpty =>
-      bgCanvas == null &&
-      bgSurface == null &&
-      bgElevated == null &&
-      inkPrimary == null &&
-      inkSecondary == null &&
-      inkMuted == null &&
-      accentWax == null &&
-      accentBrass == null &&
-      borderHairline == null &&
-      statusOk == null &&
-      statusWarn == null &&
-      statusErr == null;
-
-  String? token(String key) => switch (key) {
-    'bgCanvas' => bgCanvas,
-    'bgSurface' => bgSurface,
-    'bgElevated' => bgElevated,
-    'inkPrimary' => inkPrimary,
-    'inkSecondary' => inkSecondary,
-    'inkMuted' => inkMuted,
-    'accentWax' => accentWax,
-    'accentBrass' => accentBrass,
-    'borderHairline' => borderHairline,
-    'statusOk' => statusOk,
-    'statusWarn' => statusWarn,
-    'statusErr' => statusErr,
-    _ => null,
-  };
-
-  BistreCustomThemeOverrides withToken(String key, String? rawHex) {
-    final clean = (rawHex == null || rawHex.trim().isEmpty)
-        ? null
-        : rawHex.trim().toUpperCase();
-    return BistreCustomThemeOverrides(
-      bgCanvas: key == 'bgCanvas' ? clean : bgCanvas,
-      bgSurface: key == 'bgSurface' ? clean : bgSurface,
-      bgElevated: key == 'bgElevated' ? clean : bgElevated,
-      inkPrimary: key == 'inkPrimary' ? clean : inkPrimary,
-      inkSecondary: key == 'inkSecondary' ? clean : inkSecondary,
-      inkMuted: key == 'inkMuted' ? clean : inkMuted,
-      accentWax: key == 'accentWax' ? clean : accentWax,
-      accentBrass: key == 'accentBrass' ? clean : accentBrass,
-      borderHairline: key == 'borderHairline' ? clean : borderHairline,
-      statusOk: key == 'statusOk' ? clean : statusOk,
-      statusWarn: key == 'statusWarn' ? clean : statusWarn,
-      statusErr: key == 'statusErr' ? clean : statusErr,
-      autoContrast: autoContrast,
-    );
-  }
-
-  BistreCustomThemeOverrides copyWithAutoContrast(bool value) =>
-      BistreCustomThemeOverrides(
-        bgCanvas: bgCanvas,
-        bgSurface: bgSurface,
-        bgElevated: bgElevated,
-        inkPrimary: inkPrimary,
-        inkSecondary: inkSecondary,
-        inkMuted: inkMuted,
-        accentWax: accentWax,
-        accentBrass: accentBrass,
-        borderHairline: borderHairline,
-        statusOk: statusOk,
-        statusWarn: statusWarn,
-        statusErr: statusErr,
-        autoContrast: value,
-      );
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    if (bgCanvas != null) 'bgCanvas': bgCanvas,
-    if (bgSurface != null) 'bgSurface': bgSurface,
-    if (bgElevated != null) 'bgElevated': bgElevated,
-    if (inkPrimary != null) 'inkPrimary': inkPrimary,
-    if (inkSecondary != null) 'inkSecondary': inkSecondary,
-    if (inkMuted != null) 'inkMuted': inkMuted,
-    if (accentWax != null) 'accentWax': accentWax,
-    if (accentBrass != null) 'accentBrass': accentBrass,
-    if (borderHairline != null) 'borderHairline': borderHairline,
-    if (statusOk != null) 'statusOk': statusOk,
-    if (statusWarn != null) 'statusWarn': statusWarn,
-    if (statusErr != null) 'statusErr': statusErr,
-    'autoContrast': autoContrast,
-  };
-
-  static BistreCustomThemeOverrides fromJson(Object? raw) {
-    if (raw is! Map<String, Object?>) return empty;
-    String? hex(String k) {
-      final v = raw[k];
-      if (v is! String) return null;
-      return BistreAccentOption.tryParseHex(v) == null
-          ? null
-          : v.trim().toUpperCase();
-    }
-
-    return BistreCustomThemeOverrides(
-      bgCanvas: hex('bgCanvas'),
-      bgSurface: hex('bgSurface'),
-      bgElevated: hex('bgElevated'),
-      inkPrimary: hex('inkPrimary'),
-      inkSecondary: hex('inkSecondary'),
-      inkMuted: hex('inkMuted'),
-      accentWax: hex('accentWax'),
-      accentBrass: hex('accentBrass'),
-      borderHairline: hex('borderHairline'),
-      statusOk: hex('statusOk'),
-      statusWarn: hex('statusWarn'),
-      statusErr: hex('statusErr'),
-      autoContrast: raw['autoContrast'] as bool? ?? true,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is BistreCustomThemeOverrides &&
-          other.bgCanvas == bgCanvas &&
-          other.bgSurface == bgSurface &&
-          other.bgElevated == bgElevated &&
-          other.inkPrimary == inkPrimary &&
-          other.inkSecondary == inkSecondary &&
-          other.inkMuted == inkMuted &&
-          other.accentWax == accentWax &&
-          other.accentBrass == accentBrass &&
-          other.borderHairline == borderHairline &&
-          other.statusOk == statusOk &&
-          other.statusWarn == statusWarn &&
-          other.statusErr == statusErr &&
-          other.autoContrast == autoContrast);
-
-  @override
-  int get hashCode => Object.hash(
-    bgCanvas,
-    bgSurface,
-    bgElevated,
-    inkPrimary,
-    inkSecondary,
-    inkMuted,
-    accentWax,
-    accentBrass,
-    borderHairline,
-    statusOk,
-    statusWarn,
-    statusErr,
-    autoContrast,
-  );
-}
-
 /// Curated Sepia Atelier accent presets plus custom user hex support.
 @immutable
 class BistreAccentOption {
@@ -339,34 +157,29 @@ class BistreAccentOption {
     return Color(0xFF000000 | parsed);
   }
 
-  /// `onFillInk`: selects optimal ink on filled accent pills enforcing both |Lc| >= 75 and WCAG >= 4.5.
+  /// `onFillInk`: selects warm ivory or dark ink on filled accent pills enforcing WCAG >= 4.5.
   static Color highContrastInkOn(Color bg) =>
-      BistrePerceptualColor.bestOnAccent(bg);
+      Color(BistreContrast.bestOnFill(bg.toARGB32()));
 
-  /// WCAG 2.x contrast ratio between two opaque colors.
+  /// WCAG 2.1 contrast ratio between two opaque colors.
   static double contrastRatio(Color a, Color b) =>
-      BistrePerceptualColor.wcagContrast(a, b);
+      BistreContrast.contrastRatio(a.toARGB32(), b.toARGB32());
 
-  /// `readableInk`: constant-hue OKLCH lightness solver targeting WCAG & APCA contrast
-  /// against EVERY surface in `surfaces` (`docs/design.md` §2, 4-surface auto-contrast).
+  /// `readableInk`: nudges [ink] toward [toward] until it meets [minRatio] across
+  /// every surface in [surfaces] (`docs/design.md` §2, 4-surface auto-contrast).
   static Color readableInk(
     Color ink,
     List<Color> surfaces,
     Color toward, {
     double minRatio = 4.5,
-  }) {
-    final (l, c, h) = BistrePerceptualColor.rgbToOklch(ink);
-    final isDark = BistrePerceptualColor.rgbToOklab(toward).$1 >= 0.52;
-    return BistrePerceptualColor.solveLForSurfaces(
-      targetL: l,
-      targetC: c,
-      targetH: h,
-      surfaces: surfaces,
-      isDark: isDark,
-      reqLc: minRatio >= 7.0 ? 75.01 : 60.01,
-      reqWcag: minRatio,
-    );
-  }
+  }) => Color(
+    BistreContrast.ensureContrast(
+      ink.toARGB32(),
+      <int>[for (final s in surfaces) s.toARGB32()],
+      towardArgb: toward.toARGB32(),
+      minRatio: minRatio,
+    ),
+  );
 }
 
 /// Calibrated Sepia Book color tokens anchored to `apps/bistre_app/assets/icons/bistre-icon.svg` (ADR-0011).
@@ -459,7 +272,7 @@ class BistreThemeData {
     final bgSurface = optHex(customTheme.bgSurface) ?? base.bgSurface;
     final bgElevated = optHex(customTheme.bgElevated) ?? base.bgElevated;
     final effectiveDark = customCanvas != null
-        ? BistrePerceptualColor.rgbToOklab(customCanvas).$1 < 0.52
+        ? BistreContrast.isDarkBackground(customCanvas.toARGB32())
         : base.isDark;
 
     var isCustomAccent = false;
@@ -513,56 +326,111 @@ class BistreThemeData {
 
     final defaultSyntaxId = preset?.id == 'dark_slate' ? 'slate_dark' : '';
     final effectiveReducedEffects = reducedEffects || highContrast;
+    final hasCustomSurface =
+        customCanvas != null || customTheme.inkPrimary != null;
 
     if (customTheme.autoContrast) {
-      final solved = BistrePaletteSolver.solvePalette(
-        bgCanvas: bgCanvas,
-        bgSurface: bgSurface,
-        bgElevated: bgElevated,
-        rawInkPrimary: rawInkPrimary,
-        rawInkSecondary: rawInkSecondary,
-        rawInkMuted: rawInkMuted,
-        primaryAccent: primaryAccent,
-        brassAccent: brassAccent,
-        isCustomAccent: isCustomAccent,
-        hasCustomCanvas: customCanvas != null,
-        hasCustomInkPrimary: customTheme.inkPrimary != null,
-        highContrast: highContrast,
+      final toward = effectiveDark ? 0xFFFFFFFF : 0xFF000000;
+      final minInkRatio = highContrast ? 7.0 : 4.5;
+      final minPriRatio = highContrast ? 7.5 : 7.0;
+      final baseSurfaces = <int>[
+        bgCanvas.toARGB32(),
+        bgSurface.toARGB32(),
+        bgElevated.toARGB32(),
+      ];
+      final inkPrimaryArgb = BistreContrast.ensureContrast(
+        (customTheme.inkPrimary != null || customCanvas == null)
+            ? rawInkPrimary.toARGB32()
+            : (effectiveDark ? warmDark.inkPrimary : warmSepia.inkPrimary)
+                  .toARGB32(),
+        baseSurfaces,
+        towardArgb: toward,
+        minRatio: minPriRatio,
       );
-      final hasCustomSurface =
-          customCanvas != null || customTheme.inkPrimary != null;
+      final inkPrimary = Color(inkPrimaryArgb);
       final hoverTint = hasCustomSurface
-          ? solved.inkPrimary.withValues(alpha: 0.08)
+          ? inkPrimary.withValues(alpha: 0.08)
           : base.hoverTint;
+      final hoverComposite = BistreContrast.alphaBlend(
+        hoverTint.toARGB32(),
+        bgSurface.toARGB32(),
+      );
+      final surfaces = <int>[...baseSurfaces, hoverComposite];
+
+      int ensure(Color c, {double? min}) => BistreContrast.ensureContrast(
+        c.toARGB32(),
+        surfaces,
+        towardArgb: toward,
+        minRatio: min ?? minInkRatio,
+      );
+
+      final inkSecondary = Color(
+        ensure(
+          customTheme.inkSecondary != null || customCanvas == null
+              ? rawInkSecondary
+              : (effectiveDark
+                    ? warmDark.inkSecondary
+                    : warmSepia.inkSecondary),
+          min: highContrast ? 7.0 : 5.5,
+        ),
+      );
+      final inkMuted = Color(
+        ensure(
+          customTheme.inkMuted != null || customCanvas == null
+              ? rawInkMuted
+              : (effectiveDark ? warmDark.inkMuted : warmSepia.inkMuted),
+        ),
+      );
+      final accentWaxArgb = ensure(primaryAccent);
+      final accentWax = Color(accentWaxArgb);
+      final onAccentWax = Color(BistreContrast.bestOnFill(accentWaxArgb));
+      final accentBrass = Color(
+        isCustomAccent
+            ? BistreContrast.deriveSecondaryAccent(
+                accentWaxArgb,
+                surfaces,
+                isDark: effectiveDark,
+                minRatio: minInkRatio,
+              )
+            : ensure(brassAccent),
+      );
+      final statusOk = Color(ensure(rawStatusOk));
+      final statusWarn = Color(ensure(rawStatusWarn));
+      final statusErr = Color(ensure(rawStatusErr));
+      final codeBg = base.codeBg != null && customCanvas == null
+          ? base.codeBg!
+          : Color(
+              BistreContrast.deriveCodeSurface(
+                bgCanvas.toARGB32(),
+                bgSurface.toARGB32(),
+                isDark: effectiveDark,
+              ),
+            );
       final scrim = customCanvas != null
-          ? (solved.isDark
+          ? (effectiveDark
                 ? const Color(0x8F0D0906)
-                : solved.inkPrimary.withValues(alpha: 0.32))
+                : inkPrimary.withValues(alpha: 0.32))
           : base.scrim;
       final windowBorder = customCanvas != null
-          ? Color.lerp(
-              bgCanvas,
-              solved.inkPrimary,
-              solved.isDark ? 0.16 : 0.18,
-            )!
+          ? Color.lerp(bgCanvas, inkPrimary, effectiveDark ? 0.16 : 0.18)!
           : base.windowBorder;
       return BistreThemeData(
-        isDark: solved.isDark,
+        isDark: effectiveDark,
         bgCanvas: bgCanvas,
         bgSurface: bgSurface,
         bgElevated: bgElevated,
-        inkPrimary: solved.inkPrimary,
-        inkSecondary: solved.inkSecondary,
-        inkMuted: solved.inkMuted,
-        accentWax: solved.accentWax,
-        onAccentWax: solved.onAccentWax,
-        accentBrass: solved.accentBrass,
-        statusOk: solved.statusOk,
-        statusWarn: solved.statusWarn,
-        statusErr: solved.statusErr,
+        inkPrimary: inkPrimary,
+        inkSecondary: inkSecondary,
+        inkMuted: inkMuted,
+        accentWax: accentWax,
+        onAccentWax: onAccentWax,
+        accentBrass: accentBrass,
+        statusOk: statusOk,
+        statusWarn: statusWarn,
+        statusErr: statusErr,
         borderHairline: borderHairline,
-        selectionFill: solved.accentBrass.withValues(
-          alpha: solved.isDark ? 0.28 : 0.22,
+        selectionFill: accentBrass.withValues(
+          alpha: effectiveDark ? 0.28 : 0.22,
         ),
         hoverTint: hoverTint,
         scrim: scrim,
@@ -571,12 +439,10 @@ class BistreThemeData {
         reducedEffects: effectiveReducedEffects,
         syntaxThemeId: syntaxThemeId,
         defaultSyntaxThemeId: defaultSyntaxId,
-        codeBg: solved.codeBg,
+        codeBg: codeBg,
       );
     }
 
-    final hasCustomSurface =
-        customCanvas != null || customTheme.inkPrimary != null;
     final hoverTint = hasCustomSurface
         ? rawInkPrimary.withValues(alpha: 0.08)
         : base.hoverTint;
@@ -677,18 +543,19 @@ class BistreThemeData {
     bgElevated: Color(0xFFFFFDF8),
     inkPrimary: Color(0xFF24160E),
     inkSecondary: Color(0xFF594030),
-    inkMuted: Color(0xFF6E5442),
-    accentWax: Color(0xFF8B5014),
+    inkMuted: Color(0xFF674D3C),
+    accentWax: Color(0xFF7C4300),
     onAccentWax: Color(0xFFFFFDF8),
-    accentBrass: Color(0xFF9C5D18),
-    statusOk: Color(0xFF2B5E3F),
-    statusWarn: Color(0xFF8A520F),
-    statusErr: Color(0xFF9E2A1C),
+    accentBrass: Color(0xFF7E4B10),
+    statusOk: Color(0xFF235739),
+    statusWarn: Color(0xFF7A4809),
+    statusErr: Color(0xFF942316),
     borderHairline: Color(0x2E6B4B32), // #6B4B32 @ 18%
     selectionFill: Color(0x42DA8F3D), // #DA8F3D @ 26%
     hoverTint: Color(0x146B4B32), // #6B4B32 @ 8%
     scrim: Color(0x5224160E), // #24160E @ 32%
     windowBorder: Color(0xFFD8C8B2),
+    codeBg: Color(0xFFEBE4D8),
   );
 
   static const BistreThemeData warmDark = BistreThemeData(
@@ -698,18 +565,19 @@ class BistreThemeData {
     bgElevated: Color(0xFF2E2118),
     inkPrimary: Color(0xFFF2E6D3),
     inkSecondary: Color(0xFFC9B69E),
-    inkMuted: Color(0xFFA38E76),
+    inkMuted: Color(0xFFB5A087),
     accentWax: Color(0xFFE5A44D),
     onAccentWax: Color(0xFF19120D),
     accentBrass: Color(0xFFF0BE73),
     statusOk: Color(0xFF74B88E),
     statusWarn: Color(0xFFE6A856),
-    statusErr: Color(0xFFEB6B59),
+    statusErr: Color(0xFFF07D6D),
     borderHairline: Color(0x29E8D7BC), // #E8D7BC @ 16%
     selectionFill: Color(0x47E8A955), // #E8A955 @ 28%
     hoverTint: Color(0x14E8D7BC), // #E8D7BC @ 8%
     scrim: Color(0x8F0D0906), // #0D0906 @ 56%
     windowBorder: Color(0xFF3D2F24),
+    codeBg: Color(0xFF201914),
   );
 
   /// Code card body surface: uses OKLab-harmonized [codeBg] when no explicit syntax
@@ -797,19 +665,19 @@ class BistreThemePreset {
         bgElevated: Color(0xFFF8F7EF),
         inkPrimary: Color(0xFF1D2230),
         inkSecondary: Color(0xFF4A4F5C),
-        inkMuted: Color(0xFF666A72),
+        inkMuted: Color(0xFF595D66),
         accentWax: Color(0xFF2A4A9E),
         onAccentWax: Color(0xFFFFFDF8),
-        // Blue, so this preset reads apart from Warm Sepia (amber stays for warnings).
-        accentBrass: Color(0xFF2E5AA8),
-        statusOk: Color(0xFF245C42),
-        statusWarn: Color(0xFF8F6A12),
-        statusErr: Color(0xFFB3261E),
+        accentBrass: Color(0xFF234C96),
+        statusOk: Color(0xFF1F543B),
+        statusWarn: Color(0xFF73540A),
+        statusErr: Color(0xFFA2211A),
         borderHairline: Color(0x2E4A4F5C),
         selectionFill: Color(0x382A4A9E),
         hoverTint: Color(0x141D2230),
         scrim: Color(0x521D2230),
         windowBorder: Color(0xFFD4D3C2),
+        codeBg: Color(0xFFE4E3D9),
       ),
     ),
     BistreThemePreset(
@@ -821,7 +689,7 @@ class BistreThemePreset {
         bgElevated: Color(0xFF191D26),
         inkPrimary: Color(0xFFE6E4D8),
         inkSecondary: Color(0xFFA9ACB3),
-        inkMuted: Color(0xFF8A8F99),
+        inkMuted: Color(0xFF959AA6),
         accentWax: Color(0xFF8FA6E8),
         onAccentWax: Color(0xFF12151C),
         accentBrass: Color(0xFFD4B25A),
@@ -833,6 +701,7 @@ class BistreThemePreset {
         hoverTint: Color(0x14E6E4D8),
         scrim: Color(0x8F090B10),
         windowBorder: Color(0xFF2C3240),
+        codeBg: Color(0xFF151820),
       ),
     ),
     BistreThemePreset(
@@ -844,18 +713,19 @@ class BistreThemePreset {
         bgElevated: Color(0xFFFFFFFF),
         inkPrimary: Color(0xFF1E1B18),
         inkSecondary: Color(0xFF5A524C),
-        inkMuted: Color(0xFF6F6760),
+        inkMuted: Color(0xFF675F58),
         accentWax: Color(0xFF7A5216),
         onAccentWax: Color(0xFFFFFDF8),
-        accentBrass: Color(0xFF9E6B24),
-        statusOk: Color(0xFF2B5E3F),
-        statusWarn: Color(0xFF8A520F),
-        statusErr: Color(0xFFA62B2B),
+        accentBrass: Color(0xFF7E5316),
+        statusOk: Color(0xFF275A3C),
+        statusWarn: Color(0xFF7E4B0C),
+        statusErr: Color(0xFFA02626),
         borderHairline: Color(0x2E5A524C),
         selectionFill: Color(0x389E6B24),
         hoverTint: Color(0x121E1B18),
         scrim: Color(0x521E1B18),
         windowBorder: Color(0xFFE2DDD5),
+        codeBg: Color(0xFFEDECEA),
       ),
     ),
     BistreThemePreset(
@@ -866,19 +736,20 @@ class BistreThemePreset {
         bgSurface: Color(0xFFDECBA8),
         bgElevated: Color(0xFFF3E7D0),
         inkPrimary: Color(0xFF1F160F),
-        inkSecondary: Color(0xFF523F2E),
-        inkMuted: Color(0xFF6B5744),
-        accentWax: Color(0xFF8C3823),
+        inkSecondary: Color(0xFF4B3828),
+        inkMuted: Color(0xFF564332),
+        accentWax: Color(0xFF7C2D1A),
         onAccentWax: Color(0xFFFFFDF8),
-        accentBrass: Color(0xFF9E6B24),
-        statusOk: Color(0xFF26573A),
-        statusWarn: Color(0xFF7E4A10),
-        statusErr: Color(0xFF9E2A1C),
+        accentBrass: Color(0xFF6F4810),
+        statusOk: Color(0xFF1F4B31),
+        statusWarn: Color(0xFF6B3D08),
+        statusErr: Color(0xFF8A1E12),
         borderHairline: Color(0x33523F2E),
         selectionFill: Color(0x3D9E6B24),
         hoverTint: Color(0x141F160F),
         scrim: Color(0x521F160F),
         windowBorder: Color(0xFFC4AE88),
+        codeBg: Color(0xFFDFD1B7),
       ),
     ),
     BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
@@ -891,18 +762,19 @@ class BistreThemePreset {
         bgElevated: Color(0xFF181512),
         inkPrimary: Color(0xFFE5DDD0),
         inkSecondary: Color(0xFFB3A48E),
-        inkMuted: Color(0xFF8C7E6A),
-        accentWax: Color(0xFFC97A3E),
+        inkMuted: Color(0xFF9B8D79),
+        accentWax: Color(0xFFD48448),
         onAccentWax: Color(0xFF0A0908),
-        accentBrass: Color(0xFFC49142),
+        accentBrass: Color(0xFFCFA054),
         statusOk: Color(0xFF74B88E),
         statusWarn: Color(0xFFE0A450),
-        statusErr: Color(0xFFEB6B59),
+        statusErr: Color(0xFFEE7463),
         borderHairline: Color(0x2EE5DDD0),
         selectionFill: Color(0x47C97A3E),
         hoverTint: Color(0x14E5DDD0),
         scrim: Color(0xA6000000),
         windowBorder: Color(0xFF2E2822),
+        codeBg: Color(0xFF11100F),
       ),
     ),
     BistreThemePreset(
@@ -914,18 +786,19 @@ class BistreThemePreset {
         bgElevated: Color(0xFFFFFFFF),
         inkPrimary: Color(0xFF18181B),
         inkSecondary: Color(0xFF52525B),
-        inkMuted: Color(0xFF686870),
+        inkMuted: Color(0xFF61616A),
         accentWax: Color(0xFF4F46E5),
         onAccentWax: Color(0xFFFFFFFF),
-        accentBrass: Color(0xFF0D9488),
-        statusOk: Color(0xFF1E6B47),
-        statusWarn: Color(0xFF9A5B13),
+        accentBrass: Color(0xFF0A736A),
+        statusOk: Color(0xFF1B6140),
+        statusWarn: Color(0xFF824A0B),
         statusErr: Color(0xFFB42318),
         borderHairline: Color(0x2618181B),
         selectionFill: Color(0x334F46E5),
         hoverTint: Color(0x1018181B),
         scrim: Color(0x5218181B),
         windowBorder: Color(0xFFE4E4E0),
+        codeBg: Color(0xFFECECEA),
       ),
     ),
     BistreThemePreset(
@@ -937,9 +810,9 @@ class BistreThemePreset {
         bgElevated: Color(0xFF17191E),
         inkPrimary: Color(0xFFECECEE),
         inkSecondary: Color(0xFFA0A6B2),
-        inkMuted: Color(0xFF838996),
-        accentWax: Color(0xFF5E6AD2),
-        onAccentWax: Color(0xFFFFFFFF),
+        inkMuted: Color(0xFF8F96A3),
+        accentWax: Color(0xFF8B97F2),
+        onAccentWax: Color(0xFF0E0F12),
         accentBrass: Color(0xFF38BDF8),
         statusOk: Color(0xFF6EE7B7),
         statusWarn: Color(0xFFFBBF24),
@@ -949,6 +822,7 @@ class BistreThemePreset {
         hoverTint: Color(0x14ECECEE),
         scrim: Color(0x99060709),
         windowBorder: Color(0xFF2A2E37),
+        codeBg: Color(0xFF151619),
       ),
     ),
   ];
@@ -987,12 +861,7 @@ class BistreSyntaxPalette {
   });
 
   final String id;
-  final Color background;
-  final Color base;
-  final Color comment;
-  final Color string;
-  final Color keyword;
-  final Color typeOrNumber;
+  final Color background, base, comment, string, keyword, typeOrNumber;
 
   static const BistreSyntaxPalette sepiaWarm = BistreSyntaxPalette(
     id: 'sepia_warm',

@@ -9,40 +9,7 @@ import 'static_gates.dart' show isRustTestModule, rustProdPart;
 /// Current Dart `part of` allowlist under `apps/bistre_app/lib/` (strictly shrinking;
 /// no new `part of` files may be added to dodge modular boundaries, and stale/non-`part of`
 /// entries hard-fail).
-const Set<String> legacyPartOfAllowlist = <String>{
-  'apps/bistre_app/lib/bridge/bistre_engine_gateway.dart',
-  'apps/bistre_app/lib/bridge/bistre_engine_mapping.dart',
-  'apps/bistre_app/lib/bridge/engine_harness_models.dart',
-  'apps/bistre_app/lib/bridge/engine_usage_models.dart',
-  'apps/bistre_app/lib/design/controls/bistre_settings_section.dart',
-  'apps/bistre_app/lib/design/primitives/ink_primitive_painters.dart',
-  'apps/bistre_app/lib/features/chat/composer/folio_composer_parts.dart',
-  'apps/bistre_app/lib/features/chat/feed/folio_message_cards.dart',
-  'apps/bistre_app/lib/features/chat/feed/folio_passage_item.dart',
-  'apps/bistre_app/lib/features/chat/markdown/markdown_cards.dart',
-  'apps/bistre_app/lib/features/chat/markdown/markdown_code_card.dart',
-  'apps/bistre_app/lib/features/chat/markdown/markdown_inline_helpers.dart',
-  'apps/bistre_app/lib/features/chat/timeline/activity_timeline_rows.dart',
-  'apps/bistre_app/lib/features/settings/appearance/appearance_settings_rows.dart',
-  'apps/bistre_app/lib/features/settings/providers/providers_settings_rows.dart',
-  'apps/bistre_app/lib/features/settings/shell/settings_mobile.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_boot.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_catalog.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_chat.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_extras.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_library.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_media.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_navigation.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_runs.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_session.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_studio.dart',
-  'apps/bistre_app/lib/features/shell/controller/folio_controller_threads.dart',
-  'apps/bistre_app/lib/features/shell/controller/ui_display_prefs.dart',
-  'apps/bistre_app/lib/features/shell/screen/folio_shell_parts.dart',
-  'apps/bistre_app/lib/features/sidebar/folio_sidebar_projects.dart',
-  'apps/bistre_app/lib/features/sidebar/folio_sidebar_rows.dart',
-  'apps/bistre_app/lib/platform/desktop_host_helpers.dart',
-};
+const Set<String> legacyPartOfAllowlist = <String>{};
 
 /// Strict non-growth ratchet for `FolioController` total lines across all its parts.
 const int maxFolioControllerLines = 8100;

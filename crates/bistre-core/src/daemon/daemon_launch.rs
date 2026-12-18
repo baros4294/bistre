@@ -76,8 +76,15 @@ pub fn bundled_daemon_exe() -> Option<PathBuf> {
     } else {
         "bistre-daemon"
     };
-    let exe = std::env::current_exe().ok()?.with_file_name(name);
-    exe.is_file().then_some(exe)
+    let Ok(current) = std::env::current_exe() else {
+        return None;
+    };
+    let exe = current.with_file_name(name);
+    let is_file = match std::fs::symlink_metadata(&exe) {
+        Ok(meta) => meta.is_file(),
+        Err(_) => false,
+    };
+    is_file.then_some(exe)
 }
 
 /// How long a just-started daemon (or an outdated one finishing up) gets to answer.

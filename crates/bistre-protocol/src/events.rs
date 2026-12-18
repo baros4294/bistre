@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentRunRecord, BackgroundTaskRecord, BistreError, DiagnosticKey, GoalStatus, NodeRecord,
-    PowerGuardStatus, StreamChunk, ToolRiskTier,
+    AgentRunRecord, BistreError, DiagnosticKey, NodeRecord, PowerGuardStatus, StreamChunk,
+    ToolRiskTier,
 };
 
 /// User's response to a live tool-approval request paused inside an agent run.
@@ -31,6 +31,91 @@ impl ToolApprovalDecision {
             _ => Self::Deny,
         }
     }
+}
+
+/// Lifecycle state of a chat's `/goal` objective (distinct from `todo_write` checklists).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalStatus {
+    #[default]
+    Active,
+    WaitingTasks,
+    Checking,
+    Completed,
+    Stopped,
+}
+
+impl GoalStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::WaitingTasks => "waiting_tasks",
+            Self::Checking => "checking",
+            Self::Completed => "completed",
+            Self::Stopped => "stopped",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "waiting_tasks" => Self::WaitingTasks,
+            "checking" => Self::Checking,
+            "completed" => Self::Completed,
+            "stopped" => Self::Stopped,
+            _ => Self::Active,
+        }
+    }
+}
+
+/// Lifecycle state of a background shell or async task (`background_tasks` table).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackgroundTaskStatus {
+    #[default]
+    Running,
+    Completed,
+    Failed,
+    Killed,
+    Interrupted,
+}
+
+impl BackgroundTaskStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Killed => "killed",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "running" => Self::Running,
+            "completed" => Self::Completed,
+            "killed" => Self::Killed,
+            "interrupted" => Self::Interrupted,
+            _ => Self::Failed,
+        }
+    }
+}
+
+/// Persisted background shell or async task linked to a chat thread (`background_tasks` table).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundTaskRecord {
+    pub id: String,
+    pub thread_id: String,
+    pub run_id: Option<String>,
+    pub label: String,
+    pub command: String,
+    pub status: BackgroundTaskStatus,
+    pub is_daemon: bool,
+    pub exit_code: Option<i32>,
+    pub output_tail: String,
+    pub output_overflow_path: Option<String>,
+    pub started_at_ms: i64,
+    pub finished_at_ms: Option<i64>,
 }
 
 /// Monotonically ordered persisted event envelope enabling lossless IPC / FGS resume (`resume_after_cursor`).
@@ -133,10 +218,6 @@ pub enum EngineEvent {
     DiagnosticRaised {
         key: DiagnosticKey,
         detail_code: Option<String>,
-    },
-    LocalePackVerified {
-        pack_id: String,
-        semver: String,
     },
     LiveVoiceState {
         session_id: String,
@@ -253,7 +334,6 @@ impl EngineEvent {
             | Self::PowerStatusChanged { .. }
             | Self::DraftSaved { .. }
             | Self::DiagnosticRaised { .. }
-            | Self::LocalePackVerified { .. }
             | Self::LiveVoiceState { .. }
             | Self::UpdateDownloadProgress { .. } => {}
         }

@@ -4,7 +4,6 @@ import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_engine_gateway.dart';

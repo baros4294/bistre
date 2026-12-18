@@ -61,9 +61,7 @@ pub(crate) type UnpricedAllowances = Arc<std::sync::Mutex<std::collections::Hash
 pub(crate) fn utc_now_unix_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
 }
 
 /// Returns the Unix timestamp in milliseconds for `00:00:00 UTC` of the current day.

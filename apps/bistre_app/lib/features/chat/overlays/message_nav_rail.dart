@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -394,98 +393,91 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                   color: theme.inkMuted,
                                 ),
                               )
-                            : SmoothScrollable(
-                                builder: (_, scroll) => ListView.builder(
-                                  controller: scroll,
-                                  shrinkWrap: true,
-                                  itemCount: entries.length,
-                                  itemBuilder: (context, rowIdx) {
-                                    final (nodeIdx, visibleNum, node) =
-                                        entries[rowIdx];
-                                    final isUser = node.role == 'user';
-                                    final turnNum = '#$visibleNum';
-                                    final rawPreview = node.content
-                                        .replaceAll('\n', ' ')
-                                        .trim();
-                                    final preview = rawPreview.isEmpty
-                                        ? l10n.t(L10nKey.chatEmptyIntro)
-                                        : rawPreview;
-                                    final selected = rowIdx == _selectedRow;
-                                    return MouseRegion(
-                                      cursor: SystemMouseCursors.click,
-                                      onEnter: (_) =>
-                                          setState(() => _selectedRow = rowIdx),
-                                      child: PressFeedback(
-                                        pressScale: kRowPressScale,
-                                        hoverScale: 1,
-                                        child: PressableArea(
-                                          label: '$turnNum $preview',
-                                          onPressed: () {
-                                            _mapOverlay.hide();
-                                            widget.onJumpToIndex(nodeIdx);
-                                          },
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: selected
-                                                  ? theme.hoverTint
-                                                  : null,
-                                              borderRadius:
-                                                  BistreRadius.control,
-                                            ),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsetsDirectional.symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 6,
-                                                  ),
-                                              child: Row(
-                                                children: [
-                                                  InkText(
-                                                    turnNum,
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: entries.length,
+                                itemBuilder: (context, rowIdx) {
+                                  final (nodeIdx, visibleNum, node) =
+                                      entries[rowIdx];
+                                  final isUser = node.role == 'user';
+                                  final turnNum = '#$visibleNum';
+                                  final rawPreview = node.content
+                                      .replaceAll('\n', ' ')
+                                      .trim();
+                                  final preview = rawPreview.isEmpty
+                                      ? l10n.t(L10nKey.chatEmptyIntro)
+                                      : rawPreview;
+                                  final selected = rowIdx == _selectedRow;
+                                  return MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    onEnter: (_) =>
+                                        setState(() => _selectedRow = rowIdx),
+                                    child: PressFeedback(
+                                      pressScale: kRowPressScale,
+                                      hoverScale: 1,
+                                      child: PressableArea(
+                                        label: '$turnNum $preview',
+                                        onPressed: () {
+                                          _mapOverlay.hide();
+                                          widget.onJumpToIndex(nodeIdx);
+                                        },
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: selected
+                                                ? theme.hoverTint
+                                                : null,
+                                            borderRadius: BistreRadius.control,
+                                          ),
+                                          child: Padding(
+                                            padding:
+                                                const EdgeInsetsDirectional.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 6,
+                                                ),
+                                            child: Row(
+                                              children: [
+                                                InkText(
+                                                  turnNum,
+                                                  role: InkTextRole.captionMeta,
+                                                  color: isUser
+                                                      ? theme.accentBrass
+                                                      : theme.inkMuted,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                InkText(
+                                                  isUser
+                                                      ? l10n.t(
+                                                          L10nKey.shellRoleUser,
+                                                        )
+                                                      : l10n.t(
+                                                          L10nKey
+                                                              .shellRoleAssistant,
+                                                        ),
+                                                  role: InkTextRole.labelStrong,
+                                                  color: isUser
+                                                      ? theme.accentBrass
+                                                      : theme.inkSecondary,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: InkText(
+                                                    preview,
                                                     role:
                                                         InkTextRole.captionMeta,
-                                                    color: isUser
-                                                        ? theme.accentBrass
-                                                        : theme.inkMuted,
+                                                    color: theme.inkPrimary,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                   ),
-                                                  const SizedBox(width: 6),
-                                                  InkText(
-                                                    isUser
-                                                        ? l10n.t(
-                                                            L10nKey
-                                                                .shellRoleUser,
-                                                          )
-                                                        : l10n.t(
-                                                            L10nKey
-                                                                .shellRoleAssistant,
-                                                          ),
-                                                    role:
-                                                        InkTextRole.labelStrong,
-                                                    color: isUser
-                                                        ? theme.accentBrass
-                                                        : theme.inkSecondary,
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Expanded(
-                                                    child: InkText(
-                                                      preview,
-                                                      role: InkTextRole
-                                                          .captionMeta,
-                                                      color: theme.inkPrimary,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),
                                       ),
-                                    );
-                                  },
-                                ),
+                                    ),
+                                  );
+                                },
                               ),
                       ),
                     ],

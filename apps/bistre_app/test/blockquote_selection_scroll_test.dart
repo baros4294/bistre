@@ -4,6 +4,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -210,25 +211,30 @@ void main() {
     testWidgets(
       'first wheel tick advances immediately on the first vsync frame',
       (tester) async {
-        final controller = SmoothScrollController();
+        final controller = ScrollController();
         addTearDown(controller.dispose);
         await tester.pumpWidget(
           MediaQuery(
             data: const MediaQueryData(size: Size(600, 400)),
             child: Directionality(
               textDirection: TextDirection.ltr,
-              child: ListView.builder(
-                controller: controller,
-                itemCount: 40,
-                itemBuilder: (_, i) =>
-                    SizedBox(height: 80, child: Text('Row $i')),
+              child: ScrollConfiguration(
+                behavior: const BistreScrollBehavior(),
+                child: ListView.builder(
+                  controller: controller,
+                  itemCount: 40,
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: 80, child: Text('Row $i')),
+                ),
               ),
             ),
           ),
         );
 
         expect(controller.offset, 0);
-        controller.position.pointerScroll(120);
+        final mouse = TestPointer(1, PointerDeviceKind.mouse);
+        mouse.hover(tester.getCenter(find.byType(ListView)));
+        await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
         // First tick (elapsed == 0 in a new Ticker) must advance rather than drop a frame.
         await tester.pump();
         expect(controller.offset, greaterThan(0));

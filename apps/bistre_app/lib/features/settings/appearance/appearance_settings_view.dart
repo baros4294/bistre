@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_color_picker.dart';
@@ -9,11 +8,9 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/user_avatar_thumb.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -21,11 +18,10 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/font_manager.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'appearance_preferences_extra.dart';
+import 'appearance_settings_rows.dart';
 import 'appearance_theme_customizer.dart';
 import 'language_settings_view.dart';
 import 'shortcuts_settings_view.dart';
-
-part 'appearance_settings_rows.dart';
 
 /// End-user Appearance & Typography Studio: ZERO forced presets:
 /// - Live Typography & Accent Preview Card
@@ -42,7 +38,7 @@ class AppearanceSettingsView extends StatefulWidget {
 }
 
 class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
-  final SmoothScrollController _scrollCtrl = SmoothScrollController();
+  final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _hexCtrl = TextEditingController();
   final TextEditingController _nameCtrl = TextEditingController();
   final FocusNode _nameFocus = FocusNode();
@@ -504,7 +500,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                   ),
                   BistreSettingRow(
                     label: l10n.t(L10nKey.settingsAppearanceThemePresets),
-                    bottom: _ThemePresetChoices(
+                    bottom: ThemePresetChoices(
                       activePresetId: BistreThemePreset.activePresetId(
                         s.theme,
                         isDark: ctrl.isDark,
@@ -528,7 +524,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           runSpacing: 8,
                           children: [
                             for (final opt in BistreAccentOption.presets)
-                              _AccentSwatchPill(
+                              AccentSwatchPill(
                                 label: _accentLabel(l10n, opt.id),
                                 swatch: theme.isDark
                                     ? opt.nightPrimary
@@ -914,7 +910,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 );
               }
               if (i == 1) {
-                return _FontListRow(
+                return FontListRow(
                   label: l10n.t(L10nKey.settingsAppearanceFontDefault),
                   selected: selectedFamily.isEmpty,
                   onTap: onReset,
@@ -931,7 +927,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 );
               }
               final f = visible[i - 3];
-              return _FontListRow(
+              return FontListRow(
                 label: f.familyName,
                 selected: selectedFamily == f.familyName,
                 onTap: () => onPickFont(f),

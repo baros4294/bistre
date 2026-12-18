@@ -414,6 +414,12 @@ fn encode_gemini_interactions_atts<S: std::hash::BuildHasher>(
 
 /// A reply's `functionCall` parts, in order. The first call of a turn always carries a
 /// signature (its own, or the documented bypass); later parallel calls only their own.
+fn set_json_str(val: &mut Value, key: &str, text: String) {
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert(key.to_owned(), Value::String(text));
+    }
+}
+
 fn push_gemini_calls(
     parts: &mut Vec<Value>,
     meta: &crate::replay_policy::ParsedTurnWireMeta,
@@ -431,14 +437,10 @@ fn push_gemini_calls(
                 |ctx| gemini_function_call_signature(call, meta.origin.as_ref(), ctx, stale),
             );
             let mut part = json!({
-                "functionCall": {
-                    "id": wire_id,
-                    "name": call.name,
-                    "args": args_val,
-                },
+                "functionCall": { "id": wire_id, "name": call.name, "args": args_val },
             });
             if first_call || sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS {
-                part["thoughtSignature"] = Value::String(sig.to_owned());
+                set_json_str(&mut part, "thoughtSignature", sig.to_owned());
             }
             first_call = false;
             parts.push(part);
@@ -459,9 +461,7 @@ fn own_pictures<S: std::hash::BuildHasher>(
     retained_images: &HashSet<String>,
 ) -> HashMap<usize, (Vec<String>, Vec<Value>)> {
     let mut out = HashMap::new();
-    let Some(ctx) = replay_ctx else {
-        return out;
-    };
+    let Some(ctx) = replay_ctx else { return out };
     for (idx, node) in history.iter().enumerate() {
         if node.role != NodeRole::Assistant || !retained_images.contains(&node.id) {
             continue;
@@ -486,15 +486,15 @@ fn own_pictures<S: std::hash::BuildHasher>(
             continue;
         }
         let mut parts = encode_gemini_generate_atts(data_dir, gemini_uris, &made);
-        let all_pictures = parts.len() == made.len()
-            && parts
+        if parts.len() != made.len()
+            || !parts
                 .iter()
-                .all(|p| p.get("inline_data").is_some() || p.get("file_data").is_some());
-        if !all_pictures {
+                .all(|p| p.get("inline_data").is_some() || p.get("file_data").is_some())
+        {
             continue;
         }
         for (part, signature) in parts.iter_mut().zip(signatures) {
-            part["thoughtSignature"] = Value::String(signature);
+            set_json_str(part, "thoughtSignature", signature);
         }
         out.insert(
             idx,
@@ -606,7 +606,7 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
                 if !text.is_empty() || meta.tool_calls.is_empty() || !has_tools {
                     let mut part = json!({ "text": text });
                     if let Some(sig) = text_sig.take() {
-                        part["thoughtSignature"] = Value::String(sig);
+                        set_json_str(&mut part, "thoughtSignature", sig);
                     }
                     parts.push(part);
                 }

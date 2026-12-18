@@ -6,6 +6,14 @@ use bistre_protocol::{NodeRecord, NodeRole};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+static RE_HEAL_TOOL_CALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    crate::compile_static_regex!(
+        r"(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>",
+        "tool_call_ids"
+    )
+});
 
 /// Maximum replayed tool-call ID length.
 pub(crate) const MAX_TOOL_CALL_ID_LEN: usize = 64;
@@ -60,7 +68,10 @@ impl ToolIdPlan {
             } else {
                 format!(
                     "call_{}",
-                    blake3_short_hash(&format!("{}:{id}", history[*asst].id))
+                    blake3_short_hash(&format!(
+                        "{}:{id}",
+                        history.get(*asst).map_or("", |n| n.id.as_str())
+                    ))
                 )
             };
             plan.results.insert(*tool, wire.clone());
@@ -116,7 +127,7 @@ pub(crate) fn sanitize_tool_call_id<S: std::hash::BuildHasher>(
         let keep = MAX_TOOL_CALL_ID_LEN
             .saturating_sub(suffix.len())
             .min(base.len());
-        id = format!("{}{suffix}", &base[..keep]);
+        id = format!("{}{suffix}", base.get(..keep).unwrap_or(&base));
     }
     id
 }
@@ -139,7 +150,7 @@ pub(crate) fn heal_and_dedup_tool_calls(
         }
     }
 
-    let Ok(re) = Regex::new(r"(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>") else {
+    let Some(re) = RE_HEAL_TOOL_CALL.as_ref() else {
         return (out, assistant_text.to_owned());
     };
     let mut healed_idx: u32 = 0;

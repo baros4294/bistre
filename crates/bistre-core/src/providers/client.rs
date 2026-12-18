@@ -239,7 +239,7 @@ pub(crate) async fn dispatch(
     .map(|(resp, _)| resp)
 }
 
-use crate::provider_heal::{
+use crate::error_policy::{
     log_http_status_error, should_fallback_wire, try_apply_wire_heal, try_heal_header_error,
 };
 
@@ -960,10 +960,8 @@ pub(crate) async fn until_cancelled(flag: &AtomicBool) {
 
 fn check_captive_portal(resp: &reqwest::Response) -> BistreResult<()> {
     if resp.status().is_success()
-        && let Some(ct) = resp
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
+        && let Some(val) = resp.headers().get(CONTENT_TYPE)
+        && let Ok(ct) = val.to_str()
         && ct.to_ascii_lowercase().contains("text/html")
     {
         return Err(BistreError::new(DiagnosticKey::NetworkCaptivePortal));

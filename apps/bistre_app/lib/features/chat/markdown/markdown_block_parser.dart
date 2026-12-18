@@ -134,6 +134,7 @@ final RegExp _kRefDefPattern = RegExp(
 );
 final RegExp _kDetailsOpen = RegExp(r'^<details\b[^>]*>', caseSensitive: false);
 final RegExp _kDetailsClose = RegExp(r'</details>', caseSensitive: false);
+final RegExp _kWhitespaceSplit = RegExp(r'\s+');
 final RegExp _kSummaryTag = RegExp(
   r'<summary\b[^>]*>([\s\S]*?)</summary>',
   caseSensitive: false,
@@ -366,7 +367,9 @@ ParsedBlocksResult parseMarkdownBlocksWithBoundary(
       final info = fenceMatch.group(3)!.trim();
       // CommonMark §4.5: info string for backtick fences cannot contain backticks.
       if (!(fenceChar == '`' && info.contains('`'))) {
-        final language = info.isEmpty ? '' : info.split(RegExp(r'\s+')).first;
+        final language = info.isEmpty
+            ? ''
+            : info.split(_kWhitespaceSplit).first;
         final codeLines = <String>[];
         i++;
         while (i < lines.length &&
@@ -646,9 +649,7 @@ bool _startsOtherBlock(List<String> lines, int i) {
   if (nesting > 0) return null;
   var body = collected.join('\n');
   body = body.replaceFirst(_kDetailsOpen, '');
-  final closeIdx = body.lastIndexOf(
-    RegExp(r'</details>', caseSensitive: false),
-  );
+  final closeIdx = body.lastIndexOf(_kDetailsClose);
   if (closeIdx >= 0) {
     body = body.substring(0, closeIdx);
   }
@@ -879,12 +880,5 @@ int _leadingSpaces(String line) {
   return count;
 }
 
-String _stripLeadingSpaces(String line, int maxSpaces) {
-  var count = 0;
-  while (count < maxSpaces &&
-      count < line.length &&
-      line.codeUnitAt(count) == 0x20) {
-    count++;
-  }
-  return line.substring(count);
-}
+String _stripLeadingSpaces(String line, int maxSpaces) =>
+    line.substring(_leadingSpaces(line).clamp(0, maxSpaces));

@@ -52,7 +52,9 @@ impl KillOnCloseJob {
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { core::mem::zeroed() };
         info.BasicLimitInformation.LimitFlags =
             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-        let len = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).ok()?;
+        let Ok(len) = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()) else {
+            return None;
+        };
         // SAFETY: `raw` is a live job handle and `info` is a correctly sized
         // JOBOBJECT_EXTENDED_LIMIT_INFORMATION for the `JobObjectExtendedLimitInformation` class.
         let ok = unsafe {
@@ -76,7 +78,9 @@ impl KillOnCloseJob {
         };
         // SAFETY: all-zero is a valid value of this plain-data struct; the kernel fills it.
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { core::mem::zeroed() };
-        let len = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).ok()?;
+        let Ok(len) = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()) else {
+            return None;
+        };
         // SAFETY: a live job handle and a correctly sized buffer for this information class.
         let ok = unsafe {
             QueryInformationJobObject(

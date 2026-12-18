@@ -26,9 +26,9 @@ use crate::{
     AttachmentInput, BistreResult, BoxFuture, CronJobRecord, CursorEventRecord, DraftRecord,
     EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
-    ProviderProfile, RunStepRecord, SearchHit, SignedPackManifest, SteeringMessage,
-    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
-    UpdateCheckResult, WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills,
+    ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
+    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, UpdateCheckResult,
+    WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills,
 };
 
 /// How long a call may wait for the daemon's reply.
@@ -53,7 +53,7 @@ impl RpcWait {
 pub(crate) const SUBSCRIBE_EVENTS: &str = "subscribe_events";
 
 /// The methods written by hand on both sides, because their bytes travel as base64.
-const BYTE_METHODS: [&str; 2] = ["synthesize_speech", "verify_data_pack"];
+const BYTE_METHODS: [&str; 1] = ["synthesize_speech"];
 
 /// Calls `$callback!` with every `EngineClient` method the daemon answers:
 /// `Wait fn name(arg: Type, ...) -> Return;`. `subscribe_events` (a stream) and `shutdown` (the
@@ -331,8 +331,7 @@ macro_rules! rpc_method_names {
     ($($wait:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         /// Every method name the daemon answers once (the event stream is [`SUBSCRIBE_EVENTS`]).
         #[cfg(test)]
-        pub(crate) const ENGINE_RPC_METHODS: &[&str] =
-            &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1]];
+        pub(crate) const ENGINE_RPC_METHODS: &[&str] = &[$(stringify!($name),)* BYTE_METHODS[0]];
     };
 }
 with_engine_rpc_table!(rpc_method_names);
@@ -361,7 +360,7 @@ macro_rules! rpc_dispatch {
     ($($wait:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         /// Answers one call by name with the engine's own method. An unknown name is refused
         /// (`unknown_rpc_method`); arguments that do not parse are refused (`rpc_params`).
-        pub(crate) async fn dispatch_engine_rpc(
+        pub async fn dispatch_engine_rpc(
             engine: &dyn EngineClient,
             method: &str,
             params: serde_json::Value,
@@ -376,24 +375,6 @@ macro_rules! rpc_dispatch {
                         parse_params(params)?;
                     let audio = engine.synthesize_speech(provider_id, model_id, text, voice).await?;
                     to_payload(&to_base64(&audio))
-                }
-                "verify_data_pack" => {
-                    let (public_key_b64, manifest_b64, manifest_sig_text, payload_b64): (
-                        String,
-                        String,
-                        String,
-                        String,
-                    ) = parse_params(params)?;
-                    to_payload(
-                        &engine
-                            .verify_data_pack(
-                                public_key_b64,
-                                from_base64(&manifest_b64)?,
-                                manifest_sig_text,
-                                from_base64(&payload_b64)?,
-                            )
-                            .await?,
-                    )
                 }
                 _ => Err(BistreError::with_detail(
                     DiagnosticKey::InvalidInput,
@@ -675,50 +656,6 @@ impl EngineClient for LocalIpcEngine {
                 Err(err) => return Err(err.into_error()),
             };
             from_base64(&audio)
-        })
-    }
-
-    fn verify_data_pack(
-        &self,
-        public_key_b64: String,
-        manifest_bytes: Vec<u8>,
-        manifest_sig_text: String,
-        pack_payload: Vec<u8>,
-    ) -> BoxFuture<'_, BistreResult<SignedPackManifest>> {
-        Box::pin(async move {
-            if let Some(local) = self.fallback_engine().await {
-                return local
-                    .verify_data_pack(
-                        public_key_b64,
-                        manifest_bytes,
-                        manifest_sig_text,
-                        pack_payload,
-                    )
-                    .await;
-            }
-            let params = (
-                public_key_b64.clone(),
-                to_base64(&manifest_bytes),
-                manifest_sig_text.clone(),
-                to_base64(&pack_payload),
-            );
-            match self.call_rpc(BYTE_METHODS[1], RpcWait::Work, &params).await {
-                Ok(manifest) => Ok(manifest),
-                Err(RpcCallError::NotSent(err)) => {
-                    if let Some(local) = self.try_failover().await {
-                        return local
-                            .verify_data_pack(
-                                public_key_b64,
-                                manifest_bytes,
-                                manifest_sig_text,
-                                pack_payload,
-                            )
-                            .await;
-                    }
-                    Err(err)
-                }
-                Err(err) => Err(err.into_error()),
-            }
         })
     }
 

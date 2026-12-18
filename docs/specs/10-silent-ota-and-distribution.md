@@ -15,7 +15,7 @@ All updates are 100% open-source, self-hostable (configurable feed URL, default 
 
 ## 2. Track A: Zero-Restart Signed Data Packs (All Platforms)
 Covers non-executable JSON/binary data only: AIO model catalog snapshots, hot-loadable ICU locale packs, and built-in tool/media OpenAPI schemas.
-- Verified atomically via `bistre-core::verify_data_pack` and activated immediately in memory with zero restart.
+- Verified offline via `bistre_crypto::verify_signed_bytes` before activation.
 
 ## 3. Track B: Native Binary Updates (Direct GitHub Distribution)
 Bistre downloads and verifies the update in the background, then runs the platform's own installer when the user presses Install update (`ota_install::install_staged_update`). There is no launcher and no automatic rollback: a broken release is fixed by the next patch, and the SQLite expand-contract rule (§4) keeps the previous build able to open the data.

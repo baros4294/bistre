@@ -585,7 +585,7 @@ fn append_pcm_capped(pcm_accum: &mut Vec<u8>, chunk: &[u8]) {
         return;
     }
     let take = chunk.len().min(remaining);
-    pcm_accum.extend_from_slice(&chunk[..take]);
+    pcm_accum.extend_from_slice(chunk.get(..take).unwrap_or(chunk));
 }
 
 pub(crate) fn handle_live_server_json(
@@ -768,8 +768,8 @@ pub(crate) async fn write_ws_frame<W: AsyncWrite + Unpin>(
     let mask_key = [mask[0], mask[1], mask[2], mask[3]];
     header.extend_from_slice(&mask_key);
     let mut masked = Vec::with_capacity(len);
-    for (i, b) in payload.iter().enumerate() {
-        masked.push(b ^ mask_key[i & 3]);
+    for (b, m) in payload.iter().zip(mask_key.iter().cycle()) {
+        masked.push(b ^ m);
     }
     writer.write_all(&header).await.map_err(|_| {
         BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_h")
@@ -845,8 +845,8 @@ async fn read_raw_ws_frame<R: AsyncRead + Unpin>(
         }
     }
     if masked {
-        for (i, b) in payload.iter_mut().enumerate() {
-            *b ^= mask_key[i & 3];
+        for (b, m) in payload.iter_mut().zip(mask_key.iter().cycle()) {
+            *b ^= m;
         }
     }
     Ok(Some((fin, opcode, payload)))

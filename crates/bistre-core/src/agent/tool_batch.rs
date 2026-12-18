@@ -139,7 +139,7 @@ async fn prefetch_parallel_reads(
     if catalog
         .workspace_root
         .as_deref()
-        .is_some_and(|ws| ws.join(".bistre").join("hooks.json").exists())
+        .is_some_and(|ws| std::fs::symlink_metadata(ws.join(".bistre").join("hooks.json")).is_ok())
     {
         return out;
     }

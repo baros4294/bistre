@@ -4,12 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
-import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/interactive_sidebar_host.dart';
-import '../../../design/motion/sidebar_slide_reveal.dart';
-import '../../../design/overlays/hover_hint.dart';
+import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -19,7 +15,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../chat/composer/folio_composer.dart';
-import '../../chat/feed/content_direction.dart';
 import '../../chat/feed/folio_message_feed.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/session_tree_overlay.dart';
@@ -29,14 +24,17 @@ import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_tab_strip.dart';
 import '../chrome/command_palette.dart';
-import '../chrome/inline_title_editor.dart';
 import '../chrome/model_picker_popover.dart';
 import '../chrome/shortcut_combo.dart';
 import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
+import 'folio_shell_parts.dart';
 import 'split_secondary_pane.dart';
 
-part 'folio_shell_parts.dart';
+class _ShellIntent extends Intent {
+  const _ShellIntent(this.action);
+  final String action;
+}
 
 /// Studio Atelier native desktop & mobile workspace:
 /// - Workspace Mode: Left `FolioSidebar` (`268px`) + Minimal `44px` Header +
@@ -78,83 +76,38 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   void initState() {
     super.initState();
     _shellActions = <Type, Action<Intent>>{
-      _TogglePaletteIntent: CallbackAction<_TogglePaletteIntent>(
-        onInvoke: (_) {
-          widget.controller.toggleCommandPalette();
-          return null;
-        },
-      ),
-      _NewFolioIntent: CallbackAction<_NewFolioIntent>(
-        onInvoke: (_) {
-          unawaited(widget.controller.createNewFolio());
-          return null;
-        },
-      ),
-      _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
-        onInvoke: (_) {
-          _toggleSidebarAdaptive();
-          return null;
-        },
-      ),
-      _OpenSettingsIntent: CallbackAction<_OpenSettingsIntent>(
-        onInvoke: (_) {
-          widget.controller.openSettings();
-          return null;
-        },
-      ),
-      _OpenShortcutsIntent: CallbackAction<_OpenShortcutsIntent>(
-        onInvoke: (_) {
-          widget.controller.openSettings(SettingsTab.appearance);
-          return null;
-        },
-      ),
-      _ToggleSearchIntent: CallbackAction<_ToggleSearchIntent>(
-        onInvoke: (_) {
-          _toggleSearch();
-          return null;
-        },
-      ),
-      _StopReplyIntent: CallbackAction<_StopReplyIntent>(
-        onInvoke: (_) {
-          if (widget.controller.isStreaming) {
-            unawaited(widget.controller.cancelStreaming());
+      _ShellIntent: CallbackAction<_ShellIntent>(
+        onInvoke: (intent) {
+          switch (intent.action) {
+            case 'palette':
+              widget.controller.toggleCommandPalette();
+            case 'new_chat':
+              unawaited(widget.controller.createNewFolio());
+            case 'sidebar':
+              _toggleSidebarAdaptive();
+            case 'settings':
+              widget.controller.openSettings();
+            case 'shortcuts':
+              widget.controller.openSettings(SettingsTab.appearance);
+            case 'search':
+              _toggleSearch();
+            case 'stop_reply':
+              if (widget.controller.isStreaming) {
+                unawaited(widget.controller.cancelStreaming());
+              }
+            case 'jump_prompt':
+              widget.controller.openSessionTree(onlyUserPrompts: true);
+            case 'theme':
+              widget.controller.toggleTheme();
+            case 'layout':
+              widget.controller.toggleLayoutMode();
+            case 'escape':
+              _handleEscape();
+            case 'next_tab':
+              unawaited(widget.controller.cycleTab(1));
+            case 'prev_tab':
+              unawaited(widget.controller.cycleTab(-1));
           }
-          return null;
-        },
-      ),
-      _JumpPromptIntent: CallbackAction<_JumpPromptIntent>(
-        onInvoke: (_) {
-          widget.controller.openSessionTree(onlyUserPrompts: true);
-          return null;
-        },
-      ),
-      _ToggleThemeIntent: CallbackAction<_ToggleThemeIntent>(
-        onInvoke: (_) {
-          widget.controller.toggleTheme();
-          return null;
-        },
-      ),
-      _ToggleLayoutIntent: CallbackAction<_ToggleLayoutIntent>(
-        onInvoke: (_) {
-          widget.controller.toggleLayoutMode();
-          return null;
-        },
-      ),
-      _EscapeIntent: CallbackAction<_EscapeIntent>(
-        onInvoke: (_) {
-          _handleEscape();
-          return null;
-        },
-      ),
-      _NextTabIntent: CallbackAction<_NextTabIntent>(
-        onInvoke: (_) {
-          unawaited(widget.controller.cycleTab(1));
-          return null;
-        },
-      ),
-      _PrevTabIntent: CallbackAction<_PrevTabIntent>(
-        onInvoke: (_) {
-          unawaited(widget.controller.cycleTab(-1));
           return null;
         },
       ),
@@ -307,29 +260,29 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     FolioController ctrl,
   ) {
     final map = <ShortcutActivator, Intent>{
-      const SingleActivator(LogicalKeyboardKey.escape): const _EscapeIntent(),
+      const SingleActivator(LogicalKeyboardKey.escape): const _ShellIntent(
+        'escape',
+      ),
       const SingleActivator(LogicalKeyboardKey.tab, control: true):
-          const _NextTabIntent(),
+          const _ShellIntent('next_tab'),
       const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true):
-          const _PrevTabIntent(),
+          const _ShellIntent('prev_tab'),
     };
-    void bind(String actionId, Intent intent) {
+    for (final actionId in const <String>[
+      'palette',
+      'new_chat',
+      'sidebar',
+      'settings',
+      'shortcuts',
+      'search',
+      'theme',
+      'layout',
+      'jump_prompt',
+      'stop_reply',
+    ]) {
       final activator = ShortcutCombo.parse(ctrl.shortcutFor(actionId));
-      if (activator != null) {
-        map[activator] = intent;
-      }
+      if (activator != null) map[activator] = _ShellIntent(actionId);
     }
-
-    bind('palette', const _TogglePaletteIntent());
-    bind('new_chat', const _NewFolioIntent());
-    bind('sidebar', const _ToggleSidebarIntent());
-    bind('settings', const _OpenSettingsIntent());
-    bind('shortcuts', const _OpenShortcutsIntent());
-    bind('search', const _ToggleSearchIntent());
-    bind('theme', const _ToggleThemeIntent());
-    bind('layout', const _ToggleLayoutIntent());
-    bind('jump_prompt', const _JumpPromptIntent());
-    bind('stop_reply', const _StopReplyIntent());
     return map;
   }
 
@@ -361,7 +314,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               // flash before the user's own state appears.
               return ColoredBox(color: theme.bgCanvas);
             case BootState.failed:
-              return _BootFailedPage(
+              return BootFailedPage(
                 diagnosticKey: ctrl.lastDiagnosticKey,
                 onRetry: () => unawaited(ctrl.retryBootstrap()),
               );
@@ -402,7 +355,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     );
 
                     final hasCrashBanner = ctrl.pendingCrashReport != null;
-                    final topBanner = _UpdateTopBanner(
+                    final topBanner = UpdateTopBanner(
                       controller: ctrl,
                       suppressed: hasCrashBanner,
                     );
@@ -779,7 +732,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _HeaderTitleRow(active: active, controller: ctrl),
+                      HeaderTitleRow(active: active, controller: ctrl),
                       // The one model picker: `model on Provider ▾` under the title.
                       if (hasProvider && activeProv != null)
                         FolioOverlay(
@@ -793,7 +746,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                           child: CompositedTransformTarget(
                             key: _providerPillKey,
                             link: _providerPillLink,
-                            child: _HeaderPressable(
+                            child: HeaderPressable(
                               semanticsLabel: l10n.t(
                                 L10nKey.shellModelOnProvider,
                                 <String, Object?>{
@@ -842,7 +795,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               // (Menu, Title/Model, New chat; Studio and Settings live in the drawer).
               List<Widget> buildTrailing(bool sidebarOpen) => <Widget>[
                 if (!isWide && (openTabCount > 1 || bgStreaming > 0)) ...[
-                  _CompactTabBadge(
+                  CompactTabBadge(
                     count: openTabCount,
                     backgroundStreaming: bgStreaming > 0,
                     reduceMotionOverride: ctrl.reduceMotionOverride,

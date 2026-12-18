@@ -1,7 +1,6 @@
 import 'dart:async' show scheduleMicrotask;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -49,66 +48,12 @@ class BistreScrollBehavior extends ScrollBehavior {
     ScrollableDetails details,
   ) {
     final inner = super.buildOverscrollIndicator(context, child, details);
-    // ScrollViews already backed by SmoothScrollController smooth wheel events inside
-    // `_SmoothWheelPosition` directly with zero jump-rewind.
-    if (details.controller is SmoothScrollController) {
-      return inner;
-    }
     return _GlobalSmoothWheelScope(
       direction: details.direction,
       controller: details.controller,
       child: inner,
     );
   }
-}
-
-/// Smooth mouse-wheel scrolling (DESIGN §6): wheel notches update a continuous target driven
-/// directly by Flutter's display vsync clock (`Ticker`) with an analytical critically damped
-/// spring (~170 ms settle), preserving momentum across rapid notches with zero activity restarts
-/// and zero idle frames once settled. Trackpads stay 1:1 (small deltas or pan-zoom), and Reduce
-/// motion snaps immediately.
-class SmoothScrollController extends ScrollController {
-  SmoothScrollController({super.initialScrollOffset});
-
-  @override
-  ScrollPosition createScrollPosition(
-    ScrollPhysics physics,
-    ScrollContext context,
-    ScrollPosition? oldPosition,
-  ) {
-    return _SmoothWheelPosition(
-      physics: physics,
-      context: context,
-      initialPixels: initialScrollOffset,
-      keepScrollOffset: keepScrollOffset,
-      oldPosition: oldPosition,
-      debugLabel: debugLabel,
-    );
-  }
-}
-
-/// Owns a [SmoothScrollController] for a scroll view that has no state of its own.
-class SmoothScrollable extends StatefulWidget {
-  const SmoothScrollable({super.key, required this.builder});
-
-  final Widget Function(BuildContext context, ScrollController controller)
-  builder;
-
-  @override
-  State<SmoothScrollable> createState() => _SmoothScrollableState();
-}
-
-class _SmoothScrollableState extends State<SmoothScrollable> {
-  final SmoothScrollController _controller = SmoothScrollController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(context, _controller);
 }
 
 class _GlobalSmoothWheelScope extends StatefulWidget {
@@ -159,7 +104,8 @@ class _GlobalSmoothWheelScopeState extends State<_GlobalSmoothWheelScope> {
       final pos = ctrl.position;
       return pos is ScrollPositionWithSingleContext ? pos : null;
     }
-    return null;
+    final pos = Scrollable.maybeOf(context)?.position;
+    return pos is ScrollPositionWithSingleContext ? pos : null;
   }
 
   double _scrollDeltaFor(PointerScrollEvent event) {
@@ -194,7 +140,6 @@ class _GlobalSmoothWheelScopeState extends State<_GlobalSmoothWheelScope> {
     }
     final pos = _resolvePosition();
     if (pos == null ||
-        pos is _SmoothWheelPosition ||
         !pos.hasPixels ||
         !pos.hasContentDimensions ||
         !pos.physics.shouldAcceptUserOffset(pos)) {
@@ -291,64 +236,6 @@ class _GlobalSmoothWheelScopeState extends State<_GlobalSmoothWheelScope> {
         child: widget.child,
       ),
     );
-  }
-}
-
-class _SmoothWheelPosition extends ScrollPositionWithSingleContext {
-  _SmoothWheelPosition({
-    required super.physics,
-    required super.context,
-    super.initialPixels,
-    super.keepScrollOffset,
-    super.oldPosition,
-    super.debugLabel,
-  });
-
-  _SmoothWheelActivity? _wheelActivity;
-
-  @override
-  void beginActivity(ScrollActivity? newActivity) {
-    if (!identical(newActivity, _wheelActivity)) {
-      _wheelActivity = null;
-    }
-    super.beginActivity(newActivity);
-  }
-
-  @override
-  void pointerScroll(double delta) {
-    if (delta == 0) return;
-    if (delta.abs() <= _kSmoothDeviceDelta ||
-        BistreMotion.shouldReduceMotion(context.storageContext)) {
-      _wheelActivity = null;
-      super.pointerScroll(delta);
-      return;
-    }
-
-    final active = _wheelActivity;
-    if (active != null && identical(activity, active)) {
-      updateUserScrollDirection(
-        delta < 0 ? ScrollDirection.forward : ScrollDirection.reverse,
-      );
-      active.addDelta(delta);
-      return;
-    }
-
-    final target = (pixels + delta).clamp(minScrollExtent, maxScrollExtent);
-    if ((target - pixels).abs() < 0.5) {
-      return;
-    }
-
-    updateUserScrollDirection(
-      delta < 0 ? ScrollDirection.forward : ScrollDirection.reverse,
-    );
-    final nextActivity = _SmoothWheelActivity(
-      this,
-      vsync: context.vsync,
-      initialTarget: target,
-      firstTickDtSec: _firstTickDtFor(context.storageContext),
-    );
-    _wheelActivity = nextActivity;
-    beginActivity(nextActivity);
   }
 }
 

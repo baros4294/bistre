@@ -68,7 +68,10 @@ fn per_unit(f: Field<Decimal>) -> Option<i64> {
 
 /// A non-negative JSON integer that fits `u32` (context limits).
 fn count(f: Field<u64>) -> Option<u32> {
-    field(f).and_then(|n| u32::try_from(n).ok())
+    let Ok(v) = u32::try_from(field(f)?) else {
+        return None;
+    };
+    Some(v)
 }
 
 fn modalities(names: Option<Vec<String>>) -> Option<ModalitySet> {
@@ -334,7 +337,10 @@ fn parse_openrouter_videos(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>>
             let mut lengths: Vec<u32> = field(item.supported_durations)
                 .into_iter()
                 .flatten()
-                .filter_map(|s| u32::try_from(s).ok().filter(|&s| s > 0))
+                .filter_map(|s| match u32::try_from(s) {
+                    Ok(v) if v > 0 => Some(v),
+                    _ => None,
+                })
                 .collect();
             lengths.sort_unstable();
             lengths.dedup();
@@ -449,6 +455,7 @@ fn effort_levels(
 }
 
 fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
+    use ReasoningEffort as E;
     let flag = |f: Field<bool>| field(f) == Some(true);
     let audio_out = flag(spec.supports_audio_output);
     let output_mods = modalities(field(spec.supported_output_modalities)).or_else(|| {
@@ -502,22 +509,10 @@ fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
             effort_levels: effort_levels(
                 field(spec.reasoning_effort_levels),
                 [
-                    (
-                        field(spec.supports_none_reasoning_effort),
-                        ReasoningEffort::Off,
-                    ),
-                    (
-                        field(spec.supports_xhigh_reasoning_effort),
-                        ReasoningEffort::ExtraHigh,
-                    ),
-                    (
-                        field(spec.supports_max_reasoning_effort),
-                        ReasoningEffort::Max,
-                    ),
-                    (
-                        field(spec.thinking_always_on).map(|on| !on),
-                        ReasoningEffort::Off,
-                    ),
+                    (field(spec.supports_none_reasoning_effort), E::Off),
+                    (field(spec.supports_xhigh_reasoning_effort), E::ExtraHigh),
+                    (field(spec.supports_max_reasoning_effort), E::Max),
+                    (field(spec.thinking_always_on).map(|on| !on), E::Off),
                 ],
             ),
             max_output_tokens: count(spec.max_output_tokens),

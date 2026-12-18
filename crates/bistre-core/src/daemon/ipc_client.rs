@@ -25,7 +25,7 @@ pub const MAX_IPC_FRAME_BYTES: usize = 64 * 1024 * 1024;
 pub fn daemon_ipc_endpoint(data_dir: &Path) -> String {
     let canonical = data_dir.to_string_lossy().to_lowercase();
     let digest = sha256_hex(canonical.as_bytes());
-    let short_hash = &digest[..16];
+    let short_hash = digest.get(..16).unwrap_or(digest.as_str());
 
     #[cfg(windows)]
     {

@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -288,17 +287,14 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                       else
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxHeight: 220),
-                          child: SmoothScrollable(
-                            builder: (_, scroll) => ListView.builder(
-                              controller: scroll,
-                              shrinkWrap: true,
-                              itemCount: matches.length,
-                              itemBuilder: (_, i) => _PickerModelItem(
-                                model: matches[i],
-                                selected: current == matches[i].id,
-                                highlighted: i == _highlight,
-                                onTap: () => _commit(matches[i].id),
-                              ),
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: matches.length,
+                            itemBuilder: (_, i) => _PickerModelItem(
+                              model: matches[i],
+                              selected: current == matches[i].id,
+                              highlighted: i == _highlight,
+                              onTap: () => _commit(matches[i].id),
                             ),
                           ),
                         ),

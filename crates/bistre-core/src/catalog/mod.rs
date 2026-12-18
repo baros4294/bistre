@@ -1,4 +1,3 @@
-pub(crate) mod import_policy;
 pub(crate) mod projects;
 pub(crate) mod registry;
 pub(crate) mod registry_parse;

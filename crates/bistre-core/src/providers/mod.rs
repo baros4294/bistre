@@ -6,7 +6,6 @@ pub(crate) mod effort_levels;
 pub(crate) mod error_policy;
 pub(crate) mod finish;
 pub(crate) mod provider_backoff;
-pub(crate) mod provider_heal;
 pub(crate) mod provider_prefs;
 pub(crate) mod raw_exchange;
 pub(crate) mod request_body;

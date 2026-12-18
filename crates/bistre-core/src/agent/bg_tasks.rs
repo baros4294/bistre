@@ -246,7 +246,8 @@ impl BackgroundTaskManager {
             ));
         }
 
-        let task_id = format!("task_{}", &Uuid::now_v7().simple().to_string()[..12]);
+        let raw_id = Uuid::now_v7().simple().to_string();
+        let task_id = format!("task_{}", raw_id.get(..12).unwrap_or(&raw_id));
         let clean_label = label
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -304,7 +305,6 @@ impl BackgroundTaskManager {
                 &sup_ctx.promoted,
                 &sup_ctx.storage,
                 &sup_ctx.events_tx,
-                &sup_ctx.log_dir,
                 &log_path,
             )
             .await;
@@ -732,8 +732,10 @@ impl OutputAccumulator {
     ) {
         if self.full_log.len() < MAX_LOG_FILE_BYTES {
             let avail = MAX_LOG_FILE_BYTES.saturating_sub(self.full_log.len());
-            self.full_log
-                .extend_from_slice(&bytes[..bytes.len().min(avail)]);
+            let take = bytes.len().min(avail);
+            if let Some(chunk) = bytes.get(..take) {
+                self.full_log.extend_from_slice(chunk);
+            }
         }
         self.ring.push_str(&String::from_utf8_lossy(bytes));
         if self.ring.len() > MAX_TAIL_BYTES {
@@ -758,21 +760,13 @@ impl OutputAccumulator {
     }
 }
 
-async fn spill_overflow_log(
-    full_log: Vec<u8>,
-    promoted: bool,
-    log_dir: &Path,
-    log_path: &Path,
-) -> Option<String> {
+async fn spill_overflow_log(full_log: Vec<u8>, promoted: bool, log_path: &Path) -> Option<String> {
     if full_log.len() <= MAX_TAIL_BYTES || !promoted {
         return None;
     }
-    let dir_owned = log_dir.to_path_buf();
     let path_owned = log_path.to_path_buf();
     let written = crate::off_worker::blocking(move || {
-        std::fs::create_dir_all(&dir_owned)
-            .map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
-        std::fs::write(&path_owned, &full_log)
+        bistre_protocol::atomic_write_bytes(&path_owned, &full_log)
             .map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
         Ok(path_owned.to_string_lossy().into_owned())
     })
@@ -800,7 +794,6 @@ async fn supervise_child(
     promoted: &Arc<AtomicBool>,
     storage: &Arc<StorageHandle>,
     events_tx: &broadcast::Sender<EngineEvent>,
-    log_dir: &Path,
     log_path: &Path,
 ) -> SupervisedResult {
     let (chunk_tx, mut chunk_rx) = mpsc::channel::<Vec<u8>>(64);
@@ -854,13 +847,8 @@ async fn supervise_child(
     }
     drop(containment);
 
-    let overflow_path = spill_overflow_log(
-        output.full_log,
-        promoted.load(Ordering::Relaxed),
-        log_dir,
-        log_path,
-    )
-    .await;
+    let overflow_path =
+        spill_overflow_log(output.full_log, promoted.load(Ordering::Relaxed), log_path).await;
 
     let status = if killed {
         BackgroundTaskStatus::Killed
@@ -892,7 +880,10 @@ async fn pump_pipe<R: tokio::io::AsyncRead + Unpin>(
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 total = total.saturating_add(n);
-                if tx.send(buf[..n].to_vec()).await.is_err() {
+                let Some(slice) = buf.get(..n) else {
+                    break;
+                };
+                if tx.send(slice.to_vec()).await.is_err() {
                     break;
                 }
             }
@@ -904,11 +895,8 @@ fn tail_utf8(text: &str, max_bytes: usize) -> String {
     if text.len() <= max_bytes {
         return text.to_owned();
     }
-    let mut start = text.len().saturating_sub(max_bytes);
-    while start < text.len() && !text.is_char_boundary(start) {
-        start += 1;
-    }
-    text[start..].to_owned()
+    let start = text.ceil_char_boundary(text.len().saturating_sub(max_bytes));
+    text.get(start..).unwrap_or_default().to_owned()
 }
 
 fn compact_label(command: &str) -> String {
@@ -987,13 +975,17 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
             wakeups = mgr.drain_wakeups(&thread.id);
         }
-        assert_eq!(wakeups.len(), 1);
-        assert_eq!(wakeups[0].status, BackgroundTaskStatus::Completed);
-        assert!(wakeups[0].output_tail.contains("wake_payload"));
+        let [wakeup] = wakeups.as_slice() else {
+            return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
+        };
+        assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
+        assert!(wakeup.output_tail.contains("wake_payload"));
 
         let listed = mgr.list_tasks(Some(&thread.id), 10)?;
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].status, BackgroundTaskStatus::Completed);
+        let [item] = listed.as_slice() else {
+            return Err(format!("expected 1 listed task, got {}", listed.len()).into());
+        };
+        assert_eq!(item.status, BackgroundTaskStatus::Completed);
         Ok(())
     }
 }

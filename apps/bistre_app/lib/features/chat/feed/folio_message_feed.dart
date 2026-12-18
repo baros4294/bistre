@@ -5,14 +5,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/smooth_scroll.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
-import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/user_avatar_thumb.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -20,23 +15,19 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/live_turn_notifier.dart';
 import '../markdown/code_wrap_scope.dart';
-import '../markdown/markdown_folio_view.dart';
 import '../overlays/floating_voice_pill.dart';
 import '../overlays/message_nav_rail.dart';
 import '../timeline/committed_tool_steps.dart';
-import '../timeline/inline_sources_drawer.dart';
-import '../timeline/live_run_status_bar.dart';
-import '../timeline/tool_timeline_view.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
-import 'cost_unavailable_button.dart';
 import 'earlier_messages_button.dart';
+import 'folio_message_cards.dart';
+import 'folio_passage_item.dart';
 import 'plain_preview.dart';
-import 'sent_picture_thumb.dart';
-import 'usage_details_pill.dart';
 
-part 'folio_message_cards.dart';
-part 'folio_passage_item.dart';
+export 'folio_message_cards.dart' show attachmentIconFor, middleEllipsis;
+export 'folio_passage_item.dart'
+    show kCollapsedMessageHeight, kLongMessageChars;
 
 /// Calm Studio Atelier reading canvas:
 /// - Unconfigured Welcome Desk: ONE calm setup card without promotional brand-icon clutter
@@ -63,7 +54,7 @@ class FolioMessageFeed extends StatefulWidget {
 class _FolioMessageFeedState extends State<FolioMessageFeed> {
   static const Duration _kNavRailScrollCooldown = Duration(seconds: 5);
 
-  final ScrollController _scrollController = SmoothScrollController();
+  final ScrollController _scrollController = ScrollController();
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
   final BistreSelectionControls _selectionControls = BistreSelectionControls();
   late final Listenable _bottomOverlayListenable = Listenable.merge(
@@ -607,11 +598,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 visibleNodes,
               );
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
-              return _ReadingColumn(
+              return ReadingColumn(
                 child: RepaintBoundary(
                   child: ValueListenableBuilder<LiveTurn?>(
                     valueListenable: ctrl.liveTurn,
-                    builder: (context, turn, _) => _StreamingPassageCard(
+                    builder: (context, turn, _) => StreamingPassageCard(
                       controller: ctrl,
                       assistantName:
                           ctrl.activeAssistant?.name ??
@@ -667,7 +658,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             if (asked != null) {
               final open =
                   nodeIndex + 1 == visibleNodes.length && !ctrl.isStreaming;
-              return _ReadingColumn(
+              return ReadingColumn(
                 child: AskUserCard(
                   question: asked,
                   onAnswer: open
@@ -677,7 +668,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               );
             }
             if (isToolStepNode(node) && turnGroup != null) {
-              return _ReadingColumn(
+              return ReadingColumn(
                 child: RepaintBoundary(
                   child: UnifiedThinkingToolDrawer(
                     steps: turnGroup.steps,
@@ -698,19 +689,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               );
             }
             if (node.role == 'compaction_summary') {
-              return _ReadingColumn(
+              return ReadingColumn(
                 child: RepaintBoundary(
-                  child: _CompactionSummaryCard(node: node, ctrl: ctrl),
+                  child: CompactionSummaryCard(node: node, ctrl: ctrl),
                 ),
               );
             }
 
             if (node.role == 'user' && (node.usageMeta?.goalCheck ?? false)) {
-              return const _ReadingColumn(child: _GoalCheckNote());
+              return const ReadingColumn(child: GoalCheckNote());
             }
             if (node.role == 'user' &&
                 (node.usageMeta?.bgTaskWakeup ?? false)) {
-              return const _ReadingColumn(child: _BackgroundTaskWakeupNote());
+              return const ReadingColumn(child: BackgroundTaskWakeupNote());
             }
             final branchInfo = ctrl.branchInfoFor(node);
             final isLast = index + 1 == itemCount;
@@ -728,7 +719,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         },
                       )
                 : node.id == _revealNodeId;
-            return _ReadingColumn(
+            return ReadingColumn(
               key: matchesReveal ? _revealKey : null,
               child: RepaintBoundary(
                 key: ValueKey<String>(node.id),
@@ -736,11 +727,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (isPinnedStart)
-                      _PinnedContextBanner(
+                      PinnedContextBanner(
                         onClear: () =>
                             unawaited(ctrl.toggleContextStartPin(node.id)),
                       ),
-                    _PassageItem(
+                    PassageItem(
                       node: node,
                       onOpenAttachment: ctrl.openSentAttachment,
                       attachmentPath: ctrl.sentAttachmentPath,
@@ -882,7 +873,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             final roleLabel = hit.role == 'assistant'
                 ? l10n.t(L10nKey.shellRoleAssistant)
                 : l10n.t(L10nKey.shellRoleUser);
-            return _ReadingColumn(
+            return ReadingColumn(
               child: Padding(
                 padding: const EdgeInsetsDirectional.only(
                   bottom: BistreSpacing.s8,
@@ -955,7 +946,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           ),
           child: Align(
             alignment: AlignmentDirectional.bottomCenter,
-            child: _ReadingColumn(
+            child: ReadingColumn(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -977,7 +968,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   ),
                   if (!ctrl.hasConfiguredProvider) ...[
                     const SizedBox(height: BistreSpacing.s16),
-                    _ProviderSetupBanner(
+                    ProviderSetupBanner(
                       onOpenProviders: () =>
                           ctrl.openSettings(SettingsTab.providers),
                     ),
