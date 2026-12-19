@@ -3,7 +3,7 @@
 ; (SQLite WAL database, encrypted vault, attachments) is never touched on upgrade or uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.2"
+  #define MyAppVersion "2.5.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\..\stage"
@@ -12,7 +12,7 @@
   #define OutputDir "..\..\dist"
 #endif
 #ifndef OutputBaseFilename
-  #define OutputBaseFilename "bistre-v0.1.2-windows-x64-setup"
+  #define OutputBaseFilename "bistre-v" + MyAppVersion + "-windows-x64-setup"
 #endif
 
 [Setup]
@@ -61,11 +61,17 @@ Name: "{autodesktop}\Bistre"; Filename: "{app}\bistre_app.exe"; WorkingDir: "{ap
 
 [Run]
 Filename: "{app}\bistre_app.exe"; Description: "{cm:LaunchProgram,Bistre}"; Flags: nowait postinstall skipifsilent
-; The in-app update runs this setup silently; Bistre opens again once it finishes.
-Filename: "{app}\bistre_app.exe"; Flags: nowait; Check: WizardSilent
+; Silent relaunch is opt-in via /RELAUNCH (passed by in-app OTA in ota_install.rs),
+; so headless CI or enterprise silent installs never launch a GUI window unexpectedly.
+Filename: "{app}\bistre_app.exe"; Flags: nowait; Check: ShouldSilentRelaunch
 
 [Code]
-function HasUninstallSwitch(const Name: string): Boolean;
+const
+  DAEMON_EXE_NAME = 'bistre-daemon.exe';
+  DAEMON_STOP_POLL_MS = 250;
+  DAEMON_STOP_MAX_POLLS = 40;
+
+function HasCommandSwitch(const Name: string): Boolean;
 var
   I: Integer;
 begin
@@ -80,6 +86,118 @@ begin
   end;
 end;
 
+function ShouldSilentRelaunch: Boolean;
+begin
+  Result := WizardSilent and HasCommandSwitch('/RELAUNCH');
+end;
+
+function IsBistreDaemonRunning: Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := False;
+  if Exec(
+    ExpandConstant('{cmd}'),
+    '/C tasklist /FI "IMAGENAME eq ' + DAEMON_EXE_NAME + '" /NH | findstr /I /C:"' + DAEMON_EXE_NAME + '" >nul',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode
+  ) then
+  begin
+    Result := (ResultCode = 0);
+  end;
+end;
+
+function WaitForBistreDaemonExit: Boolean;
+var
+  Attempt: Integer;
+begin
+  for Attempt := 1 to DAEMON_STOP_MAX_POLLS do
+  begin
+    if not IsBistreDaemonRunning then
+    begin
+      Result := True;
+      Exit;
+    end;
+    Sleep(DAEMON_STOP_POLL_MS);
+  end;
+  Result := not IsBistreDaemonRunning;
+end;
+
+function StopBistreDaemonGracefully(const AppDir: string): Boolean;
+var
+  DaemonExe: string;
+  DataDir: string;
+  ResultCode: Integer;
+begin
+  if not IsBistreDaemonRunning then
+  begin
+    Result := True;
+    Exit;
+  end;
+  DaemonExe := AddBackslash(AppDir) + DAEMON_EXE_NAME;
+  if not FileExists(DaemonExe) then
+  begin
+    DaemonExe := ExpandConstant('{autopf}\Bistre\') + DAEMON_EXE_NAME;
+  end;
+  DataDir := ExpandConstant('{localappdata}\Bistre');
+  if FileExists(DaemonExe) then
+  begin
+    Log('Requesting graceful bistre-daemon shutdown via --stop before file changes');
+    Exec(
+      DaemonExe,
+      '--stop --data-dir "' + DataDir + '"',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    );
+  end;
+  Result := WaitForBistreDaemonExit;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): string;
+var
+  AppDir: string;
+begin
+  Result := '';
+  AppDir := ExpandConstant('{app}');
+  if not StopBistreDaemonGracefully(AppDir) then
+  begin
+    Log('WARNING: bistre-daemon.exe did not exit within the graceful stop timeout.');
+    Result :=
+      'Bistre background daemon (' + DAEMON_EXE_NAME + ') is still running and holding its database open. ' +
+      'Close Bistre cleanly and retry installation to avoid corrupting active WAL files.';
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+var
+  AppDir: string;
+begin
+  Result := True;
+  AppDir := ExpandConstant('{app}');
+  if not FileExists(AddBackslash(AppDir) + DAEMON_EXE_NAME) then
+  begin
+    AppDir := ExtractFileDir(ExpandConstant('{uninstallexe}'));
+  end;
+  if not StopBistreDaemonGracefully(AppDir) then
+  begin
+    Log('WARNING: bistre-daemon.exe did not exit within the graceful stop timeout before uninstall.');
+    if not UninstallSilent then
+    begin
+      MsgBox(
+        'Bistre background daemon (' + DAEMON_EXE_NAME + ') did not exit cleanly within 10 seconds. ' +
+        'Please close Bistre and run uninstall again so database files are not interrupted.',
+        mbError,
+        MB_OK
+      );
+    end;
+    Result := False;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: string;
@@ -91,7 +209,7 @@ begin
     DataDir := ExpandConstant('{localappdata}\Bistre');
     if DirExists(DataDir) then
     begin
-      ShouldPurge := HasUninstallSwitch('/PURGEDATA');
+      ShouldPurge := HasCommandSwitch('/PURGEDATA');
       if (not ShouldPurge) and (not UninstallSilent) then
       begin
         ShouldPurge :=
@@ -103,7 +221,23 @@ begin
       end;
       if ShouldPurge then
       begin
-        DelTree(DataDir, True, True, True);
+        if WaitForBistreDaemonExit then
+        begin
+          DelTree(DataDir, True, True, True);
+        end
+        else
+        begin
+          Log('WARNING: skipping /PURGEDATA because bistre-daemon.exe is still running.');
+          if not UninstallSilent then
+          begin
+            MsgBox(
+              'Bistre background daemon (' + DAEMON_EXE_NAME + ') is still running, so ' + DataDir +
+              ' was left intact to avoid corrupting open database files.',
+              mbError,
+              MB_OK
+            );
+          end;
+        end;
       end;
     end;
   end;

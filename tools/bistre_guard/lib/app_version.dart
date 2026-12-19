@@ -1,33 +1,66 @@
 import 'dart:io';
 
-/// The app version: `X.Y.Z` plus the Android build number (`versionCode`), which only grows.
+/// The app version: `X.Y.Z[-prerelease]` plus the Android build number (`versionCode`),
+/// which only grows.
 ///
 /// It lives in two files a tool reads: `Cargo.toml` `[workspace.package] version` (Rust,
-/// `CORE_VERSION`) and `apps/bistre_app/pubspec.yaml` `version: X.Y.Z+build` (Flutter, the
-/// Windows resource, Android). Only [writeAppVersion] writes them; `just guard` keeps them equal.
+/// `CORE_VERSION`) and `apps/bistre_app/pubspec.yaml` `version: X.Y.Z[-pre]+build` (Flutter,
+/// the Windows resource, Android). Only [writeAppVersion] writes them; `just guard` keeps them equal.
 class AppVersion implements Comparable<AppVersion> {
-  const AppVersion(this.major, this.minor, this.patch, this.build);
+  const AppVersion(
+    this.major,
+    this.minor,
+    this.patch,
+    this.build, {
+    this.preRelease,
+  });
 
   final int major;
   final int minor;
   final int patch;
   final int build;
+  final String? preRelease;
 
-  /// Parses `X.Y.Z`; null for anything else (a pre-release suffix included).
+  static final RegExp semverPattern = RegExp(
+    r'^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?$',
+  );
+
+  /// Parses `X.Y.Z` or SemVer 2.0.0 prerelease `X.Y.Z-rc.1`; null for invalid versions.
   static AppVersion? parse(String text, {int build = 0}) {
-    final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)$').firstMatch(text.trim());
+    final m = semverPattern.firstMatch(text.trim());
     if (m == null) return null;
+    final pre = m.group(4);
+    if (pre != null) {
+      // SemVer 2.0.0 §9: numeric prerelease identifiers must not include leading zeros.
+      for (final ident in pre.split('.')) {
+        if (ident.length > 1 &&
+            ident.startsWith('0') &&
+            RegExp(r'^\d+$').hasMatch(ident)) {
+          return null;
+        }
+      }
+    }
     return AppVersion(
       int.parse(m.group(1)!),
       int.parse(m.group(2)!),
       int.parse(m.group(3)!),
       build,
+      preRelease: pre,
     );
   }
 
-  String get semver => '$major.$minor.$patch';
+  String get semver => preRelease == null
+      ? '$major.$minor.$patch'
+      : '$major.$minor.$patch-$preRelease';
 
-  /// The next `patch`, `minor`, or `major` version, with the next build number.
+  bool get isPreRelease => preRelease != null;
+
+  /// Debian package version string translating SemVer `-rc.1` to `~rc.1` so `2.6.0~rc.1 < 2.6.0`.
+  String get debianVersion => preRelease == null
+      ? semver
+      : '$major.$minor.$patch~${preRelease!.replaceAll('-', '.')}';
+
+  /// The next `patch`, `minor`, or `major` release version, with the next build number.
   AppVersion bumped(String part) => switch (part) {
     'major' => AppVersion(major + 1, 0, 0, build + 1),
     'minor' => AppVersion(major, minor + 1, 0, build + 1),
@@ -35,7 +68,7 @@ class AppVersion implements Comparable<AppVersion> {
     _ => throw ArgumentError.value(part, 'part', 'patch, minor, or major'),
   };
 
-  /// Compares `X.Y.Z` only; the build number never decides which release is newer.
+  /// Compares `X.Y.Z[-prerelease]` per SemVer 2.0.0 §11; build metadata never decides order.
   @override
   int compareTo(AppVersion other) {
     for (final (a, b) in [
@@ -45,7 +78,28 @@ class AppVersion implements Comparable<AppVersion> {
     ]) {
       if (a != b) return a.compareTo(b);
     }
-    return 0;
+    final aPre = preRelease;
+    final bPre = other.preRelease;
+    if (aPre == bPre) return 0;
+    if (aPre == null) return 1;
+    if (bPre == null) return -1;
+    final aParts = aPre.split('.');
+    final bParts = bPre.split('.');
+    final minLen = aParts.length < bParts.length
+        ? aParts.length
+        : bParts.length;
+    for (var i = 0; i < minLen; i++) {
+      final ai = aParts[i];
+      final bi = bParts[i];
+      if (ai == bi) continue;
+      final aNum = int.tryParse(ai);
+      final bNum = int.tryParse(bi);
+      if (aNum != null && bNum != null) return aNum.compareTo(bNum);
+      if (aNum != null) return -1;
+      if (bNum != null) return 1;
+      return ai.compareTo(bi);
+    }
+    return aParts.length.compareTo(bParts.length);
   }
 
   @override
@@ -65,7 +119,7 @@ final RegExp _pubspecVersionLine = RegExp(
 );
 
 /// Reads the version from `Cargo.toml` and `pubspec.yaml` texts; throws when either is
-/// missing or they disagree on `X.Y.Z`.
+/// missing or they disagree on `X.Y.Z[-prerelease]`.
 AppVersion parseAppVersion(String cargoToml, String pubspec) {
   final section = _workspaceSection.firstMatch(cargoToml)?.group(1) ?? '';
   final cargo = _cargoVersionLine.firstMatch(section)?.group(1);
@@ -93,8 +147,8 @@ AppVersion readAppVersion(Directory root) => parseAppVersion(
   _pubspec(root).readAsStringSync(),
 );
 
-/// Writes [next] to `Cargo.toml`, the workspace's own packages in `Cargo.lock`, and
-/// `pubspec.yaml`.
+/// Writes [next] to `Cargo.toml`, the workspace's own packages in `Cargo.lock`,
+/// `pubspec.yaml`, `README.md`, and `packaging/windows/bistre.iss`.
 void writeAppVersion(Directory root, AppVersion next) {
   final current = readAppVersion(root);
   final cargo = _cargo(root).readAsStringSync();
@@ -113,7 +167,7 @@ void writeAppVersion(Directory root, AppVersion next) {
   final lock = _lock(root);
   if (lock.existsSync()) {
     final own = RegExp(
-      r'(name = "bistre-[a-z]+"\nversion = )"' +
+      r'(name = "bistre-[a-z-]+"\r?\nversion = )"' +
           RegExp.escape(current.semver) +
           '"',
     );
@@ -130,30 +184,48 @@ void writeAppVersion(Directory root, AppVersion next) {
     pubspec.replaceFirst(_pubspecVersionLine, 'version: $next'),
   );
 
-  // Keep README direct download URLs and version badge aligned with the bumped release,
-  // matching any prior X.Y.Z so a drifted README self-heals on the next bump.
+  const semverBody = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
+  const semverBeforePlatform =
+      r'\d+\.\d+\.\d+(?:-(?!windows-|linux-|android-)[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
+  const semverBeforeColor =
+      r'\d+\.\d+\.\d+(?:-(?![0-9A-Fa-f]{6}\b)[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
+  // Keep README direct download URLs and version badge aligned with the bumped release.
   final readme = File('${root.path}/README.md');
   if (readme.existsSync()) {
     final text = readme.readAsStringSync();
     final updated = text
         .replaceAll(
-          RegExp(r'/releases/download/v\d+\.\d+\.\d+/bistre-v\d+\.\d+\.\d+-'),
+          RegExp(
+            '/releases/download/v$semverBody/bistre-v$semverBeforePlatform-',
+          ),
           '/releases/download/v${next.semver}/bistre-v${next.semver}-',
         )
         .replaceAll(
-          RegExp(r'/releases/download/v\d+\.\d+\.\d+/sha256sums-'),
+          RegExp('/releases/download/v$semverBody/sha256sums-'),
           '/releases/download/v${next.semver}/sha256sums-',
         )
         .replaceAll(
-          RegExp(r'version-v\d+\.\d+\.\d+-'),
+          RegExp('version-v$semverBeforeColor-'),
           'version-v${next.semver}-',
         )
         .replaceAll(
-          RegExp(r'alt="Version v\d+\.\d+\.\d+"'),
+          RegExp('alt="Version v$semverBody"'),
           'alt="Version v${next.semver}"',
         );
     if (updated != text) {
       readme.writeAsStringSync(updated);
+    }
+  }
+
+  final iss = File('${root.path}/packaging/windows/bistre.iss');
+  if (iss.existsSync()) {
+    final text = iss.readAsStringSync();
+    final updated = text.replaceFirstMapped(
+      RegExp(r'(#define MyAppVersion )"[^"]+"'),
+      (m) => '${m.group(1)}"${next.semver}"',
+    );
+    if (updated != text) {
+      iss.writeAsStringSync(updated);
     }
   }
 }
@@ -165,7 +237,13 @@ AppVersion versionAbove(AppVersion current, AppVersion base) {
   if (current.compareTo(base) > 0) {
     return current.build > base.build
         ? current
-        : AppVersion(current.major, current.minor, current.patch, build);
+        : AppVersion(
+            current.major,
+            current.minor,
+            current.patch,
+            build,
+            preRelease: current.preRelease,
+          );
   }
   return AppVersion(base.major, base.minor, base.patch + 1, build);
 }

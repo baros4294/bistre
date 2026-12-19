@@ -33,8 +33,11 @@ Directory _unit(
 
 Uint8List _bytes(String text) => Uint8List.fromList(text.codeUnits);
 
-/// Builds a minimal little-endian ELF64 image whose program headers are all `PT_LOAD`.
-Uint8List _syntheticElf(List<int> loadAligns) {
+/// Builds a minimal little-endian ELF64 image with configurable PT_LOAD segments.
+Uint8List _syntheticElf(
+  List<int> loadAligns, {
+  List<(int offset, int vaddr)>? offsetsAndVaddrs,
+}) {
   const phoff = 64;
   const phentsize = 56;
   final bytes = Uint8List(phoff + phentsize * loadAligns.length);
@@ -52,11 +55,143 @@ Uint8List _syntheticElf(List<int> loadAligns) {
     ..setUint16(0x38, loadAligns.length, Endian.little);
   for (var i = 0; i < loadAligns.length; i++) {
     final off = phoff + i * phentsize;
+    final (pOffset, pVaddr) = offsetsAndVaddrs != null
+        ? offsetsAndVaddrs[i]
+        : (0, 0);
     data
       ..setUint32(off, 1, Endian.little)
+      ..setUint64(off + 0x08, pOffset, Endian.little)
+      ..setUint64(off + 0x10, pVaddr, Endian.little)
       ..setUint64(off + 0x30, loadAligns[i], Endian.little);
   }
   return bytes;
+}
+
+/// Builds a minimal little-endian ELF64 with a SHT_GNU_verneed section and string table.
+Uint8List _syntheticVerneedElf(List<String> versionNames) {
+  final strBuf = BytesBuilder()..addByte(0);
+  final nameOffsets = <int>[];
+  for (final name in versionNames) {
+    nameOffsets.add(strBuf.length);
+    strBuf
+      ..add(name.codeUnits)
+      ..addByte(0);
+  }
+  final strBytes = strBuf.toBytes();
+  final verneedSize = 16 + 16 * versionNames.length;
+  const shoff = 64;
+  const shentsize = 64;
+  const shnum = 3; // null, strtab, verneed
+  const strOff = shoff + shentsize * shnum;
+  final vnOff = strOff + strBytes.length;
+  final total = vnOff + verneedSize;
+  final bytes = Uint8List(total);
+  final data = ByteData.sublistView(bytes);
+  bytes
+    ..[0] = 0x7f
+    ..[1] = 0x45
+    ..[2] = 0x4c
+    ..[3] = 0x46
+    ..[4] = 2
+    ..[5] = 1;
+  data
+    ..setUint64(0x28, shoff, Endian.little)
+    ..setUint16(0x3a, shentsize, Endian.little)
+    ..setUint16(0x3c, shnum, Endian.little);
+  // Section 1: strtab
+  const sh1 = shoff + shentsize;
+  data
+    ..setUint32(sh1 + 0x04, 3, Endian.little)
+    ..setUint64(sh1 + 0x18, strOff, Endian.little)
+    ..setUint64(sh1 + 0x20, strBytes.length, Endian.little);
+  // Section 2: SHT_GNU_verneed (0x6ffffffe) linking to strtab (1)
+  const sh2 = shoff + 2 * shentsize;
+  data
+    ..setUint32(sh2 + 0x04, 0x6ffffffe, Endian.little)
+    ..setUint64(sh2 + 0x18, vnOff, Endian.little)
+    ..setUint64(sh2 + 0x20, verneedSize, Endian.little)
+    ..setUint32(sh2 + 0x28, 1, Endian.little);
+  bytes.setRange(strOff, strOff + strBytes.length, strBytes);
+  // Verneed header: cnt = versionNames.length, aux = 16, next = 0
+  data
+    ..setUint16(vnOff, 1, Endian.little)
+    ..setUint16(vnOff + 2, versionNames.length, Endian.little)
+    ..setUint32(vnOff + 8, 16, Endian.little)
+    ..setUint32(vnOff + 12, 0, Endian.little);
+  for (var i = 0; i < versionNames.length; i++) {
+    final aux = vnOff + 16 + i * 16;
+    data
+      ..setUint32(aux + 8, nameOffsets[i], Endian.little)
+      ..setUint32(
+        aux + 12,
+        i + 1 < versionNames.length ? 16 : 0,
+        Endian.little,
+      );
+  }
+  return bytes;
+}
+
+/// Builds a minimal stored ZIP64 archive containing one entry using the 0x0001 extra field.
+Uint8List _syntheticZip64(String entryName, Uint8List payload) {
+  final nameBytes = _bytes(entryName);
+  final out = BytesBuilder();
+  // Local file header (30 + nameLen + payload)
+  final lfh = ByteData(30)
+    ..setUint32(0, 0x04034b50, Endian.little)
+    ..setUint16(4, 45, Endian.little)
+    ..setUint16(8, 0, Endian.little) // stored
+    ..setUint32(18, payload.length, Endian.little)
+    ..setUint32(22, payload.length, Endian.little)
+    ..setUint16(26, nameBytes.length, Endian.little);
+  out
+    ..add(lfh.buffer.asUint8List())
+    ..add(nameBytes)
+    ..add(payload);
+
+  final cdOff = out.length;
+  // ZIP64 extra field (header 0x0001, size 24: uncomp, comp, relOff)
+  final extra = ByteData(28)
+    ..setUint16(0, 0x0001, Endian.little)
+    ..setUint16(2, 24, Endian.little)
+    ..setUint64(4, payload.length, Endian.little)
+    ..setUint64(12, payload.length, Endian.little)
+    ..setUint64(20, 0, Endian.little);
+  final cd = ByteData(46)
+    ..setUint32(0, 0x02014b50, Endian.little)
+    ..setUint16(10, 0, Endian.little) // stored
+    ..setUint32(20, 0xffffffff, Endian.little)
+    ..setUint32(24, 0xffffffff, Endian.little)
+    ..setUint16(28, nameBytes.length, Endian.little)
+    ..setUint16(30, 28, Endian.little)
+    ..setUint32(42, 0xffffffff, Endian.little);
+  out
+    ..add(cd.buffer.asUint8List())
+    ..add(nameBytes)
+    ..add(extra.buffer.asUint8List());
+  final cdSize = out.length - cdOff;
+
+  final z64Off = out.length;
+  final z64 = ByteData(56)
+    ..setUint32(0, 0x06064b50, Endian.little)
+    ..setUint64(4, 44, Endian.little)
+    ..setUint64(24, 1, Endian.little)
+    ..setUint64(32, 1, Endian.little)
+    ..setUint64(40, cdSize, Endian.little)
+    ..setUint64(48, cdOff, Endian.little);
+  out.add(z64.buffer.asUint8List());
+
+  final loc = ByteData(20)
+    ..setUint32(0, 0x07064b50, Endian.little)
+    ..setUint64(8, z64Off, Endian.little)
+    ..setUint32(16, 1, Endian.little);
+  out.add(loc.buffer.asUint8List());
+
+  final eocd = ByteData(22)
+    ..setUint32(0, 0x06054b50, Endian.little)
+    ..setUint16(10, 0xffff, Endian.little)
+    ..setUint32(16, 0xffffffff, Endian.little);
+  out.add(eocd.buffer.asUint8List());
+  return out.toBytes();
 }
 
 void main() {
@@ -163,13 +298,14 @@ void main() {
       expect(renderDiskReport(<BucketUsage>[usage]), contains('[OVER BUDGET]'));
     });
 
-    test('keeps debug, release, and Android caches under budget and drops stray builds', () {
+    test('keeps debug, release, host-triple, and Android caches under budget and drops stray builds', () {
       final root = _tmp();
       for (final dir in <String>[
         'target/debug/deps',
         'target/release/deps',
         'target/x86_64-pc-windows-msvc/release',
         'target/aarch64-linux-android/release',
+        'target/stray-scratch',
         'target/tmp',
         'build/ui_gallery',
         'apps/bistre_app/build/native_assets',
@@ -179,12 +315,13 @@ void main() {
       }
       final report = pruneWorkspace(root);
       bool kept(String rel) => Directory('${root.path}/$rel').existsSync();
-      expect(kept('target/debug'), isTrue);
+      expect(kept('target/debug/deps'), isTrue);
       expect(kept('target/release'), isTrue);
+      expect(kept('target/x86_64-pc-windows-msvc/release'), isTrue);
       expect(kept('target/aarch64-linux-android'), isTrue);
       expect(kept('target/tmp'), isTrue);
       expect(kept('apps/bistre_app/build/native_assets'), isTrue);
-      expect(kept('target/x86_64-pc-windows-msvc'), isFalse);
+      expect(kept('target/stray-scratch'), isFalse);
       expect(kept('build'), isFalse);
       expect(report.reclaimedBytes, 6);
     });
@@ -333,6 +470,75 @@ void main(List<String> a) {
         _bytes('not an elf file at all, padded out to 64 bytes....'),
       );
       expect(notElf.error, isNotNull);
+    });
+
+    test('enforces power-of-2 p_align and p_offset/p_vaddr congruence', () {
+      final nonPow2 = verifyElfBytes(
+        'nonpow2.so',
+        _syntheticElf(<int>[0x6000]),
+      );
+      expect(nonPow2.isValid, isFalse);
+      expect(nonPow2.describe(), contains('non-power-of-2'));
+
+      final congruent = verifyElfBytes(
+        'congruent.so',
+        _syntheticElf(
+          <int>[0x4000],
+          offsetsAndVaddrs: const <(int, int)>[(0x1234, 0x5234)],
+        ),
+      );
+      expect(congruent.isValid, isTrue, reason: congruent.describe());
+
+      final misaligned = verifyElfBytes(
+        'misaligned.so',
+        _syntheticElf(
+          <int>[0x4000],
+          offsetsAndVaddrs: const <(int, int)>[(0x1000, 0x2000)],
+        ),
+      );
+      expect(misaligned.isValid, isFalse);
+      expect(misaligned.describe(), contains('not congruent'));
+    });
+
+    test('parses ZIP64 entries and rejects truncated ZIP bounds', () {
+      final elf = _syntheticElf(<int>[0x4000]);
+      final zip64 = _syntheticZip64('lib/arm64-v8a/libbistre_ffi.so', elf);
+      final extracted = readZipEntries(
+        zip64,
+        (n) => n == 'lib/arm64-v8a/libbistre_ffi.so',
+      );
+      expect(extracted.keys, <String>['lib/arm64-v8a/libbistre_ffi.so']);
+      expect(verifyElfBytes('z64.so', extracted.values.single).isValid, isTrue);
+
+      final truncated = Uint8List.fromList(zip64.sublist(0, zip64.length - 5));
+      expect(
+        () => readZipEntries(truncated, (_) => true),
+        throwsFormatException,
+      );
+    });
+
+    test('enforces GLIBC <= 2.31 and GLIBCXX <= 3.4.28 symbol floors', () {
+      final ok = verifyElfSymbolFloors(
+        'daemon',
+        _syntheticVerneedElf(<String>['GLIBC_2.31', 'GLIBCXX_3.4.28']),
+      );
+      expect(ok.isValid, isTrue, reason: ok.violations.join('; '));
+      expect(ok.maxGlibcFound, '2.31');
+      expect(ok.maxGlibcxxFound, '3.4.28');
+
+      final badGlibc = verifyElfSymbolFloors(
+        'daemon',
+        _syntheticVerneedElf(<String>['GLIBC_2.34', 'GLIBCXX_3.4.28']),
+      );
+      expect(badGlibc.isValid, isFalse);
+      expect(badGlibc.violations.single, contains('GLIBC_2.34'));
+
+      final badGlibcxx = verifyElfSymbolFloors(
+        'app',
+        _syntheticVerneedElf(<String>['GLIBC_2.31', 'GLIBCXX_3.4.30']),
+      );
+      expect(badGlibcxx.isValid, isFalse);
+      expect(badGlibcxx.violations.single, contains('GLIBCXX_3.4.30'));
     });
   });
 }

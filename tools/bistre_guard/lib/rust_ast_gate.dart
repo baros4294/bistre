@@ -16,7 +16,7 @@ File? resolveAstLinterBinary(Directory repoRoot, {bool autoBuild = true}) {
   if (!crateDir.existsSync()) return null;
 
   final newestSrcMtime = _newestSourceMtime(crateDir);
-  for (final candidate in <File>[debugBin, releaseBin]) {
+  for (final candidate in <File>[releaseBin, debugBin]) {
     if (candidate.existsSync()) {
       final binMtime = candidate.statSync().modified;
       if (!binMtime.isBefore(newestSrcMtime)) {
@@ -26,19 +26,19 @@ File? resolveAstLinterBinary(Directory repoRoot, {bool autoBuild = true}) {
   }
 
   if (!autoBuild) {
-    return debugBin.existsSync()
-        ? debugBin
-        : (releaseBin.existsSync() ? releaseBin : null);
+    return releaseBin.existsSync()
+        ? releaseBin
+        : (debugBin.existsSync() ? debugBin : null);
   }
 
   final build = Process.runSync(
     'cargo',
-    const <String>['build', '--locked', '-p', 'bistre-lint-ast'],
+    const <String>['build', '--locked', '--release', '-p', 'bistre-lint-ast'],
     workingDirectory: repoRoot.path,
     runInShell: Platform.isWindows,
   );
-  if (build.exitCode == 0 && debugBin.existsSync()) {
-    return debugBin;
+  if (build.exitCode == 0 && releaseBin.existsSync()) {
+    return releaseBin;
   }
   return null;
 }
@@ -83,24 +83,20 @@ List<GuardViolation> runRustAstGate(
       for (final rel in rsFiles)
         if (blobSources.containsKey(rel)) rel: blobSources[rel]!,
     };
-    res = _runWithStdin(
+    res = _runWithTempPayload(
       bin.path,
-      const <String>['--blobs-json'],
+      '--blobs-file',
       jsonEncode(payload),
       repoRoot.path,
     );
   } else {
-    // Pass files via --blobs-json to avoid Windows command-line length limits on 150+ paths.
-    final payload = <String, String>{
-      for (final rel in rsFiles)
-        if (File('${repoRoot.path}/$rel').existsSync())
-          rel: File('${repoRoot.path}/$rel').readAsStringSync(),
-    };
-    res = _runWithStdin(
+    // Pass only newline-separated paths (~6 KiB) so native Rust reads files directly off disk.
+    res = _runWithTempPayload(
       bin.path,
-      const <String>['--blobs-json'],
-      jsonEncode(payload),
+      '--paths-file',
+      rsFiles.join('\n'),
       repoRoot.path,
+      extraArgs: <String>['--root', repoRoot.path],
     );
   }
 
@@ -187,22 +183,50 @@ List<GuardViolation> runRustAstGate(
   return out;
 }
 
-ProcessResult _runWithStdin(
+/// Runs the single-pass native Rust workspace scanner (`--workspace-scan`) covering encoding,
+/// secrets/artifacts, prose/emoji, external inspiration mentions, models/brands, and per-file
+/// code hygiene. Returns `null` when the native binary is absent so Dart falls back cleanly.
+List<String>? runNativeWorkspaceScan(
+  Directory repoRoot,
+  List<String> files, {
+  bool autoBuild = false,
+}) {
+  if (files.isEmpty) return const <String>[];
+  final bin = resolveAstLinterBinary(repoRoot, autoBuild: autoBuild);
+  if (bin == null) return null;
+  final res = _runWithTempPayload(
+    bin.path,
+    '--paths-file',
+    files.join('\n'),
+    repoRoot.path,
+    extraArgs: <String>['--workspace-scan', '--root', repoRoot.path],
+  );
+  if (res.exitCode != 0 && res.exitCode != 1) return null;
+  final errors = <String>[];
+  for (final line in (res.stdout as String).split('\n')) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) continue;
+    final decoded = jsonDecode(trimmed) as Map<String, dynamic>;
+    final msg = decoded['message'] as String? ?? '';
+    if (msg.isNotEmpty) errors.add(msg);
+  }
+  return errors;
+}
+
+ProcessResult _runWithTempPayload(
   String executable,
-  List<String> args,
-  String stdinPayload,
-  String workingDir,
-) {
-  // Dart's Process.runSync has no stdin parameter, so write payload to a temp file and
-  // pass it cleanly via a tiny synchronous shell pipe? Wait: avoid shell escaping issues!
-  // Better: run via Process.start? No, runRepoGuards is synchronous — so let's add a
-  // `--blobs-file <path>` flag to `bistre-lint-ast` for fast, zero-shell-overhead sync invocation!
+  String flag,
+  String payload,
+  String workingDir, {
+  List<String> extraArgs = const <String>[],
+}) {
   final tmpDir = Directory.systemTemp.createTempSync('bistre_ast_');
   try {
-    final payloadFile = File('${tmpDir.path}/blobs.json')
-      ..writeAsStringSync(stdinPayload);
+    final payloadFile = File('${tmpDir.path}/payload.txt')
+      ..writeAsStringSync(payload);
     return Process.runSync(executable, <String>[
-      '--blobs-file',
+      ...extraArgs,
+      flag,
       payloadFile.path,
     ], workingDirectory: workingDir);
   } finally {

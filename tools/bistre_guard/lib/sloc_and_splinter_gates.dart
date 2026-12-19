@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'generated_files.dart';
+import 'source_scanner.dart' show stripRustCfgTestBlocks;
+
+export 'sloc_report.dart' show AssertionDeltaReport, computeGitAssertionDelta;
 
 /// Production source executable SLOC ceiling (excludes blank lines, imports/exports, comments).
 const int maxFileSloc = 450;
@@ -37,13 +40,23 @@ bool isTestSourcePath(String rel) {
   return false;
 }
 
+/// Returns true for crate-root Rust `lib.rs` barrels whose pure `mod <name>;` declarations
+/// are exempt from `[ratchet-file-lines]` alongside `pub use` re-exports.
+bool isRustCrateRootBarrelPath(String rel) =>
+    rel.startsWith('crates/') && rel.endsWith('/src/lib.rs');
+
 /// Counts executable SLOC in a Dart or Rust source file, excluding:
 /// - blank / whitespace-only lines
 /// - single-line and doc comments (`//`, `///`, `//!`)
 /// - block comments (`/* ... */`)
 /// - Dart `import` and `export` directives (single or multi-line ending in `;`)
 /// - Rust `use` and `pub ... use` directives (single or multi-line with balanced `{...}` ending in `;`)
-int countExecutableSloc(String content, {required bool isRust}) {
+/// - Pure external `mod <ident>;` declarations inside crate-root `lib.rs` when [isCrateRootBarrel] is true
+int countExecutableSloc(
+  String content, {
+  required bool isRust,
+  bool isCrateRootBarrel = false,
+}) {
   var sloc = 0;
   var inBlockComment = false;
   var inDartDirective = false;
@@ -51,6 +64,9 @@ int countExecutableSloc(String content, {required bool isRust}) {
   var rustUseBraceDepth = 0;
   final dartDirectiveStart = RegExp(r'^(?:import|export)\s+');
   final rustUseStart = RegExp(r'^(?:pub(?:\s*\([^)]*\))?\s+)?use\s+');
+  final rustModDecl = RegExp(
+    r'^(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+[A-Za-z_][A-Za-z0-9_]*\s*;$',
+  );
 
   for (final rawLine in content.split('\n')) {
     var line = rawLine.trim();
@@ -101,6 +117,9 @@ int countExecutableSloc(String content, {required bool isRust}) {
         }
         continue;
       }
+      if (isCrateRootBarrel && rustModDecl.hasMatch(codePart)) {
+        continue;
+      }
     }
 
     sloc++;
@@ -122,11 +141,16 @@ int _advanceBraceDepth(int depth, String text) {
 }
 
 /// Counts executable SLOC directly from raw UTF-8 [bytes].
-int countExecutableSlocBytes(List<int> bytes, {required bool isRust}) {
+int countExecutableSlocBytes(
+  List<int> bytes, {
+  required bool isRust,
+  bool isCrateRootBarrel = false,
+}) {
   if (bytes.isEmpty) return 0;
   return countExecutableSloc(
     utf8.decode(bytes, allowMalformed: true),
     isRust: isRust,
+    isCrateRootBarrel: isCrateRootBarrel,
   );
 }
 
@@ -160,6 +184,8 @@ bool isBarrelOrEntrypointFile(String rel, String content) {
 }
 
 /// Computes executable SLOC totals for every subsystem in [ratchetedSubsystems].
+/// Production Rust crate subsystems exclude `*/tests/*`, `*_tests.rs`, `/tests.rs`, and inline
+/// `#[cfg(test)]` blocks so adding regression tests never collides with production SLOC ratchets.
 Map<String, int> measureSubsystemSloc(
   Directory repoRoot,
   List<String> files, {
@@ -171,16 +197,23 @@ Map<String, int> measureSubsystemSloc(
         isExactGeneratedFile(rel)) {
       continue;
     }
+    final isRust = rel.endsWith('.rs');
     final matching = <String>[
       for (final sub in ratchetedSubsystems)
-        if (rel.startsWith('$sub/')) sub,
+        if (rel.startsWith('$sub/') && !(isRust && isTestSourcePath(rel))) sub,
     ];
     if (matching.isEmpty) continue;
     final bytes = readBytes != null
         ? readBytes(rel)
         : _readBytesIfExists(File('${repoRoot.path}/$rel'));
     if (bytes == null) continue;
-    final sloc = countExecutableSlocBytes(bytes, isRust: rel.endsWith('.rs'));
+    final sloc = isRust
+        ? countExecutableSloc(
+            stripRustCfgTestBlocks(utf8.decode(bytes, allowMalformed: true)),
+            isRust: true,
+            isCrateRootBarrel: isRustCrateRootBarrelPath(rel),
+          )
+        : countExecutableSlocBytes(bytes, isRust: false);
     for (final sub in matching) {
       totals[sub] = (totals[sub] ?? 0) + sloc;
     }
@@ -266,84 +299,6 @@ int countAssertionsInTestSource(String content, {required bool isRust}) {
   return RegExp(r'\b(?:expect|expectLater|verify|expectMatchesGoldenFile)\s*\(')
       .allMatches(content)
       .length;
-}
-
-/// Result of comparing total test assertion counts between two git commits.
-class AssertionDeltaReport {
-  const AssertionDeltaReport({
-    required this.baseCount,
-    required this.headCount,
-    required this.changedTestFiles,
-  });
-
-  final int baseCount;
-  final int headCount;
-  final int changedTestFiles;
-
-  double get dropPercent => baseCount == 0 || headCount >= baseCount
-      ? 0.0
-      : ((baseCount - headCount) * 100.0) / baseCount;
-
-  bool get exceedsDropBudget => dropPercent > maxAssertionDropPercent;
-}
-
-/// Computes net assertion count delta across test files changed between [baseSha] and [headSha].
-AssertionDeltaReport computeGitAssertionDelta(
-  Directory repoRoot, {
-  required String baseSha,
-  required String headSha,
-}) {
-  final diffRes = Process.runSync('git', <String>[
-    'diff',
-    '--name-only',
-    '-z',
-    '$baseSha..$headSha',
-  ], workingDirectory: repoRoot.path);
-  if (diffRes.exitCode != 0) {
-    throw StateError('git diff failed: ${diffRes.stderr}');
-  }
-  final changed =
-      (diffRes.stdout as String)
-          .split('\u0000')
-          .where((p) => p.isNotEmpty && _isCountedTestFile(p))
-          .toList()
-        ..sort();
-  var baseTotal = 0;
-  var headTotal = 0;
-  for (final rel in changed) {
-    final isRust = rel.endsWith('.rs');
-    final baseText = _gitShowText(repoRoot, baseSha, rel);
-    final headText = _gitShowText(repoRoot, headSha, rel);
-    if (baseText != null) {
-      baseTotal += countAssertionsInTestSource(baseText, isRust: isRust);
-    }
-    if (headText != null) {
-      headTotal += countAssertionsInTestSource(headText, isRust: isRust);
-    }
-  }
-  return AssertionDeltaReport(
-    baseCount: baseTotal,
-    headCount: headTotal,
-    changedTestFiles: changed.length,
-  );
-}
-
-bool _isCountedTestFile(String rel) {
-  if (isExactGeneratedFile(rel)) return false;
-  if (rel.startsWith('apps/bistre_app/test/') && rel.endsWith('_test.dart')) {
-    return true;
-  }
-  if (rel.startsWith('tools/') && rel.endsWith('_test.dart')) return true;
-  return rel.startsWith('crates/') && rel.endsWith('.rs');
-}
-
-String? _gitShowText(Directory repoRoot, String sha, String rel) {
-  final res = Process.runSync('git', <String>[
-    'show',
-    '$sha:$rel',
-  ], workingDirectory: repoRoot.path);
-  if (res.exitCode != 0) return null;
-  return res.stdout as String;
 }
 
 List<int>? _readBytesIfExists(File f) =>

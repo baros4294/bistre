@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'generated_files.dart';
 import 'source_scanner.dart';
+import 'static_gates.dart' show readCachedRustProd, readCachedTextOrNull;
 
 export 'source_scanner.dart'
     show
@@ -55,24 +56,35 @@ void checkRustStaticPerfSlop(
         rel.endsWith('/tests.rs')) {
       continue;
     }
-    final file = File('${root.path}/$rel');
-    if (!file.existsSync()) continue;
-    final prod = stripRustCfgTestBlocks(file.readAsStringSync());
+    final raw = readCachedTextOrNull(root, rel);
+    if (raw == null) continue;
+    final hasRegex = raw.contains('Regex');
+    final hasRowid = raw.contains('ROWID') || raw.contains('rowid');
+    final hasAsync = raw.contains('async ');
+    final hasReqwest = raw.contains('reqwest::');
+    final hasAllow = raw.contains('clippy::');
+    if (!hasRegex && !hasRowid && !hasAsync && !hasReqwest && !hasAllow) {
+      continue;
+    }
+    final prod = readCachedRustProd(root, rel);
 
     // 1. Regex::new outside LazyLock / OnceLock / compile_static_regex! macro.
-    final prodNoLazy = _maskLazyAndMacroBlocks(prod);
-    for (final m in regexCtorRe.allMatches(prodNoLazy)) {
-      if (isInsideLineComment(prodNoLazy, m.start)) continue;
-      final line = '\n'.allMatches(prodNoLazy.substring(0, m.start)).length + 1;
-      record(
-        rel,
-        'rust-regex-outside-lazylock',
-        '[rust-regex-outside-lazylock] $rel:$line calls `${m.group(0)}` outside LazyLock/OnceLock.',
-      );
+    if (hasRegex) {
+      final prodNoLazy = _maskLazyAndMacroBlocks(prod);
+      for (final m in regexCtorRe.allMatches(prodNoLazy)) {
+        if (isInsideLineComment(prodNoLazy, m.start)) continue;
+        final line =
+            '\n'.allMatches(prodNoLazy.substring(0, m.start)).length + 1;
+        record(
+          rel,
+          'rust-regex-outside-lazylock',
+          '[rust-regex-outside-lazylock] $rel:$line calls `${m.group(0)}` outside LazyLock/OnceLock.',
+        );
+      }
     }
 
     // 2. WITHOUT ROWID on CREATE TABLE with TEXT/BLOB.
-    if (prod.toUpperCase().contains('WITHOUT ROWID')) {
+    if (hasRowid && prod.toUpperCase().contains('WITHOUT ROWID')) {
       final upper = prod.toUpperCase();
       for (final m in RegExp(
         r'CREATE\s+TABLE[\s\S]{0,1200}?WITHOUT\s+ROWID',
@@ -89,31 +101,39 @@ void checkRustStaticPerfSlop(
     }
 
     // 3. Blocking std::fs / Connection::open / Command::output inside async fn.
-    for (final m in asyncFnRe.allMatches(prod)) {
-      if (isInsideLineComment(prod, m.start)) continue;
-      final openBrace = findNextRustTopLevelChar(
-        prod,
-        m.end,
-        0x7B,
-        stopAt: 0x3B,
-      );
-      if (openBrace < 0) continue;
-      final closeEnd = matchBalancedRust(prod, openBrace, 0x7B, 0x7D);
-      final body = _maskSpawnBlockingCalls(prod.substring(openBrace, closeEnd));
-      for (final bm in blockingInAsyncRe.allMatches(body)) {
-        if (isInsideLineComment(body, bm.start)) continue;
-        final absPos = openBrace + bm.start;
-        final line = '\n'.allMatches(prod.substring(0, absPos)).length + 1;
-        record(
-          rel,
-          'rust-async-blocking',
-          '[rust-async-blocking] $rel:$line calls blocking `${bm.group(0)}` inside `async fn ${m.group(1)}`.',
+    if (hasAsync &&
+        (prod.contains('std::fs::') ||
+            prod.contains('Connection::open') ||
+            prod.contains('Command::new'))) {
+      for (final m in asyncFnRe.allMatches(prod)) {
+        if (isInsideLineComment(prod, m.start)) continue;
+        final openBrace = findNextRustTopLevelChar(
+          prod,
+          m.end,
+          0x7B,
+          stopAt: 0x3B,
         );
+        if (openBrace < 0) continue;
+        final closeEnd = matchBalancedRust(prod, openBrace, 0x7B, 0x7D);
+        final body = _maskSpawnBlockingCalls(
+          prod.substring(openBrace, closeEnd),
+        );
+        for (final bm in blockingInAsyncRe.allMatches(body)) {
+          if (isInsideLineComment(body, bm.start)) continue;
+          final absPos = openBrace + bm.start;
+          final line = '\n'.allMatches(prod.substring(0, absPos)).length + 1;
+          record(
+            rel,
+            'rust-async-blocking',
+            '[rust-async-blocking] $rel:$line calls blocking `${bm.group(0)}` inside `async fn ${m.group(1)}`.',
+          );
+        }
       }
     }
 
     // 4. reqwest::Client::new / builder outside shared HTTP pool.
-    if (rel != 'crates/bistre-core/src/platform/http_clients.rs') {
+    if (hasReqwest &&
+        rel != 'crates/bistre-core/src/platform/http_clients.rs') {
       for (final m in reqwestCtorRe.allMatches(prod)) {
         if (isInsideLineComment(prod, m.start)) continue;
         final line = '\n'.allMatches(prod.substring(0, m.start)).length + 1;

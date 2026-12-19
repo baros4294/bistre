@@ -2,7 +2,10 @@
 //!
 //! Modes:
 //! - `bistre-lint-ast --root <dir> <rel1.rs> [rel2.rs ...]`
+//! - `bistre-lint-ast --root <dir> --paths-file <file>` (AST scan over newline-separated paths)
+//! - `bistre-lint-ast --workspace-scan --root <dir> --paths-file <file>` (single-pass text/encoding/prose/hygiene scan)
 //! - `bistre-lint-ast --blobs-json` (reads JSON map `{"rel/path.rs": "source"}` from stdin)
+//! - `bistre-lint-ast --blobs-file <file>` (reads JSON map from a file)
 //!
 //! Emits one JSONL `Finding` object per line on stdout. Exits 0 on clean run, 1 when findings
 //! exist, or 2 on CLI/I/O error.
@@ -12,7 +15,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bistre_lint_ast::{lint_repo_files, lint_source_map};
+use bistre_lint_ast::{lint_repo_files, lint_source_map, workspace_scan::scan_workspace_files};
 
 fn main() -> ExitCode {
     match run() {
@@ -58,6 +61,7 @@ fn run() -> Result<usize, String> {
     }
 
     let mut root = PathBuf::from(".");
+    let mut workspace_scan = false;
     let mut files: Vec<String> = Vec::new();
     let mut idx = 0;
     while idx < args.len() {
@@ -70,13 +74,33 @@ fn run() -> Result<usize, String> {
             };
             root = PathBuf::from(next);
             idx += 2;
+        } else if arg == "--workspace-scan" {
+            workspace_scan = true;
+            idx += 1;
+        } else if arg == "--paths-file" {
+            let Some(next) = args.get(idx + 1) else {
+                return Err("--paths-file requires a file path".to_owned());
+            };
+            let raw = std::fs::read_to_string(next)
+                .map_err(|e| format!("failed reading --paths-file {next}: {e}"))?;
+            files.extend(
+                raw.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_owned),
+            );
+            idx += 2;
         } else {
             files.push(arg.clone());
             idx += 1;
         }
     }
 
-    let findings = lint_repo_files(&root, &files)?;
+    let findings = if workspace_scan {
+        scan_workspace_files(&root, &files)?
+    } else {
+        lint_repo_files(&root, &files)?
+    };
     emit_jsonl(&findings)
 }
 

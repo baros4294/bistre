@@ -555,4 +555,34 @@ int ok(int a, int b) => a + b;
 ''');
     expect(collector.complexFunctions, hasLength(3));
   });
+
+  test('forbids direct ui.instantiateImageCodecWithSize and ImageDescriptor disposed outside try/finally', () {
+    final collector = _analyze('''
+import 'dart:ui' as ui;
+
+Future<void> badCodec(dynamic buf) async {
+  final codec = await ui.instantiateImageCodecWithSize(buf);
+}
+
+Future<void> badDescriptorNoTry(dynamic buf) async {
+  final desc = await ui.ImageDescriptor.encoded(buf);
+  desc.dispose();
+}
+
+Future<void> goodDescriptor(dynamic bytes) async {
+  final buf = await ui.ImmutableBuffer.fromUint8List(bytes);
+  try {
+    final desc = await ui.ImageDescriptor.encoded(buf);
+    try {
+      desc.width;
+    } finally {
+      desc.dispose();
+    }
+  } finally {
+    buf.dispose();
+  }
+}
+''');
+    expect(collector.undisposedResources, hasLength(2));
+  });
 }

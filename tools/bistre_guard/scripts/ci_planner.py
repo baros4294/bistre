@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Bistre CI/CD Selective Trigger, Shared-Cache & Adaptive Test-Shard Planner.
+"""Bistre CI/CD Selective Trigger Planner.
 
-Production port of Candidate 378 (selective transitive crate/FFI/platform-cfg
-triggering, lockfile-safe cache save policies, and LPT + local-search test sharding).
+Computes per-OS selective CI job matrices (`rust_linux`, `rust_windows`,
+`desktop_linux`, `desktop_windows`, `ffi_roundtrip`, `flutter`, `android`,
+`packaging`, `security`) from transitive workspace crate dependencies,
+platform `cfg(...)` edits, and changed paths.
 Dependencies: Python standard library only.
 """
 
@@ -15,7 +17,7 @@ import os
 import pathlib
 import re
 import subprocess
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Set
 
 DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
     "bistre-protocol": {"workspace_deps": [], "platform_cfg_files": []},
@@ -27,12 +29,25 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
             "crates/bistre-crypto/src/pipe_identity.rs",
         ],
     },
+    "bistre-ipc-client": {
+        "workspace_deps": ["bistre-protocol", "bistre-crypto"],
+        "platform_cfg_files": [
+            "crates/bistre-ipc-client/src/client.rs",
+            "crates/bistre-ipc-client/src/locks.rs",
+            "crates/bistre-ipc-client/src/raw_client.rs",
+        ],
+    },
     "bistre-storage": {
         "workspace_deps": ["bistre-protocol", "bistre-crypto"],
         "platform_cfg_files": [],
     },
     "bistre-core": {
-        "workspace_deps": ["bistre-protocol", "bistre-crypto", "bistre-storage"],
+        "workspace_deps": [
+            "bistre-protocol",
+            "bistre-crypto",
+            "bistre-ipc-client",
+            "bistre-storage",
+        ],
         "platform_cfg_files": [
             "crates/bistre-core/src/platform/process_util.rs",
             "crates/bistre-core/src/platform/vault_key.rs",
@@ -44,20 +59,27 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
         "workspace_deps": [
             "bistre-protocol",
             "bistre-crypto",
+            "bistre-ipc-client",
             "bistre-storage",
             "bistre-core",
         ],
-        "platform_cfg_files": ["crates/bistre-ffi/src/lib.rs"],
+        "platform_cfg_files": [
+            "crates/bistre-ffi/src/lib.rs",
+            "crates/bistre-ffi/src/state.rs",
+            "crates/bistre-ffi/src/api/mod.rs",
+        ],
     },
     "bistre-daemon": {
         "workspace_deps": [
             "bistre-protocol",
             "bistre-crypto",
+            "bistre-ipc-client",
             "bistre-storage",
             "bistre-core",
         ],
         "platform_cfg_files": [
             "crates/bistre-daemon/src/main.rs",
+            "crates/bistre-daemon/src/ipc_server.rs",
             "crates/bistre-daemon/src/power_win32.rs",
             "crates/bistre-daemon/src/power_linux.rs",
             "crates/bistre-daemon/src/tray_linux.rs",
@@ -72,18 +94,18 @@ ANDROID_KOTLIN_SERVICE_FILES: Set[str] = {
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/TermuxBridge.kt",
 }
 
-DEFAULT_JOBS_SPEC: Dict[str, Dict[str, Any]] = {
-    "guard-and-lint": {"max_shards": 1, "base_setup_s": 25.0, "shard_startup_s": 10.0, "cacheable_build_s": 15.0},
-    "workflow-security": {"max_shards": 1, "base_setup_s": 15.0, "shard_startup_s": 8.0, "cacheable_build_s": 10.0},
-    "packaging-validate": {"max_shards": 1, "base_setup_s": 10.0, "shard_startup_s": 5.0, "cacheable_build_s": 5.0},
-    "rust-linux": {"max_shards": 3, "base_setup_s": 30.0, "shard_startup_s": 20.0, "cacheable_build_s": 90.0},
-    "rust-windows": {"max_shards": 2, "base_setup_s": 45.0, "shard_startup_s": 30.0, "cacheable_build_s": 120.0},
-    "flutter-test-linux": {"max_shards": 4, "base_setup_s": 30.0, "shard_startup_s": 18.0, "cacheable_build_s": 35.0},
-    "flutter-desktop-linux": {"max_shards": 1, "base_setup_s": 45.0, "shard_startup_s": 25.0, "cacheable_build_s": 150.0},
-    "flutter-desktop-windows": {"max_shards": 1, "base_setup_s": 60.0, "shard_startup_s": 30.0, "cacheable_build_s": 180.0},
-    "android-arm64-16kb": {"max_shards": 1, "base_setup_s": 60.0, "shard_startup_s": 30.0, "cacheable_build_s": 200.0},
-    "codeql-rust": {"max_shards": 1, "base_setup_s": 30.0, "shard_startup_s": 20.0, "cacheable_build_s": 120.0},
-}
+ALL_JOBS: List[str] = [
+    "guard-and-lint",
+    "workflow-security",
+    "packaging-validate",
+    "rust-linux",
+    "rust-windows",
+    "ffi-roundtrip",
+    "flutter-test-linux",
+    "flutter-desktop-linux",
+    "flutter-desktop-windows",
+    "android-arm64-16kb",
+]
 
 
 def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, Any]]:
@@ -103,7 +125,7 @@ def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, An
         return DEFAULT_RUST_CRATES
 
     workspace_ids = set(meta.get("workspace_members", []))
-    crate_packages: Dict[str, Dict[str, Any]] = {}
+    crate_packages: Dict[str, Any] = {}
     for pkg in meta.get("packages", []):
         if pkg.get("id") not in workspace_ids:
             continue
@@ -183,7 +205,12 @@ def is_non_guarded_doc(path: str) -> bool:
     ) and not is_guarded_doc(path)
 
 
-def inspect_git_diff_flags(base_sha: str, head_sha: str, files: List[str]) -> Dict[str, bool]:
+def inspect_git_diff_flags(
+    base_sha: str,
+    head_sha: str,
+    files: List[str],
+    repo_root: pathlib.Path | None = None,
+) -> Dict[str, bool]:
     touches_lockfile = any(
         f in ("Cargo.lock", "pubspec.lock", "Cargo.toml", "rust-toolchain.toml")
         for f in files
@@ -202,7 +229,8 @@ def inspect_git_diff_flags(base_sha: str, head_sha: str, files: List[str]) -> Di
     if rs_files and base_sha and head_sha:
         try:
             diff = subprocess.check_output(
-                ["git", "diff", "-U0", f"{base_sha}..{head_sha}", "--", *rs_files],
+                ["git", "diff", "-U0", f"{base_sha}...{head_sha}", "--", *rs_files],
+                cwd=str(repo_root) if repo_root is not None else None,
                 text=True,
                 stderr=subprocess.DEVNULL,
             )
@@ -236,99 +264,14 @@ def inspect_git_diff_flags(base_sha: str, head_sha: str, files: List[str]) -> Di
     }
 
 
-def partition_optimal(
-    tests: List[str],
-    k: int,
-    durations: Dict[str, float],
-) -> Tuple[List[List[str]], float]:
-    if not tests:
-        return [], 0.0
-    if k <= 1 or len(tests) <= 1:
-        return [list(tests)], sum(durations.get(t, 5.0) for t in tests)
-    k = min(k, len(tests))
-
-    sorted_tests = sorted(tests, key=lambda x: durations.get(x, 5.0), reverse=True)
-    shards: List[List[str]] = [[] for _ in range(k)]
-    sums = [0.0] * k
-    for t in sorted_tests:
-        min_i = min(range(k), key=sums.__getitem__)
-        shards[min_i].append(t)
-        sums[min_i] += durations.get(t, 5.0)
-
-    improved = True
-    max_iter = 20
-    while improved and max_iter > 0:
-        max_iter -= 1
-        improved = False
-        max_idx = max(range(k), key=sums.__getitem__)
-        min_idx = min(range(k), key=sums.__getitem__)
-        max_val = sums[max_idx]
-
-        best_move = None
-        best_diff = 0.0
-        for idx_item, t in enumerate(shards[max_idx]):
-            w = durations.get(t, 5.0)
-            new_peak = max(sums[max_idx] - w, sums[min_idx] + w)
-            if new_peak < max_val - 1e-4:
-                diff = max_val - new_peak
-                if diff > best_diff:
-                    best_diff = diff
-                    best_move = (idx_item, t)
-        if best_move:
-            idx_item, t = best_move
-            w = durations.get(t, 5.0)
-            shards[max_idx].pop(idx_item)
-            shards[min_idx].append(t)
-            sums[max_idx] -= w
-            sums[min_idx] += w
-            improved = True
-            continue
-
-        best_swap = None
-        best_swap_diff = 0.0
-        for o_idx in range(k):
-            if o_idx == max_idx:
-                continue
-            for i_max, t_max in enumerate(shards[max_idx]):
-                w_max = durations.get(t_max, 5.0)
-                for i_o, t_o in enumerate(shards[o_idx]):
-                    w_o = durations.get(t_o, 5.0)
-                    if w_max <= w_o:
-                        continue
-                    delta = w_max - w_o
-                    new_peak = max(sums[max_idx] - delta, sums[o_idx] + delta)
-                    if new_peak < max_val - 1e-4:
-                        diff = max_val - new_peak
-                        if diff > best_swap_diff:
-                            best_swap_diff = diff
-                            best_swap = (max_idx, o_idx, i_max, i_o, delta)
-        if best_swap:
-            m_i, o_i, im, io, delta = best_swap
-            tm = shards[m_i].pop(im)
-            to = shards[o_i].pop(io)
-            shards[m_i].append(to)
-            shards[o_i].append(tm)
-            sums[m_i] -= delta
-            sums[o_i] += delta
-            improved = True
-
-    active = [s for s in shards if s]
-    return active, (max(sums) if sums else 0.0)
-
-
 def plan_single_pr(
     files: List[str],
     flags: Dict[str, bool],
-    flutter_tests: List[str],
-    durations: Dict[str, float],
-    wall_threshold_s: float = 575.0,
     rust_crates: Dict[str, Dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     if files and all(is_non_guarded_doc(f) for f in files):
         return {
             "selected_jobs": [],
-            "dep_save_policy": "read_only",
-            "flutter_shards": [],
             "impacted_crates": [],
         }
 
@@ -349,7 +292,7 @@ def plan_single_pr(
     has_github = False
     has_packaging = False
     has_supply_chain = flags["touches_lockfile"]
-    has_rust_core = False
+    has_rust_linux = False
     has_rust_windows = False
     has_flutter_ui = False
     has_desktop_linux = False
@@ -370,17 +313,20 @@ def plan_single_pr(
             if not f.startswith(("packaging/windows/", "packaging/linux/")):
                 has_desktop_linux = True
                 has_desktop_windows = True
-        if f in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", "deny.toml") or f.startswith(".cargo/"):
-            has_supply_chain = has_rust_core = has_rust_windows = True
+        if (
+            f in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", "deny.toml")
+            or f.startswith(".cargo/")
+        ):
+            has_supply_chain = has_rust_linux = has_rust_windows = True
             has_flutter_ui = has_desktop_linux = has_desktop_windows = True
-            has_android = has_guard_lint = True
+            has_android = has_guard_lint = has_ffi_boundary = True
         if (
             f.startswith("crates/")
             or f.startswith("apps/bistre_app/lib/bridge/")
             or f.startswith("apps/bistre_app/hook/")
             or f == "apps/bistre_app/test/ffi_roundtrip_test.dart"
         ):
-            has_rust_core = True
+            has_rust_linux = True
             has_guard_lint = True
         if (
             f.startswith("crates/bistre-ffi/")
@@ -395,6 +341,7 @@ def plan_single_pr(
             if flags["touches_android_cfg"] or f in (
                 "crates/bistre-core/src/platform/vault_key.rs",
                 "crates/bistre-core/src/platform/process_util.rs",
+                "crates/bistre-crypto/src/containment.rs",
                 "crates/bistre-ffi/src/lib.rs",
             ):
                 has_android = True
@@ -410,7 +357,12 @@ def plan_single_pr(
             has_desktop_linux = True
             has_guard_lint = True
         if (
-            (f.startswith("apps/") and not f.startswith(("apps/bistre_app/android/", "apps/bistre_app/windows/", "apps/bistre_app/linux/")))
+            (
+                f.startswith("apps/")
+                and not f.startswith(
+                    ("apps/bistre_app/android/", "apps/bistre_app/windows/", "apps/bistre_app/linux/")
+                )
+            )
             or f.startswith("tools/")
             or f in ("pubspec.yaml", "pubspec.lock", "analysis_options.yaml")
         ):
@@ -426,18 +378,22 @@ def plan_single_pr(
             has_desktop_linux = True
             has_desktop_windows = True
 
-    if flags["touches_public_api"] and (impacted_crates & {"bistre-core", "bistre-ffi", "bistre-storage", "bistre-daemon"}):
+    if flags["touches_public_api"] and (
+        impacted_crates & {"bistre-core", "bistre-ffi", "bistre-storage", "bistre-daemon"}
+    ):
         has_ffi_boundary = True
         has_rust_windows = True
 
     if has_ffi_boundary:
-        has_guard_lint = has_rust_core = has_rust_windows = has_flutter_ui = True
+        has_guard_lint = has_rust_linux = has_rust_windows = has_flutter_ui = True
         has_desktop_linux = has_desktop_windows = has_android = True
 
     if directly_touched_crates:
         has_guard_lint = True
-        has_rust_core = True
-        if flags["touches_platform_cfg"] or (impacted_crates & {"bistre-daemon", "bistre-storage", "bistre-ffi"}):
+        has_rust_linux = True
+        if flags["touches_platform_cfg"] or (
+            impacted_crates & {"bistre-daemon", "bistre-ipc-client", "bistre-storage", "bistre-ffi"}
+        ):
             has_rust_windows = True
 
     selected_jobs: List[str] = []
@@ -447,10 +403,12 @@ def plan_single_pr(
         selected_jobs.append("workflow-security")
     if has_packaging:
         selected_jobs.append("packaging-validate")
-    if has_rust_core:
+    if has_rust_linux:
         selected_jobs.append("rust-linux")
     if has_rust_windows:
         selected_jobs.append("rust-windows")
+    if has_ffi_boundary:
+        selected_jobs.append("ffi-roundtrip")
     if has_flutter_ui or has_ffi_boundary:
         selected_jobs.append("flutter-test-linux")
     if has_desktop_linux:
@@ -462,38 +420,39 @@ def plan_single_pr(
     if not selected_jobs and files:
         selected_jobs.append("guard-and-lint")
 
-    flutter_shards: List[List[str]] = []
-    if "flutter-test-linux" in selected_jobs and flutter_tests:
-        jspec = DEFAULT_JOBS_SPEC["flutter-test-linux"]
-        candidates = []
-        for k in range(1, min(jspec["max_shards"], len(flutter_tests)) + 1):
-            shards, makespan = partition_optimal(flutter_tests, k, durations)
-            fanout = 15.0 if len(shards) > 1 else 0.0
-            overhead = jspec["base_setup_s"] + (jspec["cacheable_build_s"] * 0.15 + 12.0) + jspec["shard_startup_s"] + fanout
-            wall = 12.0 + overhead + makespan + 8.0
-            rm = sum(overhead + sum(durations.get(t, 5.0) for t in s) for s in shards)
-            candidates.append((wall, rm, shards))
-        valid = [c for c in candidates if c[0] <= wall_threshold_s + 1e-4]
-        chosen = min(valid, key=lambda x: x[1]) if valid else min(candidates, key=lambda x: x[0])
-        flutter_shards = chosen[2]
-
     return {
         "selected_jobs": selected_jobs,
-        "dep_save_policy": "read_only" if flags["touches_lockfile"] else "on_miss",
-        "flutter_shards": flutter_shards,
         "impacted_crates": sorted(impacted_crates),
     }
 
 
-def discover_flutter_tests(repo_root: pathlib.Path) -> List[str]:
-    test_dir = repo_root / "apps/bistre_app/test"
-    if not test_dir.is_dir():
-        return []
-    return sorted(
-        p.relative_to(repo_root / "apps/bistre_app").as_posix()
-        for p in test_dir.rglob("*_test.dart")
-        if p.name != "ffi_roundtrip_test.dart"
-    )
+def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
+    jobs = set(plan["selected_jobs"])
+    rust_linux = "rust-linux" in jobs
+    rust_windows = "rust-windows" in jobs
+    desktop_linux = "flutter-desktop-linux" in jobs
+    desktop_windows = "flutter-desktop-windows" in jobs
+    rust_os = [
+        *([ "ubuntu-24.04" ] if rust_linux else []),
+        *([ "windows-2025" ] if rust_windows else []),
+    ]
+    desktop_os = [
+        *([ "ubuntu-24.04" ] if desktop_linux else []),
+        *([ "windows-2025" ] if desktop_windows else []),
+    ]
+    return {
+        "security": str("workflow-security" in jobs).lower(),
+        "packaging": str("packaging-validate" in jobs).lower(),
+        "rust_linux": str(rust_linux).lower(),
+        "rust_windows": str(rust_windows).lower(),
+        "rust_os_matrix": json.dumps(rust_os, separators=(",", ":")),
+        "ffi_roundtrip": str("ffi-roundtrip" in jobs).lower(),
+        "flutter": str("flutter-test-linux" in jobs).lower(),
+        "desktop_linux": str(desktop_linux).lower(),
+        "desktop_windows": str(desktop_windows).lower(),
+        "desktop_os_matrix": json.dumps(desktop_os, separators=(",", ":")),
+        "android": str("android-arm64-16kb" in jobs).lower(),
+    }
 
 
 def main() -> int:
@@ -502,25 +461,15 @@ def main() -> int:
     parser.add_argument("--base-sha", default="")
     parser.add_argument("--head-sha", default="")
     parser.add_argument("--changed-file", default="")
-    parser.add_argument("--timings", default=".github/ci-test-timings.json")
-    parser.add_argument("--wall-threshold-s", type=float, default=575.0)
     parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""))
     args = parser.parse_args()
 
     repo_root = pathlib.Path.cwd()
     rust_crates = discover_workspace_crates(repo_root)
-    flutter_tests = discover_flutter_tests(repo_root)
-    durations: Dict[str, float] = {}
-    timings_path = repo_root / args.timings
-    if timings_path.is_file():
-        durations = json.loads(timings_path.read_text(encoding="utf-8"))
 
     if args.event != "pull_request":
-        shards, _ = partition_optimal(flutter_tests, 3, durations)
         plan = {
-            "selected_jobs": list(DEFAULT_JOBS_SPEC.keys()),
-            "dep_save_policy": "on_miss",
-            "flutter_shards": shards,
+            "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(rust_crates.keys()),
         }
     else:
@@ -529,27 +478,10 @@ def main() -> int:
             for line in pathlib.Path(args.changed_file).read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
-        flags = inspect_git_diff_flags(args.base_sha, args.head_sha, files)
-        plan = plan_single_pr(
-            files,
-            flags,
-            flutter_tests,
-            durations,
-            args.wall_threshold_s,
-            rust_crates=rust_crates,
-        )
+        flags = inspect_git_diff_flags(args.base_sha, args.head_sha, files, repo_root=repo_root)
+        plan = plan_single_pr(files, flags, rust_crates=rust_crates)
 
-    jobs = set(plan["selected_jobs"])
-    outputs = {
-        "security": str("workflow-security" in jobs).lower(),
-        "packaging": str("packaging-validate" in jobs).lower(),
-        "rust": str("rust-linux" in jobs or "rust-windows" in jobs).lower(),
-        "flutter": str("flutter-test-linux" in jobs).lower(),
-        "desktop_build": str("flutter-desktop-linux" in jobs or "flutter-desktop-windows" in jobs).lower(),
-        "android": str("android-arm64-16kb" in jobs).lower(),
-        "dep_save_policy": plan["dep_save_policy"],
-    }
-
+    outputs = format_outputs(plan)
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8", newline="\n") as fh:
             for k, v in outputs.items():

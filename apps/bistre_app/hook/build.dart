@@ -76,17 +76,18 @@ void main(List<String> args) async {
     }
 
     final extraEnv = <String, String>{};
+    final repoRoot = Directory.fromUri(input.packageRoot.resolve('../..'));
+    final hasWorkspaceCargo = File(
+      '${repoRoot.path}${Platform.pathSeparator}Cargo.toml',
+    ).existsSync();
     // Share the workspace `target/` directory with Cargo & `Swatinem/rust-cache` so
     // `flutter test`, `flutter build`, and `bistre-daemon` reuse compiled Rust rlibs instead
     // of rebuilding ~280 crates from scratch inside `.dart_tool/hooks_runner/`.
     final existingTargetDir = Platform.environment['CARGO_TARGET_DIR']?.trim();
-    if (existingTargetDir == null || existingTargetDir.isEmpty) {
-      final repoRoot = Directory.fromUri(input.packageRoot.resolve('../..'));
-      if (File('${repoRoot.path}${Platform.pathSeparator}Cargo.toml')
-          .existsSync()) {
-        extraEnv['CARGO_TARGET_DIR'] =
-            '${repoRoot.path}${Platform.pathSeparator}target';
-      }
+    if ((existingTargetDir == null || existingTargetDir.isEmpty) &&
+        hasWorkspaceCargo) {
+      extraEnv['CARGO_TARGET_DIR'] =
+          '${repoRoot.path}${Platform.pathSeparator}target';
     }
 
     if (_isAndroidBuild(input)) {
@@ -123,9 +124,16 @@ void main(List<String> args) async {
       if (File(ar).existsSync()) {
         extraEnv['AR_aarch64_linux_android'] = ar;
       }
-      // Mirrors `.cargo/config.toml` (env RUSTFLAGS override config rustflags).
-      extraEnv['CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS'] =
-          androidRustflags.join(' ');
+      // Mirrors `.cargo/config.toml` (env RUSTFLAGS override config rustflags) and strips
+      // host workspace paths from panic/symbol metadata for reproducible Android binaries.
+      final rustflags = <String>[
+        ...androidRustflags,
+        if (hasWorkspaceCargo && !repoRoot.path.contains(' '))
+          '--remap-path-prefix=${repoRoot.path}=/bistre',
+      ];
+      extraEnv['CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS'] = rustflags.join(
+        ' ',
+      );
       // Shrink bundled SQLite C objects (Spec 11 §2).
       extraEnv['CFLAGS_aarch64_linux_android'] = androidSqliteCflags.join(' ');
     }

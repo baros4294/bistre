@@ -435,29 +435,57 @@ Run `just guard` and `just phantom-recipe`.
     expect(joined, contains('just phantom-recipe'));
   });
 
-  test('ci_planner.py derives workspace crates dynamically from cargo metadata and triggers packaging validation', () {
+  test('ci_planner.py splits Linux/Windows desktop/Rust matrices and FFI roundtrip gating', () {
     final repoRoot = File('../../AGENTS.md').existsSync()
         ? Directory('../..')
         : Directory('.');
     final tmp = Directory.systemTemp.createTempSync('bistre_planner_');
     addTearDown(() => tmp.deleteSync(recursive: true));
-    final changed = File('${tmp.path}/changed.txt')
-      ..writeAsStringSync('packaging/windows/bistre.iss\n');
-    final res = Process.runSync(
-      Platform.isWindows ? 'python' : 'python3',
-      <String>[
-        'tools/bistre_guard/scripts/ci_planner.py',
-        '--event',
-        'pull_request',
-        '--changed-file',
-        changed.path,
-      ],
-      workingDirectory: repoRoot.path,
-    );
-    expect(res.exitCode, 0, reason: '${res.stderr}');
-    final decoded = jsonDecode(res.stdout as String) as Map<String, dynamic>;
-    final outputs = decoded['outputs'] as Map<String, dynamic>;
-    expect(outputs['packaging'], 'true');
-    expect(outputs['desktop_build'], 'true');
+    Map<String, dynamic> plan(String event, List<String> paths) {
+      final changed = File('${tmp.path}/changed.txt')
+        ..writeAsStringSync('${paths.join('\n')}\n');
+      final res = Process.runSync(
+        Platform.isWindows ? 'python' : 'python3',
+        <String>[
+          'tools/bistre_guard/scripts/ci_planner.py',
+          '--event',
+          event,
+          '--changed-file',
+          changed.path,
+        ],
+        workingDirectory: repoRoot.path,
+      );
+      expect(res.exitCode, 0, reason: '${res.stderr}');
+      final decoded = jsonDecode(res.stdout as String) as Map<String, dynamic>;
+      return decoded['outputs'] as Map<String, dynamic>;
+    }
+
+    final winPkg = plan('pull_request', <String>[
+      'packaging/windows/bistre.iss',
+    ]);
+    expect(winPkg['packaging'], 'true');
+    expect(winPkg['desktop_windows'], 'true');
+    expect(winPkg['desktop_linux'], 'false');
+    expect(winPkg['desktop_os_matrix'], '["windows-2025"]');
+    expect(winPkg['ffi_roundtrip'], 'false');
+
+    final coreOnly = plan('pull_request', <String>[
+      'crates/bistre-core/src/lib.rs',
+    ]);
+    expect(coreOnly['rust_linux'], 'true');
+    expect(coreOnly['ffi_roundtrip'], 'false');
+
+    final ffiEdit = plan('pull_request', <String>[
+      'crates/bistre-ffi/src/lib.rs',
+    ]);
+    expect(ffiEdit['ffi_roundtrip'], 'true');
+    expect(ffiEdit['android'], 'true');
+
+    final dispatch = plan('workflow_dispatch', <String>['README.md']);
+    expect(dispatch['rust_linux'], 'true');
+    expect(dispatch['rust_windows'], 'true');
+    expect(dispatch['desktop_linux'], 'true');
+    expect(dispatch['desktop_windows'], 'true');
+    expect(dispatch['android'], 'true');
   });
 }

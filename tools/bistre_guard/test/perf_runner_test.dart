@@ -32,4 +32,19 @@ void main() {
     expect(fail.failed, isTrue);
     expect(fail.describe(), startsWith('FAIL'));
   });
+
+  test(
+    'parses Linux /proc VmRSS and Windows WorkingSetSize for daemon RSS budget',
+    () {
+      expect(daemonIdleRssBudgetBytes, 30 * 1024 * 1024);
+      expect(daemonIdleRssHardFailBytes, 45 * 1024 * 1024);
+      expect(
+        parseProcVmRssBytes('Name:\tbistre-daemon\nVmRSS:\t   18432 kB\n'),
+        18432 * 1024,
+      );
+      expect(parseProcVmRssBytes('Name:\tbistre-daemon\n'), isNull);
+      expect(parseWindowsWorkingSetBytes('\n24576000\n'), 24576000);
+      expect(parseWindowsWorkingSetBytes('   \n0\n'), isNull);
+    },
+  );
 }

@@ -264,58 +264,43 @@ pub fn spawn_detached_daemon(
     Err(std::io::Error::last_os_error())
 }
 
-/// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` detached on Unix via
-/// `posix_spawn` (`POSIX_SPAWN_SETPGROUP`, `/dev/null` stdio, scrubbed provider credentials).
-#[cfg(unix)]
-#[expect(
-    unsafe_code,
-    reason = "Audited POSIX posix_spawn detached daemon launch for IPC-only desktop FFI (ADR-0003)."
-)]
-pub fn spawn_detached_daemon(
-    exe: &std::path::Path,
-    data_dir: &std::path::Path,
-) -> std::io::Result<()> {
-    use std::ffi::CString;
+#[cfg(all(unix, not(target_os = "android")))]
+fn os_to_cstring(s: &std::ffi::OsStr) -> std::io::Result<std::ffi::CString> {
     use std::os::unix::ffi::OsStrExt;
 
-    let to_cstr = |s: &std::ffi::OsStr| {
-        CString::new(s.as_bytes()).map_err(|_| {
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "argument contains NUL")
-        })
-    };
-    let exe_c = to_cstr(exe.as_os_str())?;
-    let dir_c = to_cstr(data_dir.as_os_str())?;
-    let flag_active = to_cstr(std::ffi::OsStr::new("--active-scoped"))?;
-    let flag_dir = to_cstr(std::ffi::OsStr::new("--data-dir"))?;
-    let dev_null = to_cstr(std::ffi::OsStr::new("/dev/null"))?;
-    let mut argv: Vec<*mut libc::c_char> = vec![
-        exe_c.as_ptr().cast_mut(),
-        flag_active.as_ptr().cast_mut(),
-        flag_dir.as_ptr().cast_mut(),
-        dir_c.as_ptr().cast_mut(),
-        core::ptr::null_mut(),
-    ];
-    let env_strings: Vec<CString> = crate::daemon_env::scrubbed_daemon_env()
+    std::ffi::CString::new(s.as_bytes())
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "argument contains NUL"))
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+fn build_unix_daemon_env() -> Vec<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+
+    crate::daemon_env::scrubbed_daemon_env()
         .into_iter()
         .filter_map(|(k, v)| {
             let mut kv = Vec::with_capacity(k.as_bytes().len() + 1 + v.as_bytes().len());
             kv.extend_from_slice(k.as_bytes());
             kv.push(b'=');
             kv.extend_from_slice(v.as_bytes());
-            match CString::new(kv) {
-                Ok(cs) => Some(cs),
+            // Skip malformed environment variables containing interior NUL bytes.
+            match std::ffi::CString::new(kv) {
+                Ok(c) => Some(c),
                 Err(_) => None,
             }
         })
-        .collect();
-    let mut envp: Vec<*mut libc::c_char> = env_strings
-        .iter()
-        .map(|s| s.as_ptr().cast_mut())
-        .chain(core::iter::once(core::ptr::null_mut()))
-        .collect();
+        .collect()
+}
 
-    // SAFETY: `actions` and `attr` are initialized and destroyed before return; `exe_c`, `argv`,
-    // and `envp` remain live for the duration of `posix_spawn`.
+#[cfg(all(unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX posix_spawn_file_actions/attr initialization for detached daemon launch."
+)]
+fn init_posix_spawn_detached(
+    dev_null: &std::ffi::CStr,
+) -> std::io::Result<(libc::posix_spawn_file_actions_t, libc::posix_spawnattr_t)> {
+    // SAFETY: `actions` and `attr` are initialized via POSIX init functions and cleaned up on error.
     unsafe {
         let mut actions: libc::posix_spawn_file_actions_t = core::mem::zeroed();
         if libc::posix_spawn_file_actions_init(&raw mut actions) != 0 {
@@ -352,7 +337,44 @@ pub fn spawn_detached_daemon(
         let rc3 = libc::posix_spawnattr_setflags(&raw mut attr, pgroup_flag);
         let rc4 = libc::posix_spawnattr_setpgroup(&raw mut attr, 0);
         debug_assert!(rc0 == 0 && rc1 == 0 && rc2 == 0 && rc3 == 0 && rc4 == 0);
+        Ok((actions, attr))
+    }
+}
 
+/// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` detached on Unix desktop via
+/// `posix_spawn` (`POSIX_SPAWN_SETPGROUP`, `/dev/null` stdio, scrubbed provider credentials).
+#[cfg(all(unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX posix_spawn detached daemon launch for IPC-only desktop FFI (ADR-0003)."
+)]
+pub fn spawn_detached_daemon(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<()> {
+    let exe_c = os_to_cstring(exe.as_os_str())?;
+    let dir_c = os_to_cstring(data_dir.as_os_str())?;
+    let flag_active = os_to_cstring(std::ffi::OsStr::new("--active-scoped"))?;
+    let flag_dir = os_to_cstring(std::ffi::OsStr::new("--data-dir"))?;
+    let dev_null = os_to_cstring(std::ffi::OsStr::new("/dev/null"))?;
+    let mut argv: Vec<*mut libc::c_char> = vec![
+        exe_c.as_ptr().cast_mut(),
+        flag_active.as_ptr().cast_mut(),
+        flag_dir.as_ptr().cast_mut(),
+        dir_c.as_ptr().cast_mut(),
+        core::ptr::null_mut(),
+    ];
+    let env_strings = build_unix_daemon_env();
+    let mut envp: Vec<*mut libc::c_char> = env_strings
+        .iter()
+        .map(|s| s.as_ptr().cast_mut())
+        .chain(core::iter::once(core::ptr::null_mut()))
+        .collect();
+    let (mut actions, mut attr) = init_posix_spawn_detached(&dev_null)?;
+
+    // SAFETY: `actions` and `attr` were initialized by `init_posix_spawn_detached` and destroyed
+    // immediately after `posix_spawn`; `exe_c`, `argv`, and `envp` remain live across the call.
+    unsafe {
         let mut pid: libc::pid_t = 0;
         let rc = libc::posix_spawn(
             &raw mut pid,
@@ -376,13 +398,13 @@ pub fn spawn_detached_daemon(
                 debug_assert!(waited == pid || waited == -1);
             })
         {
-            debug_assert!(err.kind() != std::io::ErrorKind::InvalidInput);
+            debug_assert_ne!(err.kind(), std::io::ErrorKind::InvalidInput);
         }
     }
     Ok(())
 }
 
-#[cfg(not(any(windows, unix)))]
+#[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
 pub fn spawn_detached_daemon(
     _exe: &std::path::Path,
     _data_dir: &std::path::Path,

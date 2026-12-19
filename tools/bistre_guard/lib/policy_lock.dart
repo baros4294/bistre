@@ -27,6 +27,8 @@ import 'writing_gates.dart'
         maxSessionStateBytes,
         maxSessionStateLines;
 
+export 'sloc_report.dart' show checkMonotonicRatchets;
+
 /// Path to the tamper-evident policy lockfile (SHA-256 hashes + monotonic ratchets).
 const String policyLockRelPath = '.guard/policy.lock.json';
 
@@ -106,14 +108,14 @@ Map<String, int> compiledNumericRatchets() => <String, int>{
 
 /// Reads the monotonically shrinking `legacy_hygiene_allowlist` map from [lock].
 Map<String, int> readLegacyHygieneAllowlist(Map<String, dynamic>? lock) =>
-    _readIntMap(lock?['legacy_hygiene_allowlist']);
+    readPolicyIntMap(lock?['legacy_hygiene_allowlist']);
 
 /// Reads the monotonically shrinking per-crate `clippy_complexity_baseline` map from [lock].
 Map<String, int> readClippyComplexityBaseline(Map<String, dynamic>? lock) =>
-    _readIntMap(lock?['clippy_complexity_baseline']);
+    readPolicyIntMap(lock?['clippy_complexity_baseline']);
 
 /// Returns true for production/tooling source directories governed by `max_files_per_dir`.
-bool _isSourceCodeDir(String dir) {
+bool isSourceCodeDir(String dir) {
   if (dir.startsWith('crates/') &&
       (dir.endsWith('/src') || dir.contains('/src/'))) {
     return true;
@@ -222,143 +224,6 @@ void checkPolicyLock(
   }
 }
 
-/// Enforces monotonic ratchets:
-/// - `max_files_per_dir = 25` (with shrinking pre-2B allowlist in `.guard/policy.lock.json`)
-/// - `max_file_lines = 450` (with shrinking pre-2B allowlist in `.guard/policy.lock.json`)
-/// - Root `*.md` allowlist
-void checkMonotonicRatchets(
-  Directory repoRoot,
-  List<String> files,
-  List<String> errors, {
-  List<int>? Function(String rel)? readBytes,
-  Set<String>? onlyCheckFileLines,
-}) {
-  final lock = loadPolicyLock(repoRoot, readBytes: readBytes);
-  final dirAllowlist = _readIntMap(lock?['dir_file_count_allowlist']);
-  final fileLinesAllowlist = _readIntMap(lock?['file_lines_allowlist']);
-
-  // 1. Root *.md allowlist.
-  for (final rel in files) {
-    if (!rel.contains('/') &&
-        rel.toLowerCase().endsWith('.md') &&
-        !rootMdAllowlist.contains(rel)) {
-      errors.add(
-        '[ratchet-root-md] $rel:1 root-level Markdown file is not in rootMdAllowlist (move under docs/).',
-      );
-    }
-  }
-
-  // 2. max_files_per_dir = 25 on source code directories (shrinking allowlist).
-  final dirCounts = <String, int>{};
-  for (final rel in files) {
-    final slash = rel.lastIndexOf('/');
-    final dir = slash < 0 ? '.' : rel.substring(0, slash);
-    if (!_isSourceCodeDir(dir)) continue;
-    dirCounts[dir] = (dirCounts[dir] ?? 0) + 1;
-  }
-  for (final entry in dirCounts.entries) {
-    final dir = entry.key;
-    final count = entry.value;
-    if (count <= maxFilesPerDir) continue;
-    final cap = dirAllowlist[dir];
-    if (cap == null) {
-      errors.add(
-        '[ratchet-dir-files] $dir:1 has $count files (> $maxFilesPerDir ratchet).',
-      );
-    } else if (count > cap) {
-      errors.add(
-        '[ratchet-dir-files] $dir:1 grew to $count files (> pre-2B cap $cap).',
-      );
-    }
-  }
-  for (final entry in dirAllowlist.entries) {
-    final count = dirCounts[entry.key] ?? 0;
-    if (count <= maxFilesPerDir) {
-      errors.add(
-        '[ratchet-dir-files] $policyLockRelPath:1 stale dir_file_count_allowlist entry `${entry.key}` (now $count <= $maxFilesPerDir; remove it).',
-      );
-    }
-  }
-
-  // 3. Executable SLOC caps: <= 450 SLOC production, <= 650 SLOC tests (shrinking allowlist).
-  final presentFiles = files.toSet();
-  for (final rel in files) {
-    if (onlyCheckFileLines != null && !onlyCheckFileLines.contains(rel)) {
-      continue;
-    }
-    if ((!rel.endsWith('.rs') && !rel.endsWith('.dart')) ||
-        isExactGeneratedFile(rel)) {
-      continue;
-    }
-    final bytes = readBytes != null
-        ? readBytes(rel)
-        : _readFileBytes(File('${repoRoot.path}/$rel'));
-    if (bytes == null) continue;
-    final sloc = countExecutableSlocBytes(bytes, isRust: rel.endsWith('.rs'));
-    final limit = isTestSourcePath(rel) ? maxTestFileSloc : maxFileSloc;
-    if (sloc <= limit) continue;
-    final cap = fileLinesAllowlist[rel];
-    if (cap == null) {
-      errors.add(
-        '[ratchet-file-lines] $rel:$sloc has $sloc executable SLOC (> $limit ratchet).',
-      );
-    } else if (sloc > cap) {
-      errors.add(
-        '[ratchet-file-lines] $rel:$sloc grew to $sloc executable SLOC (> legacy cap $cap).',
-      );
-    }
-  }
-  for (final entry in fileLinesAllowlist.entries) {
-    final rel = entry.key;
-    if (!presentFiles.contains(rel)) {
-      errors.add(
-        '[ratchet-file-lines] $policyLockRelPath:1 stale file_lines_allowlist entry `$rel` (file removed; prune it).',
-      );
-      continue;
-    }
-    if (onlyCheckFileLines != null && !onlyCheckFileLines.contains(rel)) {
-      continue;
-    }
-    final bytes = readBytes != null
-        ? readBytes(rel)
-        : _readFileBytes(File('${repoRoot.path}/$rel'));
-    final limit = isTestSourcePath(rel) ? maxTestFileSloc : maxFileSloc;
-    if (bytes != null &&
-        countExecutableSlocBytes(bytes, isRust: rel.endsWith('.rs')) <= limit) {
-      errors.add(
-        '[ratchet-file-lines] $policyLockRelPath:1 stale file_lines_allowlist entry `$rel` (now <= $limit SLOC; prune it).',
-      );
-    }
-  }
-
-  // 4. Monotonic subsystem total-SLOC ratchets & `< 30`-SLOC splinter guard.
-  if (onlyCheckFileLines == null) {
-    final subsystemCaps = _readIntMap(lock?['subsystem_sloc_ratchets']);
-    checkSubsystemSlocRatchets(
-      repoRoot,
-      files,
-      subsystemCaps,
-      errors,
-      readBytes: readBytes,
-    );
-  }
-  final splinterAllowlist = _readStringSet(lock?['splinter_file_allowlist']);
-  final splinterScope = onlyCheckFileLines == null
-      ? files
-      : <String>[
-          for (final rel in files)
-            if (onlyCheckFileLines.contains(rel)) rel,
-        ];
-  checkSplinterFiles(
-    repoRoot,
-    splinterScope,
-    splinterAllowlist,
-    errors,
-    readBytes: readBytes,
-    checkStaleAllowlist: onlyCheckFileLines == null,
-  );
-}
-
 /// Computes a fresh `.guard/policy.lock.json` document from current workspace files.
 /// Preserves existing `pre_2b_ast_allowlist` (shrinking only when entries are provided).
 Map<String, Object?> buildPolicyLockPayload(
@@ -366,6 +231,7 @@ Map<String, Object?> buildPolicyLockPayload(
   List<String> files, {
   Map<String, int>? astAllowlist,
   Map<String, int>? clippyComplexityBaseline,
+  Map<String, int>? subsystemRatchetsOverride,
 }) {
   final covered = policyCoveredFiles(files);
   final fileHashes = <String, String>{};
@@ -378,7 +244,7 @@ Map<String, Object?> buildPolicyLockPayload(
   for (final rel in files) {
     final slash = rel.lastIndexOf('/');
     final dir = slash < 0 ? '.' : rel.substring(0, slash);
-    if (!_isSourceCodeDir(dir)) continue;
+    if (!isSourceCodeDir(dir)) continue;
     dirCounts[dir] = (dirCounts[dir] ?? 0) + 1;
   }
   final dirAllowlist = <String, int>{
@@ -397,6 +263,7 @@ Map<String, Object?> buildPolicyLockPayload(
     final sloc = countExecutableSlocBytes(
       f.readAsBytesSync(),
       isRust: rel.endsWith('.rs'),
+      isCrateRootBarrel: isRustCrateRootBarrelPath(rel),
     );
     final limit = isTestSourcePath(rel) ? maxTestFileSloc : maxFileSloc;
     if (sloc > limit) {
@@ -409,29 +276,36 @@ Map<String, Object?> buildPolicyLockPayload(
   };
 
   final existing = loadPolicyLock(repoRoot);
-  final existingSubsystems = _readIntMap(existing?['subsystem_sloc_ratchets']);
+  final existingSubsystems = readPolicyIntMap(
+    existing?['subsystem_sloc_ratchets'],
+  );
   final measuredSubsystems = measureSubsystemSloc(repoRoot, files);
   final sortedSubsystems = <String, int>{
     for (final key in (measuredSubsystems.keys.toList()..sort()))
-      key: existingSubsystems[key] ?? measuredSubsystems[key]!,
+      key:
+          subsystemRatchetsOverride?[key] ??
+          existingSubsystems[key] ??
+          measuredSubsystems[key]!,
   };
-  final existingSplinters = _readStringSet(
+  final existingSplinters = readPolicyStringSet(
     existing?['splinter_file_allowlist'],
   ).where((rel) => files.contains(rel)).toList()..sort();
   final resolvedAst =
-      astAllowlist ?? _readIntMap(existing?['pre_2b_ast_allowlist']);
+      astAllowlist ?? readPolicyIntMap(existing?['pre_2b_ast_allowlist']);
   final sortedAst = <String, int>{
     for (final key in (resolvedAst.keys.toList()..sort()))
       key: resolvedAst[key]!,
   };
-  final existingLegacy = _readIntMap(existing?['legacy_hygiene_allowlist']);
+  final existingLegacy = readPolicyIntMap(
+    existing?['legacy_hygiene_allowlist'],
+  );
   final sortedLegacy = <String, int>{
     for (final key in (existingLegacy.keys.toList()..sort()))
       key: existingLegacy[key]!,
   };
   final resolvedClippy =
       clippyComplexityBaseline ??
-      _readIntMap(existing?['clippy_complexity_baseline']);
+      readPolicyIntMap(existing?['clippy_complexity_baseline']);
   final sortedClippy = <String, int>{
     for (final key in (resolvedClippy.keys.toList()..sort()))
       key: resolvedClippy[key]!,
@@ -512,7 +386,7 @@ int runInteractivePolicyRehash(
   return 0;
 }
 
-Map<String, int> _readIntMap(Object? raw) {
+Map<String, int> readPolicyIntMap(Object? raw) {
   if (raw is! Map<String, dynamic>) return const <String, int>{};
   return <String, int>{
     for (final e in raw.entries)
@@ -520,7 +394,7 @@ Map<String, int> _readIntMap(Object? raw) {
   };
 }
 
-Set<String> _readStringSet(Object? raw) {
+Set<String> readPolicyStringSet(Object? raw) {
   if (raw is! List<dynamic>) return const <String>{};
   return <String>{
     for (final item in raw)

@@ -179,16 +179,19 @@ ClippyEvaluation evaluateClippyDiagnostics(
   required Map<String, int> crateBaseline,
   Map<String, List<(int, int)>> changedLineRanges =
       const <String, List<(int, int)>>{},
+  bool hasCompileFailure = false,
 }) {
   final errors = <String>[];
   final infos = <String>[];
   final complexityCounts = <String, int>{};
+  var hasErrorDiag = hasCompileFailure;
 
   for (final d in diagnostics) {
     final loc = d.filePath.isEmpty
         ? d.crateName
         : '${d.filePath}:${d.lineStart}';
     if (d.level == 'error' || !d.isComplexity) {
+      if (d.level == 'error') hasErrorDiag = true;
       final tag = d.code.isEmpty ? d.level : d.code;
       errors.add('[clippy] $loc ($tag): ${d.message}');
       continue;
@@ -212,7 +215,7 @@ ClippyEvaluation evaluateClippyDiagnostics(
       errors.add(
         '[clippy-complexity] crate `$crate` has $count complexity warning(s) (> baseline $cap in $policyLockRelPath).',
       );
-    } else if (count < cap) {
+    } else if (count < cap && !hasErrorDiag) {
       infos.add(
         'INFO: crate `$crate` improved complexity warnings ($count < baseline $cap); tighten via `just policy-rehash`.',
       );
@@ -242,9 +245,11 @@ Future<int> runClippyComplexityGate(
   Directory repoRoot, {
   String? targetTriple,
   List<String> packages = const <String>[],
+  List<String> features = const <String>[],
   String? baseSha,
   String? headSha,
   bool acquireLock = true,
+  bool autoPrune = true,
 }) async {
   SingleRunLock? lock;
   if (acquireLock) {
@@ -268,6 +273,12 @@ Future<int> runClippyComplexityGate(
       for (final pkg in packages) {
         args.addAll(<String>['-p', pkg]);
       }
+      if (targetTriple == null || targetTriple.isEmpty) {
+        args.add('--all-targets');
+      }
+    }
+    if (features.isNotEmpty) {
+      args.addAll(<String>['--features', features.join(',')]);
     }
     args.addAll(const <String>[
       '--message-format=json',
@@ -292,8 +303,6 @@ Future<int> runClippyComplexityGate(
 
     final lockDoc = loadPolicyLock(repoRoot);
     final baseline = readClippyComplexityBaseline(lockDoc);
-    // When targeting a subset of packages, evaluate only those packages so baseline
-    // shrink messages do not trigger for uncompiled crates.
     final scopedBaseline = packages.isEmpty
         ? baseline
         : <String, int>{for (final p in packages) p: baseline[p] ?? 0};
@@ -306,6 +315,7 @@ Future<int> runClippyComplexityGate(
       diagnostics,
       crateBaseline: scopedBaseline,
       changedLineRanges: changedRanges,
+      hasCompileFailure: res.exitCode != 0,
     );
 
     if (res.exitCode != 0 && eval.errors.isEmpty) {
@@ -313,9 +323,6 @@ Future<int> runClippyComplexityGate(
         'FAIL cargo-clippy (exit ${res.exitCode}):\n${rawStderr.trim()}',
       );
       return res.exitCode;
-    }
-    for (final info in eval.infos) {
-      stdout.writeln(info);
     }
     if (!eval.isOk) {
       for (final err in eval.errors) {
@@ -325,6 +332,9 @@ Future<int> runClippyComplexityGate(
         'FAIL cargo-clippy (${eval.errors.length} violation(s), ${sw.elapsedMilliseconds} ms).',
       );
       return 1;
+    }
+    for (final info in eval.infos) {
+      stdout.writeln(info);
     }
 
     final summary = eval.complexityCounts.entries.toList()
@@ -337,7 +347,7 @@ Future<int> runClippyComplexityGate(
     stdout.writeln(
       'OK   cargo-clippy ($countDesc; 0 non-complexity warnings; ${sw.elapsedMilliseconds} ms)',
     );
-    if (acquireLock) {
+    if (acquireLock && autoPrune) {
       final pruned = autoEnforceStorageBudget(repoRoot);
       if (pruned != null) {
         stdout.writeln(
@@ -351,6 +361,56 @@ Future<int> runClippyComplexityGate(
   }
 }
 
+/// Crates forbidden from leaking into the desktop IPC-only `bistre-ffi` dependency tree.
+const List<String> forbiddenDesktopFfiDeps = <String>[
+  'bistre-core',
+  'rusqlite',
+  'reqwest',
+  'rustls',
+  'tiktoken',
+  'regex',
+  'openssl-sys',
+];
+
+/// Returns matching forbidden lines from `cargo tree --locked -p bistre-ffi` output.
+List<String> findForbiddenFfiTreeDeps(String cargoTreeOutput) {
+  final re = RegExp(
+    r'\b(?:' + forbiddenDesktopFfiDeps.map(RegExp.escape).join('|') + r')\b',
+  );
+  return <String>[
+    for (final line in cargoTreeOutput.split('\n'))
+      if (re.hasMatch(line)) line.trim(),
+  ];
+}
+
+/// Local & CI desktop IPC-only `bistre-ffi` dependency isolation gate.
+Future<int> runFfiIsolationGate(Directory repoRoot) async {
+  final res = await Process.run(
+    'cargo',
+    const <String>['tree', '--locked', '-p', 'bistre-ffi'],
+    workingDirectory: repoRoot.path,
+    runInShell: Platform.isWindows,
+  );
+  if (res.exitCode != 0) {
+    stderr.writeln('FAIL ffi-isolation: cargo tree failed:\n${res.stderr}');
+    return res.exitCode;
+  }
+  final hits = findForbiddenFfiTreeDeps('${res.stdout}');
+  if (hits.isNotEmpty) {
+    stderr.writeln(
+      'FAIL ffi-isolation: forbidden dependency leaked into desktop IPC-only bistre-ffi:',
+    );
+    for (final h in hits.take(10)) {
+      stderr.writeln('  $h');
+    }
+    return 1;
+  }
+  stdout.writeln(
+    'OK   ffi-isolation (bistre-ffi desktop default features are IPC-only)',
+  );
+  return 0;
+}
+
 Map<String, List<(int, int)>> _computeGitChangedRanges(
   Directory repoRoot, {
   String? baseSha,
@@ -361,7 +421,14 @@ Map<String, List<(int, int)>> _computeGitChangedRanges(
           baseSha.isNotEmpty &&
           headSha != null &&
           headSha.isNotEmpty)
-      ? <String>['diff', '-U0', '$baseSha..$headSha', '--', 'crates/', 'tools/']
+      ? <String>[
+          'diff',
+          '-U0',
+          '$baseSha...$headSha',
+          '--',
+          'crates/',
+          'tools/',
+        ]
       : <String>['diff', '-U0', 'HEAD', '--', 'crates/', 'tools/'];
   final diffRes = Process.runSync(
     'git',
@@ -372,21 +439,29 @@ Map<String, List<(int, int)>> _computeGitChangedRanges(
   return parseGitDiffChangedRanges(diffRes.stdout as String);
 }
 
-/// CLI entrypoint for `bistre_guard clippy-check [--target <triple>] [-p <pkg>...] [--base-sha <sha>] [--head-sha <sha>] [--no-lock]`.
+/// CLI entrypoint for `bistre_guard clippy-check [--target <triple>] [-p <pkg>...] [--features <list>] [--base-sha <sha>] [--head-sha <sha>] [--no-lock] [--no-prune]`.
 Future<int> runClippyCheckCli(Directory repoRoot, List<String> args) {
   String? target;
   String? baseSha;
   String? headSha;
   final packages = <String>[];
+  final features = <String>[];
   var acquireLock = true;
+  var autoPrune = true;
   for (var i = 1; i < args.length; i++) {
     final a = args[i];
     if (a == '--no-lock') {
       acquireLock = false;
+    } else if (a == '--no-prune') {
+      autoPrune = false;
     } else if (a == '--target' && i + 1 < args.length) {
       target = args[++i];
     } else if ((a == '-p' || a == '--package') && i + 1 < args.length) {
       packages.add(args[++i]);
+    } else if ((a == '-F' || a == '--features') && i + 1 < args.length) {
+      features.add(args[++i]);
+    } else if (a.startsWith('--features=')) {
+      features.add(a.substring('--features='.length));
     } else if (a == '--base-sha' && i + 1 < args.length) {
       baseSha = args[++i];
     } else if (a == '--head-sha' && i + 1 < args.length) {
@@ -397,8 +472,10 @@ Future<int> runClippyCheckCli(Directory repoRoot, List<String> args) {
     repoRoot,
     targetTriple: target,
     packages: packages,
+    features: features,
     baseSha: baseSha,
     headSha: headSha,
     acquireLock: acquireLock,
+    autoPrune: autoPrune,
   );
 }

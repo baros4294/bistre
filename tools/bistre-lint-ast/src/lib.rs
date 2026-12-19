@@ -6,6 +6,8 @@
 mod attr_checks;
 mod checks;
 mod visitor;
+pub mod workspace_scan;
+mod workspace_text_rules;
 
 #[cfg(test)]
 mod tests;

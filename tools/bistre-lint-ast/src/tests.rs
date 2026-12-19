@@ -255,3 +255,84 @@ fn check_tool(tool: &str, exe_raw: &str) -> bool {
         "{findings:?}"
     );
 }
+
+#[test]
+fn workspace_scan_catches_encoding_slop_emoji_bypass_and_skips_generated_api()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write as _;
+
+    fn write_bytes(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut f = std::fs::File::create(path)?;
+        f.write_all(bytes)
+    }
+
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp")
+        .join(format!("bistre_ws_scan_test_{}", std::process::id()));
+    if let Err(err) = std::fs::remove_dir_all(&dir)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(err.into());
+    }
+
+    // UTF-8 BOM + CRLF + unresolved marker
+    let bad_rs = b"\xEF\xBB\xBF// TO\x44O: fix\r\npub fn x() {}\r\n";
+    write_bytes(&dir.join("crates/bistre-core/src/bad.rs"), bad_rs)?;
+    // Dart mandatory ignore bypass + hardcoded commercial model literal
+    write_bytes(
+        &dir.join("apps/bistre_app/lib/bad.dart"),
+        b"// ignore: bistre_forbid_raw_colors\nconst m = 'gpt-4.1';\n",
+    )?;
+    // Generated api.dart must be skipped even with ignore_for_file: type=lint
+    write_bytes(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        b"// GENERATED CODE\n// ignore_for_file: type=lint\nvoid ok() {}\n",
+    )?;
+    // Emoji in docs prose
+    write_bytes(&dir.join("docs/note.md"), "# Note \u{1F680}\n".as_bytes())?;
+
+    let rels = vec![
+        "crates/bistre-core/src/bad.rs".to_owned(),
+        "apps/bistre_app/lib/bad.dart".to_owned(),
+        "apps/bistre_app/lib/bridge/api.dart".to_owned(),
+        "docs/note.md".to_owned(),
+    ];
+    let findings = crate::workspace_scan::scan_workspace_files(&dir, &rels)?;
+    std::fs::remove_dir_all(&dir)?;
+
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "encoding" && f.message.contains("BOM")),
+        "{findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "eol-hygiene" && f.message.contains("CRLF")),
+        "{findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.rule == "code-slop"),
+        "{findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.rule == "hardcoded-model"),
+        "{findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "lint-bypass" && f.file.ends_with("bad.dart")),
+        "{findings:?}"
+    );
+    assert!(
+        !findings.iter().any(|f| f.file.ends_with("bridge/api.dart")),
+        "generated api.dart must be skipped: {findings:?}"
+    );
+    assert!(findings.iter().any(|f| f.rule == "writing"), "{findings:?}");
+    Ok(())
+}

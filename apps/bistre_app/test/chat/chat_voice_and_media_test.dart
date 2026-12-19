@@ -278,7 +278,7 @@ void main() {
     addTearDown(() async {
       PaintingBinding.instance.imageCache.clear();
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await Future<void>.delayed(Duration.zero);
         if (dir.existsSync()) dir.deleteSync(recursive: true);
       });
     });
@@ -320,9 +320,8 @@ void main() {
         att('p', 'dot.png', 'image/png', png.path, png.lengthSync(), true),
         onCopyPicture: () => copiedPic++,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
     });
-    await tester.pump();
+    await pumpUntilFound(tester, find.byType(InteractiveViewer), 100);
     expect(find.byType(InteractiveViewer), findsOneWidget);
     await tester.tap(find.text('Copy picture'));
     expect(copiedPic, 1);
@@ -357,9 +356,8 @@ void main() {
         att('t', 'notes.md', 'text/markdown', md.path, md.lengthSync()),
         onCopied: () => copyCount++,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 200));
     });
-    await tester.pump();
+    await pumpUntilFound(tester, find.textContaining('# Title'));
     final l10n = loadShellCatalogs();
     expect(find.textContaining('# Title'), findsOneWidget);
     final cut = l10n.t(L10nKey.viewerTextCut, {

@@ -269,9 +269,12 @@ async fn a_replay_past_the_cap_keeps_the_newest_events() -> TestResult {
     let ipc = LocalIpcEngine::connect(endpoint.clone(), None).await?;
     let mut rx = ipc.subscribe_events();
     assert!(eventually(|| apps.any()).await);
+    // Record cursor = 1 on the client before seeding the backlog so reconnect replays after it.
+    log_diagnostic(&engine, "before_gap");
+    assert!(receive_detail(&mut rx, "before_gap").await);
 
-    server.abort();
-    assert!(eventually(|| !apps.any()).await);
+    // Seed the backlog directly in SQLite (no live broadcast) before stopping the server so the
+    // reconnect loop's backoff budget is never spent waiting on 2k individual NTFS commits.
     let event = |detail: &str| EngineEvent::DiagnosticRaised {
         key: DiagnosticKey::ProviderStreamInterrupted,
         detail_code: Some(detail.to_owned()),
@@ -284,6 +287,9 @@ async fn a_replay_past_the_cap_keeps_the_newest_events() -> TestResult {
     engine
         .storage
         .append_engine_event_log(None, &event("newest"))?;
+
+    server.abort();
+    assert!(eventually(|| !apps.any()).await);
     #[cfg(unix)]
     std::fs::remove_file(&endpoint)?;
     let server = serve(Arc::clone(&engine), &endpoint, Arc::clone(&apps))?;

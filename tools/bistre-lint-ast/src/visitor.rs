@@ -17,14 +17,28 @@ use crate::checks::{
     is_hardcoded_model_literal, is_secret_field, is_without_rowid_large_table, path_to_string,
 };
 
+const HINT_FILE_NAME: u8 = 1 << 0;
+const HINT_STORE: u8 = 1 << 1;
+const HINT_LAZY: u8 = 1 << 2;
+
 pub(crate) fn lint_file(
     rel: &str,
-    _src: &str,
+    src: &str,
     ast: &syn::File,
     is_test_file: bool,
     findings: &mut Vec<Finding>,
 ) {
     let lazy_only_helpers = collect_lazylock_only_helpers(ast);
+    let mut file_hints = 0_u8;
+    if src.contains("file_name") {
+        file_hints |= HINT_FILE_NAME;
+    }
+    if src.contains("store") {
+        file_hints |= HINT_STORE;
+    }
+    if src.contains("LazyLock") || src.contains("OnceLock") {
+        file_hints |= HINT_LAZY;
+    }
     let mut visitor = AstLinter {
         rel,
         scope: if is_test_file {
@@ -34,6 +48,7 @@ pub(crate) fn lint_file(
         },
         in_lazy_lock: false,
         in_shell_allowlist: false,
+        file_hints,
         current_fn_name: None,
         lazy_only_helpers,
         findings,
@@ -52,6 +67,7 @@ struct AstLinter<'a> {
     scope: ScopeKind,
     in_lazy_lock: bool,
     in_shell_allowlist: bool,
+    file_hints: u8,
     current_fn_name: Option<String>,
     lazy_only_helpers: BTreeSet<String>,
     findings: &'a mut Vec<Finding>,
@@ -134,9 +150,11 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
         }
-        let ty_str = node.ty.to_token_stream().to_string();
-        if ty_str.contains("LazyLock") || ty_str.contains("OnceLock") {
-            self.in_lazy_lock = true;
+        if (self.file_hints & HINT_LAZY) != 0 {
+            let ty_str = node.ty.to_token_stream().to_string();
+            if ty_str.contains("LazyLock") || ty_str.contains("OnceLock") {
+                self.in_lazy_lock = true;
+            }
         }
         visit::visit_item_static(self, node);
         self.in_lazy_lock = prev_lazy;
@@ -194,6 +212,10 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     }
 
     fn visit_arm(&mut self, node: &'ast syn::Arm) {
+        if (self.file_hints & HINT_FILE_NAME) == 0 {
+            visit::visit_arm(self, node);
+            return;
+        }
         let prev_shell = self.in_shell_allowlist;
         let pat_str = node.pat.to_token_stream().to_string();
         let body_str = node.body.to_token_stream().to_string();
@@ -318,7 +340,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     }
 
     fn visit_expr_macro(&mut self, node: &'ast ExprMacro) {
-        if self.is_prod() {
+        if self.is_prod() && (self.file_hints & HINT_STORE) != 0 {
             let tokens = node.mac.tokens.to_string();
             if has_literal_store_true(&tokens) {
                 self.push(

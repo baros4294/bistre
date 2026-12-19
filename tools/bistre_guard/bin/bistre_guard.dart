@@ -14,7 +14,7 @@ import 'package:bistre_guard/guard_violation.dart';
 import 'package:bistre_guard/ledger.dart';
 import 'package:bistre_guard/perf_runner.dart';
 import 'package:bistre_guard/policy_lock.dart';
-import 'package:bistre_guard/sloc_and_splinter_gates.dart';
+import 'package:bistre_guard/sloc_report.dart';
 import 'package:bistre_guard/storage_qc.dart';
 import 'package:bistre_i18n/bistre_i18n.dart';
 
@@ -22,33 +22,25 @@ const String _usage = '''
 Usage: bistre_guard [command] [flags]
 
 Commands:
-  (none) [--format jsonl] [--with-fmt]
-                           Run all repository guards (policy lock, syn AST, i18n, ratchets, hygiene, CI security; --with-fmt adds rustfmt/dart format)
+  (none) [--format jsonl] [--with-fmt] [--sloc <paths...>]
+                           Run all repository guards (or `--sloc <paths...>` for exact post-format SLOC vs allowlist cap)
   check-all [--fast]       Run full verification suite (or --fast static/lint/guard/dead-code gate)
   check-fast               Alias for `check-all --fast`
-  i18n-check               Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated assets
-  i18n-gen                 Regenerate typed Dart L10nKey enum and compact bundled locale assets
+  i18n-check / i18n-gen    Validate ICU localization catalogs or regenerate typed L10nKey assets
   policy-verify            Verify .guard/policy.lock.json SHA-256 hashes and numeric ratchets
   policy-rehash            Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
-  assertion-delta --base-sha <sha> --head-sha <sha> [--allow-reduction] [--format jsonl]
-                           Fail if net test assertion count drops > 10% without refactor approval
-  pre-commit [--format jsonl]
-                           Verify staged git index blobs only (<3s, never reads dirty working tree)
-  pre-push                 Run full check-all, mandatory real FFI test on crates/** changes, and tree-SHA receipt
-  verify-receipt [--require-ffi]
-                           Verify the signed HMAC-SHA256 tree-SHA receipt against HEAD^{tree}
+  assertion-delta          Fail if net test assertion count drops > 10% (`--base-sha`, `--head-sha`)
+  pre-commit / pre-push    Verify staged git index blobs or run full pre-push verification + receipt
+  verify-receipt           Verify the signed HMAC-SHA256 tree-SHA receipt against HEAD^{tree}
   dead-code [--strict]     Scan for unused public Rust items, Dart files/classes, and L10nKey entries
-  disk                     Report workspace build-cache usage against Spec 11 budgets
-  prune                    Non-destructively prune stale Cargo/Flutter caches and oversized logs
-  status                   Show storage warnings and files not yet verified by a green run
+  disk / prune / status    Report budgets, prune stale caches/logs, or show unverified files
   affected [--run]         Print (or run) the just recipes affected by unverified files
   record                   Record current file fingerprints after a green verification run
-  locked <cmd> [args]      Run a heavy command under the single-run lock, then enforce budgets
-  smoke                    Build bistre-daemon (debug) and run the CI smoke check
-  verify-elf <path>        Verify 16 KiB PT_LOAD alignment of a .so, directory, or APK
-  perf [--android] [--skip-desktop] [--skip-streaming] [--app-memory] [--strict]
-       [--rss-report-only]
-                           Streaming frame probe + 300-chat desktop cold start / idle RSS
+  locked [--no-prune] <c>  Run a heavy command under the single-run lock (optional `--no-prune`)
+  clippy-check             Run Clippy complexity gate (`--features`, `-p`, `--target`, `--no-prune`)
+  ffi-isolation            Verify desktop IPC-only `bistre-ffi` links zero core/SQLite/HTTP/regex crates
+  smoke / verify-elf       Run daemon health smoke test or verify 16 KiB PT_LOAD ELF alignment
+  perf [flags]             Streaming frame probe + 300-chat desktop & daemon idle RSS budgets
 ''';
 
 bool _wantsJsonl(List<String> args) {
@@ -63,6 +55,15 @@ Future<void> main(List<String> args) async {
   final command = args.isEmpty || args.first.startsWith('--') ? '' : args.first;
   switch (command) {
     case '':
+      final slocIdx = args.indexOf('--sloc');
+      if (slocIdx != -1) {
+        final paths = <String>[
+          for (final a in args.sublist(slocIdx + 1))
+            if (!a.startsWith('--')) a,
+        ];
+        exitCode = runSlocReportCli(repoRoot, paths);
+        return;
+      }
       _runGuards(repoRoot, jsonl: jsonl, checkFmt: args.contains('--with-fmt'));
     case 'check-all':
       exitCode = args.contains('--fast')
@@ -102,7 +103,7 @@ Future<void> main(List<String> args) async {
     case 'policy-rehash':
       exitCode = runInteractivePolicyRehash(repoRoot, workspaceFiles(repoRoot));
     case 'assertion-delta':
-      exitCode = _runAssertionDelta(repoRoot, args, jsonl: jsonl);
+      exitCode = runAssertionDeltaCli(repoRoot, args, jsonl: jsonl);
     case 'pre-commit':
       exitCode = await runPreCommit(repoRoot, jsonl: jsonl);
     case 'pre-push':
@@ -162,12 +163,19 @@ Future<void> main(List<String> args) async {
         'Recorded ${fingerprints.length} verified file fingerprint(s).',
       );
     case 'locked':
-      if (args.length < 2) {
+      final noPrune = args.length > 1 && args[1] == '--no-prune';
+      final cmdIdx = noPrune ? 2 : 1;
+      if (args.length <= cmdIdx) {
         stderr.write(_usage);
         exitCode = 64;
         return;
       }
-      exitCode = await _locked(repoRoot, args[1], args.sublist(2));
+      exitCode = await _locked(
+        repoRoot,
+        args[cmdIdx],
+        args.sublist(cmdIdx + 1),
+        autoPrune: !noPrune,
+      );
     case 'smoke':
       final failures = await runBinarySmoke(repoRoot);
       for (final f in failures) {
@@ -191,6 +199,8 @@ Future<void> main(List<String> args) async {
       if (results.isEmpty || results.any((r) => !r.isValid)) exitCode = 1;
     case 'clippy-check':
       exitCode = await runClippyCheckCli(repoRoot, args);
+    case 'ffi-isolation':
+      exitCode = await runFfiIsolationGate(repoRoot);
     case 'verify-plan':
       exitCode = runVerifyPlanCli(repoRoot, args);
     case 'perf':
@@ -212,62 +222,6 @@ Future<void> main(List<String> args) async {
       stderr.write(_usage);
       exitCode = 64;
   }
-}
-
-int _runAssertionDelta(
-  Directory repoRoot,
-  List<String> args, {
-  required bool jsonl,
-}) {
-  String flagValue(String name) {
-    final idx = args.indexOf(name);
-    if (idx != -1 && idx + 1 < args.length) return args[idx + 1];
-    final prefix = '$name=';
-    for (final a in args) {
-      if (a.startsWith(prefix)) return a.substring(prefix.length);
-    }
-    return '';
-  }
-
-  final baseSha = flagValue('--base-sha');
-  final headSha = flagValue('--head-sha');
-  final allowReduction = args.contains('--allow-reduction');
-  if (baseSha.isEmpty || headSha.isEmpty) {
-    stderr.writeln(
-      'ERROR: assertion-delta requires --base-sha <sha> and --head-sha <sha>.',
-    );
-    return 64;
-  }
-  final report = computeGitAssertionDelta(
-    repoRoot,
-    baseSha: baseSha,
-    headSha: headSha,
-  );
-  if (report.exceedsDropBudget && !allowReduction) {
-    final v = GuardViolation(
-      file: '',
-      line: 0,
-      rule: 'assertion-delta',
-      severity: 'error',
-      message:
-          'Net test assertions dropped by ${report.dropPercent.toStringAsFixed(1)}% '
-          '(${report.baseCount} -> ${report.headCount} across ${report.changedTestFiles} changed test file(s); cap ${maxAssertionDropPercent.toStringAsFixed(0)}%).',
-      fixHint: fixHintForRule('assertion-delta'),
-    );
-    if (jsonl) {
-      stdout.writeln(v.toJsonLine());
-    } else {
-      stderr.writeln('GUARD ERROR: ${v.formatHuman()}');
-    }
-    return 1;
-  }
-  if (!jsonl) {
-    stdout.writeln(
-      'OK: assertion-delta (${report.baseCount} -> ${report.headCount} across '
-      '${report.changedTestFiles} changed test file(s), drop ${report.dropPercent.toStringAsFixed(1)}%).',
-    );
-  }
-  return 0;
 }
 
 int _runI18nCheck(Directory repoRoot, {required bool jsonl}) {
@@ -340,7 +294,7 @@ void _runGuards(
   final result = runRepoGuards(repoRoot);
   final violations = <GuardViolation>[...result.violations];
   if (checkFmt) {
-    _appendFormatCheckViolations(repoRoot, violations);
+    appendFormatCheckViolations(repoRoot, violations);
   }
   if (violations.isNotEmpty) {
     if (jsonl) {
@@ -361,58 +315,6 @@ void _runGuards(
   if (!jsonl) {
     stdout.writeln(
       'OK: all Bistre policy-lock, syn AST, i18n, ratchet, hygiene, doc, version, and CI guards passed.',
-    );
-  }
-}
-
-void _appendFormatCheckViolations(
-  Directory repoRoot,
-  List<GuardViolation> violations,
-) {
-  final rustFmt = Process.runSync(
-    'cargo',
-    const <String>['fmt', '--all', '--', '--check'],
-    workingDirectory: repoRoot.path,
-    runInShell: Platform.isWindows,
-  );
-  if (rustFmt.exitCode != 0) {
-    violations.add(
-      const GuardViolation(
-        file: 'Cargo.toml',
-        line: 1,
-        rule: 'fmt',
-        severity: 'error',
-        message: 'Rust workspace has unformatted files (`cargo fmt --all -- --check` failed).',
-        fixHint: 'Run `just fmt` (`cargo fmt --all`); never pack lines to stay under SLOC caps.',
-      ),
-    );
-  }
-  final dartFmt = Process.runSync(
-    'dart',
-    const <String>[
-      'format',
-      '--output=none',
-      '--set-exit-if-changed',
-      'apps/bistre_app/lib',
-      'apps/bistre_app/test',
-      'apps/bistre_app/hook',
-      'tools/bistre_lints',
-      'tools/bistre_i18n',
-      'tools/bistre_guard',
-    ],
-    workingDirectory: repoRoot.path,
-    runInShell: Platform.isWindows,
-  );
-  if (dartFmt.exitCode != 0) {
-    violations.add(
-      const GuardViolation(
-        file: 'apps/bistre_app/pubspec.yaml',
-        line: 1,
-        rule: 'fmt',
-        severity: 'error',
-        message: 'Dart workspace has unformatted files (`dart format --output=none --set-exit-if-changed` failed).',
-        fixHint: 'Run `just fmt` (`dart format`); never pack expressions onto long lines to dodge SLOC caps.',
-      ),
     );
   }
 }
@@ -482,8 +384,9 @@ Future<int> _affected(Directory repoRoot, {required bool run}) async {
 Future<int> _locked(
   Directory repoRoot,
   String executable,
-  List<String> args,
-) async {
+  List<String> args, {
+  bool autoPrune = true,
+}) async {
   final lock = SingleRunLock.tryAcquire(repoRoot);
   if (lock == null) {
     stderr.writeln(
@@ -499,11 +402,13 @@ Future<int> _locked(
       runInShell: Platform.isWindows,
     );
     final code = await proc.exitCode;
-    final report = autoEnforceStorageBudget(repoRoot);
-    if (report != null) {
-      stdout.writeln(
-        'Storage budget exceeded: auto-pruned ${report.removedEntries} entries (${formatBytes(report.reclaimedBytes)}).',
-      );
+    if (autoPrune) {
+      final report = autoEnforceStorageBudget(repoRoot);
+      if (report != null) {
+        stdout.writeln(
+          'Storage budget exceeded: auto-pruned ${report.removedEntries} entries (${formatBytes(report.reclaimedBytes)}).',
+        );
+      }
     }
     return code;
   } finally {

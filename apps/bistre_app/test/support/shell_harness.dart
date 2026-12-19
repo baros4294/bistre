@@ -228,8 +228,14 @@ Finder _findVerticalPageScrollable() {
     return state.position.hasContentDimensions &&
         state.position.maxScrollExtent > 0;
   }).toList();
-  if (candidates.isEmpty) {
-    return find.byType(Scrollable).last;
+  return candidates.isEmpty
+      ? find.byType(Scrollable).last
+      : find.byElementPredicate((e) => identical(e, candidates.last));
+}
+
+Future<void> pumpUntilFound(WidgetTester t, Finder f, [int n = 200]) async {
+  while (n-- > 0 && f.evaluate().isEmpty) {
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
+    await t.pump();
   }
-  return find.byElementPredicate((e) => identical(e, candidates.last));
 }

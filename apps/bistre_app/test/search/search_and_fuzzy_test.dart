@@ -220,10 +220,7 @@ void main() {
       final input = find.byType(EditableText).last;
       for (final text in const ['@', '@n', '@no', '@not']) {
         await tester.enterText(input, text);
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
-        await tester.pump();
+        await pumpUntilFound(tester, find.text('notes.md'));
       }
       expect(shell.controller.workspaceEntryLoads, 1);
       expect(find.text('notes.md'), findsOneWidget);

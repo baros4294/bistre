@@ -39,7 +39,6 @@ class GalleryGateway extends RecordingStubGateway {
   EngineWorkspaceHooksStatus? workspaceHooks;
   int failInitTimes = 0;
   final List<String> deletedThreadIds = <String>[];
-  final Map<String, Duration> listNodesDelays = <String, Duration>{};
 
   void addSeedProvider(EngineProvider p) => providers.add(p);
   void addSeedThread(EngineThread t) => threads.insert(0, t);
@@ -88,11 +87,7 @@ class GalleryGateway extends RecordingStubGateway {
       );
     });
     on<void>('deleteThread', (c) => deletedThreadIds.add(c.arg(0)! as String));
-    on<List<EngineNode>>('listNodes', (c) async {
-      final id = c.arg(0)! as String;
-      if (listNodesDelays[id] case final d?) await Future<void>.delayed(d);
-      return nodesOf(id);
-    });
+    on<List<EngineNode>>('listNodes', (c) => nodesOf(c.arg(0)! as String));
     on<List<EngineProject>>('listProjects', (_) => List.unmodifiable(projects));
     on<List<EngineGroundingSource>>(
       'listThreadGrounding',

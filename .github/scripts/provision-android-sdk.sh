@@ -13,16 +13,14 @@ if [ "${1:-}" = "--prepare-cache" ]; then
     "${sdk_root}/platforms/android-${ANDROID_COMPILE_SDK}" \
     "${sdk_root}/build-tools/${ANDROID_BUILD_TOOLS}" \
     "${sdk_root}/ndk/${ANDROID_NDK_VERSION}" \
-    "${sdk_root}/cmake/3.22.1" \
     "${sdk_root}/licenses"
   sudo chown "$(id -u):$(id -g)" \
     "${sdk_root}" "${sdk_root}/platforms" "${sdk_root}/build-tools" \
-    "${sdk_root}/ndk" "${sdk_root}/cmake"
+    "${sdk_root}/ndk"
   sudo chown -R "$(id -u):$(id -g)" \
     "${sdk_root}/platforms/android-${ANDROID_COMPILE_SDK}" \
     "${sdk_root}/build-tools/${ANDROID_BUILD_TOOLS}" \
     "${sdk_root}/ndk/${ANDROID_NDK_VERSION}" \
-    "${sdk_root}/cmake/3.22.1" \
     "${sdk_root}/licenses"
   exit 0
 fi

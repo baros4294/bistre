@@ -105,4 +105,53 @@ void main() {
     expect(readme, contains('version-v2.1.0-9C5D18'));
     expect(readme, contains('alt="Version v2.1.0"'));
   });
+
+  test('parses SemVer 2.0.0 prereleases, orders them, rejects leading zeros, and translates Debian ~', () {
+    final rc2 = AppVersion.parse('2.6.0-rc.2', build: 30);
+    final rc10 = AppVersion.parse('2.6.0-rc.10', build: 31);
+    final stable = AppVersion.parse('2.6.0', build: 32);
+    expect(rc2, isNotNull);
+    expect(rc10, isNotNull);
+    expect(stable, isNotNull);
+    expect(rc2!.isPreRelease, isTrue);
+    expect(stable!.isPreRelease, isFalse);
+    expect(rc2.compareTo(rc10!), lessThan(0));
+    expect(rc10.compareTo(stable), lessThan(0));
+    expect(rc2.debianVersion, '2.6.0~rc.2');
+    expect(stable.debianVersion, '2.6.0');
+    expect(AppVersion.parse('2.6.0-rc.01'), isNull);
+    expect(
+      parseAppVersion(
+        '[workspace.package]\nversion = "2.6.0-rc.1"\n',
+        'version: 2.6.0-rc.1+40\n',
+      ).toString(),
+      '2.6.0-rc.1+40',
+    );
+  });
+
+  test('writeAppVersion updates bistre.iss default version and bistre-ipc-client Cargo.lock', () {
+    final root = Directory.systemTemp.createTempSync('bistre-version-iss-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/Cargo.toml')
+        .writeAsStringSync('[workspace.package]\nversion = "2.5.0"\n');
+    File('${root.path}/Cargo.lock').writeAsStringSync(
+      '[[package]]\nname = "bistre-ipc-client"\nversion = "2.5.0"\n',
+    );
+    Directory('${root.path}/apps/bistre_app').createSync(recursive: true);
+    File('${root.path}/apps/bistre_app/pubspec.yaml')
+        .writeAsStringSync('name: bistre_app\nversion: 2.5.0+26\n');
+    Directory('${root.path}/packaging/windows').createSync(recursive: true);
+    File('${root.path}/packaging/windows/bistre.iss').writeAsStringSync(
+      '#ifndef MyAppVersion\r\n  #define MyAppVersion "2.5.0"\r\n#endif\r\n',
+    );
+    writeAppVersion(root, _v('2.6.0-rc.1', 27));
+    expect(
+      File('${root.path}/Cargo.lock').readAsStringSync(),
+      contains('name = "bistre-ipc-client"\nversion = "2.6.0-rc.1"'),
+    );
+    expect(
+      File('${root.path}/packaging/windows/bistre.iss').readAsStringSync(),
+      contains('#define MyAppVersion "2.6.0-rc.1"'),
+    );
+  });
 }

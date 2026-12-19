@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # inspect repository context for the policy gate
+      pull-requests: read # read PR labels and changed file list via GitHub API
     steps:
       - name: Enforce protected guard, lint, build-hook, and CI surface lock
         shell: bash

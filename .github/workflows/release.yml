@@ -42,7 +42,9 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          passed="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success             --limit 100 --json event             --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')"
+          passed="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success \
+            --limit 100 --json event \
+            --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')"
           if [ "$passed" -eq 0 ]; then
             echo "ERROR: no full CI run passed on ${SHA}; start one with: gh workflow run ci.yml --ref <branch>"
             exit 1
@@ -57,7 +59,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             target: linux-x64
-            # glibc 2.31: the binaries then run everywhere the packages' libc6 (>= 2.31) floor says.
+            # glibc 2.31 + libstdc++ 3.4.28: binaries run everywhere the declared Linux floor promises.
             container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
           - os: windows-2025
             target: windows-x64
@@ -65,7 +67,7 @@ jobs:
     container: ${{ matrix.container }}
     timeout-minutes: 35
     permissions:
-      contents: read
+      contents: read # checkout source for desktop release builds
       id-token: write # OIDC token for the Sigstore build-provenance attestation
       attestations: write # store the build-provenance attestation on the repository
     steps:
@@ -80,6 +82,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file \
             clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils
+          # Align container Flutter toolcache path with bare ubuntu-24.04 runners so release hits
+          # the main Flutter cache instead of re-downloading 1.56 GiB or saving a duplicate tag cache.
+          mkdir -p /opt/hostedtoolcache
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -95,15 +100,13 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
-      - name: Restore cached source timestamps
-        if: runner.os == 'Windows'
-        shell: bash
-        run: bash .github/scripts/sync-crate-mtime.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          cache: ${{ runner.os == 'Linux' && github.event_name != 'workflow_dispatch' }}
+          cache-path: ${{ runner.os == 'Linux' && '/opt/hostedtoolcache/flutter/:channel:-:version:-:arch:' || '' }}
+          pub-cache: ${{ github.event_name != 'workflow_dispatch' }}
       # The container runs as root, but the runner user owns the checkout and the Flutter SDK,
       # so git refuses both until they are marked safe (Flutter reads its own version with git).
       - name: Trust the checkout and the Flutter SDK inside the container
@@ -181,14 +184,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist stage
-          # Package metadata carries the version the shipped daemon reports; a dry run's tag
-          # (`dry-run`) names files only.
+          # Package metadata carries the SemVer version (including optional prerelease suffix, A-065)
+          # reported by the shipped daemon; a dry run's tag (`dry-run`) names files only.
           daemon="target/release/bistre-daemon"
           if [ "$RUNNER_OS_NAME" != "Linux" ]; then daemon="${daemon}.exe"; fi
           version="$("$daemon" --health-check --data-dir "$(mktemp -d)" \
-            | sed -n 's/.*"core_version":"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p')"
-          if [ -z "$version" ]; then
-            echo "ERROR: the daemon reported no X.Y.Z core_version"
+            | sed -nE 's/.*"core_version":"([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)".*/\1/p')"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "ERROR: the daemon reported no valid SemVer core_version ('${version}')"
             exit 1
           fi
           if [ "$RELEASE_TAG" != "dry-run" ] && [ "v${version}" != "$RELEASE_TAG" ]; then
@@ -198,12 +201,19 @@ jobs:
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
             cp -a apps/bistre_app/build/linux/x64/release/bundle/. stage/
             cp target/release/bistre-daemon stage/
-            # The packages promise libc6 (>= 2.31): refuse any binary that needs a newer symbol.
-            newest="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
+            # Enforce BOTH glibc (<= 2.31) and libstdc++ (GLIBCXX_ <= 3.4.28) floors on staged ELFs.
+            newest_glibc="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
               | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -n 1)"
-            echo "Newest glibc symbol needed: ${newest}"
-            if [ -z "$newest" ] || [ "$(printf '%s\n2.31\n' "$newest" | sort -V | tail -n 1)" != "2.31" ]; then
-              echo "ERROR: the Linux build needs glibc ${newest:-unknown}, above the declared 2.31 floor"
+            echo "Newest glibc symbol needed: ${newest_glibc}"
+            if [ -z "$newest_glibc" ] || [ "$(printf '%s\n2.31\n' "$newest_glibc" | sort -V | tail -n 1)" != "2.31" ]; then
+              echo "ERROR: the Linux build needs glibc ${newest_glibc:-unknown}, above the declared 2.31 floor"
+              exit 1
+            fi
+            newest_glibcxx="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
+              | grep -o 'GLIBCXX_[0-9][0-9.]*' | sed 's/GLIBCXX_//' | sort -Vu | tail -n 1 || true)"
+            echo "Newest GLIBCXX symbol needed: ${newest_glibcxx:-none}"
+            if [ -n "$newest_glibcxx" ] && [ "$(printf '%s\n3.4.28\n' "$newest_glibcxx" | sort -V | tail -n 1)" != "3.4.28" ]; then
+              echo "ERROR: the Linux build needs GLIBCXX_${newest_glibcxx}, above the Ubuntu 20.04 floor (3.4.28)"
               exit 1
             fi
             bash packaging/linux/build-packages.sh "$RELEASE_TAG" "$version" stage dist
@@ -250,7 +260,7 @@ jobs:
     container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
     timeout-minutes: 25
     permissions:
-      contents: read
+      contents: read # checkout source for clean-room reproducibility rebuild
     steps:
       - name: Install minimal Linux build dependencies (glibc 2.31 container)
         shell: bash
@@ -295,7 +305,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: read
+      contents: read # checkout source for Android intermediate build
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -317,9 +327,6 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
-      - name: Restore cached source timestamps
-        shell: bash
-        run: bash .github/scripts/sync-crate-mtime.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -335,8 +342,7 @@ jobs:
             /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
             /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
             /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-            /usr/local/lib/android/sdk/cmake/3.22.1
-          key: android-sdk-v2-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
+          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Provision Android SDK API 36 and pinned NDK r30
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh
@@ -349,7 +355,7 @@ jobs:
         run: |
           set -euo pipefail
           bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --split-debug-info=build/debug-info
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --no-pub --target-platform android-arm64 --split-debug-info=build/debug-info
       - name: Verify 16KB ELF alignment, permissions, and budgets of the intermediate
         shell: bash
         run: |
@@ -373,8 +379,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # The only job holding the release keystore. It signs, then refuses to continue
-  # unless the APK has exactly one signer whose certificate matches the pinned fingerprint.
+  # The only job holding the release keystore. It signs in an isolated step, then verifies the
+  # post-sign APK budgets, zipalign, 16 KB ELF alignment, and permissions in a secret-free step.
   sign-android:
     name: sign-android
     # The `release` environment admits only `v*.*.*` tags, so a dry run never reaches the key.
@@ -384,7 +390,7 @@ jobs:
     environment: release
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: read # checkout verification scripts and elf_verify tooling
       id-token: write # OIDC token for the Sigstore build-provenance attestation
       attestations: write # store the build-provenance attestation on the repository
     env:
@@ -398,7 +404,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: Provision Android build-tools only (apksigner)
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+      - name: Resolve bistre_guard dependencies for post-sign ELF verification
+        shell: bash
+        run: bash .github/scripts/with-download-retry.sh dart pub get --enforce-lockfile --directory tools/bistre_guard
+      - name: Provision Android build-tools only (apksigner, zipalign, aapt2)
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --build-tools-only
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -421,7 +431,7 @@ jobs:
             fi
           done
           ks_tmp="$(mktemp "${RUNNER_TEMP}/bistre-release-XXXXXX.jks")"
-          trap 'rm -f "$ks_tmp"' EXIT
+          trap 'shred -u "$ks_tmp" 2>/dev/null || rm -f "$ks_tmp"' EXIT
           printf '%s' "${ANDROID_KEYSTORE_B64}" | base64 -d > "$ks_tmp"
           chmod 600 "$ks_tmp"
           apksigner_bin="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
@@ -438,6 +448,12 @@ jobs:
             echo "ERROR: APK signer mismatch (signers=${signers}, digest=${digest})"
             exit 1
           fi
+      - name: Verify signed APK budgets, zipalign, 16 KB ELF alignment, permissions, and checksum (secret-free)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dst="dist/bistre-${RELEASE_TAG}-android-arm64.apk"
+          bash .github/scripts/verify-android-apk.sh "$dst"
           (cd dist && sha256sum bistre-*.apk > sha256sums-android-arm64.txt)
           cat dist/sha256sums-android-arm64.txt
       - name: Attest Android release provenance (Sigstore)
@@ -449,13 +465,14 @@ jobs:
           name: bistre-android-arm64
           path: dist/*
           retention-days: 30
+
   sbom-cyclonedx:
     name: sbom-cyclonedx
     needs: [ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: read # checkout source to generate CycloneDX SBOMs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -515,7 +532,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: read # minimal read permission for artifact smoke testing
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -569,57 +586,68 @@ jobs:
           fi
           rpm -qp --queryformat '%{NAME} %{VERSION}\n' dist/bistre-*-linux-x64.rpm | grep -q '^bistre '
           rpm -qpl dist/bistre-*-linux-x64.rpm | grep -qx /opt/bistre/bistre_app
-      - name: Install, start, and uninstall setup.exe (per-user, silent)
+      - name: Install, verify /RELAUNCH opt-in & daemon --stop, and uninstall setup.exe (per-user, silent)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $setup = (Get-ChildItem dist -Filter 'bistre-*-windows-x64-setup.exe').FullName
           $dir = Join-Path $env:RUNNER_TEMP 'bistre-install'
-          # A silent setup opens Bistre when it finishes (the in-app update path), and that app
-          # outlives setup: wait for setup alone, since `-Wait` also waits for its descendants.
+          $exe = Join-Path $dir 'bistre_app.exe'
+          $daemonExe = Join-Path $dir 'bistre-daemon.exe'
+          # 1. Headless silent install WITHOUT /RELAUNCH must NOT launch bistre_app.exe (A-004).
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir" -PassThru
-          $null = $p.Handle # keeps the handle, so ExitCode is readable after exit
+          $null = $p.Handle
           if (-not $p.WaitForExit(300000)) { throw 'setup.exe did not finish within 300 s' }
           if ($p.ExitCode -ne 0) { throw "setup.exe exited with $($p.ExitCode)" }
+          Start-Sleep -Seconds 3
+          $unexpected = Get-Process -Name bistre_app -ErrorAction Ignore | Where-Object Path -eq $exe
+          if ($unexpected) { throw 'silent setup launched bistre_app.exe even though /RELAUNCH was not passed' }
           $data = Join-Path $env:RUNNER_TEMP 'bistre-smoke-data'
-          $health = & (Join-Path $dir 'bistre-daemon.exe') --health-check --data-dir $data
+          $health = & $daemonExe --health-check --data-dir $data
           if ($health -notmatch '"status_key":"diag.ok"') { throw "daemon health check failed: $health" }
-          $exe = Join-Path $dir 'bistre_app.exe'
+          # 2. OTA silent upgrade WITH /RELAUNCH must gracefully stop a running daemon and reopen bistre_app.exe.
+          $resident = Start-Process $daemonExe -ArgumentList '--data-dir', (Join-Path $env:LOCALAPPDATA 'Bistre') -WindowStyle Hidden -PassThru
+          Start-Sleep -Seconds 2
+          $p2 = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/FORCECLOSEAPPLICATIONS', '/RELAUNCH', "/DIR=$dir" -PassThru
+          $null = $p2.Handle
+          if (-not $p2.WaitForExit(300000)) { throw 'setup.exe /RELAUNCH did not finish within 300 s' }
+          if ($p2.ExitCode -ne 0) { throw "setup.exe /RELAUNCH exited with $($p2.ExitCode)" }
+          if (-not $resident.HasExited) { throw 'setup.exe did not stop running bistre-daemon.exe cleanly via --stop' }
           $app = $null
           $deadline = (Get-Date).AddSeconds(30)
           while (-not $app -and (Get-Date) -lt $deadline) {
             $app = Get-Process -Name bistre_app -ErrorAction Ignore | Where-Object Path -eq $exe | Select-Object -First 1
             if (-not $app) { Start-Sleep -Seconds 1 }
           }
-          if (-not $app) { throw 'the silent setup did not open Bistre within 30 s' }
+          if (-not $app) { throw 'setup.exe /RELAUNCH did not open Bistre within 30 s' }
           Start-Sleep -Seconds 8
           if ($app.HasExited) { throw "the installed app exited early ($($app.ExitCode))" }
           Stop-Process -Id $app.Id -Force
+          & $daemonExe --stop | Out-Null
           $u = Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "the uninstaller exited with $($u.ExitCode)" }
           # The uninstaller finishes from a temporary copy; wait for it, bounded.
           $deadline = (Get-Date).AddSeconds(60)
-          while ((Test-Path (Join-Path $dir 'bistre_app.exe')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-          if (Test-Path (Join-Path $dir 'bistre_app.exe')) { throw 'uninstalling left bistre_app.exe behind' }
+          while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (Test-Path $exe) { throw 'uninstalling left bistre_app.exe behind' }
 
-  sign-and-publish:
-    name: sign-and-publish
+  # Unprivileged manifest assembly job: builds the `ota_manifest` Rust binary and produces the
+  # unsigned OTA manifest + non-empty release notes WITHOUT ever accessing signing secrets.
+  prepare-ota-manifest:
+    name: prepare-ota-manifest
     if: github.ref_type == 'tag'
     needs: [build-desktop-and-attest, verify-daemon-reproducible, packaging-smoke, sign-android, sbom-cyclonedx]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The release environment holds the signing secrets and deploys only from v*.*.* tags.
-    environment: release
     permissions:
-      contents: write # create the GitHub Release and upload signed assets
+      contents: read # checkout source and generate GitHub release notes text
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          # Only the signed/packaged release artifacts.
           pattern: bistre-*
           path: dist
           merge-multiple: true
@@ -627,28 +655,84 @@ jobs:
         shell: bash
         run: bash .github/scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress-v3 dev cache; manifest signature is verified by checksum-pinned minisign binary
+        with: # zizmor: ignore[cache-poisoning] -- unprivileged manifest assembly job (zero secrets); signed output is verified post-sign against pinned pubkey
           shared-key: rust-fortress-v3-ubuntu-24.04
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
-      - name: Restore cached source timestamps
+      - name: Generate non-empty release notes and build unsigned OTA manifest v2
         shell: bash
-        run: bash .github/scripts/sync-crate-mtime.sh
-      - name: Build the OTA manifest v2 and sign it with minisign (no unsigned releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          notes="$(gh api "repos/${REPO}/releases/generate-notes" -f "tag_name=${RELEASE_TAG}" --jq '.body // ""' || true)"
+          if [ -z "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then
+            notes="Bistre ${RELEASE_TAG} release."
+          fi
+          printf '%s\n' "$notes" > out/release-notes.md
+          cargo build --locked -p bistre-core --bin ota_manifest
+          ./target/debug/ota_manifest build dist "$RELEASE_TAG" "$REPO" out/release-notes.md
+          jq -e '.release_notes | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0)' dist/manifest.json >/dev/null
+          cp dist/manifest.json out/manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ota-manifest-unsigned
+          path: out/*
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ota-manifest-tool
+          path: target/debug/ota_manifest
+          retention-days: 1
+
+  # Isolated release signing & publication job: NEVER restores caches or compiles/runs Cargo
+  # while MINISIGN_SECRET_KEY / MINISIGN_PASSWORD / release.key are live.
+  sign-and-publish:
+    name: sign-and-publish
+    if: github.ref_type == 'tag'
+    needs: [prepare-ota-manifest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The release environment holds the signing secrets and deploys only from v*.*.* tags.
+    environment: release
+    permissions:
+      contents: write # create draft release, upload assets, and publish verified release
+      id-token: write # OIDC token for Sigstore attestation of the signed OTA manifest
+      attestations: write # store Sigstore attestation for dist/manifest.json*
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bistre-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ota-manifest-unsigned
+          path: unsigned-manifest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ota-manifest-tool
+          path: tool
+      - name: Sign OTA manifest v2 with checksum-pinned minisign (isolated secret step)
         shell: bash
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
-          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if [ -z "${MINISIGN_SECRET_KEY}" ]; then
             echo "ERROR: MINISIGN_SECRET_KEY is not set in the 'release' environment; refusing an unsigned release (Spec 10)."
             exit 1
           fi
+          cp unsigned-manifest/manifest.json dist/manifest.json
           tmp_dir="$(mktemp -d)"
-          trap 'rm -rf "$tmp_dir"' EXIT
+          trap 'shred -u "${tmp_dir}/release.key" 2>/dev/null || rm -f "${tmp_dir}/release.key"; rm -rf "$tmp_dir"' EXIT
           archive="minisign-0.12-linux.tar.gz"
           bash .github/scripts/with-download-retry.sh curl -fsSL "https://github.com/jedisct1/minisign/releases/download/0.12/${archive}" -o "${tmp_dir}/${archive}"
           echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  ${tmp_dir}/${archive}" | sha256sum -c -
@@ -656,23 +740,63 @@ jobs:
           minisign_bin="${tmp_dir}/minisign-linux/x86_64/minisign"
           printf '%s' "${MINISIGN_SECRET_KEY}" > "${tmp_dir}/release.key"
           chmod 600 "${tmp_dir}/release.key"
-          # The manifest is written by the same Rust types the app reads (format 2:
-          # one installable file per platform, pinned URLs, the SBOM never listed).
-          # Dev profile skips full release LTO (~2.5 min saved); `[profile.dev.package."*"]`
-          # already builds sha2 and minisign-verify at opt-level 2.
-          cargo run --locked -p bistre-core --bin ota_manifest -- build dist "$RELEASE_TAG" "$REPO"
           printf '%s\n' "${MINISIGN_PASSWORD:-}" | "$minisign_bin" -S -s "${tmp_dir}/release.key" -m dist/manifest.json -x dist/manifest.json.minisig -t "bistre ${RELEASE_TAG}"
-          # Self-verify the signed OTA manifest offline against the embedded release public key (fail closed).
-          pubkey="$(python3 -c "import pathlib, re; m = re.search(r'OFFICIAL_RELEASE_PUBKEY_B64[^\\\"]*\\\"([^\\\"]+)\\\"', pathlib.Path('crates/bistre-core/src/ota/updater.rs').read_text(encoding='utf-8'), re.S); print(m.group(1) if m else '')")"
+          pubkey="$(python3 -c "import pathlib, re; m = re.search(r'OFFICIAL_RELEASE_PUBKEY_B64[^\"]*\"([^\"]+)\"', pathlib.Path('crates/bistre-core/src/ota/updater.rs').read_text(encoding='utf-8'), re.S); print(m.group(1) if m else '')")"
           test -n "$pubkey"
           "$minisign_bin" -V -P "$pubkey" -m dist/manifest.json -x dist/manifest.json.minisig
-          # Fail closed: the app's own parser, platform selection, and every file's digest + size.
-          cargo run --locked -p bistre-core --bin ota_manifest -- verify dist "$pubkey"
-      - name: Publish the GitHub Release
+      - name: Verify signed OTA manifest offline against embedded pubkey and asset digests (secret-free)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pubkey="$(python3 -c "import pathlib, re; m = re.search(r'OFFICIAL_RELEASE_PUBKEY_B64[^\"]*\"([^\"]+)\"', pathlib.Path('crates/bistre-core/src/ota/updater.rs').read_text(encoding='utf-8'), re.S); print(m.group(1) if m else '')")"
+          test -n "$pubkey"
+          jq -e '.release_notes | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0)' dist/manifest.json >/dev/null
+          chmod 0755 tool/ota_manifest
+          ./tool/ota_manifest verify dist "$pubkey"
+      - name: Create draft GitHub Release, upload assets, and verify uploaded sizes
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release create "$RELEASE_TAG" --repo "$REPO" --verify-tag --title "Bistre ${RELEASE_TAG}" --generate-notes dist/*
+          prerelease_args=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            prerelease_args=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" \
+            --repo "$REPO" \
+            --verify-tag \
+            --draft \
+            "${prerelease_args[@]}" \
+            --title "Bistre ${RELEASE_TAG}" \
+            --notes-file unsigned-manifest/release-notes.md
+          gh release upload "$RELEASE_TAG" --repo "$REPO" --clobber dist/*
+          remote_json="$(gh release view "$RELEASE_TAG" --repo "$REPO" --json assets)"
+          export REMOTE_ASSETS_JSON="$remote_json"
+          python3 - <<'PY'
+          import json, os, pathlib, sys
+          remote = {
+              a["name"]: a["size"]
+              for a in json.loads(os.environ["REMOTE_ASSETS_JSON"]).get("assets", [])
+          }
+          local = {p.name: p.stat().st_size for p in sorted(pathlib.Path("dist").iterdir()) if p.is_file()}
+          missing = [n for n in local if n not in remote]
+          mismatched = [(n, local[n], remote[n]) for n in local if n in remote and remote[n] != local[n]]
+          if missing or mismatched or not local:
+              print(f"ERROR: draft release verification failed missing={missing} mismatched={mismatched}", file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: verified {len(local)} uploaded draft release assets match local byte sizes.")
+          PY
+      - name: Attest signed OTA manifest provenance (Sigstore)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: "dist/manifest.json*"
+      - name: Publish verified GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false

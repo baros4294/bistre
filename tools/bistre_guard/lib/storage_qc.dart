@@ -23,7 +23,8 @@ const List<StorageBudget> storageBudgets = <StorageBudget>[
 const int maxVerificationLogBytes = 2 * mib;
 
 /// The `target/` directories worth keeping under budget: host debug (every check and test),
-/// host release (fast incremental desktop release builds), and Android (slow to rebuild).
+/// host release (fast incremental desktop release builds), host target triples (created by
+/// Cargo `--target <host>` / FRB builds), and Android (slow to rebuild).
 /// When `target/` still exceeds its budget after Tier 1 pruning, Tier 2 drops
 /// `target/debug/incremental/` and Tier 3 drops `target/release/`.
 const Set<String> keptTargetDirs = <String>{
@@ -31,6 +32,11 @@ const Set<String> keptTargetDirs = <String>{
   'release',
   'tmp',
   'aarch64-linux-android',
+  'x86_64-pc-windows-msvc',
+  'x86_64-unknown-linux-gnu',
+  'aarch64-unknown-linux-gnu',
+  'aarch64-apple-darwin',
+  'x86_64-apple-darwin',
 };
 
 /// Number of newest nested `build/<crate>/<hash>/` units kept per unit kind.
@@ -132,8 +138,9 @@ PruneReport pruneWorkspace(
           ? keepBuildUnitsDebug
           : keepBuildUnitsRelease;
       pruneIncremental(profileDir, report);
-      final orphaned = pruneOrphanedFlatDeps(profileDir, report);
-      if (!orphaned) pruneStaleDeps(profileDir, report);
+      // Preserve active `deps/` (only remove superseded hashed duplicates) so mid-session
+      // runs never wipe 2.5-3.7 GiB of compiled Cargo rlibs.
+      pruneStaleDeps(profileDir, report);
       pruneNestedBuildUnits(profileDir, keep, report);
     }
     if (directorySize(target) > targetBudget) {
@@ -218,32 +225,7 @@ void pruneIncremental(Directory profileDir, PruneReport report) {
   }
 }
 
-/// Removes a legacy flat `deps/` directory once Cargo's nested `build/<crate>/<hash>/out/` layout
-/// is clearly active (`>= 5` nested crates and `deps/` older than `build/`).
-bool pruneOrphanedFlatDeps(Directory profileDir, PruneReport report) {
-  final deps = Directory('${profileDir.path}/deps');
-  final build = Directory('${profileDir.path}/build');
-  if (!deps.existsSync() || !build.existsSync()) return false;
-  var nestedCrates = 0;
-  for (final crate in build.listSync().whereType<Directory>()) {
-    final hasNested = crate.listSync().whereType<Directory>().any(
-      (h) => Directory('${h.path}/out').existsSync() && _isHashName(_name(h)),
-    );
-    if (hasNested) nestedCrates++;
-  }
-  if (nestedCrates < 5) return false;
-  if (!deps.statSync().modified.isBefore(build.statSync().modified)) {
-    return false;
-  }
-  final bytes = directorySize(deps);
-  if (_tryDelete(deps)) {
-    report.record(bytes);
-    return true;
-  }
-  return false;
-}
-
-/// Keeps the newest file per `<stem>\0<ext>` inside a still-active flat `deps/`.
+/// Keeps the newest file per `<stem>\0<ext>` inside an active flat `deps/`.
 void pruneStaleDeps(Directory profileDir, PruneReport report) {
   final deps = Directory('${profileDir.path}/deps');
   if (!deps.existsSync()) return;

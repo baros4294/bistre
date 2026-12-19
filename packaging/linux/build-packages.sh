@@ -58,9 +58,17 @@ StartupWMClass=dev.bistre.bistre_app
 DESKTOP
 
 installed_kb="$(du -sk "${deb_root}/opt/bistre" | awk '{print $1}')"
+# Translate SemVer prerelease `-rc.1` to Debian `~rc.1` so `2.6.0~rc.1 < 2.6.0` (A-065).
+deb_base="${VERSION%%-*}"
+if [ "$VERSION" != "$deb_base" ]; then
+  deb_pre="${VERSION#*-}"
+  deb_version="${deb_base}~${deb_pre//-/.}"
+else
+  deb_version="$VERSION"
+fi
 cat > "${deb_root}/DEBIAN/control" <<CONTROL
 Package: bistre
-Version: ${VERSION}
+Version: ${deb_version}
 Section: utils
 Priority: optional
 Architecture: amd64

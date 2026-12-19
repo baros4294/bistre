@@ -8,6 +8,8 @@ const int androidColdStartBudgetMs = 650;
 const int androidColdStartHardFailMs = 900;
 const int idleRssBudgetBytes = 120 * 1024 * 1024;
 const int idleRssHardFailBytes = 160 * 1024 * 1024;
+const int daemonIdleRssBudgetBytes = 30 * 1024 * 1024;
+const int daemonIdleRssHardFailBytes = 45 * 1024 * 1024;
 const double streamFrameP95BudgetMs = 7.5;
 const double streamFrameP95Budget60HzMs = 12;
 
@@ -66,6 +68,68 @@ num median(List<num> values) {
 int? parseAmStartTotalTime(String output) => int.tryParse(
   RegExp(r'TotalTime:\s*(\d+)').firstMatch(output)?.group(1) ?? '',
 );
+
+/// Parses `VmRSS: <kb> kB` from Linux `/proc/<pid>/status` into bytes.
+int? parseProcVmRssBytes(String statusText) {
+  final m = RegExp(
+    r'^VmRSS:\s*(\d+)\s*kB',
+    multiLine: true,
+  ).firstMatch(statusText);
+  final kb = int.tryParse(m?.group(1) ?? '');
+  return kb == null ? null : kb * 1024;
+}
+
+/// Parses a Windows `WorkingSetSize` integer (bytes) from CIM/PowerShell stdout.
+int? parseWindowsWorkingSetBytes(String output) {
+  for (final line in output.split('\n')) {
+    final v = int.tryParse(line.trim());
+    if (v != null && v > 0) return v;
+  }
+  return null;
+}
+
+/// Captures resident memory (bytes) of the live `bistre-daemon` serving [dataDirPath].
+int? captureDaemonRssBytes(String dataDirPath) {
+  final needle = dataDirPath.toLowerCase().replaceAll('\\', '/');
+  if (Platform.isLinux) {
+    final proc = Directory('/proc');
+    if (!proc.existsSync()) return null;
+    for (final entry in proc.listSync().whereType<Directory>()) {
+      final pidName = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      if (!RegExp(r'^\d+$').hasMatch(pidName)) continue;
+      try {
+        final cmdBytes = File('${entry.path}/cmdline').readAsBytesSync();
+        final cmd = String.fromCharCodes(cmdBytes).replaceAll('\u0000', ' ');
+        if (!cmd.contains('bistre-daemon') ||
+            !cmd.toLowerCase().replaceAll('\\', '/').contains(needle)) {
+          continue;
+        }
+        return parseProcVmRssBytes(
+          File('${entry.path}/status').readAsStringSync(),
+        );
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return null;
+  }
+  if (Platform.isWindows) {
+    final escaped = dataDirPath.replaceAll("'", "''");
+    final cmd =
+        "(Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | "
+        "Where-Object { \$_.CommandLine -like '*$escaped*' } | "
+        'Select-Object -First 1 -ExpandProperty WorkingSetSize)';
+    final res = Process.runSync('powershell.exe', <String>[
+      '-NoLogo',
+      '-NoProfile',
+      '-Command',
+      cmd,
+    ]);
+    if (res.exitCode != 0) return null;
+    return parseWindowsWorkingSetBytes('${res.stdout}');
+  }
+  return null;
+}
 
 /// Parses `TOTAL PSS` (KB) from `dumpsys meminfo` output.
 int? parseDumpsysTotalPssKb(String output) {
@@ -163,6 +227,7 @@ Future<List<PerfMetric>> runDesktopColdStart(
     final firstFrames = <num>[];
     final chatReady = <num>[];
     num? idleRss;
+    int? daemonIdleRss;
     int? idleFrames;
     for (var run = 0; run < 3; run++) {
       final probeFile = File('${scratch.path}/probe_$run.txt');
@@ -209,6 +274,10 @@ Future<List<PerfMetric>> runDesktopColdStart(
             );
           }
           if (Platform.isLinux) printRssByMapping(proc.pid);
+          daemonIdleRss = captureDaemonRssBytes(dataDir.path);
+          if (daemonIdleRss != null) {
+            stdout.writeln('daemon idle rss after 10 s: $daemonIdleRss bytes');
+          }
           stdout.writeln(
             'data dir: ${dataDir.listSync().map((e) => '${e.uri.pathSegments.where((s) => s.isNotEmpty).last}=${e.statSync().size}').join(', ')}',
           );
@@ -262,8 +331,27 @@ Future<List<PerfMetric>> runDesktopColdStart(
           budget: idleRssBudgetBytes ~/ (1024 * 1024),
           hardFail: rssHardFail ? idleRssHardFailBytes ~/ (1024 * 1024) : null,
         ),
+      if (daemonIdleRss != null)
+        PerfMetric(
+          'daemon_idle_rss_after_10s',
+          daemonIdleRss ~/ (1024 * 1024),
+          'MB',
+          budget: daemonIdleRssBudgetBytes ~/ (1024 * 1024),
+          hardFail: rssHardFail
+              ? daemonIdleRssHardFailBytes ~/ (1024 * 1024)
+              : null,
+        ),
     ];
   } finally {
+    try {
+      await Process.run(daemon.path, <String>[
+        '--stop',
+        '--data-dir',
+        '${scratch.path}/data',
+      ]);
+    } on ProcessException {
+      stderr.writeln('note: could not invoke bistre-daemon --stop');
+    }
     try {
       scratch.deleteSync(recursive: true);
     } on FileSystemException {

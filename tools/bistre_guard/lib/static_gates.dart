@@ -1,10 +1,29 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'gates/version_sync_gates.dart'
+    show
+        checkCargoDuplicateRatchet,
+        checkDependencyBudget,
+        checkDesktopRendererDefault,
+        checkSecurityInvariants,
+        checkSingleVersionSource;
 import 'generated_files.dart';
 import 'quality_gates.dart';
+import 'rust_ast_gate.dart' show runNativeWorkspaceScan;
 import 'rust_static_perf_gates.dart';
 import 'test_hygiene_gates.dart';
 import 'writing_gates.dart';
+
+export 'gates/version_sync_gates.dart'
+    show
+        checkCargoDuplicateRatchet,
+        checkDependencyBudget,
+        checkDesktopRendererDefault,
+        checkSecurityInvariants,
+        checkSingleVersionSource,
+        maxCargoLockPackages,
+        maxDuplicateCargoCrates;
 
 /// Files allowed to construct `Command::new(...)` directly. Every other Rust file must spawn
 /// children through `process_util::no_window_command` so Windows never flashes a console.
@@ -16,8 +35,6 @@ const Set<String> processSpawnAllowlist = <String>{
 const int maxTrackedFileBytes = 1024 * 1024;
 const String approvedFontDir = 'apps/bistre_app/assets/fonts/';
 const int maxTotalFontBytes = 2 * 1024 * 1024;
-// A-013 planned headroom above 372 current packages for Pre-3B/Post-3B slices.
-const int maxCargoLockPackages = 395;
 
 /// Compiled artifacts and secret-bearing files that must never be committed.
 const Set<String> bannedArtifactExtensions = <String>{
@@ -67,57 +84,130 @@ final List<RegExp> credentialPatterns = <RegExp>[
 ];
 
 /// Runs every static anti-pattern and structural quality gate.
+/// Uses the native Rust `bistre-lint-ast --workspace-scan` fast path when available.
 void runStaticGates(
   Directory repoRoot,
   List<String> workspaceFiles,
   List<String> errors, {
   Map<String, int>? legacyHygieneAllowlist,
   int? maxDocsBytesOverride,
+  bool skipNativeCoveredTextGates = false,
+  List<int>? Function(String rel)? readBytes,
 }) {
-  checkProcessSpawnAndMmap(repoRoot, workspaceFiles, errors);
-  checkEncodingHygiene(repoRoot, workspaceFiles, errors);
-  checkSecretsAndArtifacts(repoRoot, workspaceFiles, errors);
-  checkHardcodedModelsAndBrands(repoRoot, workspaceFiles, errors);
-  checkErrorSilencing(repoRoot, workspaceFiles, errors);
-  checkNoTestRetries(repoRoot, workspaceFiles, errors);
-  checkNoSilentRustSkips(repoRoot, workspaceFiles, errors);
-  checkDocBudgets(
-    repoRoot,
-    workspaceFiles,
-    errors,
-    maxDocsBytesOverride: maxDocsBytesOverride,
-  );
-  checkProse(repoRoot, workspaceFiles, errors);
-  checkFileNames(repoRoot, workspaceFiles, errors);
-  checkMarkdownAnchors(repoRoot, workspaceFiles, errors);
-  checkSingleVersionSource(repoRoot, errors);
-  checkDependencyBudget(repoRoot, errors);
-  checkDesktopRendererDefault(repoRoot, errors);
-  checkExternalInspirationMentions(repoRoot, workspaceFiles, errors);
-  checkRustFfiCatchUnwind(repoRoot, workspaceFiles, errors);
-  checkCargoDuplicateRatchet(repoRoot, errors);
-  checkSecurityInvariants(repoRoot, workspaceFiles, errors);
-  checkCrossLanguageSingleSourceSync(repoRoot, workspaceFiles, errors);
-  checkTestHygiene(
-    repoRoot,
-    workspaceFiles,
-    errors,
-    legacyAllowlist: legacyHygieneAllowlist,
-  );
-  checkRustStaticPerfSlop(
-    repoRoot,
-    workspaceFiles,
-    errors,
-    legacyAllowlist: legacyHygieneAllowlist,
-  );
-  checkRustSqliteErrorCodeCast(repoRoot, workspaceFiles, errors);
-  runQualityGates(repoRoot, workspaceFiles, errors);
+  final prevCache = _activeTextCache;
+  final prevProdCache = _activeRustProdCache;
+  final prevTestModCache = _activeIsRustTestCache;
+  final prevReadBytes = _activeReadBytes;
+  _activeTextCache = <String, String>{};
+  _activeRustProdCache = <String, String>{};
+  _activeIsRustTestCache = <String, bool>{};
+  _activeReadBytes = readBytes;
+  try {
+    final nativeHits = skipNativeCoveredTextGates
+        ? null
+        : runNativeWorkspaceScan(repoRoot, workspaceFiles);
+    final usedNative = skipNativeCoveredTextGates || nativeHits != null;
+    if (nativeHits != null) {
+      errors.addAll(nativeHits);
+    }
+    checkProcessSpawnAndMmap(repoRoot, workspaceFiles, errors);
+    if (!usedNative) {
+      checkEncodingHygiene(repoRoot, workspaceFiles, errors);
+      checkSecretsAndArtifacts(repoRoot, workspaceFiles, errors);
+      checkHardcodedModelsAndBrands(repoRoot, workspaceFiles, errors);
+      checkProse(repoRoot, workspaceFiles, errors);
+      checkExternalInspirationMentions(repoRoot, workspaceFiles, errors);
+    }
+    checkErrorSilencing(repoRoot, workspaceFiles, errors);
+    checkNoTestRetries(repoRoot, workspaceFiles, errors);
+    checkNoSilentRustSkips(repoRoot, workspaceFiles, errors);
+    checkDocBudgets(
+      repoRoot,
+      workspaceFiles,
+      errors,
+      maxDocsBytesOverride: maxDocsBytesOverride,
+    );
+    checkFileNames(repoRoot, workspaceFiles, errors);
+    checkMarkdownAnchors(repoRoot, workspaceFiles, errors);
+    checkSingleVersionSource(repoRoot, errors);
+    checkDependencyBudget(repoRoot, errors);
+    checkDesktopRendererDefault(repoRoot, errors);
+    checkRustFfiCatchUnwind(repoRoot, workspaceFiles, errors);
+    checkCargoDuplicateRatchet(repoRoot, errors);
+    checkSecurityInvariants(repoRoot, workspaceFiles, errors);
+    checkCrossLanguageSingleSourceSync(repoRoot, workspaceFiles, errors);
+    checkTestHygiene(
+      repoRoot,
+      workspaceFiles,
+      errors,
+      legacyAllowlist: legacyHygieneAllowlist,
+    );
+    checkRustStaticPerfSlop(
+      repoRoot,
+      workspaceFiles,
+      errors,
+      legacyAllowlist: legacyHygieneAllowlist,
+    );
+    checkRustSqliteErrorCodeCast(repoRoot, workspaceFiles, errors);
+    runQualityGates(repoRoot, workspaceFiles, errors);
+  } finally {
+    _activeTextCache = prevCache;
+    _activeRustProdCache = prevProdCache;
+    _activeIsRustTestCache = prevTestModCache;
+    _activeReadBytes = prevReadBytes;
+  }
 }
 
 bool _isGenerated(String rel) => isExactGeneratedFile(rel);
 
-String _read(Directory root, String rel) =>
+Map<String, String>? _activeTextCache;
+Map<String, String>? _activeRustProdCache;
+Map<String, bool>? _activeIsRustTestCache;
+List<int>? Function(String rel)? _activeReadBytes;
+
+/// Reads a workspace text file using the active `runStaticGates` cache when available,
+/// returning `null` if the file does not exist on disk.
+String? readCachedTextOrNull(Directory root, String rel) {
+  final cache = _activeTextCache;
+  final key = '${root.path}/$rel';
+  if (cache != null) {
+    final hit = cache[key];
+    if (hit != null) return hit;
+    final bytes = _activeReadBytes?.call(rel);
+    if (bytes != null) {
+      final text = utf8.decode(bytes);
+      cache[key] = text;
+      return text;
+    }
+    final f = File(key);
+    if (!f.existsSync()) return null;
+    final text = f.readAsStringSync();
+    cache[key] = text;
+    return text;
+  }
+  final f = File(key);
+  return f.existsSync() ? f.readAsStringSync() : null;
+}
+
+/// Reads a workspace text file using the active `runStaticGates` cache when available.
+String readCachedText(Directory root, String rel) =>
+    readCachedTextOrNull(root, rel) ??
     File('${root.path}/$rel').readAsStringSync();
+
+/// Returns the cached `rustProdPart` for a Rust file during `runStaticGates`.
+String readCachedRustProd(Directory root, String rel) {
+  final cache = _activeRustProdCache;
+  if (cache != null) {
+    final key = '${root.path}/$rel';
+    return cache.putIfAbsent(
+      key,
+      () => rustProdPart(readCachedText(root, rel)),
+    );
+  }
+  return rustProdPart(readCachedText(root, rel));
+}
+
+String _read(Directory root, String rel) => readCachedText(root, rel);
 
 /// Production Rust source with every inline `#[cfg(test)]` block stripped via balanced-brace
 /// parsing while preserving exact line numbers for all production items (including items
@@ -126,29 +216,44 @@ String rustProdPart(String content) => stripRustCfgTestBlocks(content);
 
 /// Split-out unit tests (`src/tests/*.rs`, `src/**/tests.rs`, or sibling `#[path = "*_tests.rs"]`).
 bool isRustTestModule(Directory root, String rel) {
+  final cache = _activeIsRustTestCache;
+  if (cache != null) {
+    final key = '${root.path}/$rel';
+    final hit = cache[key];
+    if (hit != null) return hit;
+    final val = _computeIsRustTestModule(root, rel);
+    cache[key] = val;
+    return val;
+  }
+  return _computeIsRustTestModule(root, rel);
+}
+
+bool _computeIsRustTestModule(Directory root, String rel) {
   final decl = RegExp(r'#\[cfg\(test\)\]\s*mod tests;');
   final testsIdx = rel.indexOf('/src/tests/');
   if (testsIdx >= 0) {
-    final lib = File('${root.path}/${rel.substring(0, testsIdx)}/src/lib.rs');
-    if (lib.existsSync() && decl.hasMatch(lib.readAsStringSync())) return true;
+    final libRel = '${rel.substring(0, testsIdx)}/src/lib.rs';
+    final lib = File('${root.path}/$libRel');
+    if (lib.existsSync() && decl.hasMatch(_read(root, libRel))) return true;
   }
   if (rel.endsWith('_tests.rs')) {
     final slash = rel.lastIndexOf('/');
     final base = rel.substring(slash + 1);
-    final dir = Directory('${root.path}/${rel.substring(0, slash)}');
+    final dirRel = rel.substring(0, slash);
+    final dir = Directory('${root.path}/$dirRel');
     return dir.existsSync() &&
-        dir.listSync().whereType<File>().any(
-          (f) =>
-              f.path.endsWith('.rs') &&
-              f.uri.pathSegments.last != base &&
-              f.readAsStringSync().contains('#[path = "$base"]'),
-        );
+        dir.listSync().whereType<File>().any((f) {
+          if (!f.path.endsWith('.rs')) return false;
+          final name = f.uri.pathSegments.last;
+          if (name == base) return false;
+          return _read(root, '$dirRel/$name').contains('#[path = "$base"]');
+        });
   }
   if (!rel.endsWith('/tests.rs')) return false;
   final dir = rel.substring(0, rel.length - 'tests.rs'.length);
   return <String>['lib.rs', 'main.rs', 'mod.rs'].any((p) {
     final f = File('${root.path}/$dir$p');
-    return f.existsSync() && decl.hasMatch(f.readAsStringSync());
+    return f.existsSync() && decl.hasMatch(_read(root, '$dir$p'));
   });
 }
 
@@ -165,9 +270,15 @@ void checkProcessSpawnAndMmap(
   // The app starts no child processes or direct HTTP clients itself: core runs them contained.
   final dartSpawn = RegExp(r'\bProcess\.(run|runSync|start)\(');
   final dartHttp = RegExp(r'\bHttpClient\s*\(');
+  final rawCommandPattern = RegExp(
+    r'\b(?:(?:std|tokio)::process::)?Command\s*::\s*new\s*\('
+    r'|\buse\s+(?:std|tokio)::process::Command\s+as\s+[A-Za-z0-9_]+',
+  );
   for (final rel in files) {
     if (rel.startsWith('apps/bistre_app/lib/') && rel.endsWith('.dart')) {
-      final lines = _read(root, rel).split('\n');
+      final text = _read(root, rel);
+      if (!text.contains('Process.') && !text.contains('HttpClient')) continue;
+      final lines = text.split('\n');
       for (var i = 0; i < lines.length; i++) {
         if (lines[i].trimLeft().startsWith('//')) continue;
         if (dartSpawn.hasMatch(lines[i])) {
@@ -185,10 +296,9 @@ void checkProcessSpawnAndMmap(
     }
     if (!rel.startsWith('crates/')) continue;
     if (rel.endsWith('Cargo.toml')) {
-      if (RegExp(
-        r'^\s*memmap2?\s*=',
-        multiLine: true,
-      ).hasMatch(_read(root, rel))) {
+      final text = _read(root, rel);
+      if (text.contains('memmap') &&
+          RegExp(r'^\s*memmap2?\s*=', multiLine: true).hasMatch(text)) {
         errors.add(
           '[mmap-ban] $rel declares a memmap dependency (stream with std::io::Read instead).',
         );
@@ -196,21 +306,24 @@ void checkProcessSpawnAndMmap(
       continue;
     }
     if (!rel.endsWith('.rs') || _isGenerated(rel)) continue;
-    final rawCommandPattern = RegExp(
-      r'\b(?:(?:std|tokio)::process::)?Command\s*::\s*new\s*\('
-      r'|\buse\s+(?:std|tokio)::process::Command\s+as\s+[A-Za-z0-9_]+',
-    );
-    final lines = _read(root, rel).split('\n');
+    final text = _read(root, rel);
+    final checkCmd =
+        !processSpawnAllowlist.contains(rel) && text.contains('Command');
+    final checkMmap =
+        text.contains('memmap') ||
+        text.contains('Mmap') ||
+        text.contains('memory_map');
+    if (!checkCmd && !checkMmap) continue;
+    final lines = text.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       if (line.trimLeft().startsWith('//')) continue;
-      if (!processSpawnAllowlist.contains(rel) &&
-          rawCommandPattern.hasMatch(line)) {
+      if (checkCmd && rawCommandPattern.hasMatch(line)) {
         errors.add(
           '[process-spawn] $rel:${i + 1} uses raw Command::new (or qualified/aliased process::Command); spawn via `bistre_core::process_util::no_window_command` and `spawn_contained` (or `run_bounded`).',
         );
       }
-      if (mmapPattern.hasMatch(line)) {
+      if (checkMmap && mmapPattern.hasMatch(line)) {
         errors.add(
           '[mmap-ban] $rel:${i + 1} uses memory-mapped I/O (SIGBUS on concurrently modified files).',
         );
@@ -413,15 +526,18 @@ void checkErrorSilencing(
     if (_isGenerated(rel)) continue;
     if (!rel.startsWith('crates/') || !rel.endsWith('.rs')) continue;
     final content = _read(root, rel);
-    final prod = rel.endsWith('/tests.rs') || isRustTestModule(root, rel)
-        ? ''
-        : rustProdPart(content);
-    for (final m in silencedStore.allMatches(prod)) {
-      final line = '\n'.allMatches(prod.substring(0, m.start)).length + 1;
-      errors.add(
-        '[error-silencing] $rel:$line drops a storage/vault/policy error (`.ok()` or `if let Ok`); propagate it or log it with its key.',
-      );
+    if ((content.contains('.ok()') || content.contains('if let Ok')) &&
+        !rel.endsWith('/tests.rs') &&
+        !isRustTestModule(root, rel)) {
+      final prod = readCachedRustProd(root, rel);
+      for (final m in silencedStore.allMatches(prod)) {
+        final line = '\n'.allMatches(prod.substring(0, m.start)).length + 1;
+        errors.add(
+          '[error-silencing] $rel:$line drops a storage/vault/policy error (`.ok()` or `if let Ok`); propagate it or log it with its key.',
+        );
+      }
     }
+    if (!content.contains('let _') && !content.contains('_ =')) continue;
     final lines = content.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i].trimLeft();
@@ -537,134 +653,6 @@ void checkMarkdownAnchors(
   }
 }
 
-/// 8c. One app version: Cargo and pubspec equal (written by `just bump`), the Win32 resource
-/// and MCP `clientInfo` reading it rather than copying it.
-void checkSingleVersionSource(Directory root, List<String> errors) {
-  final cargo = File('${root.path}/Cargo.toml');
-  final pubspec = File('${root.path}/apps/bistre_app/pubspec.yaml');
-  final rc = File('${root.path}/apps/bistre_app/windows/runner/runner.rc');
-  final mcp = File('${root.path}/crates/bistre-core/src/mcp/client.rs');
-  if (!cargo.existsSync() || !pubspec.existsSync()) return;
-  final workspacePkg = RegExp(r'\[workspace\.package\]([\s\S]*?)(?:\n\[|$)')
-      .firstMatch(cargo.readAsStringSync())
-      ?.group(1);
-  final cargoVersion = RegExp(
-    r'^version\s*=\s*"([^"]+)"',
-    multiLine: true,
-  ).firstMatch(workspacePkg ?? '')?.group(1);
-  final pubMatch = RegExp(
-    r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\+([0-9]+))?',
-    multiLine: true,
-  ).firstMatch(pubspec.readAsStringSync());
-  if (cargoVersion == null || pubMatch == null) {
-    errors.add(
-      '[version-sync] Could not parse the app version from Cargo.toml and apps/bistre_app/pubspec.yaml.',
-    );
-    return;
-  }
-  final pubVersion = pubMatch.group(1)!;
-  if (cargoVersion != pubVersion) {
-    errors.add(
-      '[version-sync] Cargo.toml version $cargoVersion != apps/bistre_app/pubspec.yaml version $pubVersion.',
-    );
-  }
-  if (rc.existsSync()) {
-    final text = rc.readAsStringSync();
-    // The Windows resource takes pubspec's version from the Flutter build; a literal copy
-    // drifts at the next bump.
-    if (!text.contains('#define VERSION_AS_STRING FLUTTER_VERSION') ||
-        RegExp(r'#define VERSION_AS_(STRING\s+"|NUMBER\s+\d)').hasMatch(text)) {
-      errors.add(
-        '[version-sync] runner.rc must take its version from FLUTTER_VERSION, with no literal copy.',
-      );
-    }
-    for (final boilerplate in const <String>['"bistre_app" "', 'dev.bistre']) {
-      if (text.contains(boilerplate)) {
-        errors.add(
-          '[version-sync] runner.rc still contains generator boilerplate $boilerplate; use real Bistre product metadata.',
-        );
-      }
-    }
-  }
-  if (mcp.existsSync()) {
-    final text = mcp.readAsStringSync();
-    if (!text.contains('"version": crate::CORE_VERSION')) {
-      errors.add(
-        '[version-sync] MCP clientInfo.version must use crate::CORE_VERSION.',
-      );
-    }
-    if (RegExp(r'"version"\s*:\s*"[0-9]').hasMatch(text)) {
-      errors.add(
-        '[version-sync] crates/bistre-core/src/mcp/client.rs hardcodes a version literal.',
-      );
-    }
-  }
-  final readme = File('${root.path}/README.md');
-  if (readme.existsSync()) {
-    final text = readme.readAsStringSync();
-    final patterns = <(String, RegExp)>[
-      ('release URL', RegExp(r'/releases/download/v(\d+\.\d+\.\d+)/')),
-      ('artifact filename', RegExp(r'bistre-v(\d+\.\d+\.\d+)-')),
-      ('version badge', RegExp(r'version-v(\d+\.\d+\.\d+)-')),
-      ('version badge alt text', RegExp(r'alt="Version v(\d+\.\d+\.\d+)"')),
-    ];
-    final seen = <String>{};
-    for (final (kind, pattern) in patterns) {
-      for (final match in pattern.allMatches(text)) {
-        final found = match.group(1)!;
-        if (found != cargoVersion && seen.add('$kind:$found')) {
-          errors.add(
-            '[version-sync] README.md $kind references v$found != Cargo.toml $cargoVersion.',
-          );
-        }
-      }
-    }
-  }
-}
-
-/// 8d. Dependency-count budget on `Cargo.lock` so transitive crate bloat fails CI early.
-void checkDependencyBudget(Directory root, List<String> errors) {
-  final lockFile = File('${root.path}/Cargo.lock');
-  if (!lockFile.existsSync()) return;
-  final count = RegExp(
-    r'^\[\[package\]\]',
-    multiLine: true,
-  ).allMatches(lockFile.readAsStringSync()).length;
-  if (count > maxCargoLockPackages) {
-    errors.add(
-      '[deps-budget] Cargo.lock lists $count packages (> $maxCargoLockPackages budget). Audit new crates before raising.',
-    );
-  }
-}
-
-/// 8e. Desktop runners default to Impeller with a `BISTRE_IMPELLER=off` Skia fallback.
-void checkDesktopRendererDefault(Directory root, List<String> errors) {
-  final winMain = File('${root.path}/apps/bistre_app/windows/runner/main.cpp');
-  if (winMain.existsSync()) {
-    final text = winMain.readAsStringSync();
-    if (!text.contains('ImpellerSwitch::Enabled') ||
-        !text.contains('BISTRE_IMPELLER')) {
-      errors.add(
-        '[renderer] apps/bistre_app/windows/runner/main.cpp must default to ImpellerSwitch::Enabled with BISTRE_IMPELLER=off fallback.',
-      );
-    }
-  }
-  final linuxMain = File(
-    '${root.path}/apps/bistre_app/linux/runner/my_application.cc',
-  );
-  if (linuxMain.existsSync()) {
-    final text = linuxMain.readAsStringSync();
-    if (!text.contains(
-          'fl_dart_project_set_enable_impeller(project, !impeller_off)',
-        ) ||
-        !text.contains('BISTRE_IMPELLER')) {
-      errors.add(
-        '[renderer] apps/bistre_app/linux/runner/my_application.cc must default to Impeller with BISTRE_IMPELLER=off fallback.',
-      );
-    }
-  }
-}
-
 String _ext(String rel) {
   final name = rel.split('/').last;
   final dot = name.lastIndexOf('.');
@@ -719,16 +707,18 @@ void checkNoTestRetries(
     }
     if (rel.endsWith('.rs') && rel.startsWith('crates/')) {
       final text = _read(root, rel);
-      if (rustIgnore.hasMatch(text)) {
+      if (text.contains('ignore') && rustIgnore.hasMatch(text)) {
         errors.add(
           '[test-skip] $rel uses #[ignore]; tests must run unconditionally.',
         );
       }
-      for (final m in rustSelfAssert.allMatches(text)) {
-        final line = '\n'.allMatches(text.substring(0, m.start)).length + 1;
-        errors.add(
-          '[vacuous-test] $rel:$line compares `${m.group(1)}` to itself.',
-        );
+      if (text.contains('assert_eq!')) {
+        for (final m in rustSelfAssert.allMatches(text)) {
+          final line = '\n'.allMatches(text.substring(0, m.start)).length + 1;
+          errors.add(
+            '[vacuous-test] $rel:$line compares `${m.group(1)}` to itself.',
+          );
+        }
       }
     }
     if (rel.endsWith('nextest.toml') &&
@@ -754,7 +744,12 @@ void checkNoSilentRustSkips(
   );
   for (final rel in files) {
     if (!rel.endsWith('.rs')) continue;
-    for (final m in silentSkip.allMatches(_read(root, rel))) {
+    final text = _read(root, rel);
+    if (!text.contains('else {') ||
+        (!text.contains('.ok()') && !text.contains('let Ok('))) {
+      continue;
+    }
+    for (final m in silentSkip.allMatches(text)) {
       errors.add(
         '[silent-skip] $rel: `${m.group(1) ?? m.group(2)}` drops its error and returns early; use `?` or handle the error.',
       );
@@ -779,7 +774,11 @@ void checkRustFfiCatchUnwind(
         isExactGeneratedFile(rel)) {
       continue;
     }
-    final content = rustProdPart(_read(root, rel));
+    final raw = _read(root, rel);
+    if (!raw.contains('extern ') && !raw.contains('not_unsafe_ptr_arg_deref')) {
+      continue;
+    }
+    final content = readCachedRustProd(root, rel);
     for (final m in ffiFn.allMatches(content)) {
       final name = m.group(1)!;
       final openBrace = content.indexOf('{', m.end);
@@ -839,55 +838,6 @@ void checkRustFfiCatchUnwind(
   }
 }
 
-/// 9. Ratchet duplicate Cargo crate names in Cargo.lock (A-013 planned headroom above 19 baseline).
-const int maxDuplicateCargoCrates = 21;
-
-void checkCargoDuplicateRatchet(Directory root, List<String> errors) {
-  final lockFile = File('${root.path}/Cargo.lock');
-  if (!lockFile.existsSync()) return;
-  final lock = lockFile.readAsStringSync();
-  final pkgRe = RegExp(
-    r'^\[\[package\]\]\r?\nname = "([^"]+)"\r?\nversion = "([^"]+)"',
-    multiLine: true,
-  );
-  final versions = <String, Set<String>>{};
-  for (final m in pkgRe.allMatches(lock)) {
-    versions.putIfAbsent(m.group(1)!, () => <String>{}).add(m.group(2)!);
-  }
-  final dups = versions.entries.where((e) => e.value.length > 1).toList();
-  if (dups.length > maxDuplicateCargoCrates) {
-    errors.add(
-      '[deps] Cargo.lock has ${dups.length} duplicate crate names (cap: $maxDuplicateCargoCrates).',
-    );
-  }
-}
-
-/// 10. Critical vault/env security invariants.
-void checkSecurityInvariants(
-  Directory root,
-  List<String> files,
-  List<String> errors,
-) {
-  final procUtilFile = File(
-    '${root.path}/crates/bistre-core/src/platform/process_util.rs',
-  );
-  if (procUtilFile.existsSync() &&
-      !procUtilFile.readAsStringSync().contains('"BISTRE_VAULT_PASSPHRASE"')) {
-    errors.add(
-      '[security] crates/bistre-core/src/platform/process_util.rs: SCRUBBED_ENV_VARS must include BISTRE_VAULT_PASSPHRASE.',
-    );
-  }
-  final storageFile = File(
-    '${root.path}/crates/bistre-core/src/platform/storage_files.rs',
-  );
-  if (storageFile.existsSync() &&
-      !storageFile.readAsStringSync().contains('bistre_vault')) {
-    errors.add(
-      '[security] crates/bistre-core/src/platform/storage_files.rs: is_protected_file must protect `bistre_vault*` files.',
-    );
-  }
-}
-
 /// 11. Cross-language single-source-of-truth & CI script integrity invariants.
 void checkCrossLanguageSingleSourceSync(
   Directory root,
@@ -903,9 +853,13 @@ void checkCrossLanguageSingleSourceSync(
       continue;
     }
     if (!rel.endsWith('.rs') && !rel.endsWith('.dart')) continue;
-    final src = rel.endsWith('.rs')
-        ? rustProdPart(_read(root, rel))
-        : _read(root, rel);
+    final raw = _read(root, rel);
+    if (!raw.contains(
+      'baros4294/bistre/releases/latest/download/manifest.json',
+    )) {
+      continue;
+    }
+    final src = rel.endsWith('.rs') ? readCachedRustProd(root, rel) : raw;
     if (src.contains(
       'baros4294/bistre/releases/latest/download/manifest.json',
     )) {

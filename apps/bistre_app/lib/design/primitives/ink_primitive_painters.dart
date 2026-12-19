@@ -234,17 +234,19 @@ class _VectorPicturePainter extends CustomPainter {
     }
     final srcSize = pictureInfo.size;
     final recorder = ui.PictureRecorder();
-    final c = Canvas(recorder);
-    c
+    Canvas(recorder)
       ..scale(widthPx / srcSize.width, heightPx / srcSize.height)
       ..drawPicture(pictureInfo.picture);
     final scaled = recorder.endRecording();
-    final image = scaled.toImageSync(widthPx, heightPx);
-    scaled.dispose();
+    final ui.Image image;
+    try {
+      image = scaled.toImageSync(widthPx, heightPx);
+    } finally {
+      scaled.dispose();
+    }
     _rasterCache[key] = image;
     if (_rasterCache.length > _kMaxRasterEntries) {
-      final oldestKey = _rasterCache.keys.first;
-      final evicted = _rasterCache.remove(oldestKey);
+      final evicted = _rasterCache.remove(_rasterCache.keys.first);
       if (evicted != null) {
         SchedulerBinding.instance.addPostFrameCallback(
           (_) => evicted.dispose(),
@@ -392,12 +394,10 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
 
   @override
   void dispose() {
-    if (identical(widget.controller._fade, this))
+    if (identical(widget.controller._fade, this)) {
       widget.controller._fade = null;
-    if (_overlayTracked) {
-      _overlayTracked = false;
-      HoverHint.endOverlay();
     }
+    _endOverlay();
     _opacity.dispose();
     super.dispose();
   }

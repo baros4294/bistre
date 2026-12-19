@@ -83,10 +83,11 @@ struct OpenAiResponsesFast<'a> {
 }
 
 fn decode_fast<'a, T: Deserialize<'a>>(payload: &'a str) -> Option<T> {
-    let Ok(frame) = serde_json::from_str(payload) else {
-        return None;
-    };
-    Some(frame)
+    // Speculative zero-copy fast path: `None` falls back to the full `serde_json::Value` parser.
+    match serde_json::from_str(payload) {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    }
 }
 
 fn parse_openai_fast(payload: &str) -> Option<FastSseDelta<'_>> {

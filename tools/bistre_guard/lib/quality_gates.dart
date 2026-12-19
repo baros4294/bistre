@@ -1,7 +1,8 @@
 import 'dart:io';
 
 import 'generated_files.dart';
-import 'static_gates.dart' show isRustTestModule, rustProdPart;
+import 'static_gates.dart'
+    show isRustTestModule, readCachedRustProd, readCachedText;
 
 /// Structural engineering gates enforcing Ponytail minimalism, anti-God-Object
 /// boundaries, non-vacuous tests, `shortcut:` format, and UI craft invariants.
@@ -49,8 +50,8 @@ void checkArchitectureSprawl(
       continue;
     }
     if (isExactGeneratedFile(rel)) continue;
-    final content = File('${root.path}/$rel').readAsStringSync();
-    if (partOfDecl.hasMatch(content)) {
+    final content = readCachedText(root, rel);
+    if (content.contains('part of') && partOfDecl.hasMatch(content)) {
       actualPartOfFiles.add(rel);
       if (!allowlist.contains(rel)) {
         errors.add(
@@ -122,7 +123,11 @@ void checkTestStrength(
   for (final rel in files) {
     if (rel.startsWith('tools/bistre_guard/test/')) continue;
     if (rel.endsWith('_test.dart')) {
-      final text = File('${root.path}/$rel').readAsStringSync();
+      final text = readCachedText(root, rel);
+      if (!text.contains('expect(') ||
+          (!text.contains('true') && !text.contains('false'))) {
+        continue;
+      }
       for (final m in dartTautology.allMatches(text)) {
         final line = '\n'.allMatches(text.substring(0, m.start)).length + 1;
         errors.add(
@@ -130,7 +135,11 @@ void checkTestStrength(
         );
       }
     } else if (rel.startsWith('crates/') && rel.endsWith('.rs')) {
-      final text = File('${root.path}/$rel').readAsStringSync();
+      final text = readCachedText(root, rel);
+      if (!text.contains('assert') ||
+          (!text.contains('true') && !text.contains('false'))) {
+        continue;
+      }
       for (final m in rustTautology.allMatches(text)) {
         final line = '\n'.allMatches(text.substring(0, m.start)).length + 1;
         errors.add(
@@ -152,7 +161,9 @@ void checkShortcutComments(
   for (final rel in files) {
     if (!rel.endsWith('.rs') && !rel.endsWith('.dart')) continue;
     if (rel.startsWith('tools/bistre_guard/test/')) continue;
-    final lines = File('${root.path}/$rel').readAsStringSync().split('\n');
+    final text = readCachedText(root, rel);
+    if (!text.contains('shortcut:')) continue;
+    final lines = text.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final m = shortcutComment.firstMatch(lines[i]);
       if (m == null) continue;
@@ -185,7 +196,9 @@ void checkExtendedErrorSilencing(
     if (!rel.startsWith('crates/') || !rel.endsWith('.rs')) continue;
     if (isExactGeneratedFile(rel)) continue;
     if (rel.endsWith('/tests.rs') || isRustTestModule(root, rel)) continue;
-    final prod = rustProdPart(File('${root.path}/$rel').readAsStringSync());
+    final raw = readCachedText(root, rel);
+    if (!raw.contains('.unwrap_or')) continue;
+    final prod = readCachedRustProd(root, rel);
     for (final m in silencedUnwrapOr.allMatches(prod)) {
       final line = '\n'.allMatches(prod.substring(0, m.start)).length + 1;
       errors.add(

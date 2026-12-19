@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'gates/version_sync_gates.dart' show checkPlatformManifestHandoffs;
 import 'generated_files.dart';
 import 'sloc_and_splinter_gates.dart'
     show
@@ -7,7 +8,13 @@ import 'sloc_and_splinter_gates.dart'
         countExecutableSloc,
         findDartRecordMatcherLines,
         matchDartBalancedParen;
-import 'source_scanner.dart' show extractRustTestBlocks;
+import 'source_scanner.dart'
+    show
+        collectDartAssertionHelperNames,
+        collectRustAssertionHelperNames,
+        countAssertionHelperCalls,
+        extractRustTestBlocks;
+import 'static_gates.dart' show readCachedTextOrNull;
 
 export 'sloc_and_splinter_gates.dart' show findDartRecordMatcherLines;
 
@@ -44,15 +51,23 @@ final RegExp _temporalFilePattern = RegExp(
   caseSensitive: false,
 );
 
+final RegExp _temporalHintPattern = RegExp(r'\b(?:Wave\s+\d+|v\d{3})\b');
 final RegExp _temporalCommentPattern = RegExp(
   r'(?://|/\*|\*)[^\n]*(?:\bWave\s+\d+\b|\bv\d{3}\b)',
 );
 
+final RegExp _modelHintPattern = RegExp(
+  r'(?:gpt|claude|gemini|mistral|deepseek|grok|o[134])-|llama|qwen',
+);
 final RegExp _testModelLiteralPattern = RegExp(
   '["\'`](?:gpt-[0-9]|o[134]-(?:mini|pro)|claude-(?:[0-9]|opus|sonnet|haiku)|'
   'gemini-[0-9]|llama-?[0-9]|mistral-(?:large|small|medium)|'
   'deepseek-(?:chat|r1|v[0-9])|grok-[0-9]|qwen[0-9])',
 );
+
+bool _hasModelLiteral(String content) =>
+    _modelHintPattern.hasMatch(content) &&
+    _testModelLiteralPattern.hasMatch(content);
 
 /// Runs test-hygiene, manifest/installer handoff, anti-hardcoding-in-tests, single-test
 /// granularity, and Dart Record-Matcher gates.
@@ -68,12 +83,14 @@ void checkTestHygiene(
   }
 
   _checkFlutterTestPyramidAndGoldens(root, files, errors);
-  _checkPlatformManifestHandoffs(root, files, errors);
+  checkPlatformManifestHandoffs(root, files, errors);
 
   final pumpSleepRe = RegExp(
     r'pump\s*\(\s*(?:const\s+)?Duration\s*\(\s*seconds\s*:\s*([2-9]|[1-9]\d+)\s*\)',
   );
-  final futureDelayedRe = RegExp(r'\bFuture\.delayed\b');
+  final futureDelayedRe = RegExp(
+    r'\bFuture(?:<[^>]+>)?\.delayed\s*\(\s*(?!Duration\.zero\b)',
+  );
   final gatewayImplRe = RegExp(
     r'\b(?:implements|extends)\s+BistreEngineGateway\b',
   );
@@ -96,10 +113,8 @@ void checkTestHygiene(
         rel.startsWith('apps/bistre_app/lib/') && rel.endsWith('.dart');
 
     if (!(isFlutterTest || isRust || isDartLib)) continue;
-    final file = File('${root.path}/$rel');
-    if (!file.existsSync()) continue;
-    final content = file.readAsStringSync();
-    final lines = content.split('\n');
+    final content = readCachedTextOrNull(root, rel);
+    if (content == null) continue;
 
     if ((isFlutterTest && rel.endsWith('_test.dart')) ||
         (isRust &&
@@ -116,13 +131,17 @@ void checkTestHygiene(
       }
     }
 
-    for (var i = 0; i < lines.length; i++) {
-      if (_temporalCommentPattern.hasMatch(lines[i])) {
-        record(
-          rel,
-          'temporal-label',
-          '[temporal-label] $rel:${i + 1} contains temporal milestone comment (`Wave N`/`vNNN`).',
-        );
+    if (_temporalHintPattern.hasMatch(content) &&
+        _temporalCommentPattern.hasMatch(content)) {
+      final lines = content.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        if (_temporalCommentPattern.hasMatch(lines[i])) {
+          record(
+            rel,
+            'temporal-label',
+            '[temporal-label] $rel:${i + 1} contains temporal milestone comment (`Wave N`/`vNNN`).',
+          );
+        }
       }
     }
 
@@ -130,7 +149,6 @@ void checkTestHygiene(
       _scanFlutterTestFile(
         rel,
         content,
-        lines,
         isFlutterSupport: isFlutterSupport,
         pumpSleepRe: pumpSleepRe,
         futureDelayedRe: futureDelayedRe,
@@ -141,7 +159,7 @@ void checkTestHygiene(
     }
 
     if (isRust) {
-      _scanRustTestFile(rel, content, lines, record);
+      _scanRustTestFile(rel, content, record);
     }
   }
 
@@ -155,8 +173,7 @@ void checkTestHygiene(
 
 void _scanFlutterTestFile(
   String rel,
-  String content,
-  List<String> lines, {
+  String content, {
   required bool isFlutterSupport,
   required RegExp pumpSleepRe,
   required RegExp futureDelayedRe,
@@ -164,36 +181,66 @@ void _scanFlutterTestFile(
   required RegExp supportExpectRe,
   required void Function(String rel, String rule, String msg) record,
 }) {
-  if (isFlutterSupport && !_supportExpectAllowlist.contains(rel)) {
+  final checkSupportExpect =
+      isFlutterSupport && !_supportExpectAllowlist.contains(rel);
+  final checkDotDot = content.contains('../../');
+  final checkModel = _hasModelLiteral(content);
+  if (checkSupportExpect || checkDotDot || checkModel) {
+    final lines = content.split('\n');
     for (var i = 0; i < lines.length; i++) {
-      if (lines[i].trimLeft().startsWith('//')) continue;
-      if (supportExpectRe.hasMatch(lines[i])) {
+      final line = lines[i];
+      if (line.trimLeft().startsWith('//')) continue;
+      if (checkSupportExpect && supportExpectRe.hasMatch(line)) {
         record(
           rel,
           'test-support-assertion',
           '[test-support-assertion] $rel:${i + 1} calls expect/verify inside `apps/bistre_app/test/support/`.',
         );
       }
+      if (checkDotDot && line.contains('../../')) {
+        final isAllowedL10n =
+            _l10nCatalogDotDotAllowlist.contains(rel) &&
+            line.contains('../../l10n/catalog');
+        if (!isAllowedL10n) {
+          record(
+            rel,
+            'test-hygiene',
+            '[test-hygiene] $rel:${i + 1} reads outside `apps/bistre_app/` via `../../` in a test.',
+          );
+        }
+      }
+      if (checkModel && _testModelLiteralPattern.hasMatch(line)) {
+        record(
+          rel,
+          'hardcoded-model',
+          '[hardcoded-model] $rel:${i + 1} hardcodes a commercial model ID in test code; use synthetic `test-*` fixtures.',
+        );
+      }
     }
   }
 
-  for (final m in pumpSleepRe.allMatches(content)) {
-    final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
-    record(
-      rel,
-      'test-sleep',
-      '[test-sleep] $rel:$line uses magic sleep `${m.group(0)}` (seconds >= 2).',
-    );
+  if (content.contains('Duration')) {
+    for (final m in pumpSleepRe.allMatches(content)) {
+      final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
+      record(
+        rel,
+        'test-sleep',
+        '[test-sleep] $rel:$line uses magic sleep `${m.group(0)}` (seconds >= 2).',
+      );
+    }
   }
-  for (final m in futureDelayedRe.allMatches(content)) {
-    final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
-    record(
-      rel,
-      'test-sleep',
-      '[test-sleep] $rel:$line uses raw `Future.delayed` in a Flutter test.',
-    );
+  if (content.contains('.delayed')) {
+    for (final m in futureDelayedRe.allMatches(content)) {
+      final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
+      record(
+        rel,
+        'test-sleep',
+        '[test-sleep] $rel:$line uses raw `Future.delayed` in a Flutter test.',
+      );
+    }
   }
-  if (!_gatewayTestAllowlist.contains(rel)) {
+  if (!_gatewayTestAllowlist.contains(rel) &&
+      content.contains('BistreEngineGateway')) {
     for (final m in gatewayImplRe.allMatches(content)) {
       final line = '\n'.allMatches(content.substring(0, m.start)).length + 1;
       record(
@@ -204,36 +251,14 @@ void _scanFlutterTestFile(
     }
   }
 
-  for (var i = 0; i < lines.length; i++) {
-    final line = lines[i];
-    if (line.trimLeft().startsWith('//')) continue;
-    if (line.contains('../../')) {
-      final isAllowedL10n =
-          _l10nCatalogDotDotAllowlist.contains(rel) &&
-          line.contains('../../l10n/catalog');
-      if (!isAllowedL10n) {
-        record(
-          rel,
-          'test-hygiene',
-          '[test-hygiene] $rel:${i + 1} reads outside `apps/bistre_app/` via `../../` in a test.',
-        );
-      }
-    }
-    if (_testModelLiteralPattern.hasMatch(line)) {
+  if (content.contains('expect(')) {
+    for (final hitLine in findDartRecordMatcherLines(content)) {
       record(
         rel,
-        'hardcoded-model',
-        '[hardcoded-model] $rel:${i + 1} hardcodes a commercial model ID in test code; use synthetic `test-*` fixtures.',
+        'record-matcher',
+        '[record-matcher] $rel:$hitLine embeds a Matcher inside a Dart Record in `expect(...)`.',
       );
     }
-  }
-
-  for (final hitLine in findDartRecordMatcherLines(content)) {
-    record(
-      rel,
-      'record-matcher',
-      '[record-matcher] $rel:$hitLine embeds a Matcher inside a Dart Record in `expect(...)`.',
-    );
   }
   if (rel.endsWith('_test.dart')) {
     _checkDartSingleTestBounds(rel, content, record);
@@ -243,23 +268,32 @@ void _scanFlutterTestFile(
 void _scanRustTestFile(
   String rel,
   String content,
-  List<String> lines,
   void Function(String rel, String rule, String msg) record,
 ) {
-  for (var i = 0; i < lines.length; i++) {
-    if (lines[i].trimLeft().startsWith('//')) continue;
-    if (_testModelLiteralPattern.hasMatch(lines[i])) {
-      record(
-        rel,
-        'hardcoded-model',
-        '[hardcoded-model] $rel:${i + 1} hardcodes a commercial model ID in Rust test/source; use synthetic `test-*` fixtures.',
-      );
+  if (_hasModelLiteral(content)) {
+    final lines = content.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].trimLeft().startsWith('//')) continue;
+      if (_testModelLiteralPattern.hasMatch(lines[i])) {
+        record(
+          rel,
+          'hardcoded-model',
+          '[hardcoded-model] $rel:${i + 1} hardcodes a commercial model ID in Rust test/source; use synthetic `test-*` fixtures.',
+        );
+      }
     }
   }
 
+  if (!content.contains('test]') && !content.contains('::test')) return;
+  final helperNames = collectRustAssertionHelperNames(
+    content,
+    (body) => countAssertionsInTestSource(body, isRust: true),
+  );
   for (final block in extractRustTestBlocks(content)) {
     final sloc = countExecutableSloc(block.body, isRust: true);
-    final asserts = countAssertionsInTestSource(block.body, isRust: true);
+    final asserts =
+        countAssertionsInTestSource(block.body, isRust: true) +
+        countAssertionHelperCalls(block.body, helperNames);
     if (!block.shouldPanic && asserts == 0) {
       record(
         rel,
@@ -384,7 +418,7 @@ Set<String> _extractRenderedGalleryPngs(
 ) {
   final out = <String>{};
   for (final m in RegExp(
-    r"\bg\.shoot\(\s*'([a-z0-9_-]+)'",
+    r"\b[A-Za-z_][A-Za-z0-9_]*\.shoot\(\s*'([a-z0-9_-]+)'",
   ).allMatches(galleryTestText)) {
     out.add('${m.group(1)!}.png');
   }
@@ -401,46 +435,15 @@ Set<String> _extractRenderedGalleryPngs(
   return out;
 }
 
-void _checkPlatformManifestHandoffs(
-  Directory root,
-  List<String> files,
-  List<String> errors,
-) {
-  const manifestRel =
-      'apps/bistre_app/android/app/src/main/AndroidManifest.xml';
-  final manifestFile = File('${root.path}/$manifestRel');
-  if (files.contains(manifestRel) && manifestFile.existsSync()) {
-    final text = manifestFile.readAsStringSync();
-    final hasQueriesTts = RegExp(
-      r'<queries\b[^>]*>[\s\S]*?<action\s+android:name="android\.intent\.action\.TTS_SERVICE"\s*/>[\s\S]*?</queries>',
-    ).hasMatch(text);
-    if (!hasQueriesTts) {
-      errors.add(
-        '[manifest-handoff] $manifestRel:1 must declare `<action android:name="android.intent.action.TTS_SERVICE" />` inside `<queries>`.',
-      );
-    }
-  }
-
-  const issRel = 'packaging/windows/bistre.iss';
-  final issFile = File('${root.path}/$issRel');
-  if (files.contains(issRel) && issFile.existsSync()) {
-    final text = issFile.readAsStringSync();
-    final hasPurgeSwitch = text.contains('/PURGEDATA');
-    final hasUninstallPurge =
-        text.contains('CurUninstallStepChanged') && text.contains('DelTree');
-    if (!hasPurgeSwitch || !hasUninstallPurge) {
-      errors.add(
-        '[manifest-handoff] $issRel:1 must expose the `/PURGEDATA` user-data purge prompt in `CurUninstallStepChanged`.',
-      );
-    }
-  }
-}
-
 void _checkDartSingleTestBounds(
   String rel,
   String content,
   void Function(String rel, String rule, String msg) record,
 ) {
+  final helperNames = collectDartAssertionHelperNames(
+    content,
+    (body) => countAssertionsInTestSource(body, isRust: false),
+  );
   final testCallRe = RegExp(r'(?:^|[^\w.])(?:test|testWidgets)\s*\(');
   for (final m in testCallRe.allMatches(content)) {
     final openParen = content.indexOf('(', m.start);
@@ -449,7 +452,9 @@ void _checkDartSingleTestBounds(
     final callText = content.substring(m.start, closeEnd);
     final startLine = '\n'.allMatches(content.substring(0, m.start)).length + 1;
     final sloc = countExecutableSloc(callText, isRust: false);
-    final asserts = countAssertionsInTestSource(callText, isRust: false);
+    final asserts =
+        countAssertionsInTestSource(callText, isRust: false) +
+        countAssertionHelperCalls(callText, helperNames);
 
     if (asserts == 0) {
       record(

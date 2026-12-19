@@ -1,24 +1,24 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
-# Build/refresh the syn bistre-lint-ast binary only when stale
+# Build/refresh the syn bistre-lint-ast binary (release for <50ms scans) only when stale
 [unix]
 _ensure-ast:
-  @AST="target/debug/bistre-lint-ast"; \
+  @AST="target/release/bistre-lint-ast"; \
   if [ ! -x "$AST" ] || [ -n "$(find tools/bistre-lint-ast/src tools/bistre-lint-ast/Cargo.toml -type f -newer "$AST" 2>/dev/null | head -n 1)" ]; then \
-    cargo build --locked -p bistre-lint-ast >/dev/null; \
+    cargo build --locked --release -p bistre-lint-ast >/dev/null; \
   fi
 
 [windows]
 _ensure-ast:
-  @$ast = "target/debug/bistre-lint-ast.exe"; \
+  @$ast = "target/release/bistre-lint-ast.exe"; \
   $needAst = -not (Test-Path $ast); \
   if (-not $needAst) { \
     $astTime = (Get-Item $ast).LastWriteTimeUtc; \
     $newestRs = Get-ChildItem -File -Recurse tools/bistre-lint-ast/src, tools/bistre-lint-ast/Cargo.toml | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1; \
     if ($newestRs -and $newestRs.LastWriteTimeUtc -gt $astTime) { $needAst = $true } \
   }; \
-  if ($needAst) { cargo build --locked -p bistre-lint-ast | Out-Null; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+  if ($needAst) { cargo build --locked --release -p bistre-lint-ast | Out-Null; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
 
 # Invoke hash-cached AOT bistre_guard in .dart_tool/bistre_tools/ (with Windows lock fallback)
 [unix]
@@ -82,9 +82,11 @@ policy-rehash:
 dead-code *flags:
   @just _guard dead-code {{flags}}
 
-# Run Rust Clippy (zero non-complexity warnings + monotonic complexity baseline), supply-chain deny, and boundary checks
+# Run Rust Clippy (default workspace + feature-flagged in-process FFI), FFI isolation, and supply-chain deny
 lint-rust:
-  @just _guard clippy-check
+  @just _guard clippy-check --no-prune
+  @just _guard clippy-check --no-prune -p bistre-ffi --features in-process-engine
+  @just _guard ffi-isolation
   cargo deny --locked check
 
 # Verify Markdown plan/architecture documents reference only existing repo paths and justfile recipes (A-062)
@@ -114,8 +116,9 @@ build-desktop-rust *flags:
 
 # Run all Rust unit, integration, and doc tests, then smoke-test the daemon binary
 test-rust:
-  @just _guard locked cargo nextest run --locked --workspace
-  @just _guard locked cargo test --doc --locked --workspace
+  @just _guard locked --no-prune cargo nextest run --locked --workspace
+  @just _guard locked --no-prune cargo nextest run --locked -p bistre-ffi --features in-process-engine
+  @just _guard locked --no-prune cargo test --doc --locked --workspace
   @just _guard smoke
 
 # Run Dart workspace tooling unit tests
@@ -126,12 +129,12 @@ test-tools:
 [unix]
 [working-directory: 'apps/bistre_app']
 test-flutter:
-  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard locked bash -c "cd apps/bistre_app && flutter test --exclude-tags gallery"
+  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard locked --no-prune bash -c "cd apps/bistre_app && flutter test --exclude-tags gallery"
 
 [windows]
 [working-directory: 'apps/bistre_app']
 test-flutter:
-  @Push-Location ../..; & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard locked powershell.exe -NoLogo -Command "Set-Location apps/bistre_app; flutter test --exclude-tags gallery"; $ec = $LASTEXITCODE; Pop-Location; exit $ec
+  @Push-Location ../..; & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard locked --no-prune powershell.exe -NoLogo -Command "Set-Location apps/bistre_app; flutter test --exclude-tags gallery"; $ec = $LASTEXITCODE; Pop-Location; exit $ec
 
 # Compare committed 1:1 Linux golden baselines via the gallery preset
 [unix]

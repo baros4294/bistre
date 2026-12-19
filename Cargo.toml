@@ -131,6 +131,8 @@ module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"
+# clippy.toml forbids core::result::Result::ok, so explicit Ok/Err -> Option matches must stay allowed.
+manual_ok_err = "allow"
 
 # Cargo-native manifest hygiene (Rust 1.100 `[lints.cargo]`, verified in the 1.100 Cargo Book).
 [workspace.lints.cargo]

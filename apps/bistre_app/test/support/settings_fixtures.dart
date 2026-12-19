@@ -120,7 +120,7 @@ Future<ShellHarness> pumpRichPrefsChat(
           ),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await Future<void>.delayed(Duration.zero);
     });
     _mathFontLoaded = true;
     await tester.pump();

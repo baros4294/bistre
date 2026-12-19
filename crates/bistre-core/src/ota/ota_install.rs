@@ -22,13 +22,15 @@ pub struct StagedInstall {
 const RECEIPT: &str = "staged.json";
 
 #[cfg(windows)]
-/// The Windows installer's switches: no window or prompts, close Bistre if it still runs, and
-/// never restart the computer. The setup reopens Bistre itself (`bistre.iss`).
-const WINDOWS_SETUP_ARGS: [&str; 4] = [
+/// The Windows installer's switches: no window or prompts, close Bistre if it still runs,
+/// never restart the computer, and opt into silent relaunch (`bistre.iss` gates silent relaunch
+/// on `/RELAUNCH` so headless CI/enterprise installs never launch a GUI window).
+const WINDOWS_SETUP_ARGS: [&str; 5] = [
     "/VERYSILENT",
     "/SUPPRESSMSGBOXES",
     "/NORESTART",
     "/FORCECLOSEAPPLICATIONS",
+    "/RELAUNCH",
 ];
 
 fn staging_dir(data_dir: &Path) -> PathBuf {
@@ -342,6 +344,14 @@ mod tests {
         );
         assert!(pending_staged_update(dir.path(), "1.0.0")?.is_some());
         Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_ota_setup_args_opt_into_silent_relaunch() {
+        assert!(WINDOWS_SETUP_ARGS.contains(&"/VERYSILENT"));
+        assert!(WINDOWS_SETUP_ARGS.contains(&"/NORESTART"));
+        assert!(WINDOWS_SETUP_ARGS.contains(&"/RELAUNCH"));
     }
 
     #[cfg(not(any(windows, target_os = "android")))]

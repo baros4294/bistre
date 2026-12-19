@@ -108,21 +108,36 @@ GuardResult runRepoGuards(
       ? (lock!['ratchets'] as Map<String, dynamic>)['max_docs_total_bytes']
             as int?
       : null;
+  final bytesCache = <String, List<int>?>{};
+  List<int>? cachedReadBytes(String rel) => bytesCache.putIfAbsent(rel, () {
+    final f = File('${repoRoot.path}/$rel');
+    return f.existsSync() ? f.readAsBytesSync() : null;
+  });
   if (includePolicyLock) {
-    checkPolicyLock(repoRoot, tracked, errors);
+    checkPolicyLock(repoRoot, tracked, errors, readBytes: cachedReadBytes);
   }
-  checkMonotonicRatchets(repoRoot, tracked, errors);
+  checkMonotonicRatchets(repoRoot, tracked, errors, readBytes: cachedReadBytes);
   checkGeneratedFileHeaders(repoRoot, tracked, errors);
+  final nativeScanErrors = runNativeWorkspaceScan(repoRoot, tracked);
+  if (nativeScanErrors != null) {
+    errors.addAll(nativeScanErrors);
+  }
   runStaticGates(
     repoRoot,
     tracked,
     errors,
     legacyHygieneAllowlist: legacyHygieneAllowlist,
     maxDocsBytesOverride: maxDocsBytesOverride,
+    skipNativeCoveredTextGates: nativeScanErrors != null,
+    readBytes: cachedReadBytes,
   );
   checkMarkdownLinks(repoRoot, errors);
   checkDocPathsAndIndexes(repoRoot, errors);
-  checkCodeHygiene(repoRoot, errors, files: tracked);
+  if (nativeScanErrors != null) {
+    _checkWorkspaceManifestHygiene(repoRoot, errors);
+  } else {
+    checkCodeHygiene(repoRoot, errors, files: tracked);
+  }
   checkToolchainAndVersionSync(repoRoot, errors);
   checkWorkflowSecurity(repoRoot, errors);
   if (includeI18n) {

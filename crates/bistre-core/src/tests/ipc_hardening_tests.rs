@@ -312,8 +312,10 @@ async fn single_flight_relaunch_spawns_daemon_once_across_concurrent_callers() -
         Arc::new(move || {
             count.fetch_add(1, Ordering::SeqCst);
             #[cfg(unix)]
-            if std::fs::symlink_metadata(&ep).is_ok() {
-                drop(std::fs::remove_file(&ep));
+            if std::fs::symlink_metadata(&ep).is_ok()
+                && let Err(err) = std::fs::remove_file(&ep)
+            {
+                tracing::debug!(error = %err, "stale test socket already removed");
             }
             let h = spawn_test_server(Arc::clone(&eng), &ep, Arc::clone(&apps))?;
             *bistre_protocol::lock_or_recover(&slot, "relaunch_slot") = Some(h);

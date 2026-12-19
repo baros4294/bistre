@@ -389,3 +389,76 @@ void blankPreservingNewlines(List<int> buf, int start, int end) {
     if (buf[i] != 0x0A && buf[i] != 0x0D) buf[i] = 0x20;
   }
 }
+
+/// Returns names of file-local non-test Rust helper functions whose body contains >= 1 assertion.
+Set<String> collectRustAssertionHelperNames(
+  String content,
+  int Function(String body) countDirectAssertions,
+) {
+  final testNames = <String>{
+    for (final b in extractRustTestBlocks(content)) b.name,
+  };
+  final helpers = <String>{};
+  final fnRe = RegExp(
+    r'(?:^|\n)[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\b',
+  );
+  for (final m in fnRe.allMatches(content)) {
+    final name = m.group(1)!;
+    if (name == 'main' || testNames.contains(name)) continue;
+    final openBrace = findNextRustTopLevelChar(
+      content,
+      m.end,
+      0x7B,
+      stopAt: 0x3B,
+    );
+    if (openBrace < 0) continue;
+    final closeEnd = matchBalancedRust(content, openBrace, 0x7B, 0x7D);
+    if (countDirectAssertions(content.substring(openBrace, closeEnd)) > 0) {
+      helpers.add(name);
+    }
+  }
+  return helpers;
+}
+
+/// Returns names of file-local Dart helper functions whose body contains >= 1 assertion.
+Set<String> collectDartAssertionHelperNames(
+  String content,
+  int Function(String body) countDirectAssertions,
+) {
+  const skipNames = <String>{
+    'main',
+    'if',
+    'for',
+    'while',
+    'switch',
+    'catch',
+    'test',
+    'testWidgets',
+    'group',
+    'setUp',
+    'tearDown',
+  };
+  final helpers = <String>{};
+  final fnRe = RegExp(
+    r'(?:^|\n)[ \t]*(?:(?:Future<[^>]+>|void|bool|int|double|String|dynamic|[A-Z][A-Za-z0-9_<>,? ]*)\s+)?([a-zA-Z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*(?:async\s*)?\{',
+  );
+  for (final m in fnRe.allMatches(content)) {
+    final name = m.group(1)!;
+    if (skipNames.contains(name)) continue;
+    final openBrace = m.end - 1;
+    final closeEnd = matchBalancedRust(content, openBrace, 0x7B, 0x7D);
+    if (countDirectAssertions(content.substring(openBrace, closeEnd)) > 0) {
+      helpers.add(name);
+    }
+  }
+  return helpers;
+}
+
+/// Counts calls inside a test [body] to file-local assertion-bearing [helperNames].
+int countAssertionHelperCalls(String body, Set<String> helperNames) {
+  if (helperNames.isEmpty) return 0;
+  final pattern = RegExp(
+    r'\b(?:' + helperNames.map(RegExp.escape).join('|') + r')\s*\(',
+  );
+  return pattern.allMatches(body).length;
+}

@@ -137,6 +137,15 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
       acquireLock: false,
     );
     if (clippyCode != 0) return clippyCode;
+    final ffiClippyCode = await runClippyComplexityGate(
+      repoRoot,
+      packages: const <String>['bistre-ffi'],
+      features: const <String>['in-process-engine'],
+      acquireLock: false,
+    );
+    if (ffiClippyCode != 0) return ffiClippyCode;
+    final isolationCode = await runFfiIsolationGate(repoRoot);
+    if (isolationCode != 0) return isolationCode;
 
     final heavySteps = <_CheckTask>[
       const _CheckTask('cargo-nextest', 'cargo', <String>[
@@ -144,6 +153,15 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
         'run',
         '--locked',
         '--workspace',
+      ]),
+      const _CheckTask('cargo-nextest-ffi-inproc', 'cargo', <String>[
+        'nextest',
+        'run',
+        '--locked',
+        '-p',
+        'bistre-ffi',
+        '--features',
+        'in-process-engine',
       ]),
       const _CheckTask('cargo-doctest', 'cargo', <String>[
         'test',

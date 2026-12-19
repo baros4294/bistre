@@ -43,10 +43,8 @@ Future<void> _waitAttachments(
   FolioController ctrl,
   int count,
 ) async {
-  for (var i = 0; i < 20 && ctrl.attachments.length < count; i++) {
-    await t.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
+  for (var i = 0; i < 200 && ctrl.attachments.length < count; i++) {
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pump();
   }
 }
