@@ -140,7 +140,10 @@ fn launch_sibling_ui(activation_token: Option<&str>) {
         return;
     };
     let candidate = dir.join("bistre_app");
-    if !candidate.is_file() {
+    let is_regular_file = std::fs::File::open(&candidate)
+        .and_then(|f| f.metadata())
+        .is_ok_and(|m| m.is_file());
+    if !is_regular_file {
         tracing::warn!(
             path = %candidate.display(),
             "sibling bistre_app binary not found for tray open"
@@ -161,7 +164,14 @@ fn launch_sibling_ui(activation_token: Option<&str>) {
 fn is_sandboxed() -> bool {
     std::env::var_os("FLATPAK_ID").is_some()
         || std::env::var_os("SNAP").is_some()
-        || std::path::Path::new("/.flatpak-info").exists()
+        || std::fs::symlink_metadata("/.flatpak-info").is_ok()
+}
+
+struct TrayRuntime {
+    engine: Arc<InProcessEngine>,
+    apps: Arc<AttachedApps>,
+    shutdown: Arc<Notify>,
+    tray_active: Arc<AtomicBool>,
 }
 
 /// Spawns the event-driven Linux tray lifecycle manager. Reacts immediately whenever Flutter
@@ -174,12 +184,18 @@ pub(crate) fn spawn_linux_tray_task(
     tray_stop: Arc<Notify>,
     tray_active: Arc<AtomicBool>,
 ) -> tokio::task::JoinHandle<()> {
+    let runtime = TrayRuntime {
+        engine,
+        apps,
+        shutdown,
+        tray_active,
+    };
     tokio::spawn(async move {
-        let config_changed = engine.tray_config_changed();
+        let config_changed = runtime.engine.tray_config_changed();
         let mut handle: Option<ksni::Handle<BistreTray>> = None;
 
         loop {
-            let eng = Arc::clone(&engine);
+            let eng = Arc::clone(&runtime.engine);
             let (want, labels) = match tokio::task::spawn_blocking(move || {
                 (tray_enabled_in_storage(&eng), tray_labels_in_storage(&eng))
             })
@@ -191,16 +207,7 @@ pub(crate) fn spawn_linux_tray_task(
                     (false, TrayLabels::default())
                 }
             };
-            reconcile_tray(
-                want,
-                labels,
-                &mut handle,
-                &engine,
-                &apps,
-                &shutdown,
-                &tray_active,
-            )
-            .await;
+            reconcile_tray(&runtime, want, labels, &mut handle).await;
 
             tokio::select! {
                 () = config_changed.notified() => {}
@@ -211,24 +218,21 @@ pub(crate) fn spawn_linux_tray_task(
         if let Some(h) = handle.take() {
             h.shutdown().await;
         }
-        tray_active.store(false, Ordering::Relaxed);
+        runtime.tray_active.store(false, Ordering::Relaxed);
     })
 }
 
 async fn reconcile_tray(
+    runtime: &TrayRuntime,
     want: bool,
     labels: TrayLabels,
     handle: &mut Option<ksni::Handle<BistreTray>>,
-    engine: &Arc<InProcessEngine>,
-    apps: &Arc<AttachedApps>,
-    shutdown: &Arc<Notify>,
-    tray_active: &Arc<AtomicBool>,
 ) {
     if !want {
         if let Some(h) = handle.take() {
             h.shutdown().await;
         }
-        tray_active.store(false, Ordering::Relaxed);
+        runtime.tray_active.store(false, Ordering::Relaxed);
         return;
     }
 
@@ -239,7 +243,7 @@ async fn reconcile_tray(
                     tray.labels = labels;
                 })
                 .await;
-            tray_active.store(true, Ordering::Relaxed);
+            runtime.tray_active.store(true, Ordering::Relaxed);
             return;
         }
         *handle = None;
@@ -247,9 +251,9 @@ async fn reconcile_tray(
 
     let tray = BistreTray::new(
         labels,
-        Arc::clone(engine),
-        Arc::clone(apps),
-        Arc::clone(shutdown),
+        Arc::clone(&runtime.engine),
+        Arc::clone(&runtime.apps),
+        Arc::clone(&runtime.shutdown),
     );
     match tray
         .disable_dbus_name(is_sandboxed())
@@ -259,11 +263,11 @@ async fn reconcile_tray(
     {
         Ok(h) => {
             *handle = Some(h);
-            tray_active.store(true, Ordering::Relaxed);
+            runtime.tray_active.store(true, Ordering::Relaxed);
             tracing::info!("Linux StatusNotifierItem tray active");
         }
         Err(err) => {
-            tray_active.store(false, Ordering::Relaxed);
+            runtime.tray_active.store(false, Ordering::Relaxed);
             tracing::warn!(error = %err, "Linux system tray unavailable on this session");
         }
     }

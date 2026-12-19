@@ -180,6 +180,7 @@ ClippyEvaluation evaluateClippyDiagnostics(
   Map<String, List<(int, int)>> changedLineRanges =
       const <String, List<(int, int)>>{},
   bool hasCompileFailure = false,
+  Set<String>? infoScope,
 }) {
   final errors = <String>[];
   final infos = <String>[];
@@ -215,7 +216,9 @@ ClippyEvaluation evaluateClippyDiagnostics(
       errors.add(
         '[clippy-complexity] crate `$crate` has $count complexity warning(s) (> baseline $cap in $policyLockRelPath).',
       );
-    } else if (count < cap && !hasErrorDiag) {
+    } else if (count < cap &&
+        !hasErrorDiag &&
+        (infoScope == null || infoScope.contains(crate))) {
       infos.add(
         'INFO: crate `$crate` improved complexity warnings ($count < baseline $cap); tighten via `just policy-rehash`.',
       );
@@ -303,9 +306,6 @@ Future<int> runClippyComplexityGate(
 
     final lockDoc = loadPolicyLock(repoRoot);
     final baseline = readClippyComplexityBaseline(lockDoc);
-    final scopedBaseline = packages.isEmpty
-        ? baseline
-        : <String, int>{for (final p in packages) p: baseline[p] ?? 0};
     final changedRanges = _computeGitChangedRanges(
       repoRoot,
       baseSha: baseSha,
@@ -313,9 +313,10 @@ Future<int> runClippyComplexityGate(
     );
     final eval = evaluateClippyDiagnostics(
       diagnostics,
-      crateBaseline: scopedBaseline,
+      crateBaseline: baseline,
       changedLineRanges: changedRanges,
       hasCompileFailure: res.exitCode != 0,
+      infoScope: packages.isEmpty ? null : packages.toSet(),
     );
 
     if (res.exitCode != 0 && eval.errors.isEmpty) {
@@ -342,7 +343,7 @@ Future<int> runClippyComplexityGate(
     final countDesc = summary.isEmpty
         ? '0 complexity warnings'
         : summary
-              .map((e) => '${e.key}=${e.value}/${scopedBaseline[e.key] ?? 0}')
+              .map((e) => '${e.key}=${e.value}/${baseline[e.key] ?? 0}')
               .join(', ');
     stdout.writeln(
       'OK   cargo-clippy ($countDesc; 0 non-complexity warnings; ${sw.elapsedMilliseconds} ms)',

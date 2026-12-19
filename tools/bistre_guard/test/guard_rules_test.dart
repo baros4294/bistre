@@ -181,6 +181,27 @@ pub fn entry() -> usize { 1 }
     expect(evalOnSuccess.infos, hasLength(1));
     expect(evalOnSuccess.infos.single, contains('improved complexity'));
 
+    // Scoped `-p bistre-ffi` passes must honor full workspace caps for transitive crates
+    // without emitting spurious improved-complexity INFO for unscoped workspace dependencies.
+    final scopedEval = evaluateClippyDiagnostics(
+      const <ClippyDiagnostic>[
+        ClippyDiagnostic(
+          crateName: 'bistre-storage',
+          level: 'warning',
+          code: 'clippy::too_many_lines',
+          filePath: 'crates/bistre-storage/src/schema.rs',
+          lineStart: 1,
+          lineEnd: 90,
+          columnStart: 1,
+          message: 'too many lines',
+        ),
+      ],
+      crateBaseline: const <String, int>{'bistre-ffi': 0, 'bistre-storage': 9},
+      infoScope: const <String>{'bistre-ffi'},
+    );
+    expect(scopedEval.isOk, isTrue);
+    expect(scopedEval.infos, isEmpty);
+
     final leaked = findForbiddenFfiTreeDeps('''
 bistre-ffi v2.5.0
 ├── bistre-ipc-client v2.5.0
