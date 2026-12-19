@@ -1,5 +1,7 @@
 //! The provider wire dialects and the facts every caller shares about them (Spec 02).
 
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 
 /// Strictly Big 3 + Custom OpenAI-Compatible wire dialects (Spec 02).
@@ -25,6 +27,78 @@ pub const ANTHROPIC_BETA_FILES: &str = "files-api-2025-04-14";
 pub const ANTHROPIC_BETA_CONTEXT_MANAGEMENT: &str = "context-management-2025-06-27";
 /// Google Gemini Interactions API revision header (`Api-Revision`).
 pub const GEMINI_API_REVISION: &str = "2026-05-20";
+
+/// The built-in chat-title prompt; a non-empty Default models title prompt replaces it.
+pub const DEFAULT_TITLE_PROMPT: &str = "Write a 3 to 6 word title for this conversation. Reply with the title alone, with no quotes and no closing punctuation.";
+
+/// The exact URLs a provider is called at: shown in settings and in a failed connection
+/// test, so the user sees what was tried.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedEndpoint {
+    pub chat_url: String,
+    pub models_url: String,
+}
+
+/// Resolves a normalized provider base URL (falling back to the dialect's canonical default).
+pub fn resolve_base_url(dialect: ProviderDialect, raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if !trimmed.is_empty() {
+        return trimmed.to_owned();
+    }
+    dialect.default_base_url().to_owned()
+}
+
+/// Resolves the chat and model-list URLs for `raw_base` (empty: the dialect's default).
+pub fn resolve_endpoint(dialect: ProviderDialect, raw_base: &str) -> ResolvedEndpoint {
+    let base = resolve_base_url(dialect, raw_base);
+    let root = dialect.api_root(&base);
+    ResolvedEndpoint {
+        chat_url: format!("{root}{}", dialect.default_endpoint_path()),
+        models_url: format!("{root}{}", dialect.models_path()),
+    }
+}
+
+/// Returns `true` only for `http(s)` URLs whose parsed host is `localhost` or a loopback IP.
+///
+/// Never decides by string prefix: `http://localhost.evil.com` and `http://127.0.0.1.nip.io`
+/// are remote hosts and stay subject to Wallet Shield and pricing.
+pub fn is_loopback_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let Some((scheme, after_scheme)) = trimmed.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    if authority.is_empty() {
+        return false;
+    }
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let host = if let Some(rest) = host_port.strip_prefix('[') {
+        let Some((ipv6, tail)) = rest.split_once(']') else {
+            return false;
+        };
+        if !tail.is_empty() && !tail.starts_with(':') {
+            return false;
+        }
+        ipv6
+    } else if let Some((h, port)) = host_port.split_once(':') {
+        if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        h
+    } else {
+        host_port
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
 
 /// `OpenRouter`'s `OpenAI`-compatible API root, the base URL of its starter provider.
 pub const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
@@ -141,7 +215,7 @@ impl ProviderDialect {
 
 #[cfg(test)]
 mod tests {
-    use super::is_openrouter_base;
+    use super::{ProviderDialect, is_loopback_url, is_openrouter_base, resolve_endpoint};
 
     #[test]
     fn only_https_on_the_openrouter_host_or_a_subdomain_is_openrouter() {
@@ -164,5 +238,36 @@ mod tests {
         ] {
             assert!(!is_openrouter_base(no), "{no}");
         }
+    }
+
+    #[test]
+    fn loopback_host_parser_matches_strict_rfc_hosts() {
+        for ok in [
+            "http://localhost:11434/v1",
+            "http://LOCALHOST",
+            "https://127.0.0.1:8080",
+            "http://127.9.9.9",
+            "http://[::1]:8080/v1",
+            "http://user:pw@localhost:1234",
+        ] {
+            assert!(is_loopback_url(ok), "{ok}");
+        }
+        for bad in [
+            "http://localhost.evil.com/v1",
+            "http://127.0.0.1.nip.io",
+            "https://localhost@evil.com",
+            "http://evil.com/?localhost",
+            "ftp://127.0.0.1",
+            "file:///localhost",
+            "localhost:8080",
+            "http://[::1]evil/v1",
+            "http://localhost:abc/v1",
+            "",
+        ] {
+            assert!(!is_loopback_url(bad), "{bad}");
+        }
+        let ep = resolve_endpoint(ProviderDialect::OpenAi, "");
+        assert_eq!(ep.chat_url, "https://api.openai.com/v1/responses");
+        assert_eq!(ep.models_url, "https://api.openai.com/v1/models");
     }
 }

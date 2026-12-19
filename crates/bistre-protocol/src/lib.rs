@@ -14,10 +14,19 @@ pub use atomic_io::{
     restrict_file_permissions, unique_sibling_tmp,
 };
 pub mod dialect;
-pub use dialect::ProviderDialect;
+pub use dialect::{
+    DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
+    resolve_endpoint,
+};
+mod queries;
 mod records;
+mod rpc_meta;
 mod settings;
 pub mod spend;
+pub use queries::{
+    CheckpointMetadata, ProjectedNodeMeta, ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS,
+    UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
+};
 pub use records::{
     AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, AttachmentRecord,
     CronJobRecord, DraftRecord, MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus,
@@ -26,6 +35,7 @@ pub use records::{
     SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics,
     WorkspaceCheckpointRecord,
 };
+pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendPurpose};
 

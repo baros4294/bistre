@@ -606,12 +606,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
         }
       }
       threadStore.pinnedNodeIds = pins;
-      // A pin older than the loaded page still shows in the pinned list.
-      unawaited(
-        loadEarlierUntil(
-          () => pins.every((id) => threadStore.nodes.any((n) => n.id == id)),
-        ),
-      );
+      threadStore.pinnedNodesCache = pins.isEmpty
+          ? const <EngineNode>[]
+          : await gateway.listPinnedNodes(threadId);
+      if (generation != threadStore.threadGeneration ||
+          startVersion != threadStore.threadExtrasVersion ||
+          session.disposed) {
+        return;
+      }
       threadStore.replyPrefill = rawPrefill ?? '';
       threadStore.activeChatSpendLimitMicros =
           rawLimit != null && rawLimit.trim().isNotEmpty
@@ -645,6 +647,19 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (!pinned) next.remove(nodeId);
     threadStore.threadExtrasVersion++;
     threadStore.pinnedNodeIds = next;
+    if (!pinned) {
+      threadStore.pinnedNodesCache = threadStore.pinnedNodesCache
+          .where((n) => n.id != nodeId)
+          .toList(growable: false);
+    } else if (!threadStore.pinnedNodesCache.any((n) => n.id == nodeId)) {
+      final loaded = threadStore.nodes.where((n) => n.id == nodeId).firstOrNull;
+      if (loaded != null) {
+        threadStore.pinnedNodesCache = <EngineNode>[
+          ...threadStore.pinnedNodesCache,
+          loaded,
+        ];
+      }
+    }
     notify();
     try {
       await gateway.setKvMeta(

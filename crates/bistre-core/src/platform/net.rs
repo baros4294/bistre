@@ -1,32 +1,6 @@
 //! Network address predicates shared by Wallet Shield, providers, and MCP.
 
-use std::net::IpAddr;
-
-/// Returns `true` only for `http(s)` URLs whose *parsed* host is `localhost` or a loopback IP.
-///
-/// Never decide by string prefix: `http://localhost.evil.com` and `http://127.0.0.1.nip.io`
-/// are remote hosts and must stay subject to Wallet Shield and pricing.
-pub fn is_loopback_url(url: &str) -> bool {
-    let Ok(parsed) = reqwest::Url::parse(url.trim()) else {
-        return false;
-    };
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return false;
-    }
-    if let Some(domain) = parsed.domain() {
-        return domain.eq_ignore_ascii_case("localhost");
-    }
-    let Some(host) = parsed
-        .host_str()
-        .map(|h| h.trim_start_matches('[').trim_end_matches(']'))
-    else {
-        return false;
-    };
-    let Ok(ip) = host.parse::<IpAddr>() else {
-        return false;
-    };
-    ip.is_loopback()
-}
+pub use bistre_protocol::is_loopback_url;
 
 /// Returns `true` for Windows UNC / device network paths in either or mixed slash styles.
 pub(crate) fn is_windows_unc_path(raw: &str) -> bool {

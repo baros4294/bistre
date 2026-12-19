@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/bistre-protocol",
   "crates/bistre-crypto",
+  "crates/bistre-ipc-client",
   "crates/bistre-storage",
   "crates/bistre-core",
   "crates/bistre-ffi",
@@ -19,13 +20,15 @@ license = "MIT"
 [workspace.dependencies]
 bistre-protocol = { path = "crates/bistre-protocol" }
 bistre-crypto = { path = "crates/bistre-crypto" }
+bistre-ipc-client = { path = "crates/bistre-ipc-client" }
 bistre-storage = { path = "crates/bistre-storage" }
 bistre-core = { path = "crates/bistre-core" }
 
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net", "io-util", "process"] }
-rusqlite = { version = "0.43", features = ["bundled", "modern_sqlite"] }
+rusqlite = { version = "0.43", features = ["bundled", "modern_sqlite", "backup"] }
+parking_lot = "0.12"
 minisign-verify = "0.3"
 sha2 = "0.10"
 hex = "0.4"
@@ -152,6 +155,9 @@ opt-level = 2
 [profile.release]
 lto = false
 codegen-units = 16
-panic = "abort"
+# `panic = "unwind"` keeps `std::panic::catch_unwind` active at FFI and Win32 callback boundaries (`A-084`).
+# Android release builds override `CARGO_PROFILE_RELEASE_PANIC=abort` in `apps/bistre_app/hook/build.dart`
+# alongside workspace-wide static denial of `panic`/`unwrap_used`/`expect_used`/`indexing_slicing`.
+panic = "unwind"
 strip = "symbols"
 opt-level = 3

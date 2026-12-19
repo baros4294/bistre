@@ -1,0 +1,283 @@
+//! Runtime lifecycle, non-poisonable `parking_lot::RwLock` engine state (`A-084`),
+//! and cancellation-tracked event stream access shared by `bistre-ffi`'s FRB boundary.
+
+use std::sync::{Arc, LazyLock};
+
+#[cfg(feature = "in-process-engine")]
+use bistre_core::{EngineClient, InProcessEngine, VaultKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
+use parking_lot::RwLock;
+use serde_json::Value;
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+use serde_json::json;
+use tokio::sync::{broadcast, watch};
+
+#[derive(Clone)]
+pub(crate) enum ActiveEngine {
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    Ipc(Arc<bistre_ipc_client::raw_client::IpcRawClient>),
+    #[cfg(feature = "in-process-engine")]
+    InProcess(Arc<dyn EngineClient>),
+}
+
+impl ActiveEngine {
+    pub(crate) async fn health_json(&self) -> BistreResult<String> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Ipc(client) => {
+                let payload = client.call_raw("health", Value::Null).await?;
+                serde_json::to_string(&payload)
+                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
+            }
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(engine) => {
+                let snap = engine.health().await?;
+                serde_json::to_string(&snap)
+                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
+            }
+        }
+    }
+
+    pub(crate) async fn call_raw(&self, method: &str, params: Value) -> BistreResult<Value> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Ipc(client) => client.call_raw(method, params).await,
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(engine) => {
+                bistre_core::dispatch_engine_rpc(engine.as_ref(), method, params).await
+            }
+        }
+    }
+
+    pub(crate) async fn synthesize_speech(
+        &self,
+        provider_id: String,
+        model_id: String,
+        text: String,
+        voice: Option<String>,
+    ) -> BistreResult<Vec<u8>> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Ipc(client) => {
+                client
+                    .call_base64_bytes(
+                        "synthesize_speech",
+                        json!([provider_id, model_id, text, voice]),
+                    )
+                    .await
+            }
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(engine) => {
+                engine
+                    .synthesize_speech(provider_id, model_id, text, voice)
+                    .await
+            }
+        }
+    }
+
+    pub(crate) async fn get_checkpoint_blob(
+        &self,
+        checkpoint_id: String,
+    ) -> BistreResult<Option<Vec<u8>>> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Ipc(client) => {
+                client
+                    .call_opt_base64_bytes("get_checkpoint_blob", json!([checkpoint_id]))
+                    .await
+            }
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(engine) => engine.get_checkpoint_blob(checkpoint_id).await,
+        }
+    }
+
+    pub(crate) async fn transcribe_dictation_audio(
+        &self,
+        wav_bytes: Vec<u8>,
+    ) -> BistreResult<String> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Ipc(client) => {
+                let payload = client
+                    .call_raw("transcribe_dictation_audio", json!([wav_bytes]))
+                    .await?;
+                serde_json::from_value(payload).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode")
+                })
+            }
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(engine) => engine.transcribe_dictation_audio(wav_bytes).await,
+        }
+    }
+
+    pub(crate) fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Ipc(client) => client.subscribe_events(),
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(engine) => engine.subscribe_events(),
+        }
+    }
+
+    pub(crate) async fn shutdown(&self) -> BistreResult<()> {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Ipc(client) => {
+                client.shutdown().await;
+                Ok(())
+            }
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(engine) => engine.shutdown().await,
+        }
+    }
+}
+
+#[derive(Default)]
+struct EngineState {
+    engine: Option<ActiveEngine>,
+    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
+    writer_lock: Option<bistre_ipc_client::locks::WriterLock>,
+    shutdown_tx: Option<watch::Sender<bool>>,
+}
+
+static ENGINE: LazyLock<RwLock<EngineState>> =
+    LazyLock::new(|| RwLock::new(EngineState::default()));
+pub(crate) static LIFECYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+pub(crate) fn ffi_err(err: BistreError) -> String {
+    match err.detail_code {
+        Some(detail) => format!("{}:{detail}", err.key.as_key()),
+        None => err.key.as_key().to_owned(),
+    }
+}
+
+pub(crate) fn current_engine() -> Result<ActiveEngine, String> {
+    ENGINE
+        .read()
+        .engine
+        .clone()
+        .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())
+}
+
+pub(crate) fn current_event_stream()
+-> Result<(broadcast::Receiver<EngineEvent>, watch::Receiver<bool>), String> {
+    let guard = ENGINE.read();
+    let engine = guard
+        .engine
+        .as_ref()
+        .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())?;
+    let shutdown_rx = guard
+        .shutdown_tx
+        .as_ref()
+        .map(watch::Sender::subscribe)
+        .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())?;
+    Ok((engine.subscribe_events(), shutdown_rx))
+}
+
+pub(crate) fn install_engine(engine: ActiveEngine) {
+    let (shutdown_tx, _) = watch::channel(false);
+    let mut guard = ENGINE.write();
+    guard.engine = Some(engine);
+    guard.shutdown_tx = Some(shutdown_tx);
+}
+
+pub(crate) async fn retire_engine() -> Result<(), String> {
+    let (previous, shutdown_tx) = {
+        let mut guard = ENGINE.write();
+        let prev = guard.engine.take();
+        let tx = guard.shutdown_tx.take();
+        (prev, tx)
+    };
+    if let Some(tx) = shutdown_tx
+        && tx.send(true).is_err()
+    {
+        tracing::debug!("FFI subscriber cancellation receiver already closed");
+    }
+    let res = match previous {
+        Some(old) => old.shutdown().await.map_err(ffi_err),
+        None => Ok(()),
+    };
+    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
+    {
+        drop(ENGINE.write().writer_lock.take());
+    }
+    res
+}
+
+pub(crate) async fn open_engine(
+    data_dir: &str,
+    vault_key: Option<Vec<u8>>,
+) -> Result<ActiveEngine, String> {
+    let vault_key = vault_key.map(zeroize::Zeroizing::new);
+    #[cfg(feature = "in-process-engine")]
+    if let Some(bytes) = vault_key {
+        let key = VaultKey::from_slice(&bytes).map_err(ffi_err)?;
+        let dir = data_dir.to_owned();
+        let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, Some(key)))
+            .await
+            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
+            .map_err(ffi_err)?;
+        return Ok(ActiveEngine::InProcess(engine as Arc<dyn EngineClient>));
+    }
+    #[cfg(not(feature = "in-process-engine"))]
+    if vault_key.is_some() {
+        return Err(format!(
+            "{}:in_process_engine_disabled",
+            DiagnosticKey::InvalidInput.as_key()
+        ));
+    }
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    {
+        let client = bistre_ipc_client::raw_client::IpcRawClient::open_desktop(
+            std::path::Path::new(data_dir),
+            bistre_ipc_client::locks::bundled_daemon_exe(),
+        )
+        .await
+        .map_err(ffi_err)?;
+        Ok(ActiveEngine::Ipc(client))
+    }
+    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
+    {
+        let desktop = bistre_core::daemon_launch::open_desktop_engine(
+            std::path::Path::new(data_dir),
+            bistre_ipc_client::locks::bundled_daemon_exe(),
+        )
+        .await
+        .map_err(ffi_err)?;
+        let (engine, lock) = desktop.into_parts();
+        ENGINE.write().writer_lock = lock;
+        Ok(ActiveEngine::InProcess(engine))
+    }
+    #[cfg(all(not(any(windows, target_os = "linux")), feature = "in-process-engine"))]
+    {
+        let key = bistre_core::vault_key::resolve_vault_key(std::path::Path::new(data_dir)).await;
+        let dir = data_dir.to_owned();
+        let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, key))
+            .await
+            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
+            .map_err(ffi_err)?;
+        Ok(ActiveEngine::InProcess(engine as Arc<dyn EngineClient>))
+    }
+    #[cfg(all(
+        not(any(windows, target_os = "linux")),
+        not(feature = "in-process-engine")
+    ))]
+    {
+        Err(format!(
+            "{}:in_process_engine_disabled:{data_dir}",
+            DiagnosticKey::InvalidInput.as_key()
+        ))
+    }
+}
+
+pub(crate) async fn wait_shutdown(rx: &mut watch::Receiver<bool>) {
+    if *rx.borrow() {
+        return;
+    }
+    while rx.changed().await.is_ok() {
+        if *rx.borrow() {
+            return;
+        }
+    }
+}

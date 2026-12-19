@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `buffer_deltas`, `current_engine`, `delta`, `ffi_err`, `flush_pending`, `json`, `lagged`, `open_engine`, `project_agent_run_json`, `project_array`, `project_node_json`, `project_provider_json`, `project_ui_response`, `retire_engine`, `send_event`, `thinking`
+// These functions are ignored because they are not marked as `pub`: `buffer_deltas`, `delta`, `flush_pending`, `json`, `lagged`, `project_agent_run_json`, `project_array`, `project_node_json`, `project_provider_json`, `project_ui_response`, `send_event`, `thinking`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
@@ -41,13 +41,19 @@ Future<Uint8List> synthesizeSpeech({
   voice: voice,
 );
 
+/// Fetches raw pre-image bytes for one workspace checkpoint without base64 round-trip across FFI.
+Future<Uint8List?> getCheckpointBlob({required String checkpointId}) =>
+    BistreRustLib.instance.api.crateApiGetCheckpointBlob(
+      checkpointId: checkpointId,
+    );
+
 /// Transcribes a desktop dictation WAV clip without base64 round-trip across FFI.
 Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
     BistreRustLib.instance.api.crateApiTranscribeDictationAudio(
       wavBytes: wavBytes,
     );
 
-/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing.
+/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and shutdown cancellation.
 Stream<EventFrame> subscribeEvents() =>
     BistreRustLib.instance.api.crateApiSubscribeEvents();
 

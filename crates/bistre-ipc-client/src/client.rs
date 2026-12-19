@@ -2,7 +2,7 @@
 //!
 //! Uses length-prefixed JSON RPC frames over:
 //! - Windows Named Pipe (`\\.\pipe\bistre-daemon-<16hex>`)
-//! - Linux/Unix Domain Socket (`$XDG_RUNTIME_DIR/bistre-daemon-<16hex>.sock`)
+//! - Linux/Unix Domain Socket (`$XDG_RUNTIME_DIR/bistre-<16hex>/d.sock`)
 //!
 //! Deriving the endpoint hash strictly from the canonical `data_dir` guarantees dev (`.bistre-dev/`)
 //! and production (`%LOCALAPPDATA%\Bistre`) daemons never collide.
@@ -19,8 +19,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-/// Hard upper bound for one local IPC frame (`64 MiB`, the same as one provider stream), so an
-/// export, import, or read-aloud clip fits while memory stays bounded.
+/// Hard upper bound for one local IPC frame (`64 MiB`, the same as one provider stream).
 pub const MAX_IPC_FRAME_BYTES: usize = 64 * 1024 * 1024;
 /// Authenticated local IPC method requesting clean graceful daemon shutdown (`D5-5`).
 pub const DAEMON_SHUTDOWN: &str = "daemon_shutdown";
@@ -75,7 +74,6 @@ pub fn canonical_data_dir(data_dir: &Path) -> PathBuf {
         #[cfg(not(windows))]
         return canon;
     }
-    // Walk up to the deepest existing ancestor so symlinks in parent directories still resolve.
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     let mut cur = lexical.as_path();
     while let Some(parent) = cur.parent() {
@@ -111,7 +109,6 @@ fn canonical_hash_key(data_dir: &Path) -> String {
 }
 
 /// Computes the deterministic per-`data_dir` local IPC endpoint path (Windows Named Pipe or Unix socket).
-/// Canonicalizes `data_dir` and normalizes `XDG_RUNTIME_DIR` consistently across client and daemon (`D5-2`, `A-033`).
 #[must_use]
 pub fn daemon_ipc_endpoint(data_dir: &Path) -> String {
     let key = canonical_hash_key(data_dir);
@@ -131,7 +128,6 @@ pub fn daemon_ipc_endpoint(data_dir: &Path) -> String {
 
 #[cfg(not(windows))]
 fn unix_socket_path(data_dir: &Path, short_hash: &str) -> String {
-    // Keep `sun_path` well below Linux's 108-byte limit and never fall back to predictable `/tmp` (`A-033`).
     const MAX_SUN_PATH_BYTES: usize = 96;
     if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") {
         let trimmed = runtime_dir.trim();
@@ -197,8 +193,7 @@ pub fn prepare_unix_socket_dir(endpoint: &str) -> BistreResult<()> {
     remove_unix_socket_if_socket(sock_path)
 }
 
-/// Unlinks `path` ONLY if it is an actual Unix domain socket (`S_ISSOCK`), refusing to unlink
-/// regular files, directories, or symlinks (`A-033`).
+/// Unlinks `path` ONLY if it is an actual Unix domain socket (`S_ISSOCK`).
 #[cfg(unix)]
 pub fn remove_unix_socket_if_socket(path: &Path) -> BistreResult<()> {
     use std::os::unix::fs::FileTypeExt as _;
@@ -258,18 +253,14 @@ where
     read_ipc_frame_within(reader, IPC_FRAME_TIMEOUT).await
 }
 
-/// How long one frame may take to arrive (an idle client never holds a daemon slot).
+/// How long one frame may take to arrive.
 pub const IPC_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// How long the app waits for the daemon's reply, which includes the daemon's own work.
+/// How long the app waits for the daemon's reply on quick operations.
 pub const IPC_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
-
-/// How long the app waits for a reply that is long work in the daemon (a run, a download, a
-/// tool call). The work keeps its own tighter limits; this only bounds the wait.
+/// How long the app waits for long daemon work (a run, download, picker, or tool call).
 pub const IPC_WORK_REPLY_TIMEOUT: Duration = Duration::from_hours(24);
 
-/// [`read_ipc_frame`] with an explicit time limit for the whole frame. The body buffer grows
-/// with the bytes that arrive, never to the declared length up front.
+/// [`read_ipc_frame`] with an explicit time limit for the whole frame.
 pub async fn read_ipc_frame_within<R, T>(reader: &mut R, limit: Duration) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
@@ -289,9 +280,7 @@ where
     read_frame_body(reader, len).await
 }
 
-/// Reads one frame of the daemon event stream with a bounded liveness timeout
-/// ([`IPC_EVENT_IDLE_TIMEOUT`]) paired with periodic server heartbeats so half-open connections
-/// are detected deterministically (`A-080`).
+/// Reads one frame of the daemon event stream with a bounded liveness timeout (`A-080`).
 pub async fn read_ipc_frame_when_ready<R, T>(reader: &mut R) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
@@ -324,7 +313,7 @@ async fn read_frame_len<R: AsyncRead + Unpin>(reader: &mut R) -> BistreResult<us
     Ok(len)
 }
 
-pub(crate) async fn read_frame_body<R, T>(reader: &mut R, len: usize) -> BistreResult<T>
+async fn read_frame_body<R, T>(reader: &mut R, len: usize) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
     T: DeserializeOwned,
@@ -352,18 +341,14 @@ pub type DaemonStream = tokio::net::windows::named_pipe::NamedPipeClient;
 #[cfg(unix)]
 pub type DaemonStream = tokio::net::UnixStream;
 
-/// Opens a connection to the daemon at `endpoint`, refusing one served by another account
-/// before anything is written to it (the endpoint name is predictable).
+/// Opens a connection to the daemon at `endpoint`, refusing one served by another account.
 pub async fn open_daemon_stream(endpoint: &str) -> BistreResult<DaemonStream> {
     #[cfg(windows)]
     {
         use std::os::windows::io::AsHandle;
         use tokio::net::windows::named_pipe::ClientOptions;
-        // Win32 `ERROR_PIPE_BUSY`: every instance is taken for a moment; `ERROR_FILE_NOT_FOUND`
-        // can occur briefly while the daemon rotates or binds the pipe instance.
         const ERROR_FILE_NOT_FOUND: i32 = 2;
         const ERROR_PIPE_BUSY: i32 = 231;
-        // `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`: prevent pipe-server impersonation (`A-032`).
         const SECURITY_SQOS_PRESENT: u32 = 0x0010_0000;
         const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
         let mut busy_waits = 0_u32;
@@ -413,8 +398,7 @@ pub async fn open_daemon_stream(endpoint: &str) -> BistreResult<DaemonStream> {
     }
 }
 
-/// Executes a single RPC call against a running local `bistre-daemon` instance, waiting at
-/// most `limit` for the reply.
+/// Executes a single RPC call against a running local `bistre-daemon` instance.
 pub async fn send_daemon_rpc(
     endpoint: &str,
     request: DaemonRpcRequest,
@@ -457,9 +441,6 @@ pub async fn request_daemon_shutdown(endpoint: &str) -> BistreResult<()> {
 mod pipe_tests {
     use super::*;
 
-    /// The client checks who serves the pipe; a daemon running as this user is accepted
-    /// and answers. (A pipe served by another account is refused before anything is written;
-    /// that path needs a second Windows account and is checked live, not here.)
     #[tokio::test]
     async fn a_same_user_daemon_pipe_passes_the_identity_check() -> BistreResult<()> {
         use tokio::net::windows::named_pipe::ServerOptions;
@@ -505,8 +486,6 @@ mod pipe_tests {
 mod frame_tests {
     use super::*;
 
-    /// A client that announces a frame and then goes quiet is dropped within the limit,
-    /// so it cannot hold one of the daemon's connection slots.
     #[tokio::test]
     async fn a_stalled_frame_times_out() -> Result<(), Box<dyn std::error::Error>> {
         let (mut client, mut server) = tokio::io::duplex(1024);

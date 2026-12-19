@@ -40,12 +40,7 @@ Future<void> loadBundledFonts() async {
     await loader.load();
   }
 
-  await loadFamily('Inter', const [
-    'inter-regular.ttf',
-    'inter-medium.ttf',
-    'inter-semibold.ttf',
-    'inter-bold.ttf',
-  ]);
+  await loadFamily('Inter', const ['inter-variable.ttf']);
   await loadFamily('JetBrainsMono', const [
     'jetbrains-mono-regular.ttf',
     'jetbrains-mono-medium.ttf',

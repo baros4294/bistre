@@ -1,36 +1,36 @@
-//! Persistent multiplexed local IPC connection pool and cancel-safe frame reader for `LocalIpcEngine`.
+//! Persistent multiplexed local IPC connection pool and cancel-safe frame reader.
 //!
-//! Eliminates per-RPC Named Pipe / Unix Domain Socket reconnects (`2.7-5.6 ms` per call)
-//! by negotiating one persistent bidirectional stream via `IPC_MUX_OPEN` and multiplexing
-//! concurrent requests by `request_id`. Falls back automatically to single-shot RPCs for legacy
-//! endpoints and strictly preserves `D5-6` non-replay semantics for mutating RPCs.
+//! Eliminates per-RPC Named Pipe / Unix Domain Socket reconnects by negotiating one persistent
+//! bidirectional stream via `IPC_MUX_OPEN` and multiplexing concurrent requests by `request_id`.
+//! Uses `parking_lot::Mutex` (non-poisonable) and strictly preserves `D5-6` non-replay semantics.
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bistre_protocol::{
     BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, lock_or_recover,
+    IPC_PROTOCOL_VERSION,
 };
+use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::engine_rpc::DaemonRelauncher;
-use crate::ipc_client::{
-    IPC_FRAME_TIMEOUT, IPC_MUX_OPEN, MAX_IPC_FRAME_BYTES, open_daemon_stream,
+use crate::DaemonRelauncher;
+use crate::client::{
+    DaemonStream, IPC_FRAME_TIMEOUT, IPC_MUX_OPEN, MAX_IPC_FRAME_BYTES, open_daemon_stream,
     read_ipc_frame_within, write_ipc_frame,
 };
-use crate::ipc_relaunch::RelaunchCoordinator;
+use crate::relaunch::RelaunchCoordinator;
 
 const MUX_WRITE_QUEUE_CAP: usize = 64;
 
 /// Cancel-safe length-prefixed JSON frame reader safe for direct use inside `tokio::select!`.
-#[derive(Default)]
-pub(crate) struct PersistentFrameReader {
+#[derive(Debug, Default)]
+pub struct PersistentFrameReader {
     len_buf: [u8; 4],
     len_read: usize,
     expected_len: usize,
@@ -40,7 +40,7 @@ pub(crate) struct PersistentFrameReader {
 impl PersistentFrameReader {
     /// Reads the next complete frame without losing buffered bytes if cancelled mid-poll.
     /// Returns `Ok(None)` on clean EOF between frames.
-    pub(crate) async fn read_next<R, T>(&mut self, reader: &mut R) -> BistreResult<Option<T>>
+    pub async fn read_next<R, T>(&mut self, reader: &mut R) -> BistreResult<Option<T>>
     where
         R: AsyncRead + Unpin,
         T: DeserializeOwned,
@@ -97,7 +97,8 @@ impl PersistentFrameReader {
 }
 
 /// Transport-layer error split preserving `D5-6` non-replay semantics for mutating RPCs.
-pub(crate) enum MuxCallError {
+#[derive(Debug)]
+pub enum MuxCallError {
     /// Failed before writing the request to the daemon stream (safe to failover once).
     NotSent(BistreError),
     /// Failed while writing or waiting for the reply (daemon may have received the call).
@@ -125,7 +126,7 @@ struct MuxConnection {
 }
 
 impl MuxConnection {
-    fn spawn(stream: crate::ipc_client::DaemonStream) -> Arc<Self> {
+    fn spawn(stream: DaemonStream) -> Arc<Self> {
         let (mut reader, mut writer) = tokio::io::split(stream);
         let (outbound_tx, mut outbound_rx) = mpsc::channel::<OutboundFrame>(MUX_WRITE_QUEUE_CAP);
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
@@ -155,8 +156,7 @@ impl MuxConnection {
                 .read_next::<_, DaemonRpcResponse>(&mut reader)
                 .await
             {
-                let waiter =
-                    lock_or_recover(&reader_pending, "ipc_mux_pending").remove(&resp.request_id);
+                let waiter = reader_pending.lock().remove(&resp.request_id);
                 if let Some(tx) = waiter
                     && tx.send(Ok(resp)).is_err()
                 {
@@ -181,10 +181,10 @@ impl MuxConnection {
 
     fn close(&self) {
         self.alive.store(false, Ordering::Release);
-        if let Some(task) = lock_or_recover(&self.reader_task, "ipc_mux_reader").take() {
+        if let Some(task) = self.reader_task.lock().take() {
             task.abort();
         }
-        if let Some(task) = lock_or_recover(&self.writer_task, "ipc_mux_writer").take() {
+        if let Some(task) = self.writer_task.lock().take() {
             task.abort();
         }
         fail_all_pending(&self.pending, DiagnosticKey::DaemonUnavailable);
@@ -204,7 +204,7 @@ fn close_mux_half(alive: &AtomicBool, pending: &PendingMap) {
 
 fn fail_all_pending(pending: &PendingMap, key: DiagnosticKey) {
     let waiters: Vec<_> = {
-        let mut map = lock_or_recover(pending, "ipc_mux_pending");
+        let mut map = pending.lock();
         map.drain().map(|(_, tx)| tx).collect()
     };
     for tx in waiters {
@@ -214,8 +214,8 @@ fn fail_all_pending(pending: &PendingMap, key: DiagnosticKey) {
     }
 }
 
-/// Persistent multiplexed client pool owned by [`crate::engine_rpc::LocalIpcEngine`].
-pub(crate) struct IpcMuxPool {
+/// Persistent multiplexed client pool shared by `IpcRawClient` and `LocalIpcEngine`.
+pub struct IpcMuxPool {
     endpoint: String,
     conn: tokio::sync::Mutex<Option<Arc<MuxConnection>>>,
     mux_unsupported: AtomicBool,
@@ -230,7 +230,8 @@ impl std::fmt::Debug for IpcMuxPool {
 }
 
 impl IpcMuxPool {
-    pub(crate) fn new(endpoint: String) -> Self {
+    /// Creates a new lazily-connected multiplexed IPC pool targeting `endpoint`.
+    pub fn new(endpoint: String) -> Self {
         Self {
             endpoint,
             conn: tokio::sync::Mutex::new(None),
@@ -240,7 +241,7 @@ impl IpcMuxPool {
 
     /// Sends one RPC over the persistent multiplexed connection, lazily opening or reconnecting
     /// if no live connection exists, and waits up to `limit` for the matching `request_id`.
-    pub(crate) async fn call(
+    pub async fn call(
         &self,
         request: DaemonRpcRequest,
         limit: Duration,
@@ -260,7 +261,7 @@ impl IpcMuxPool {
             }
         };
         let (resp_tx, resp_rx) = oneshot::channel();
-        lock_or_recover(&conn.pending, "ipc_mux_pending").insert(request.request_id, resp_tx);
+        conn.pending.lock().insert(request.request_id, resp_tx);
         self.write_and_await(conn, request, resp_rx, limit).await
     }
 
@@ -300,12 +301,12 @@ impl IpcMuxPool {
             written_tx,
         };
         if conn.outbound_tx.send(frame).await.is_err() {
-            lock_or_recover(&conn.pending, "ipc_mux_pending").remove(&request_id);
+            conn.pending.lock().remove(&request_id);
             self.evict_if_same(&conn).await;
             return Err(MuxCallError::NotSent(unavailable()));
         }
         if let Err(err) = written_rx.await.unwrap_or_else(|_| Err(unavailable())) {
-            lock_or_recover(&conn.pending, "ipc_mux_pending").remove(&request_id);
+            conn.pending.lock().remove(&request_id);
             self.evict_if_same(&conn).await;
             return Err(MuxCallError::Transport(err));
         }
@@ -320,7 +321,7 @@ impl IpcMuxPool {
                 return Err(MuxCallError::Transport(unavailable()));
             }
             Err(_) => {
-                lock_or_recover(&conn.pending, "ipc_mux_pending").remove(&request_id);
+                conn.pending.lock().remove(&request_id);
                 return Err(MuxCallError::Transport(BistreError::with_detail(
                     DiagnosticKey::DaemonUnavailable,
                     "ipc_timeout",
@@ -335,7 +336,7 @@ impl IpcMuxPool {
         coordinator: &RelaunchCoordinator,
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
-    ) -> Result<crate::ipc_client::DaemonStream, MuxCallError> {
+    ) -> Result<DaemonStream, MuxCallError> {
         match open_daemon_stream(&self.endpoint).await {
             Ok(stream) => Ok(stream),
             Err(first_err) if first_err.key == DiagnosticKey::DaemonUnavailable => {
@@ -414,7 +415,7 @@ impl IpcMuxPool {
     }
 
     /// Closes any open persistent connection cleanly on engine shutdown or drop.
-    pub(crate) fn close_now(&self) {
+    pub fn close_now(&self) {
         if let Ok(mut slot) = self.conn.try_lock()
             && let Some(conn) = slot.take()
         {

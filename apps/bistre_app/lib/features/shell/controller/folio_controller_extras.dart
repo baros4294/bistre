@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/scheduler.dart';
 
@@ -547,6 +548,16 @@ mixin FolioExtrasMixin on FolioControllerBase {
       notify();
     } catch (e) {
       fail(e);
+    }
+  }
+
+  /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
+  Future<Uint8List?> loadCheckpointBlob(String checkpointId) async {
+    try {
+      return await gateway.getCheckpointBlob(checkpointId);
+    } catch (e) {
+      noteNonFatal('checkpoint_blob', e);
+      return null;
     }
   }
 

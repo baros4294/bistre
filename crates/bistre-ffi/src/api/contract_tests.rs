@@ -1,5 +1,5 @@
 //! Dual-mode Rust FFI contract tests exercising live SQLite + engine responses across:
-//! 1. Desktop IPC transport against a spawned `bistre-daemon` (default desktop path after 2E).
+//! 1. Desktop IPC transport against a spawned `bistre-daemon` (default desktop path, zero `bistre-core` link).
 //! 2. Direct in-process transport gated behind `#[cfg(feature = "in-process-engine")]`
 //!    (tested via `--features in-process-engine` and on Android).
 
@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Value, json};
 
-use super::{init_runtime, rpc_call, shutdown_runtime};
+use super::{get_checkpoint_blob, init_runtime, rpc_call, shutdown_runtime};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -82,6 +82,77 @@ async fn run_schema_and_thread_roundtrip(
     })
 }
 
+async fn assert_lightweight_queries_contract(thread_id: &str, node_id: &str) -> TestResult {
+    let summary = parse_json(
+        &rpc_call(
+            "list_thread_summary".to_owned(),
+            json!([thread_id]).to_string(),
+        )
+        .await?,
+    )?;
+    assert_eq!(summary.get("total_nodes").and_then(Value::as_u64), Some(1));
+    assert_eq!(summary.get("user_turns").and_then(Value::as_u64), Some(1));
+
+    rpc_call(
+        "set_kv_meta".to_owned(),
+        json!([
+            format!("thread_pinned_nodes:{thread_id}"),
+            json!([node_id]).to_string()
+        ])
+        .to_string(),
+    )
+    .await?;
+    let pinned = parse_json(
+        &rpc_call(
+            "list_pinned_nodes".to_owned(),
+            json!([thread_id]).to_string(),
+        )
+        .await?,
+    )?;
+    assert_eq!(pinned.as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        pinned
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|n| n.get("id"))
+            .and_then(Value::as_str),
+        Some(node_id)
+    );
+
+    let outline = parse_json(
+        &rpc_call(
+            "list_tree_outline".to_owned(),
+            json!([thread_id]).to_string(),
+        )
+        .await?,
+    )?;
+    assert_eq!(outline.as_array().map(Vec::len), Some(1));
+
+    let around = parse_json(
+        &rpc_call(
+            "list_nodes_window_around".to_owned(),
+            json!([thread_id, node_id, 10, 10]).to_string(),
+        )
+        .await?,
+    )?;
+    assert_eq!(around.as_array().map(Vec::len), Some(1));
+
+    let unread =
+        parse_json(&rpc_call("list_unread_done_summary".to_owned(), "null".to_owned()).await?)?;
+    assert!(unread.is_array());
+
+    let checkpoints = parse_json(
+        &rpc_call(
+            "list_checkpoints".to_owned(),
+            json!([thread_id, 10]).to_string(),
+        )
+        .await?,
+    )?;
+    assert!(checkpoints.is_array());
+    assert_eq!(get_checkpoint_blob("missing-cp".to_owned()).await?, None);
+    Ok(())
+}
+
 async fn update_and_save_settings(
     theme: &str,
     locale: &str,
@@ -130,16 +201,15 @@ mod ipc_contract {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
-    use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
-    use bistre_core::process_util::{ChildContainment, no_window_command, spawn_contained};
+    use bistre_ipc_client::client::{
+        daemon_ipc_endpoint, probe_daemon_alive, request_daemon_shutdown,
+    };
+    use bistre_ipc_client::locks::wait_until;
 
     use super::*;
 
     struct SpawnedDaemon {
-        exe: PathBuf,
-        data_dir: PathBuf,
-        child: tokio::process::Child,
-        _guard: ChildContainment,
+        endpoint: String,
     }
 
     fn is_regular_file(path: &Path) -> bool {
@@ -147,24 +217,14 @@ mod ipc_contract {
     }
 
     fn locate_daemon_exe() -> Result<PathBuf, Box<dyn std::error::Error>> {
-        if let Some(override_path) = std::env::var_os("BISTRE_DAEMON_EXE") {
-            let p = PathBuf::from(override_path);
-            if is_regular_file(&p) {
-                return Ok(p);
-            }
+        if let Some(found) = bistre_ipc_client::locks::bundled_daemon_exe() {
+            return Ok(found);
         }
         let bin_name = if cfg!(windows) {
             "bistre-daemon.exe"
         } else {
             "bistre-daemon"
         };
-        let current = std::env::current_exe()?;
-        for dir in current.ancestors().skip(1).take(6) {
-            let candidate = dir.join(bin_name);
-            if is_regular_file(&candidate) {
-                return Ok(candidate);
-            }
-        }
         let manifest_fallback = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..")
@@ -175,8 +235,7 @@ mod ipc_contract {
             return Ok(manifest_fallback);
         }
         Err(format!(
-            "{bin_name} not found beside test binary {}; run `cargo build -p bistre-daemon` or workspace nextest",
-            current.display()
+            "{bin_name} not found; run `cargo build -p bistre-daemon` or workspace nextest"
         )
         .into())
     }
@@ -186,34 +245,31 @@ mod ipc_contract {
     ) -> Result<SpawnedDaemon, Box<dyn std::error::Error>> {
         let exe = locate_daemon_exe()?;
         let endpoint = daemon_ipc_endpoint(data_dir);
-        let mut cmd = no_window_command(&exe);
-        cmd.arg("--data-dir").arg(data_dir);
-        let (child, guard) = spawn_contained(&mut cmd)?;
-        for _ in 0..80 {
-            if probe_daemon_alive(&endpoint).await {
-                return Ok(SpawnedDaemon {
-                    exe,
-                    data_dir: data_dir.to_path_buf(),
-                    child,
-                    _guard: guard,
-                });
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+        bistre_crypto::containment::spawn_detached_daemon(&exe, data_dir)?;
+        if wait_until(
+            Duration::from_secs(10),
+            || probe_daemon_alive(&endpoint),
+            true,
+        )
+        .await
+        {
+            return Ok(SpawnedDaemon { endpoint });
         }
         Err("spawned bistre-daemon did not become reachable over IPC in time".into())
     }
 
     impl SpawnedDaemon {
-        async fn stop_cleanly(mut self) -> TestResult {
-            let mut stop_cmd = no_window_command(&self.exe);
-            stop_cmd.arg("--stop").arg("--data-dir").arg(&self.data_dir);
-            let (mut stop_child, _stop_guard) = spawn_contained(&mut stop_cmd)?;
-            let stop_status = stop_child.wait().await?;
-            assert!(stop_status.success(), "bistre-daemon --stop must exit 0");
-            let daemon_status = self.child.wait().await?;
+        async fn stop_cleanly(self) -> TestResult {
+            request_daemon_shutdown(&self.endpoint).await?;
+            let stopped = wait_until(
+                Duration::from_secs(10),
+                || probe_daemon_alive(&self.endpoint),
+                false,
+            )
+            .await;
             assert!(
-                daemon_status.success(),
-                "bistre-daemon must exit cleanly after --stop"
+                stopped,
+                "bistre-daemon must exit cleanly after daemon_shutdown RPC"
             );
             Ok(())
         }
@@ -231,8 +287,20 @@ mod ipc_contract {
             "stored via daemon IPC",
         )
         .await;
+        let queries_ok = match &snap {
+            Ok(s) => {
+                let node_id = s
+                    .appended
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                assert_lightweight_queries_contract(&s.thread_id, node_id).await
+            }
+            Err(_) => Ok(()),
+        };
         shutdown_runtime().await?;
         daemon.stop_cleanly().await?;
+        queries_ok?;
         let snap = snap?;
         assert_eq!(
             snap.health.get("status_key").and_then(Value::as_str),
@@ -244,13 +312,13 @@ mod ipc_contract {
         );
         assert_eq!(
             snap.health.get("core_version").and_then(Value::as_str),
-            Some(bistre_core::CORE_VERSION)
+            Some(bistre_ipc_client::CORE_VERSION)
         );
         assert!(
             snap.health
                 .get("schema_version")
                 .and_then(Value::as_u64)
-                .is_some_and(|v| v >= 15)
+                .is_some_and(|v| v >= 16)
         );
         assert_ne!(snap.thread_id, "");
         assert!(snap.thread_listed);
@@ -332,7 +400,19 @@ mod in_process_contract {
             "stored via direct FFI",
         )
         .await;
+        let queries_ok = match &snap {
+            Ok(s) => {
+                let node_id = s
+                    .appended
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                assert_lightweight_queries_contract(&s.thread_id, node_id).await
+            }
+            Err(_) => Ok(()),
+        };
         shutdown_runtime().await?;
+        queries_ok?;
         let snap = snap?;
         assert_eq!(
             snap.health.get("status_key").and_then(Value::as_str),
@@ -346,7 +426,7 @@ mod in_process_contract {
             snap.health
                 .get("schema_version")
                 .and_then(Value::as_u64)
-                .is_some_and(|v| v >= 15)
+                .is_some_and(|v| v >= 16)
         );
         assert_ne!(snap.thread_id, "");
         assert!(snap.thread_listed);

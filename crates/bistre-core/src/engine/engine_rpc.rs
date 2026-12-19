@@ -20,18 +20,19 @@ use serde::de::DeserializeOwned;
 use crate::ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT};
 use crate::ipc_pool::{IpcMuxPool, MuxCallError};
 use crate::ipc_relaunch::{
-    DaemonHandshake, FollowConfig, RelaunchCoordinator, follow_events, probe_handshake,
-    subscribe_events,
+    FailoverHook, FollowConfig, RelaunchCoordinator, follow_events, subscribe_events,
 };
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
-    AttachmentInput, BistreResult, BoxFuture, CronJobRecord, CursorEventRecord, DraftRecord,
-    EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
-    NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
-    ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
-    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, UpdateCheckResult,
-    WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills,
+    AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
+    DraftRecord, EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
+    NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
+    ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry,
+    StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
+    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp, ota_install,
+    skills,
 };
+pub(crate) use bistre_ipc_client::{DaemonRelauncher, SUBSCRIBE_EVENTS};
 
 /// How long a call may wait for the daemon's reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,11 +62,8 @@ pub(crate) enum RpcMutability {
     Mutating,
 }
 
-/// The method name that opens the event stream instead of answering once.
-pub(crate) const SUBSCRIBE_EVENTS: &str = "subscribe_events";
-
 /// The methods written by hand on both sides, because their bytes travel as base64.
-const BYTE_METHODS: [&str; 1] = ["synthesize_speech"];
+const BYTE_METHODS: [&str; 2] = ["synthesize_speech", "get_checkpoint_blob"];
 
 /// Calls `$callback!` with every `EngineClient` method the daemon answers:
 /// `Wait Mutability fn name(arg: Type, ...) -> Return;`. `subscribe_events` (a stream) and
@@ -275,7 +273,7 @@ macro_rules! with_engine_rpc_table {
                 image_base64: Option<String>,
             ) -> bool;
             Work Mutating fn rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String;
-            Reply Idempotent fn list_checkpoints(thread_id: String, limit: u32) -> Vec<WorkspaceCheckpointRecord>;
+            Reply Idempotent fn list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata>;
             Work Mutating fn compact_thread(
                 thread_id: String,
                 keep_recent_turns: u32,
@@ -332,6 +330,16 @@ macro_rules! with_engine_rpc_table {
                 before_node_id: Option<String>,
                 limit: usize,
             ) -> Vec<NodeRecord>;
+            Reply Idempotent fn list_nodes_window_around(
+                thread_id: String,
+                anchor_node_id: String,
+                before: u32,
+                after: u32,
+            ) -> Vec<NodeRecord>;
+            Reply Idempotent fn list_thread_summary(thread_id: String) -> ThreadNodeSummary;
+            Reply Idempotent fn list_pinned_nodes(thread_id: String) -> Vec<NodeRecord>;
+            Reply Idempotent fn list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode>;
+            Reply Idempotent fn list_unread_done_summary() -> Vec<UnreadDoneEntry>;
             Reply Idempotent fn thread_history_rev(thread_id: String) -> i64;
         }
     };
@@ -343,7 +351,16 @@ macro_rules! rpc_method_names {
     ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         /// Every method name the daemon answers once (the event stream is [`SUBSCRIBE_EVENTS`]).
         #[cfg(test)]
-        pub(crate) const ENGINE_RPC_METHODS: &[&str] = &[$(stringify!($name),)* BYTE_METHODS[0]];
+        pub(crate) const ENGINE_RPC_METHODS: &[&str] =
+            &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1]];
+        /// Exact `(method, wait, mutability)` metadata generated from `with_engine_rpc_table!`
+        /// for parity tests against `bistre_protocol::classify_rpc_method`.
+        #[cfg(test)]
+        pub(crate) const ENGINE_RPC_CLASSIFICATIONS: &[(&str, bistre_protocol::RpcWaitKind, bistre_protocol::RpcMutabilityKind)] = &[
+            $((stringify!($name), bistre_protocol::RpcWaitKind::$wait, bistre_protocol::RpcMutabilityKind::$mutability),)*
+            (BYTE_METHODS[0], bistre_protocol::RpcWaitKind::Work, bistre_protocol::RpcMutabilityKind::Mutating),
+            (BYTE_METHODS[1], bistre_protocol::RpcWaitKind::Reply, bistre_protocol::RpcMutabilityKind::Idempotent),
+        ];
     };
 }
 with_engine_rpc_table!(rpc_method_names);
@@ -388,6 +405,11 @@ macro_rules! rpc_dispatch {
                     let audio = engine.synthesize_speech(provider_id, model_id, text, voice).await?;
                     to_payload(&to_base64(&audio))
                 }
+                "get_checkpoint_blob" => {
+                    let (checkpoint_id,): (String,) = parse_params(params)?;
+                    let blob = engine.get_checkpoint_blob(checkpoint_id).await?;
+                    to_payload(&blob.map(|bytes| to_base64(&bytes)))
+                }
                 _ => Err(BistreError::with_detail(
                     DiagnosticKey::InvalidInput,
                     "unknown_rpc_method",
@@ -397,9 +419,6 @@ macro_rules! rpc_dispatch {
     };
 }
 with_engine_rpc_table!(rpc_dispatch);
-
-/// Runs a daemon restart for `LocalIpcEngine` when its connection is lost.
-pub(crate) type DaemonRelauncher = Arc<dyn Fn() -> BistreResult<()> + Send + Sync>;
 
 pub(crate) type FailoverSlot = Arc<
     tokio::sync::RwLock<
@@ -438,6 +457,7 @@ pub struct LocalIpcEngine {
     pool: IpcMuxPool,
     next_request_id: AtomicU64,
     events_tx: broadcast::Sender<EngineEvent>,
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
     follower: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
     failover: FailoverSlot,
     failover_lock: Arc<tokio::sync::Mutex<()>>,
@@ -479,6 +499,7 @@ impl LocalIpcEngine {
         relaunch: Option<DaemonRelauncher>,
     ) -> BistreResult<Arc<Self>> {
         let (events_tx, _) = broadcast::channel(EVENT_BUFFER);
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         // The first subscription must succeed: it is also what keeps the daemon attached.
         let stream = subscribe_events(&endpoint, None).await?;
         let failover: FailoverSlot = Arc::new(tokio::sync::RwLock::new(None));
@@ -492,9 +513,27 @@ impl LocalIpcEngine {
             pool: IpcMuxPool::new(endpoint.clone()),
             next_request_id: AtomicU64::new(1),
             events_tx: events_tx.clone(),
+            shutdown_tx,
             follower: std::sync::Mutex::new(None),
             failover: Arc::clone(&failover),
             failover_lock: Arc::clone(&failover_lock),
+        });
+        let on_failover: Option<FailoverHook> = data_dir.clone().map(|dir| {
+            let slot = Arc::clone(&failover);
+            let lock = Arc::clone(&failover_lock);
+            let tx = events_tx.clone();
+            Arc::new(move || {
+                let dir = dir.clone();
+                let slot = Arc::clone(&slot);
+                let lock = Arc::clone(&lock);
+                let tx = tx.clone();
+                Box::pin(async move {
+                    if slot.read().await.is_some() {
+                        return true;
+                    }
+                    activate_failover(&dir, &slot, &lock, &tx).await.is_some()
+                }) as std::pin::Pin<Box<dyn Future<Output = bool> + Send>>
+            }) as FailoverHook
         });
         let follower = tokio::spawn(follow_events(
             stream,
@@ -504,17 +543,12 @@ impl LocalIpcEngine {
                 tx: events_tx,
                 relaunch,
                 coordinator,
-                failover,
-                failover_lock,
+                on_failover,
+                shutdown_rx,
             },
         ));
         *lock_or_recover(&engine.follower, "ipc_follower") = Some(follower);
         Ok(engine)
-    }
-
-    /// Probes the wire protocol version and core semver of the daemon answering at `endpoint` (`A-082`).
-    pub(crate) async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
-        probe_handshake(endpoint).await
     }
 
     async fn fallback_engine(&self) -> Option<Arc<crate::InProcessEngine>> {
@@ -573,6 +607,9 @@ impl LocalIpcEngine {
     }
 
     fn stop_following(&self) {
+        if self.shutdown_tx.send(true).is_err() {
+            tracing::debug!("IPC engine shutdown receiver already closed");
+        }
         self.pool.close_now();
         if let Some(task) = lock_or_recover(&self.follower, "ipc_follower").take() {
             task.abort();
@@ -662,6 +699,33 @@ impl EngineClient for LocalIpcEngine {
                 Err(err) => return Err(err.into_error()),
             };
             from_base64(&audio)
+        })
+    }
+
+    fn get_checkpoint_blob(
+        &self,
+        checkpoint_id: String,
+    ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>> {
+        Box::pin(async move {
+            if let Some(local) = self.fallback_engine().await {
+                return local.get_checkpoint_blob(checkpoint_id).await;
+            }
+            let params = (checkpoint_id,);
+            let encoded: Option<String> = match self
+                .call_rpc(BYTE_METHODS[1], RpcWait::Reply, &params)
+                .await
+            {
+                Ok(blob) => blob,
+                Err(RpcCallError::NotSent(err) | RpcCallError::Transport(err)) => {
+                    if let Some(local) = self.try_failover().await {
+                        let (checkpoint_id,) = params;
+                        return local.get_checkpoint_blob(checkpoint_id).await;
+                    }
+                    return Err(err);
+                }
+                Err(RpcCallError::Remote(err)) => return Err(err),
+            };
+            encoded.map(|raw| from_base64(&raw)).transpose()
         })
     }
 

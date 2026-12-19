@@ -90,18 +90,33 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     final maxTok = thread?.maxOutputTokens;
     final topPMilli = thread?.topPMilli;
 
-    // Sum tokens across active visible branch.
-    var totalIn = 0;
-    var totalOut = 0;
-    var totalMicros = 0;
-    for (final n in ctrl.visibleBranchNodes) {
-      final meta = n.usageMeta;
-      if (meta != null) {
-        totalIn += meta.inputTokens;
-        totalOut += meta.outputTokens;
-        totalMicros += meta.costMicros;
+    // Prefer lightweight SQLite thread summary (`A-076`) when loaded for full-thread accuracy
+    // even on windowed chats; fall back to summing loaded visible branch nodes.
+    final summary = ctrl.activeThreadSummary;
+    var totalIn = summary != null && summary.threadId == thread?.id
+        ? summary.totalInputTokens
+        : 0;
+    var totalOut = summary != null && summary.threadId == thread?.id
+        ? summary.totalOutputTokens
+        : 0;
+    var totalMicros = summary != null && summary.threadId == thread?.id
+        ? summary.settledCostMicros
+        : 0;
+    if (totalIn == 0 && totalOut == 0 && totalMicros == 0) {
+      for (final n in ctrl.visibleBranchNodes) {
+        final meta = n.usageMeta;
+        if (meta != null) {
+          totalIn += meta.inputTokens;
+          totalOut += meta.outputTokens;
+          totalMicros += meta.costMicros;
+        }
       }
     }
+    final pinnedCount = ctrl.pinnedNodes.isNotEmpty
+        ? ctrl.pinnedNodes.length
+        : (summary != null && summary.threadId == thread?.id
+              ? summary.pinnedCount
+              : 0);
 
     return FolioFadeSlide(
       beginOffset: const Offset(0.04, 0),
@@ -151,7 +166,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (ctrl.pinnedNodes.isNotEmpty) ...[
+                      if (pinnedCount > 0) ...[
                         Wrap(
                           spacing: BistreSpacing.s8,
                           runSpacing: BistreSpacing.s8,
@@ -159,9 +174,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                             EngravedButton(
                               label: l10n.t(
                                 L10nKey.chatPinnedTitle,
-                                <String, Object?>{
-                                  'count': ctrl.pinnedNodes.length,
-                                },
+                                <String, Object?>{'count': pinnedCount},
                               ),
                               compact: true,
                               leading: BistreIcon(

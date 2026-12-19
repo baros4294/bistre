@@ -228,17 +228,17 @@ jobs:
           cargo nextest run --locked --workspace
           cargo nextest run --locked -p bistre-ffi --features in-process-engine
           cargo test --doc --locked --workspace
-          for pkg in bistre-protocol bistre-crypto bistre-storage bistre-core; do
+          for pkg in bistre-protocol bistre-crypto bistre-ipc-client bistre-storage bistre-core; do
             if cargo tree --locked -p "$pkg" | grep -E "flutter_rust_bridge|openssl-sys|native-tls|ksni|tray-icon|winit|tao|gtk"; then
               echo "ERROR: Forbidden dependency leaked into $pkg"
               exit 1
             fi
           done
-          if cargo tree --locked -p bistre-ffi --depth 1 | grep -E "rusqlite|reqwest|openssl-sys"; then
-            echo "ERROR: Direct SQLite/HTTP/OpenSSL dependency leaked into bistre-ffi"
+          if cargo tree --locked -p bistre-ffi | grep -E "bistre-core|rusqlite|reqwest|rustls|tiktoken|regex|openssl-sys"; then
+            echo "ERROR: Core/SQLite/HTTP/tokenizer/regex dependency leaked into desktop IPC-only bistre-ffi"
             exit 1
           fi
-          cargo build --locked -p bistre-ffi
+          cargo build --locked -p bistre-daemon -p bistre-ffi
       - name: Live Rust FRB v2 Native Assets round-trip test
         working-directory: apps/bistre_app
         shell: bash
@@ -522,7 +522,8 @@ jobs:
           export CC_aarch64_linux_android="${tc}/aarch64-linux-android29-clang"
           export AR_aarch64_linux_android="${tc}/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${tc}/aarch64-linux-android29-clang"
-          dart run tools/bistre_guard/bin/bistre_guard.dart clippy-check --no-lock --target aarch64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi
+          dart run tools/bistre_guard/bin/bistre_guard.dart clippy-check --no-lock --target aarch64-linux-android -p bistre-crypto -p bistre-core
+          cargo clippy --locked --no-deps --target aarch64-linux-android -p bistre-ffi --features in-process-engine -- -D warnings
       - name: Build Android arm64-v8a direct release APK
         working-directory: apps/bistre_app
         shell: bash

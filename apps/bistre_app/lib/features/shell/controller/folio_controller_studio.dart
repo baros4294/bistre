@@ -24,8 +24,8 @@ mixin FolioStudioMixin on FolioControllerBase {
   List<EngineNode> get allThreadNodes => threadStore.nodes;
 
   void openSessionTree({bool onlyUserPrompts = false}) {
-    // The tree shows the whole chat.
-    unawaited(loadAllEarlierNodes());
+    // Load lightweight tree outline (`A-076`) instead of paging full message bodies into RAM.
+    unawaited(refreshTreeOutline());
     prefs.sessionTreeOpen = true;
     prefs.sessionTreePromptsOnly = onlyUserPrompts;
     prefs.commandPaletteOpen = false;

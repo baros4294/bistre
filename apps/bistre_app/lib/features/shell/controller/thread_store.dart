@@ -86,6 +86,9 @@ class ThreadStore extends ChangeNotifier {
   String replyPrefill = '';
   String? pinnedContextNodeId;
   Set<String> pinnedNodeIds = <String>{};
+  List<EngineNode> pinnedNodesCache = const <EngineNode>[];
+  EngineThreadSummary? activeThreadSummary;
+  List<EngineTreeOutlineNode> treeOutline = const <EngineTreeOutlineNode>[];
   int? activeChatSpendLimitMicros;
   Map<String, String> toolPermissions = <String, String>{};
   List<EngineCheckpoint> checkpoints = const <EngineCheckpoint>[];
@@ -193,6 +196,70 @@ class ThreadStore extends ChangeNotifier {
       parentKey = chosen.id;
     }
     return out;
+  }
+
+  List<EngineNode> get pinnedNodes {
+    if (pinnedNodeIds.isEmpty) return const <EngineNode>[];
+    if (pinnedNodesCache.isNotEmpty) {
+      final cached = <EngineNode>[
+        for (final n in pinnedNodesCache)
+          if (pinnedNodeIds.contains(n.id)) n,
+      ];
+      final cachedIds = <String>{for (final n in cached) n.id};
+      for (final n in nodes) {
+        if (pinnedNodeIds.contains(n.id) && cachedIds.add(n.id)) {
+          cached.add(n);
+        }
+      }
+      return cached;
+    }
+    return <EngineNode>[
+      for (final n in nodes)
+        if (pinnedNodeIds.contains(n.id)) n,
+    ];
+  }
+
+  /// Merges a centered target window [trimmed] with [existing] nodes when their ranges overlap.
+  static List<EngineNode> mergeNodeWindow(
+    List<EngineNode> existing,
+    List<EngineNode> trimmed,
+  ) {
+    final existingIds = <String>{for (final n in existing) n.id};
+    if (!trimmed.any((n) => existingIds.contains(n.id))) return trimmed;
+    final existingFirst = existingIds.contains(trimmed.first.id);
+    final merged = <EngineNode>[];
+    final seen = <String>{};
+    for (final n in existingFirst ? existing : trimmed) {
+      if (seen.add(n.id)) merged.add(n);
+    }
+    for (final n in existingFirst ? trimmed : existing) {
+      if (seen.add(n.id)) merged.add(n);
+    }
+    return merged;
+  }
+
+  /// Fetches lightweight thread summary counters for [tid] when still active.
+  Future<bool> loadThreadSummary(
+    EngineThreadGateway gateway,
+    String tid,
+    bool Function() isCurrent,
+  ) async {
+    final summary = await gateway.listThreadSummary(tid);
+    if (!isCurrent()) return false;
+    activeThreadSummary = summary;
+    return true;
+  }
+
+  /// Fetches lightweight session tree outline nodes for [tid] when still active.
+  Future<bool> loadTreeOutline(
+    EngineThreadGateway gateway,
+    String tid,
+    bool Function() isCurrent,
+  ) async {
+    final outline = await gateway.listTreeOutline(tid);
+    if (!isCurrent()) return false;
+    treeOutline = outline;
+    return true;
   }
 
   @override

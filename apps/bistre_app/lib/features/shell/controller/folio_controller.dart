@@ -32,7 +32,6 @@ export '../chrome/shortcut_combo.dart'
 export 'assistant_tool_config.dart';
 export 'catalog_store.dart';
 export 'folio_controller_models.dart';
-export 'folio_controller_runs.dart' show approvalSummary;
 export 'media_voice_store.dart';
 export 'session_store.dart';
 export 'thread_store.dart';
@@ -144,10 +143,11 @@ class FolioController extends FolioControllerBase
   String? get highlightedSettingKey => prefs.highlightedSettingKey;
   bool isNodePinned(String nodeId) =>
       threadStore.pinnedNodeIds.contains(nodeId);
-  List<EngineNode> get pinnedNodes => <EngineNode>[
-    for (final n in threadStore.nodes)
-      if (threadStore.pinnedNodeIds.contains(n.id)) n,
-  ];
+  EngineThreadSummary? get activeThreadSummary =>
+      threadStore.activeThreadSummary;
+  List<EngineTreeOutlineNode> get treeOutline => threadStore.treeOutline;
+  List<EngineNode> get pinnedNodes => threadStore.pinnedNodes;
+
   bool get hasAnyActiveRun =>
       session.liveRuns.isNotEmpty || session.agentRuns.any((r) => r.isActive);
   int get activeRunCount => session.agentRuns.where((r) => r.isActive).length;
@@ -568,6 +568,42 @@ class FolioController extends FolioControllerBase
 
   @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
+
+  @override
+  Future<void> refreshThreadSummary() async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
+    final gen = threadStore.threadGeneration;
+    try {
+      if (await threadStore.loadThreadSummary(
+        gateway,
+        tid,
+        () => isStillOn(tid, gen),
+      )) {
+        notify();
+      }
+    } catch (e) {
+      noteNonFatal('thread_summary', e);
+    }
+  }
+
+  @override
+  Future<void> refreshTreeOutline() async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
+    final gen = threadStore.threadGeneration;
+    try {
+      if (await threadStore.loadTreeOutline(
+        gateway,
+        tid,
+        () => isStillOn(tid, gen),
+      )) {
+        notify();
+      }
+    } catch (e) {
+      noteNonFatal('tree_outline', e);
+    }
+  }
 
   void toggleTheme() {
     final nextTheme = isDark ? 'day' : 'night';

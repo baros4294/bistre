@@ -14,19 +14,24 @@ crate-type = ["cdylib"]
 workspace = true
 
 [features]
-default = ["in-process-engine"]
-in-process-engine = []
+default = []
+in-process-engine = ["dep:bistre-core"]
 
 [dependencies]
+bistre-core = { workspace = true, optional = true }
 bistre-protocol.workspace = true
-bistre-core.workspace = true
-zeroize.workspace = true
 flutter_rust_bridge.workspace = true
+parking_lot.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+bistre-ipc-client.workspace = true
 
 [dev-dependencies]
+bistre-crypto.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

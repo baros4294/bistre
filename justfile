@@ -108,6 +108,10 @@ i18n-gen:
 codegen-frb:
   flutter_rust_bridge_codegen generate --config-file apps/bistre_app/flutter_rust_bridge.yaml
 
+# Build desktop Rust daemon and IPC-only FFI library in one unified Cargo invocation
+build-desktop-rust *flags:
+  cargo build --locked -p bistre-daemon -p bistre-ffi {{flags}}
+
 # Run all Rust unit, integration, and doc tests, then smoke-test the daemon binary
 test-rust:
   @just _guard locked cargo nextest run --locked --workspace

@@ -26,7 +26,7 @@ use crate::provider_prefs::{
 use crate::{InProcessEngine, compaction, net, providers, wallet};
 
 /// The built-in title prompt; a non-empty Default models title prompt replaces it.
-pub const DEFAULT_TITLE_PROMPT: &str = "Write a 3 to 6 word title for this conversation. Reply with the title alone, with no quotes and no closing punctuation.";
+pub use bistre_protocol::DEFAULT_TITLE_PROMPT;
 /// The built-in title prompt the app used to store as the setting's value; a stored copy of it
 /// means the built-in prompt, so a fix to [`DEFAULT_TITLE_PROMPT`] reaches those installs.
 const STORED_OLD_TITLE_PROMPT: &str = "Generate a concise, natural 3 to 6 word title summarizing this conversation. Return ONLY the title text without quotes or trailing punctuation.";

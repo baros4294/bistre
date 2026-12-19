@@ -329,30 +329,7 @@ pub fn chain_plan(
     chain_plan_guarded(history, target, store_enabled, false)
 }
 
-/// Keys of a node's metadata the app never reads: opaque reasoning payloads and
-/// signatures, server chain state, and parts delivered typed elsewhere (grounding through
-/// `list_thread_grounding`, attachments on the node DTO). They stay in storage for replay.
-const UI_HIDDEN_META_KEYS: [&str; 5] = [
-    "reasoning_blocks",
-    "server_state",
-    "grounding",
-    "attachments",
-    "origin",
-];
-
-/// The node metadata sent to the app: everything but [`UI_HIDDEN_META_KEYS`], so a
-/// reply's large encrypted reasoning never crosses the FFI on every thread load.
-#[must_use]
-pub fn ui_node_meta(raw: Option<&str>) -> Option<String> {
-    let text = raw?;
-    let Ok(Value::Object(mut map)) = serde_json::from_str::<Value>(text) else {
-        return Some(text.to_owned());
-    };
-    for key in UI_HIDDEN_META_KEYS {
-        map.remove(key);
-    }
-    Some(Value::Object(map).to_string())
-}
+pub use bistre_protocol::ui_node_meta;
 
 /// The result sent back for a tool call that never ran (written to the model, not the UI).
 pub const TOOL_CALL_DID_NOT_RUN: &str = "This tool call did not run (the reply was stopped).";

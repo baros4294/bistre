@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
@@ -14,6 +16,7 @@ abstract interface class EngineSessionGateway {
     bool onlyActive = false,
     int limit = 50,
   });
+  Future<List<EngineUnreadDoneEntry>> listUnreadDoneSummary();
   Future<EngineAgentRun> resolveIndeterminateRun({
     required String runId,
     required bool confirmCompleted,
@@ -97,6 +100,15 @@ abstract interface class EngineThreadGateway {
     String? beforeNodeId,
     required int limit,
   });
+  Future<List<EngineNode>> listNodesWindowAround({
+    required String threadId,
+    required String anchorNodeId,
+    int before = 30,
+    int after = 30,
+  });
+  Future<EngineThreadSummary> listThreadSummary(String threadId);
+  Future<List<EngineNode>> listPinnedNodes(String threadId);
+  Future<List<EngineTreeOutlineNode>> listTreeOutline(String threadId);
   Future<int> getThreadSpendMicros(String threadId);
   Future<int> threadHistoryRev(String threadId);
   Future<EngineNode> sendAndStreamReply({
@@ -196,6 +208,7 @@ abstract interface class EngineThreadGateway {
     String threadId, {
     int limit = 50,
   });
+  Future<Uint8List?> getCheckpointBlob(String checkpointId);
   Future<EngineNode> compactThread({
     required String threadId,
     int keepRecentTurns = 4,

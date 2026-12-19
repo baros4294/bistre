@@ -7,7 +7,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
-import 'folio_controller_runs.dart' show approvalSummary;
 import 'session_store.dart';
 import 'thread_store.dart';
 
@@ -471,6 +470,9 @@ mixin FolioSessionMixin on FolioControllerBase {
     threadStore.partialThreadSpendMicros = spend;
     session.setPendingSteeringFor(thread.id, steering);
     threadStore.pinnedContextNodeId = pin;
+    threadStore.pinnedNodesCache = const <EngineNode>[];
+    threadStore.activeThreadSummary = null;
+    threadStore.treeOutline = const <EngineTreeOutlineNode>[];
     threadStore.checkpoints = checkpoints;
     threadStore.inspectedRequest = null;
     threadStore.inspectedRequestError = null;
@@ -484,6 +486,12 @@ mixin FolioSessionMixin on FolioControllerBase {
       ..sideQuestion = ''
       ..sideAnswer = null;
     unawaited(loadThreadKvExtras(thread.id, generation));
+    if (prefs.inspectorOpen || prefs.studioPaneOpen) {
+      unawaited(refreshThreadSummary());
+    }
+    if (prefs.sessionTreeOpen) {
+      unawaited(refreshTreeOutline());
+    }
     unawaited(refreshThreadGrounding());
     unawaited(refreshChatActionState());
     unawaited(refreshChatFiles());

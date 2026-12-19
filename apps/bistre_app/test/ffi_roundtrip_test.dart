@@ -156,6 +156,22 @@ void main() {
           .where((c) => c.sent)
           .fold<int>(0, (sum, c) => sum + c.tokens),
     );
+    final summary = await gateway.listThreadSummary(thread.id);
+    expect((summary.totalNodes, summary.userTurns), (2, 1));
+    final outline = await gateway.listTreeOutline(thread.id);
+    expect(outline.length, 2);
+    final around = await gateway.listNodesWindowAround(
+      threadId: thread.id,
+      anchorNodeId: userNode.id,
+      before: 5,
+      after: 5,
+    );
+    expect(around.length, 2);
+    expect(
+      await gateway.listUnreadDoneSummary(),
+      isA<List<EngineUnreadDoneEntry>>(),
+    );
+    expect(await gateway.getCheckpointBlob('missing-cp'), isNull);
     final hits = await gateway.searchNodes('native', threadId: thread.id);
     expect(hits.first.nodeId, userNode.id);
   });
@@ -229,11 +245,44 @@ Directory _openIsolatedTempDir(FrbBistreEngineGateway gateway) {
   final tmpDir = Directory.systemTemp.createTempSync('bistre_ffi_e2e_');
   addTearDown(() async {
     await gateway.shutdown();
+    final daemonExe = _locateDaemonExe();
+    if (daemonExe != null) {
+      await Process.run(daemonExe, <String>[
+        '--stop',
+        '--data-dir',
+        tmpDir.path,
+      ]);
+    }
     if (tmpDir.existsSync()) {
       tmpDir.deleteSync(recursive: true);
     }
   });
   return tmpDir;
+}
+
+String? _locateDaemonExe() {
+  final override = Platform.environment['BISTRE_DAEMON_EXE']?.trim();
+  if (override != null && override.isNotEmpty && File(override).existsSync()) {
+    return override;
+  }
+  final name = Platform.isWindows ? 'bistre-daemon.exe' : 'bistre-daemon';
+  var dir = Directory.current.absolute;
+  for (var depth = 0; depth < 6; depth++) {
+    if (File('${dir.path}${Platform.pathSeparator}Cargo.toml').existsSync()) {
+      for (final profile in const <String>['debug', 'release']) {
+        final candidate = File(
+          '${dir.path}${Platform.pathSeparator}target'
+          '${Platform.pathSeparator}$profile${Platform.pathSeparator}$name',
+        );
+        if (candidate.existsSync()) return candidate.path;
+      }
+      break;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  return null;
 }
 
 Future<HttpServer> _startLoopbackProviderServer() async {

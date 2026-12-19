@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
@@ -304,4 +305,37 @@ class SessionStore extends ChangeNotifier {
     unawaited(eventSub?.cancel());
     super.dispose();
   }
+}
+
+/// Argument names that say what a tool acts on, in the order they are tried.
+const List<String> _approvalTargetKeys = <String>[
+  'path',
+  'file',
+  'file_path',
+  'url',
+  'command',
+  'query',
+  'pattern',
+  'name',
+];
+
+/// One-line title of a tool waiting for approval: the tool and what it acts on
+/// (`edit crates/a.rs`), as the engine words finished tools; the tool alone when its
+/// arguments name no target or are not a JSON object.
+String approvalSummary(String toolName, String argumentsJson) {
+  Object? decoded;
+  try {
+    decoded = jsonDecode(argumentsJson);
+  } on FormatException {
+    return toolName;
+  }
+  if (decoded is! Map<String, Object?>) return toolName;
+  for (final key in _approvalTargetKeys) {
+    final value = decoded[key];
+    if (value is String && value.trim().isNotEmpty) {
+      final target = value.trim().split('\n').first;
+      return '$toolName $target';
+    }
+  }
+  return toolName;
 }

@@ -107,7 +107,7 @@ use bistre_protocol::{
     NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
     ProviderPatch, ProviderProfile, ReasoningEffort, RunStepKind, RunStepRecord, SearchHit,
     SteeringMessage, StorageFileEntry, StorageStats, StreamChunk, SystemPowerEvent, ThreadMode,
-    ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, WorkspaceCheckpointRecord,
+    ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;

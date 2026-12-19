@@ -279,6 +279,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     prefs.inspectorOpen = !prefs.inspectorOpen;
     if (prefs.inspectorOpen) {
       prefs.studioPaneOpen = false;
+      unawaited(refreshThreadSummary());
     }
     notify();
   }
@@ -288,6 +289,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     if (prefs.studioPaneOpen) {
       prefs.inspectorOpen = false;
       unawaited(refreshRunsAndPower());
+      unawaited(refreshThreadSummary());
     }
     notify();
   }

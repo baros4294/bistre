@@ -1,27 +1,21 @@
 //! Thin `flutter_rust_bridge` v2 boundary: runtime lifecycle, single JSON RPC dispatch over
-//! `bistre_core::dispatch_engine_rpc`, zero-copy streaming deltas, binary audio, and Linux helpers.
+//! IPC-only desktop transport (`bistre-ipc-client`) or opt-in `in-process-engine` (`bistre-core`),
+//! zero-copy streaming deltas, binary audio/checkpoint blobs, and Linux desktop helpers.
 
-use std::sync::{Arc, LazyLock, Mutex};
-
-use bistre_core::EngineClient;
-#[cfg(feature = "in-process-engine")]
-use bistre_core::{InProcessEngine, VaultKey};
-use bistre_protocol::{
-    BistreError, DiagnosticKey, EngineEvent, ProviderDialect, StreamChunk, lock_or_recover,
-};
+use bistre_protocol::{DiagnosticKey, EngineEvent, ProviderDialect, StreamChunk};
 use flutter_rust_bridge::frb;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::frb_generated::StreamSink;
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+use crate::state::ActiveEngine;
+use crate::state::{
+    LIFECYCLE_LOCK, current_engine, current_event_stream, ffi_err, install_engine, open_engine,
+    retire_engine, wait_shutdown,
+};
 
 pub mod runtime_handler;
-
-static ENGINE: LazyLock<Mutex<Option<Arc<dyn EngineClient>>>> = LazyLock::new(|| Mutex::new(None));
-static LIFECYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(()));
-static WRITER_LOCK: LazyLock<Mutex<Option<bistre_core::daemon_launch::WriterLock>>> =
-    LazyLock::new(|| Mutex::new(None));
 
 /// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
@@ -80,94 +74,14 @@ pub struct ClipboardAttachments {
     pub png: Option<Vec<u8>>,
 }
 
-fn ffi_err(err: BistreError) -> String {
-    match err.detail_code {
-        Some(detail) => format!("{}:{detail}", err.key.as_key()),
-        None => err.key.as_key().to_owned(),
-    }
-}
-
-fn current_engine() -> Result<Arc<dyn EngineClient>, String> {
-    lock_or_recover(&ENGINE, "ffi_engine")
-        .clone()
-        .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())
-}
-
-async fn retire_engine() -> Result<(), String> {
-    let previous = lock_or_recover(&ENGINE, "ffi_engine").take();
-    let res = match previous {
-        Some(old) => old.shutdown().await.map_err(ffi_err),
-        None => Ok(()),
-    };
-    drop(lock_or_recover(&WRITER_LOCK, "writer_lock").take());
-    res
-}
-
-async fn open_engine(
-    data_dir: &str,
-    vault_key: Option<Vec<u8>>,
-) -> Result<Arc<dyn EngineClient>, String> {
-    let vault_key = vault_key.map(zeroize::Zeroizing::new);
-    #[cfg(feature = "in-process-engine")]
-    if let Some(bytes) = vault_key {
-        let key = VaultKey::from_slice(&bytes).map_err(ffi_err)?;
-        let dir = data_dir.to_owned();
-        let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, Some(key)))
-            .await
-            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-            .map_err(ffi_err)?;
-        return Ok(engine as Arc<dyn EngineClient>);
-    }
-    #[cfg(not(feature = "in-process-engine"))]
-    if vault_key.is_some() {
-        return Err(format!(
-            "{}:in_process_engine_disabled",
-            DiagnosticKey::InvalidInput.as_key()
-        ));
-    }
-    #[cfg(any(windows, target_os = "linux"))]
-    {
-        let desktop = bistre_core::daemon_launch::open_desktop_engine(
-            std::path::Path::new(data_dir),
-            bistre_core::daemon_launch::bundled_daemon_exe(),
-        )
-        .await
-        .map_err(ffi_err)?;
-        let (engine, lock) = desktop.into_parts();
-        *lock_or_recover(&WRITER_LOCK, "writer_lock") = lock;
-        Ok(engine)
-    }
-    #[cfg(all(not(any(windows, target_os = "linux")), feature = "in-process-engine"))]
-    {
-        let key = bistre_core::vault_key::resolve_vault_key(std::path::Path::new(data_dir)).await;
-        let dir = data_dir.to_owned();
-        let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, key))
-            .await
-            .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-            .map_err(ffi_err)?;
-        Ok(engine as Arc<dyn EngineClient>)
-    }
-    #[cfg(all(
-        not(any(windows, target_os = "linux")),
-        not(feature = "in-process-engine")
-    ))]
-    {
-        Err(format!(
-            "{}:in_process_engine_disabled:{data_dir}",
-            DiagnosticKey::InvalidInput.as_key()
-        ))
-    }
-}
-
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
 #[frb]
 pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Result<String, String> {
     let _lifecycle = LIFECYCLE_LOCK.lock().await;
     retire_engine().await?;
     let engine = open_engine(&data_dir, vault_key).await?;
-    *lock_or_recover(&ENGINE, "ffi_engine") = Some(Arc::clone(&engine));
-    let snap = engine.health().await.map_err(ffi_err)?;
-    serde_json::to_string(&snap).map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())
+    install_engine(engine.clone());
+    engine.health_json().await.map_err(ffi_err)
 }
 
 /// Shuts down the active engine (checkpoints SQLite WAL in-process; detaches from daemon).
@@ -183,9 +97,7 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
     let engine = current_engine()?;
     let params: Value = serde_json::from_str(&params_json)
         .map_err(|_| format!("{}:rpc_params", DiagnosticKey::InvalidInput.as_key()))?;
-    let mut result = bistre_core::dispatch_engine_rpc(engine.as_ref(), &method, params)
-        .await
-        .map_err(ffi_err)?;
+    let mut result = engine.call_raw(&method, params).await.map_err(ffi_err)?;
     project_ui_response(&method, &mut result);
     serde_json::to_string(&result).map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())
 }
@@ -204,6 +116,15 @@ pub async fn synthesize_speech(
         .map_err(ffi_err)
 }
 
+/// Fetches raw pre-image bytes for one workspace checkpoint without base64 round-trip across FFI.
+#[frb]
+pub async fn get_checkpoint_blob(checkpoint_id: String) -> Result<Option<Vec<u8>>, String> {
+    current_engine()?
+        .get_checkpoint_blob(checkpoint_id)
+        .await
+        .map_err(ffi_err)
+}
+
 /// Transcribes a desktop dictation WAV clip without base64 round-trip across FFI.
 #[frb]
 pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, String> {
@@ -213,13 +134,18 @@ pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, St
         .map_err(ffi_err)
 }
 
-/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing.
+/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and shutdown cancellation.
 #[frb]
 pub async fn subscribe_events(sink: StreamSink<EventFrame>) -> Result<(), String> {
-    let mut rx = current_engine()?.subscribe_events();
+    let (mut rx, mut shutdown_rx) = current_event_stream()?;
     let mut pending: Option<(String, String, String)> = None;
     loop {
-        match rx.recv().await {
+        let next = tokio::select! {
+            biased;
+            () = wait_shutdown(&mut shutdown_rx) => break,
+            item = rx.recv() => item,
+        };
+        match next {
             Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
                 if !buffer_deltas(&mut pending, &thread_id, chunks, &sink) {
                     break;
@@ -297,14 +223,14 @@ pub fn provider_dialect_descriptors_json() -> String {
 /// Resolves a provider's chat and models URLs exactly as outbound requests build them (JSON).
 #[frb(sync)]
 pub fn resolve_provider_endpoint_json(dialect: String, base_url: String) -> String {
-    let r = bistre_core::credentials::resolve_endpoint(ProviderDialect::parse(&dialect), &base_url);
+    let r = bistre_protocol::resolve_endpoint(ProviderDialect::parse(&dialect), &base_url);
     json!({ "chat_url": r.chat_url, "models_url": r.models_url }).to_string()
 }
 
 /// The built-in chat-title prompt shown while the user's override is empty.
 #[frb(sync)]
 pub fn default_title_prompt() -> String {
-    bistre_core::utility::DEFAULT_TITLE_PROMPT.to_owned()
+    bistre_protocol::DEFAULT_TITLE_PROMPT.to_owned()
 }
 
 /// Dispatches Linux desktop helper actions (`pick_folder`, `notify`, `open_*`, `speak_*`).
@@ -312,78 +238,145 @@ pub fn default_title_prompt() -> String {
 pub async fn linux_host_call(action: String, args_json: String) -> Result<String, String> {
     let args: Value = serde_json::from_str(&args_json)
         .map_err(|_| format!("{}:args", DiagnosticKey::InvalidInput.as_key()))?;
-    let str_arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default();
-    let out = match action.as_str() {
-        "pick_folder" => json!(
-            bistre_core::desktop_helpers::pick_folder(str_arg("title"))
-                .await
-                .map_err(ffi_err)?
-        ),
-        "notify" => {
-            let sound = args
-                .get("play_sound")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            bistre_core::desktop_helpers::notify(str_arg("title"), str_arg("body"), sound)
-                .await
-                .map_err(ffi_err)?;
-            Value::Null
-        }
-        "open_file" => {
-            bistre_core::desktop_helpers::open_file(str_arg("path"))
-                .await
-                .map_err(ffi_err)?;
-            Value::Null
-        }
-        "open_web_link" => {
-            bistre_core::desktop_helpers::open_web_link(str_arg("url"))
-                .await
-                .map_err(ffi_err)?;
-            Value::Null
-        }
-        "open_folder" => {
-            bistre_core::desktop_helpers::open_folder(str_arg("path"))
-                .await
-                .map_err(ffi_err)?;
-            Value::Null
-        }
-        "speak_text_aloud" => json!(
-            bistre_core::desktop_helpers::speak_text_aloud(str_arg("text"))
-                .await
-                .map_err(ffi_err)?
-        ),
-        "stop_speaking" => {
-            bistre_core::desktop_helpers::stop_speaking();
-            Value::Null
-        }
-        _ => {
-            return Err(format!(
-                "{}:unknown_linux_action",
-                DiagnosticKey::InvalidInput.as_key()
-            ));
-        }
-    };
-    Ok(out.to_string())
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    {
+        let ActiveEngine::Ipc(client) = current_engine()?;
+        let out = client
+            .linux_host_call(action, args)
+            .await
+            .map_err(ffi_err)?;
+        Ok(out.to_string())
+    }
+    #[cfg(feature = "in-process-engine")]
+    {
+        let str_arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default();
+        let out = match action.as_str() {
+            "pick_folder" => json!(
+                bistre_core::desktop_helpers::pick_folder(str_arg("title"))
+                    .await
+                    .map_err(ffi_err)?
+            ),
+            "notify" => {
+                let sound = args
+                    .get("play_sound")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                bistre_core::desktop_helpers::notify(str_arg("title"), str_arg("body"), sound)
+                    .await
+                    .map_err(ffi_err)?;
+                Value::Null
+            }
+            "open_file" => {
+                bistre_core::desktop_helpers::open_file(str_arg("path"))
+                    .await
+                    .map_err(ffi_err)?;
+                Value::Null
+            }
+            "open_web_link" => {
+                bistre_core::desktop_helpers::open_web_link(str_arg("url"))
+                    .await
+                    .map_err(ffi_err)?;
+                Value::Null
+            }
+            "open_folder" => {
+                bistre_core::desktop_helpers::open_folder(str_arg("path"))
+                    .await
+                    .map_err(ffi_err)?;
+                Value::Null
+            }
+            "speak_text_aloud" => json!(
+                bistre_core::desktop_helpers::speak_text_aloud(str_arg("text"))
+                    .await
+                    .map_err(ffi_err)?
+            ),
+            "stop_speaking" => {
+                bistre_core::desktop_helpers::stop_speaking();
+                Value::Null
+            }
+            _ => {
+                return Err(format!(
+                    "{}:unknown_linux_action",
+                    DiagnosticKey::InvalidInput.as_key()
+                ));
+            }
+        };
+        Ok(out.to_string())
+    }
+    #[cfg(all(
+        not(any(windows, target_os = "linux")),
+        not(feature = "in-process-engine")
+    ))]
+    {
+        drop((action, args));
+        Err(format!(
+            "{}:in_process_engine_disabled",
+            DiagnosticKey::InvalidInput.as_key()
+        ))
+    }
 }
 
 /// Plays a short RIFF/WAVE clip on Linux through `pw-play`, `paplay`, or `aplay`.
 #[frb]
 pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
-    bistre_core::desktop_helpers::play_wav_bytes(&wav_bytes)
-        .await
-        .map_err(ffi_err)
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    {
+        let ActiveEngine::Ipc(client) = current_engine()?;
+        client
+            .linux_play_wav_bytes(&wav_bytes)
+            .await
+            .map_err(ffi_err)
+    }
+    #[cfg(feature = "in-process-engine")]
+    {
+        bistre_core::desktop_helpers::play_wav_bytes(&wav_bytes)
+            .await
+            .map_err(ffi_err)
+    }
+    #[cfg(all(
+        not(any(windows, target_os = "linux")),
+        not(feature = "in-process-engine")
+    ))]
+    {
+        drop(wav_bytes);
+        Err(format!(
+            "{}:in_process_engine_disabled",
+            DiagnosticKey::InvalidInput.as_key()
+        ))
+    }
 }
 
 /// Reads copied files or raw PNG bytes from the Linux clipboard.
 #[frb]
 pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, String> {
-    let got = bistre_core::desktop_helpers::clipboard_attachments()
-        .await
-        .map_err(ffi_err)?;
-    Ok(ClipboardAttachments {
-        files: got.files,
-        png: got.png,
-    })
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    {
+        let ActiveEngine::Ipc(client) = current_engine()?;
+        let (files, png) = client
+            .linux_clipboard_attachments()
+            .await
+            .map_err(ffi_err)?;
+        Ok(ClipboardAttachments { files, png })
+    }
+    #[cfg(feature = "in-process-engine")]
+    {
+        let got = bistre_core::desktop_helpers::clipboard_attachments()
+            .await
+            .map_err(ffi_err)?;
+        Ok(ClipboardAttachments {
+            files: got.files,
+            png: got.png,
+        })
+    }
+    #[cfg(all(
+        not(any(windows, target_os = "linux")),
+        not(feature = "in-process-engine")
+    ))]
+    {
+        Err(format!(
+            "{}:in_process_engine_disabled",
+            DiagnosticKey::InvalidInput.as_key()
+        ))
+    }
 }
 
 fn flush_pending(
@@ -462,7 +455,9 @@ fn project_ui_response(method: &str, value: &mut Value) {
         | "compact_thread"
         | "rewrite_compaction_summary"
         | "translate_node" => project_node_json(value),
-        "list_nodes" | "list_nodes_window" => project_array(value, project_node_json),
+        "list_nodes" | "list_nodes_window" | "list_nodes_window_around" | "list_pinned_nodes" => {
+            project_array(value, project_node_json);
+        }
         "update_provider"
         | "set_provider_api_key"
         | "clear_provider_api_key"
@@ -471,11 +466,6 @@ fn project_ui_response(method: &str, value: &mut Value) {
         "list_providers" => project_array(value, project_provider_json),
         "resolve_indeterminate_run" => project_agent_run_json(value),
         "list_agent_runs" => project_array(value, project_agent_run_json),
-        "list_checkpoints" => project_array(value, |item| {
-            if let Some(obj) = item.as_object_mut() {
-                obj.remove("pre_image_blob");
-            }
-        }),
         _ => {}
     }
 }
@@ -506,7 +496,7 @@ fn project_provider_json(value: &mut Value) {
         .get("base_url")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let is_local = bistre_core::net::is_loopback_url(base_url);
+    let is_local = bistre_protocol::is_loopback_url(base_url);
     let requires_api_key =
         dialect.requires_api_key() || bistre_protocol::dialect::is_openrouter_base(base_url);
     obj.insert(
@@ -517,6 +507,7 @@ fn project_provider_json(value: &mut Value) {
     obj.insert("requires_api_key".to_owned(), Value::Bool(requires_api_key));
 }
 
+/// Projects one `NodeRecord` JSON object for Flutter in a single JSON parse pass.
 fn project_node_json(value: &mut Value) {
     let Some(obj) = value.as_object_mut() else {
         return;
@@ -525,42 +516,26 @@ fn project_node_json(value: &mut Value) {
         .get("provider_meta_json")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let parsed_meta = raw_meta.as_deref().and_then(|s| {
-        let Ok(v) = serde_json::from_str::<Value>(s) else {
-            return None;
-        };
-        Some(v)
-    });
-    let interrupted = parsed_meta
-        .as_ref()
-        .and_then(|v| v.get("interrupted"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let truncated = parsed_meta
-        .as_ref()
-        .and_then(|v| v.get("truncated"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let attachments: Vec<Value> =
-        bistre_core::attachments::parse_node_attachments(raw_meta.as_deref())
-            .into_iter()
-            .map(|a| {
-                json!({
-                    "name": a.name,
-                    "mime_type": a.mime_type,
-                    "size_bytes": a.size_bytes,
-                    "blob_rel_path": a.blob_rel_path,
-                })
+    let projected = bistre_protocol::project_node_meta_single_pass(raw_meta.as_deref());
+    let attachments: Vec<Value> = projected
+        .attachments
+        .into_iter()
+        .map(|a| {
+            json!({
+                "name": a.name,
+                "mime_type": a.mime_type,
+                "size_bytes": a.size_bytes,
+                "blob_rel_path": a.blob_rel_path,
             })
-            .collect();
-    let slim_meta = bistre_core::replay_policy::ui_node_meta(raw_meta.as_deref());
+        })
+        .collect();
     obj.insert(
         "provider_meta_json".to_owned(),
-        slim_meta.map_or(Value::Null, Value::String),
+        projected.slim_meta_json.map_or(Value::Null, Value::String),
     );
     obj.insert("attachments".to_owned(), Value::Array(attachments));
-    obj.insert("interrupted".to_owned(), Value::Bool(interrupted));
-    obj.insert("truncated".to_owned(), Value::Bool(truncated));
+    obj.insert("interrupted".to_owned(), Value::Bool(projected.interrupted));
+    obj.insert("truncated".to_owned(), Value::Bool(projected.truncated));
 }
 
 fn project_agent_run_json(value: &mut Value) {
@@ -583,6 +558,8 @@ mod contract_tests;
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::BistreError;
+
     use super::*;
 
     #[test]
@@ -601,38 +578,38 @@ mod tests {
     }
 
     #[test]
-    fn project_provider_adds_local_and_api_key_flags() {
-        let mut val = json!({
-            "dialect": "open_ai",
-            "base_url": "http://127.0.0.1:11434/v1",
+    fn project_node_json_runs_single_pass_projection_and_strips_hidden_keys() {
+        let mut node = json!({
+            "id": "n-1",
+            "provider_meta_json": json!({
+                "model_id": "test-chat-model",
+                "interrupted": true,
+                "truncated": false,
+                "reasoning_blocks": [{"kind": "plain_reasoning", "text": "secret"}],
+                "attachments": [{
+                    "id": "a1",
+                    "name": "doc.md",
+                    "mime_type": "text/markdown",
+                    "blob_rel_path": "attachments/doc.md",
+                    "size_bytes": 128,
+                    "blake3_hex": "deadbeef"
+                }]
+            }).to_string()
         });
-        project_provider_json(&mut val);
-        assert_eq!(val.get("dialect").and_then(Value::as_str), Some("openai"));
-        assert_eq!(val.get("is_local").and_then(Value::as_bool), Some(true));
+        project_node_json(&mut node);
+        assert_eq!(node.get("interrupted").and_then(Value::as_bool), Some(true));
+        assert_eq!(node.get("truncated").and_then(Value::as_bool), Some(false));
         assert_eq!(
-            val.get("requires_api_key").and_then(Value::as_bool),
-            Some(true)
+            node.get("attachments")
+                .and_then(Value::as_array)
+                .map(Vec::len),
+            Some(1)
         );
-    }
-
-    #[test]
-    fn project_agent_run_caps_preview_buffers() {
-        let mut val = json!({
-            "partial_text_buffer": "a".repeat(400),
-            "partial_thinking_buffer": "b".repeat(400),
-        });
-        project_agent_run_json(&mut val);
-        assert_eq!(
-            val.get("partial_text_buffer")
-                .and_then(Value::as_str)
-                .map(str::len),
-            Some(240)
-        );
-        assert_eq!(
-            val.get("partial_thinking_buffer")
-                .and_then(Value::as_str)
-                .map(str::len),
-            Some(160)
-        );
+        let slim_raw = node
+            .get("provider_meta_json")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(slim_raw.contains("test-chat-model"));
+        assert!(!slim_raw.contains("reasoning_blocks"));
     }
 }

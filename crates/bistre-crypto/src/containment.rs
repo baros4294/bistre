@@ -198,6 +198,201 @@ pub fn kill_process_group(pgid: u32) -> bool {
     unsafe { libc::kill(-raw_group, libc::SIGKILL) == 0 }
 }
 
+/// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` fully detached from the app
+/// window (own process group, no console window, no parent-death containment, scrubbed provider
+/// credentials) so active runs survive window close (ADR-0003).
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 CreateProcessW detached daemon launch for IPC-only desktop FFI (ADR-0003)."
+)]
+pub fn spawn_detached_daemon(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
+        CREATE_UNICODE_ENVIRONMENT, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
+    };
+
+    let mut app_wide: Vec<u16> = exe.as_os_str().encode_wide().collect();
+    if app_wide.contains(&0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "daemon path contains NUL",
+        ));
+    }
+    app_wide.push(0);
+    let cmdline = crate::daemon_env::build_windows_cmdline(exe, data_dir)?;
+    let env_block = crate::daemon_env::build_windows_env_block();
+    let base_flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
+    for flags in [base_flags | CREATE_BREAKAWAY_FROM_JOB, base_flags] {
+        let mut cmd_buf = cmdline.clone();
+        // SAFETY: zeroed STARTUPINFOW is a valid POD struct; `cb` is populated below.
+        let mut si: STARTUPINFOW = unsafe { core::mem::zeroed() };
+        si.cb = u32::try_from(size_of::<STARTUPINFOW>()).unwrap_or(0);
+        // SAFETY: zeroed PROCESS_INFORMATION is a valid POD struct initialized by CreateProcessW.
+        let mut pi: PROCESS_INFORMATION = unsafe { core::mem::zeroed() };
+        // SAFETY: `app_wide`, `cmd_buf`, and `env_block` are properly NUL-terminated UTF-16 buffers
+        // valid for the duration of the call; `bInheritHandles` is 0.
+        let ok = unsafe {
+            CreateProcessW(
+                app_wide.as_ptr(),
+                cmd_buf.as_mut_ptr(),
+                core::ptr::null(),
+                core::ptr::null(),
+                0,
+                flags,
+                env_block.as_ptr().cast(),
+                core::ptr::null(),
+                &raw const si,
+                &raw mut pi,
+            )
+        };
+        if ok != 0 {
+            // SAFETY: CreateProcessW returned non-zero and initialized both owned handles.
+            unsafe {
+                let closed_thread = CloseHandle(pi.hThread);
+                let closed_proc = CloseHandle(pi.hProcess);
+                debug_assert!(closed_thread != 0 && closed_proc != 0);
+            }
+            return Ok(());
+        }
+    }
+    Err(std::io::Error::last_os_error())
+}
+
+/// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` detached on Unix via
+/// `posix_spawn` (`POSIX_SPAWN_SETPGROUP`, `/dev/null` stdio, scrubbed provider credentials).
+#[cfg(unix)]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX posix_spawn detached daemon launch for IPC-only desktop FFI (ADR-0003)."
+)]
+pub fn spawn_detached_daemon(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let to_cstr = |s: &std::ffi::OsStr| {
+        CString::new(s.as_bytes()).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "argument contains NUL")
+        })
+    };
+    let exe_c = to_cstr(exe.as_os_str())?;
+    let dir_c = to_cstr(data_dir.as_os_str())?;
+    let flag_active = to_cstr(std::ffi::OsStr::new("--active-scoped"))?;
+    let flag_dir = to_cstr(std::ffi::OsStr::new("--data-dir"))?;
+    let dev_null = to_cstr(std::ffi::OsStr::new("/dev/null"))?;
+    let mut argv: Vec<*mut libc::c_char> = vec![
+        exe_c.as_ptr().cast_mut(),
+        flag_active.as_ptr().cast_mut(),
+        flag_dir.as_ptr().cast_mut(),
+        dir_c.as_ptr().cast_mut(),
+        core::ptr::null_mut(),
+    ];
+    let env_strings: Vec<CString> = crate::daemon_env::scrubbed_daemon_env()
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let mut kv = Vec::with_capacity(k.as_bytes().len() + 1 + v.as_bytes().len());
+            kv.extend_from_slice(k.as_bytes());
+            kv.push(b'=');
+            kv.extend_from_slice(v.as_bytes());
+            match CString::new(kv) {
+                Ok(cs) => Some(cs),
+                Err(_) => None,
+            }
+        })
+        .collect();
+    let mut envp: Vec<*mut libc::c_char> = env_strings
+        .iter()
+        .map(|s| s.as_ptr().cast_mut())
+        .chain(core::iter::once(core::ptr::null_mut()))
+        .collect();
+
+    // SAFETY: `actions` and `attr` are initialized and destroyed before return; `exe_c`, `argv`,
+    // and `envp` remain live for the duration of `posix_spawn`.
+    unsafe {
+        let mut actions: libc::posix_spawn_file_actions_t = core::mem::zeroed();
+        if libc::posix_spawn_file_actions_init(&raw mut actions) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut attr: libc::posix_spawnattr_t = core::mem::zeroed();
+        if libc::posix_spawnattr_init(&raw mut attr) != 0 {
+            let rc_clean = libc::posix_spawn_file_actions_destroy(&raw mut actions);
+            debug_assert_eq!(rc_clean, 0);
+            return Err(std::io::Error::last_os_error());
+        }
+        let rc0 = libc::posix_spawn_file_actions_addopen(
+            &raw mut actions,
+            0,
+            dev_null.as_ptr(),
+            libc::O_RDONLY,
+            0,
+        );
+        let rc1 = libc::posix_spawn_file_actions_addopen(
+            &raw mut actions,
+            1,
+            dev_null.as_ptr(),
+            libc::O_WRONLY,
+            0,
+        );
+        let rc2 = libc::posix_spawn_file_actions_addopen(
+            &raw mut actions,
+            2,
+            dev_null.as_ptr(),
+            libc::O_WRONLY,
+            0,
+        );
+        let pgroup_flag = i16::try_from(libc::POSIX_SPAWN_SETPGROUP).unwrap_or(0);
+        let rc3 = libc::posix_spawnattr_setflags(&raw mut attr, pgroup_flag);
+        let rc4 = libc::posix_spawnattr_setpgroup(&raw mut attr, 0);
+        debug_assert!(rc0 == 0 && rc1 == 0 && rc2 == 0 && rc3 == 0 && rc4 == 0);
+
+        let mut pid: libc::pid_t = 0;
+        let rc = libc::posix_spawn(
+            &raw mut pid,
+            exe_c.as_ptr(),
+            &raw const actions,
+            &raw const attr,
+            argv.as_mut_ptr(),
+            envp.as_mut_ptr(),
+        );
+        let d1 = libc::posix_spawn_file_actions_destroy(&raw mut actions);
+        let d2 = libc::posix_spawnattr_destroy(&raw mut attr);
+        debug_assert!(d1 == 0 && d2 == 0);
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc));
+        }
+        if let Err(err) = std::thread::Builder::new()
+            .name("bistre-daemon-reaper".to_owned())
+            .spawn(move || {
+                let mut status: libc::c_int = 0;
+                let waited = libc::waitpid(pid, &raw mut status, 0);
+                debug_assert!(waited == pid || waited == -1);
+            })
+        {
+            debug_assert!(err.kind() != std::io::ErrorKind::InvalidInput);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, unix)))]
+pub fn spawn_detached_daemon(
+    _exe: &std::path::Path,
+    _data_dir: &std::path::Path,
+) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "detached daemon unsupported on this platform",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     /// A child that crashes must not show the Windows fault dialog and hang

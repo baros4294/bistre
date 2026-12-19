@@ -135,11 +135,20 @@ void main(List<String> args) async {
       _populateWindowsMsvcEnv(extraEnv);
     }
 
+    final cargoBuildArgs = <String>[
+      '--locked',
+      if (_isAndroidBuild(input)) ...const <String>[
+        '--features',
+        'in-process-engine',
+      ],
+    ];
+
     await FlutterRustBridgeNativeAssetsBuilder(
       assetName: 'bridge/frb_generated.io.dart',
       cratePath: '../../crates/bistre-ffi',
       // Same as every other Cargo command here: build exactly the reviewed Cargo.lock.
-      extraCargoBuildArgs: const <String>['--locked'],
+      // Android passes `--features in-process-engine` explicitly (`A-003`); desktop stays IPC-only.
+      extraCargoBuildArgs: cargoBuildArgs,
       extraCargoEnvironmentVariables: extraEnv,
     ).run(input: input, output: output);
   });

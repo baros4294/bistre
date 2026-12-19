@@ -191,35 +191,7 @@ pub fn apply_auth_header(
     Ok(())
 }
 
-/// The exact URLs a provider is called at: shown in settings and in a failed connection
-/// test, so the user sees what was tried.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedEndpoint {
-    pub chat_url: String,
-    pub models_url: String,
-}
-
-/// Resolves the chat and model-list URLs for `raw_base` (empty: the dialect's default).
-pub fn resolve_endpoint(
-    dialect: bistre_protocol::ProviderDialect,
-    raw_base: &str,
-) -> ResolvedEndpoint {
-    let base = resolve_base_url(dialect, raw_base);
-    let root = dialect.api_root(&base);
-    ResolvedEndpoint {
-        chat_url: format!("{root}{}", dialect.default_endpoint_path()),
-        models_url: format!("{root}{}", dialect.models_path()),
-    }
-}
-
-/// Resolves a normalized provider base URL (falling back to the dialect's canonical default).
-pub fn resolve_base_url(dialect: bistre_protocol::ProviderDialect, raw: &str) -> String {
-    let trimmed = raw.trim().trim_end_matches('/');
-    if !trimmed.is_empty() {
-        return trimmed.to_owned();
-    }
-    dialect.default_base_url().to_owned()
-}
+pub use bistre_protocol::{ResolvedEndpoint, resolve_base_url, resolve_endpoint};
 
 /// HTTP statuses that switch to the next key immediately instead of backing off.
 pub const fn is_key_failover_status(status: u16) -> bool {

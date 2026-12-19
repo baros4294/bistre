@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -55,14 +57,27 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final visibleIds = ctrl.visibleBranchNodes.map((n) => n.id).toSet();
-    final allNodes = ctrl.allThreadNodes;
-    final byId = <String, EngineNode>{for (final n in allNodes) n.id: n};
+    final outline = ctrl.treeOutline.isNotEmpty
+        ? ctrl.treeOutline
+        : <EngineTreeOutlineNode>[
+            for (final n in ctrl.allThreadNodes)
+              EngineTreeOutlineNode(
+                id: n.id,
+                parentId: n.parentId,
+                role: n.role,
+                preview: n.content,
+                createdAtMs: n.createdAtMs,
+              ),
+          ];
+    final byId = <String, EngineTreeOutlineNode>{
+      for (final n in outline) n.id: n,
+    };
 
-    final filtered = allNodes
+    final filtered = outline
         .where((n) {
           if (widget.onlyUserPrompts && n.role != 'user') return false;
           if (_query.isEmpty) return true;
-          return n.content.toLowerCase().contains(_query);
+          return n.preview.toLowerCase().contains(_query);
         })
         .toList(growable: false);
 
@@ -142,7 +157,7 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
                               return _TreeNodeRow(
                                 depth: depth,
                                 onActivePath: onActivePath,
-                                summary: plainPreview(node.content),
+                                summary: plainPreview(node.preview),
                                 // The same names the chat shows.
                                 roleLabel: node.role == 'assistant'
                                     ? ctrl.activeAssistant?.name ??
@@ -155,8 +170,15 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
                                     ? ctrl.settings.userDisplayName.trim()
                                     : l10n.t(L10nKey.shellRoleUser),
                                 onSelect: () {
-                                  ctrl.focusBranchNode(node.id);
+                                  final activeId = ctrl.activeThread?.id;
                                   widget.onClose();
+                                  if (activeId != null) {
+                                    unawaited(
+                                      ctrl.revealNode(activeId, node.id),
+                                    );
+                                  } else {
+                                    ctrl.focusBranchNode(node.id);
+                                  }
                                 },
                               );
                             },
@@ -171,7 +193,10 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
     );
   }
 
-  static int _depthOf(EngineNode node, Map<String, EngineNode> byId) {
+  static int _depthOf(
+    EngineTreeOutlineNode node,
+    Map<String, EngineTreeOutlineNode> byId,
+  ) {
     var depth = 0;
     var cursor = node.parentId;
     while (cursor != null && depth < 12) {

@@ -38,6 +38,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
     super.initState();
     widget.controller.addListener(_onControllerUpdated);
     unawaited(widget.controller.ensureAgentRunsLoaded());
+    unawaited(widget.controller.refreshThreadSummary());
   }
 
   @override
@@ -116,10 +117,21 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
     final sourcesOpen = _isOpen('sources', defaultOpen: sources.isNotEmpty);
     final runsOpen = _isOpen('runs', defaultOpen: runs.isNotEmpty);
 
-    // Map nodeId -> 1-based assistant turn index for Sources rows.
+    // Map nodeId -> 1-based assistant turn index for Sources rows, offsetting by
+    // unloaded earlier turns when the lightweight thread summary (`A-076`) reports more.
     final turnByNode = <String, int>{};
     if (sources.isNotEmpty) {
-      var turnNum = 0;
+      final visibleAssistants = ctrl.visibleBranchNodes
+          .where((n) => n.role == 'assistant')
+          .length;
+      final summary = ctrl.activeThreadSummary;
+      final totalAssistants =
+          summary != null && summary.threadId == ctrl.activeThread?.id
+          ? summary.assistantTurns
+          : visibleAssistants;
+      var turnNum = totalAssistants > visibleAssistants
+          ? totalAssistants - visibleAssistants
+          : 0;
       for (final n in ctrl.visibleBranchNodes) {
         if (n.role == 'assistant') {
           turnNum++;

@@ -2,12 +2,12 @@
 
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
-    AttachmentInput, BistreResult, BoxFuture, CronJobRecord, CursorEventRecord, DraftRecord,
-    EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
-    PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
+    AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
+    DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
+    NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
-    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, UpdateCheckResult,
-    WorkspaceCheckpointRecord, broadcast, hooks, mcp, ota_install, skills,
+    SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
+    UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp, ota_install, skills,
 };
 
 /// Unified engine boundary implemented by:
@@ -420,7 +420,11 @@ pub trait EngineClient: Send + Sync {
         &self,
         thread_id: String,
         limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<WorkspaceCheckpointRecord>>>;
+    ) -> BoxFuture<'_, BistreResult<Vec<CheckpointMetadata>>>;
+    fn get_checkpoint_blob(
+        &self,
+        checkpoint_id: String,
+    ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>>;
     /// Condenses the chat into a summary (`custom_summary` as written, or one the Summary
     /// model writes, following the user's `instructions` on what to keep).
     fn compact_thread(
@@ -544,6 +548,23 @@ pub trait EngineClient: Send + Sync {
         before_node_id: Option<String>,
         limit: usize,
     ) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>>;
+    fn list_nodes_window_around(
+        &self,
+        thread_id: String,
+        anchor_node_id: String,
+        before: u32,
+        after: u32,
+    ) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>>;
+    fn list_thread_summary(
+        &self,
+        thread_id: String,
+    ) -> BoxFuture<'_, BistreResult<ThreadNodeSummary>>;
+    fn list_pinned_nodes(&self, thread_id: String) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>>;
+    fn list_tree_outline(
+        &self,
+        thread_id: String,
+    ) -> BoxFuture<'_, BistreResult<Vec<TreeOutlineNode>>>;
+    fn list_unread_done_summary(&self) -> BoxFuture<'_, BistreResult<Vec<UnreadDoneEntry>>>;
     fn thread_history_rev(&self, thread_id: String) -> BoxFuture<'_, BistreResult<i64>>;
     fn list_background_tasks(
         &self,

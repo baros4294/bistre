@@ -1,0 +1,185 @@
+//! Lightweight read-only query projections and single-pass UI node metadata projection
+//! shared across `bistre-storage`, `bistre-core`, `bistre-ipc-client`, and `bistre-ffi`.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{MoneyMicros, NodeRole, StoredAttachment};
+
+/// Metadata-only projection of a workspace checkpoint (omits `pre_image_blob`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointMetadata {
+    pub id: String,
+    pub thread_id: String,
+    pub run_id: Option<String>,
+    pub node_id: Option<String>,
+    pub file_path: String,
+    pub before_blake3: String,
+    pub after_blake3: String,
+    pub pre_image_bytes: u64,
+    pub created_at_ms: i64,
+}
+
+/// One thread that has a finished, non-cancelled run newer than its last-viewed revision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadDoneEntry {
+    pub thread_id: String,
+    pub latest_rev: i64,
+    pub last_viewed_rev: i64,
+    #[serde(default)]
+    pub has_viewed_rev: bool,
+}
+
+/// Lightweight thread counts, token usage, and settled spend for inspector and dock UIs (`A-076`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadNodeSummary {
+    pub thread_id: String,
+    pub total_nodes: u64,
+    pub user_turns: u64,
+    pub assistant_turns: u64,
+    pub pinned_count: u64,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+    pub settled_cost_micros: MoneyMicros,
+    pub history_rev: i64,
+}
+
+/// Compact node entry for tree navigation overlays without full bodies or metadata (`A-076`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeOutlineNode {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub role: NodeRole,
+    pub preview: String,
+    pub created_at_ms: i64,
+}
+
+/// Keys of a node's metadata the app never reads: opaque reasoning payloads and
+/// signatures, server chain state, and parts delivered typed elsewhere (grounding through
+/// `list_thread_grounding`, attachments on the node DTO). They stay in storage for replay.
+pub const UI_HIDDEN_META_KEYS: [&str; 5] = [
+    "reasoning_blocks",
+    "server_state",
+    "grounding",
+    "attachments",
+    "origin",
+];
+
+/// Single-pass projection of a stored `NodeRecord.provider_meta_json` for UI DTOs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectedNodeMeta {
+    pub slim_meta_json: Option<String>,
+    pub attachments: Vec<StoredAttachment>,
+    pub interrupted: bool,
+    pub truncated: bool,
+}
+
+/// Parses `NodeRecord.provider_meta_json` in a single pass, extracting `interrupted`,
+/// `truncated`, and `attachments` while stripping [`UI_HIDDEN_META_KEYS`] from the
+/// UI-visible metadata payload.
+#[must_use]
+pub fn project_node_meta_single_pass(raw: Option<&str>) -> ProjectedNodeMeta {
+    let Some(text) = raw else {
+        return ProjectedNodeMeta::default();
+    };
+    let Ok(parsed) = serde_json::from_str::<Value>(text) else {
+        return ProjectedNodeMeta {
+            slim_meta_json: Some(text.to_owned()),
+            ..ProjectedNodeMeta::default()
+        };
+    };
+    let Value::Object(mut map) = parsed else {
+        return ProjectedNodeMeta {
+            slim_meta_json: Some(text.to_owned()),
+            ..ProjectedNodeMeta::default()
+        };
+    };
+    let interrupted = map
+        .get("interrupted")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let truncated = map
+        .get("truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let attachments = map
+        .remove("attachments")
+        .and_then(
+            |raw_atts| match serde_json::from_value::<Vec<StoredAttachment>>(raw_atts) {
+                Ok(v) => Some(v),
+                Err(err) => {
+                    tracing::debug!(error = %err, "parse node attachments failed");
+                    None
+                }
+            },
+        )
+        .unwrap_or_default();
+    for key in UI_HIDDEN_META_KEYS {
+        map.remove(key);
+    }
+    ProjectedNodeMeta {
+        slim_meta_json: Some(Value::Object(map).to_string()),
+        attachments,
+        interrupted,
+        truncated,
+    }
+}
+
+/// Returns the slim UI metadata JSON (everything except [`UI_HIDDEN_META_KEYS`]).
+#[must_use]
+pub fn ui_node_meta(raw: Option<&str>) -> Option<String> {
+    project_node_meta_single_pass(raw).slim_meta_json
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn single_pass_node_projection_extracts_flags_attachments_and_strips_opaque_keys() {
+        let raw = json!({
+            "model_id": "test-chat-model",
+            "input_tokens": 12,
+            "thinking_text": "because",
+            "interrupted": true,
+            "truncated": false,
+            "reasoning_blocks": [{ "kind": "anthropic_thinking", "thinking": "x", "signature": "s".repeat(2048) }],
+            "server_state": { "response_id": "resp_1" },
+            "grounding": { "v": 1, "sources": [] },
+            "origin": { "dialect": "anthropic" },
+            "attachments": [{
+                "id": "att-1",
+                "name": "note.txt",
+                "mime_type": "text/plain",
+                "size_bytes": 42,
+                "blake3_hex": "abc",
+                "blob_rel_path": "attachments/abc.txt"
+            }]
+        })
+        .to_string();
+
+        let projected = project_node_meta_single_pass(Some(&raw));
+        assert!(projected.interrupted);
+        assert!(!projected.truncated);
+        assert_eq!(projected.attachments.len(), 1);
+        assert_eq!(
+            projected.attachments.first().map(|a| a.name.as_str()),
+            Some("note.txt")
+        );
+        let slim = projected.slim_meta_json.unwrap_or_default();
+        let val: Value = serde_json::from_str(&slim).unwrap_or(Value::Null);
+        assert_eq!(val.get("model_id"), Some(&json!("test-chat-model")));
+        assert_eq!(val.get("input_tokens"), Some(&json!(12)));
+        assert_eq!(val.get("thinking_text"), Some(&json!("because")));
+        for hidden in UI_HIDDEN_META_KEYS {
+            assert!(val.get(hidden).is_none(), "hidden key leaked: {hidden}");
+        }
+        assert!(slim.len() < raw.len() / 2);
+        assert_eq!(
+            project_node_meta_single_pass(None),
+            ProjectedNodeMeta::default()
+        );
+    }
+}

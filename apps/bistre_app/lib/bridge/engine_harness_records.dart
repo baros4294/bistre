@@ -10,10 +10,11 @@ class EngineCheckpoint {
     required this.preHashBlake3,
     required this.postHashBlake3,
     required this.createdAtMs,
+    this.preImageBytes = 0,
   });
 
   final String id, threadId, filePath, preHashBlake3, postHashBlake3;
-  final int createdAtMs;
+  final int createdAtMs, preImageBytes;
 
   static EngineCheckpoint fromJson(Map<String, Object?> m) => EngineCheckpoint(
     id: jsonStr(m, 'id'),
@@ -22,6 +23,7 @@ class EngineCheckpoint {
     preHashBlake3: jsonStr(m, 'before_blake3'),
     postHashBlake3: jsonStr(m, 'after_blake3'),
     createdAtMs: jsonInt(m, 'created_at_ms'),
+    preImageBytes: jsonInt(m, 'pre_image_bytes'),
   );
 }
 
@@ -343,4 +345,82 @@ class EnginePurposeUsage {
       costMicros: jsonInt(m, 'cost'),
     );
   }
+}
+
+/// One thread with a finished, non-cancelled run newer than its last-viewed revision.
+class EngineUnreadDoneEntry {
+  const EngineUnreadDoneEntry({
+    required this.threadId,
+    required this.latestRev,
+    required this.lastViewedRev,
+    this.hasViewedRev = true,
+  });
+
+  final String threadId;
+  final int latestRev, lastViewedRev;
+  final bool hasViewedRev;
+
+  static EngineUnreadDoneEntry fromJson(Map<String, Object?> m) =>
+      EngineUnreadDoneEntry(
+        threadId: jsonStr(m, 'thread_id'),
+        latestRev: jsonInt(m, 'latest_rev'),
+        lastViewedRev: jsonInt(m, 'last_viewed_rev'),
+        hasViewedRev: jsonBool(m, 'has_viewed_rev'),
+      );
+}
+
+/// Lightweight thread counts, token usage, and settled spend (`A-076`).
+class EngineThreadSummary {
+  const EngineThreadSummary({
+    required this.threadId,
+    required this.totalNodes,
+    required this.userTurns,
+    required this.assistantTurns,
+    required this.pinnedCount,
+    required this.totalInputTokens,
+    required this.totalOutputTokens,
+    required this.settledCostMicros,
+    required this.historyRev,
+  });
+
+  final String threadId;
+  final int totalNodes, userTurns, assistantTurns, pinnedCount;
+  final int totalInputTokens, totalOutputTokens, settledCostMicros, historyRev;
+
+  static EngineThreadSummary fromJson(Map<String, Object?> m) =>
+      EngineThreadSummary(
+        threadId: jsonStr(m, 'thread_id'),
+        totalNodes: jsonInt(m, 'total_nodes'),
+        userTurns: jsonInt(m, 'user_turns'),
+        assistantTurns: jsonInt(m, 'assistant_turns'),
+        pinnedCount: jsonInt(m, 'pinned_count'),
+        totalInputTokens: jsonInt(m, 'total_input_tokens'),
+        totalOutputTokens: jsonInt(m, 'total_output_tokens'),
+        settledCostMicros: jsonInt(m, 'settled_cost_micros'),
+        historyRev: jsonInt(m, 'history_rev'),
+      );
+}
+
+/// Compact node entry for tree navigation overlays without full bodies or metadata (`A-076`).
+class EngineTreeOutlineNode {
+  const EngineTreeOutlineNode({
+    required this.id,
+    this.parentId,
+    required this.role,
+    required this.preview,
+    required this.createdAtMs,
+  });
+
+  final String id, role, preview;
+  final String? parentId;
+  final int createdAtMs;
+
+  static EngineTreeOutlineNode fromJson(Map<String, Object?> m) =>
+      EngineTreeOutlineNode(
+        id: jsonStr(m, 'id'),
+        parentId: m['parent_id'] as String?,
+        role: jsonStr(m, 'role', 'user'),
+        preview: jsonStr(m, 'preview'),
+        createdAtMs: jsonInt(m, 'created_at_ms'),
+      );
 }

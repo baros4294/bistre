@@ -1,14 +1,15 @@
-//! Crash-safe pre-migration SQLite backups (`VACUUM INTO`), advisory migration locking,
-//! non-UTF-8 path handling, and bounded backup/log retention (`D3-01`, `D3-04`, `A-049`, `A-121`, `A-171`).
+//! Crash-safe SQLite online backups (`rusqlite::backup::Backup`), advisory migration locking,
+//! native non-UTF-8 path handling, and bounded backup/log retention (`D3-01`, `D3-04`, `A-049`, `A-121`, `A-171`).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, TempFileGuard, ensure_private_dir,
     restrict_file_permissions, unique_sibling_tmp,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags, backup::Backup};
 
 use crate::durability::{
     STORAGE_DETAIL_READONLY, StorageErrorKind, append_os_suffix, classify_storage_error,
@@ -39,8 +40,14 @@ pub(crate) fn acquire_migration_lock(db_path: &Path) -> BistreResult<std::fs::Fi
     Ok(file)
 }
 
-/// Runs `VACUUM INTO` atomically outside any transaction, supporting non-UTF-8 destination paths
-/// (`A-171`), enforcing `0o600` permissions (`A-049`), and unlinking partial outputs on failure
+/// Pages copied per online backup step before briefly yielding lock pressure.
+const BACKUP_PAGES_PER_STEP: i32 = 256;
+/// Brief pause between backup steps when concurrent writers contend on the source WAL.
+const BACKUP_STEP_PAUSE: Duration = Duration::from_millis(5);
+
+/// Writes an atomic, WAL-consistent SQLite backup snapshot outside any transaction using
+/// SQLite's online `rusqlite::backup::Backup` API. Natively supports non-UTF-8 destination paths
+/// (`A-171`), enforces `0o600` permissions (`A-049`), and unlinks partial outputs on failure
 /// including `SQLITE_FULL` / `ENOSPC` (`D3-04`).
 pub(crate) fn vacuum_into_atomic(
     conn: &Connection,
@@ -55,35 +62,9 @@ pub(crate) fn vacuum_into_atomic(
     let tmp = unique_sibling_tmp(dest);
     let mut tmp_guard = TempFileGuard::new(tmp.clone());
 
-    if let Some(tmp_utf8) = tmp.to_str() {
-        run_vacuum_into(conn, tmp_utf8, err_key)?;
-    } else {
-        // Non-UTF-8 Unix destination: stage inside a private user-owned UTF-8 directory
-        // (never world-writable temp_dir) before copying into the sibling temp file.
-        let stage_base = std::env::var_os("XDG_RUNTIME_DIR")
-            .or_else(|| std::env::var_os("HOME"))
-            .map(PathBuf::from)
-            .ok_or_else(|| BistreError::with_detail(err_key, "backup_stage_dir"))?
-            .join(".bistre-backup-stage");
-        ensure_private_dir(&stage_base)
-            .map_err(|err| map_io_backup_err(&err, err_key, "backup_stage_dir"))?;
-        let stage = stage_base.join(format!(
-            "bistre-vac-{}.sqlite",
-            uuid::Uuid::now_v7().simple()
-        ));
-        let mut stage_guard = TempFileGuard::new(stage.clone());
-        let stage_utf8 = stage
-            .to_str()
-            .ok_or_else(|| BistreError::with_detail(err_key, "backup_path"))?;
-        run_vacuum_into(conn, stage_utf8, err_key)?;
-        std::fs::copy(&stage, &tmp)
-            .map_err(|err| map_io_backup_err(&err, err_key, "backup_copy"))?;
-        stage_guard.disarm();
-        if let Err(err) = std::fs::remove_file(&stage)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::debug!(error = %err, "backup stage temp cleanup skipped");
-        }
+    if let Err(err) = run_online_backup(conn, &tmp, err_key) {
+        cleanup_backup_sidecars(&tmp);
+        return Err(err);
     }
 
     restrict_file_permissions(&tmp)
@@ -98,24 +79,54 @@ pub(crate) fn vacuum_into_atomic(
     Ok(())
 }
 
-fn run_vacuum_into(
-    conn: &Connection,
-    target_utf8: &str,
+fn run_online_backup(
+    src_conn: &Connection,
+    tmp_path: &Path,
     err_key: DiagnosticKey,
 ) -> BistreResult<()> {
-    conn.execute("VACUUM INTO ?1", [target_utf8])
-        .map_err(|err| {
-            tracing::error!(error = %err, "VACUUM INTO snapshot failed");
-            let mapped = map_sqlite_err(err);
-            match classify_storage_error(&mapped) {
-                StorageErrorKind::StorageDiskFull
-                | StorageErrorKind::StorageReadOnly
-                | StorageErrorKind::StorageCorrupt => mapped,
-                _ if err_key == DiagnosticKey::ExportFailed => mapped,
-                _ => BistreError::with_detail(err_key, "backup_vacuum"),
-            }
-        })?;
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+        | OpenFlags::SQLITE_OPEN_CREATE
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let mut dst_conn = Connection::open_with_flags(tmp_path, flags)
+        .map_err(|err| map_backup_sqlite_err(err, err_key, "backup_open"))?;
+    // Tighten destination permissions before copying pages so backup contents are never world-readable.
+    restrict_file_permissions(tmp_path)
+        .map_err(|err| map_io_backup_err(&err, err_key, "backup_perms"))?;
+    let backup = Backup::new(src_conn, &mut dst_conn)
+        .map_err(|err| map_backup_sqlite_err(err, err_key, "backup_init"))?;
+    backup
+        .run_to_completion(BACKUP_PAGES_PER_STEP, BACKUP_STEP_PAUSE, None)
+        .map_err(|err| map_backup_sqlite_err(err, err_key, "backup_step"))?;
+    drop(backup);
+    drop(dst_conn);
     Ok(())
+}
+
+fn map_backup_sqlite_err(
+    err: rusqlite::Error,
+    err_key: DiagnosticKey,
+    detail: &str,
+) -> BistreError {
+    tracing::error!(error = %err, stage = detail, "SQLite online backup failed");
+    let mapped = map_sqlite_err(err);
+    match classify_storage_error(&mapped) {
+        StorageErrorKind::StorageDiskFull
+        | StorageErrorKind::StorageReadOnly
+        | StorageErrorKind::StorageCorrupt => mapped,
+        _ if err_key == DiagnosticKey::ExportFailed => mapped,
+        _ => BistreError::with_detail(err_key, detail),
+    }
+}
+
+fn cleanup_backup_sidecars(tmp_path: &Path) {
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let sidecar = append_os_suffix(tmp_path, suffix);
+        if let Err(err) = std::fs::remove_file(&sidecar)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!(error = %err, "backup sidecar cleanup skipped");
+        }
+    }
 }
 
 fn map_io_backup_err(

@@ -470,21 +470,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo cyclonedx --format json --all --override-filename bistre-sbom
+          cargo cyclonedx --format json --all --override-filename bistre-sbom-default
+          cargo cyclonedx --format json --manifest-path crates/bistre-ffi/Cargo.toml --features in-process-engine --override-filename bistre-sbom-android
           mkdir -p dist
-          # crate:published-name:library-floor. The app's engine library and the background
-          # engine both pull the whole core.
-          for shipped in bistre-ffi:engine:50 bistre-daemon:daemon:50; do
-            IFS=: read -r crate name floor <<<"$shipped"
-            sbom="$(find "crates/${crate}" -maxdepth 1 -name 'bistre-sbom*.json' | head -n 1)"
+          # crate:sbom-prefix:published-name:library-floor.
+          # Desktop `bistre-ffi` is IPC-only (strips core/SQLite/HTTP/tokenizer/regex), while
+          # `bistre-ffi` with `in-process-engine` (Android) and `bistre-daemon` pull the full core.
+          for shipped in \
+            bistre-ffi:bistre-sbom-default:engine-ipc:20 \
+            bistre-ffi:bistre-sbom-android:engine-android:50 \
+            bistre-daemon:bistre-sbom-default:daemon:50; do
+            IFS=: read -r crate prefix name floor <<<"$shipped"
+            sbom="$(find "crates/${crate}" -maxdepth 1 -name "${prefix}*.json" | head -n 1)"
             if [ -z "$sbom" ]; then
-              echo "ERROR: no SBOM generated for ${crate}"
+              echo "ERROR: no SBOM generated for ${crate} (${prefix})"
               exit 1
             fi
             libraries="$(jq '[.. | objects | select(.type? == "library")] | length' "$sbom")"
-            echo "CycloneDX libraries listed for ${crate}: ${libraries}"
+            echo "CycloneDX libraries listed for ${crate} (${name}): ${libraries}"
             if [ "$libraries" -lt "$floor" ]; then
-              echo "ERROR: ${crate} SBOM lists only ${libraries} libraries (floor ${floor}); generation is incomplete"
+              echo "ERROR: ${crate} (${name}) SBOM lists only ${libraries} libraries (floor ${floor}); generation is incomplete"
               exit 1
             fi
             cp "$sbom" "dist/bistre-${RELEASE_TAG}-${name}.cdx.json"

@@ -326,6 +326,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<bool> loadEarlierNodes();
   Future<void> loadEarlierUntil(bool Function() found);
   Future<void> loadAllEarlierNodes();
+  Future<void> refreshThreadSummary();
+  Future<void> refreshTreeOutline();
   Future<void> loadProjects();
   void syncChatFolder();
   void setLowMemoryMode(bool enabled);

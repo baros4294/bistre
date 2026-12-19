@@ -10,7 +10,8 @@ use bistre_protocol::{DiagnosticKey, EngineEvent, ThreadMode};
 use crate::daemon_launch::{DesktopEngine, open_in_process};
 use crate::daemon_serve::{AttachedApps, serve_ipc_connection};
 use crate::engine_rpc::{
-    ENGINE_RPC_METHODS, LocalIpcEngine, SUBSCRIBE_EVENTS, dispatch_engine_rpc,
+    ENGINE_RPC_CLASSIFICATIONS, ENGINE_RPC_METHODS, LocalIpcEngine, SUBSCRIBE_EVENTS,
+    dispatch_engine_rpc,
 };
 use crate::{EngineClient, InProcessEngine, VaultKey};
 
@@ -122,6 +123,13 @@ async fn every_engine_method_has_a_daemon_route() -> TestResult {
     let unique: std::collections::HashSet<_> = ENGINE_RPC_METHODS.iter().collect();
     assert_eq!(unique.len(), ENGINE_RPC_METHODS.len());
     assert!(!ENGINE_RPC_METHODS.contains(&SUBSCRIBE_EVENTS));
+    for &(method, want_wait, want_mut) in ENGINE_RPC_CLASSIFICATIONS {
+        assert_eq!(
+            bistre_protocol::classify_rpc_method(method),
+            (want_wait, want_mut),
+            "bistre_protocol::classify_rpc_method drifted for {method}"
+        );
+    }
     for method in ENGINE_RPC_METHODS {
         let err = dispatch_engine_rpc(
             engine.as_ref(),

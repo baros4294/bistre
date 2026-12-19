@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 
 import 'fake_context.dart';
 import 'recording_stub_gateway.dart';
+import 'stub_query_defaults.dart';
 
 export 'fake_context.dart' show scheduleSimulatedReply;
 
@@ -13,9 +16,11 @@ Future<T> _val<T>(RecordingStubGateway gw, String m, T v) =>
 final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'listProjects': _empty<EngineProject>,
   'listAgentRuns': _empty<EngineAgentRun>,
+  'listUnreadDoneSummary': _empty<EngineUnreadDoneEntry>,
   'listPendingSteering': _empty<EngineSteeringMessage>,
   'listBackgroundTasks': _empty<EngineBackgroundTask>,
   'listCheckpoints': _empty<EngineCheckpoint>,
+  'getCheckpointBlob': (g, m) => _val<Uint8List?>(g, m, null),
   'listThreadGrounding': _empty<EngineGroundingSource>,
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
@@ -128,6 +133,27 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         c.named['limit']! as int,
       ),
     ),
+    'listNodesWindowAround' => gw.gated(
+      name,
+      () => stubWindowAround(
+        gw.nodesOf(c.named['threadId']! as String),
+        c.named['anchorNodeId']! as String,
+        c.named['before'] as int? ?? 30,
+        c.named['after'] as int? ?? 30,
+      ),
+    ),
+    'listThreadSummary' => gw.gated(
+      name,
+      () => stubThreadSummary(gw, c.arg(0)! as String),
+    ),
+    'listPinnedNodes' => gw.gated(
+      name,
+      () => stubPinnedNodes(gw, c.arg(0)! as String),
+    ),
+    'listTreeOutline' => gw.gated(
+      name,
+      () => stubTreeOutline(gw.nodesOf(c.arg(0)! as String)),
+    ),
     'appendNode' => gw.gated(name, () => _appendNode(gw, c)),
     'deleteNode' => gw.gated<void>(
       name,
@@ -153,7 +179,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       name,
       () => gw.drafts[c.arg(0)! as String],
     ),
-    'searchNodes' => gw.gated(name, () => _search(gw, c)),
+    'searchNodes' => gw.gated(name, () => stubSearchNodes(gw, c)),
     'contextBreakdown' => gw.gated(
       name,
       () => estimateFakeBreakdown(
@@ -329,23 +355,6 @@ String _continue(RecordingStubGateway gw, StubCall c) {
   final n = gw.nodes.firstWhere((x) => x.id == id, orElse: () => gw.nodes.last);
   gw.emitSimulatedReply(c.named['threadId']! as String, n.parentId ?? n.id);
   return id;
-}
-
-List<EngineSearchHit> _search(RecordingStubGateway gw, StubCall c) {
-  final q = (c.arg(0)! as String).toLowerCase();
-  final tid = c.named['threadId'] as String?;
-  return [
-    for (final n in gw.nodes)
-      if ((tid == null || n.threadId == tid) &&
-          n.content.toLowerCase().contains(q))
-        EngineSearchHit(
-          nodeId: n.id,
-          threadId: n.threadId,
-          role: n.role,
-          snippet: n.content,
-          createdAtMs: n.createdAtMs,
-        ),
-  ];
 }
 
 EngineProvider _createProvider(RecordingStubGateway gw, StubCall c) {

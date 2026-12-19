@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../platform/power_guard_host.dart';
@@ -8,6 +7,7 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
+import 'thread_store.dart' show ThreadStore;
 
 mixin FolioRunsMixin on FolioControllerBase {
   /// The state the sidebar shows for [threadId].
@@ -155,32 +155,23 @@ mixin FolioRunsMixin on FolioControllerBase {
   }
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
-  /// Queries a small transient window without retaining historical run buffers in RAM.
+  /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final List<EngineAgentRun> recent;
+    final List<EngineUnreadDoneEntry> entries;
     try {
-      recent = await gateway.listAgentRuns(limit: 12);
+      entries = await gateway.listUnreadDoneSummary();
     } catch (e) {
-      noteNonFatal('unread_restore_runs', e);
+      noteNonFatal('unread_restore', e);
       return;
     }
     if (session.disposed) return;
-    final finished = <String>{
-      for (final run in recent)
-        if (!run.isActive && run.status != 'cancelled') run.threadId,
-    }..remove(threadStore.activeThread?.id);
+    final activeId = threadStore.activeThread?.id;
     var added = false;
-    for (final threadId in finished) {
-      try {
-        final seen = int.tryParse(
-          await gateway.getKvMeta(_viewedKey(threadId)) ?? '',
-        );
-        if (seen == null) continue;
-        if (await gateway.threadHistoryRev(threadId) > seen) {
-          if (session.unreadDone.add(threadId)) added = true;
-        }
-      } catch (e) {
-        noteNonFatal('unread_restore', e);
+    for (final entry in entries) {
+      if (!entry.hasViewedRev || entry.threadId == activeId) continue;
+      if (entry.latestRev > entry.lastViewedRev &&
+          session.unreadDone.add(entry.threadId)) {
+        added = true;
       }
     }
     if (added && !session.disposed) notify();
@@ -358,18 +349,50 @@ mixin FolioRunsMixin on FolioControllerBase {
     }
   }
 
-  /// Opens [threadId] at [nodeId]: selects the branch that holds the message, then asks
-  /// the feed to scroll it into view.
+  /// Opens [threadId] at [nodeId]: jumps directly to a centered target window via
+  /// `listNodesWindowAround` when [nodeId] is not yet loaded (`A-076`), selects the branch
+  /// that holds the message, and asks the feed to scroll it into view.
   Future<void> revealNode(String threadId, String nodeId) async {
     if (threadStore.activeThread?.id != threadId) await selectThread(threadId);
     if (threadStore.activeThread?.id != threadId) return;
-    await loadEarlierUntil(() => threadStore.nodes.any((n) => n.id == nodeId));
-    if (threadStore.activeThread?.id != threadId) return;
+    if (!threadStore.nodes.any((n) => n.id == nodeId)) {
+      await _jumpToNodeWindow(threadId, nodeId);
+      if (threadStore.activeThread?.id != threadId) return;
+    }
     if (!threadStore.nodes.any((n) => n.id == nodeId)) return;
     focusBranchNode(nodeId);
     revealRequest
       ..value = null
       ..value = nodeId;
+  }
+
+  Future<void> _jumpToNodeWindow(String threadId, String nodeId) async {
+    const int kJumpBefore = 30;
+    try {
+      final window = await gateway.listNodesWindowAround(
+        threadId: threadId,
+        anchorNodeId: nodeId,
+        before: kJumpBefore + 1,
+      );
+      if (session.disposed ||
+          threadStore.activeThread?.id != threadId ||
+          window.isEmpty) {
+        return;
+      }
+      final hasEarlier = window.indexWhere((n) => n.id == nodeId) > kJumpBefore;
+      final trimmed = hasEarlier ? window.sublist(1) : window;
+      threadStore.nodes = ThreadStore.mergeNodeWindow(
+        threadStore.nodes,
+        trimmed,
+      );
+      threadStore.hasEarlierNodes = hasEarlier;
+      threadStore.selectedChildIndex.remove('__root__');
+      threadStore.branchSelectionVersion++;
+      if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
+      notify();
+    } catch (e) {
+      noteNonFatal('reveal_node_window', e);
+    }
   }
 
   Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
@@ -447,37 +470,4 @@ mixin FolioRunsMixin on FolioControllerBase {
       noteNonFatal('android_fgs_sync', e);
     }
   }
-}
-
-/// Argument names that say what a tool acts on, in the order they are tried.
-const List<String> _approvalTargetKeys = <String>[
-  'path',
-  'file',
-  'file_path',
-  'url',
-  'command',
-  'query',
-  'pattern',
-  'name',
-];
-
-/// One-line title of a tool waiting for approval: the tool and what it acts on
-/// (`edit crates/a.rs`), as the engine words finished tools; the tool alone when its
-/// arguments name no target or are not a JSON object.
-String approvalSummary(String toolName, String argumentsJson) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(argumentsJson);
-  } on FormatException {
-    return toolName;
-  }
-  if (decoded is! Map<String, Object?>) return toolName;
-  for (final key in _approvalTargetKeys) {
-    final value = decoded[key];
-    if (value is String && value.trim().isNotEmpty) {
-      final target = value.trim().split('\n').first;
-      return '$toolName $target';
-    }
-  }
-  return toolName;
 }

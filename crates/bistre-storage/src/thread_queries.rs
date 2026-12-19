@@ -13,8 +13,10 @@ use std::collections::{HashMap, HashSet};
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, NodeRecord, NodeRole,
 };
+pub use bistre_protocol::{
+    CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
+};
 use rusqlite::{OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
@@ -23,52 +25,6 @@ use crate::thread_repo::map_node_row;
 const MAX_PINNED_NODES: usize = 512;
 const MAX_CHECKPOINT_LIST: u32 = 500;
 const MAX_WINDOW_SIDE: u32 = 250;
-
-/// Metadata-only projection of a workspace checkpoint (omits `pre_image_blob`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CheckpointMetadata {
-    pub id: String,
-    pub thread_id: String,
-    pub run_id: Option<String>,
-    pub node_id: Option<String>,
-    pub file_path: String,
-    pub before_blake3: String,
-    pub after_blake3: String,
-    pub pre_image_bytes: u64,
-    pub created_at_ms: i64,
-}
-
-/// One thread that has a finished, non-cancelled run newer than its last-viewed revision.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnreadDoneEntry {
-    pub thread_id: String,
-    pub latest_rev: i64,
-    pub last_viewed_rev: i64,
-}
-
-/// Lightweight thread counts, token usage, and settled spend for inspector and dock UIs (`A-076`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ThreadNodeSummary {
-    pub thread_id: String,
-    pub total_nodes: u64,
-    pub user_turns: u64,
-    pub assistant_turns: u64,
-    pub pinned_count: u64,
-    pub total_input_tokens: u64,
-    pub total_output_tokens: u64,
-    pub settled_cost_micros: MoneyMicros,
-    pub history_rev: i64,
-}
-
-/// Compact node entry for tree navigation overlays without full bodies or metadata (`A-076`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TreeOutlineNode {
-    pub id: String,
-    pub parent_id: Option<String>,
-    pub role: NodeRole,
-    pub preview: String,
-    pub created_at_ms: i64,
-}
 
 /// Snapshot of every live storage reference across SQLite tables for safe garbage collection (`A-125`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -149,7 +105,8 @@ impl StorageHandle {
                  )
                  SELECT tr.thread_id,
                         tr.latest_rev,
-                        COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev
+                        COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev,
+                        kv.value IS NOT NULL AS has_viewed
                  FROM thread_revs tr
                  LEFT JOIN kv_meta kv ON kv.key = 'thread.last_viewed_rev:' || tr.thread_id
                  WHERE tr.latest_rev > COALESCE(CAST(kv.value AS INTEGER), 0)
@@ -162,6 +119,7 @@ impl StorageHandle {
                     thread_id: row.get(0)?,
                     latest_rev: row.get(1)?,
                     last_viewed_rev: row.get(2)?,
+                    has_viewed_rev: row.get::<_, i64>(3)? != 0,
                 })
             })
             .map_err(map_sqlite_err)?;

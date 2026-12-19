@@ -6,13 +6,13 @@ use crate::off_worker::off_worker;
 use crate::providers::fetch_models_with_auth;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord, BistreError,
-    BistreResult, BoxFuture, CORE_VERSION, CronJobRecord, CursorEventRecord, DiagnosticKey,
-    DraftRecord, EngineClient, EngineEvent, InProcessEngine, MemoryEntryRecord, MoneyMicros,
-    NodeRecord, NodeRole, Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord,
-    ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit,
-    SteeringMessage, StorageStats, SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary,
-    UpdateCheckResult, WorkspaceCheckpointRecord, broadcast, credentials, hooks, mcp, ota,
-    ota_install, providers, skills,
+    BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata, CronJobRecord, CursorEventRecord,
+    DiagnosticKey, DraftRecord, EngineClient, EngineEvent, InProcessEngine, MemoryEntryRecord,
+    MoneyMicros, NodeRecord, NodeRole, Ordering, Path, PowerGuardStatus, PowerLeasePolicy,
+    ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile,
+    RunStepRecord, SearchHit, SteeringMessage, StorageStats, SystemPowerEvent, ThreadMode,
+    ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
+    UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
 use crate::{AttachmentInput, ModelCatalogInfo, StorageFileEntry};
 use bistre_protocol::lock_or_recover;
@@ -909,6 +909,13 @@ impl EngineClient for InProcessEngine {
         voice: Option<String>,
     ) -> BoxFuture<'_, BistreResult<Vec<u8>>> {
         InProcessEngine::synthesize_speech(self, provider_id, model_id, text, voice)
+    }
+
+    fn get_checkpoint_blob(
+        &self,
+        checkpoint_id: String,
+    ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>> {
+        InProcessEngine::get_checkpoint_blob(self, checkpoint_id)
     }
 
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {

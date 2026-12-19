@@ -57,6 +57,10 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Exclude Android-only JNI bridge (`$<TARGET_FILE:jni>` -> `dartjni.dll`, pulled transitively
+# by `path_provider` -> `path_provider_android` -> `jni_flutter`) from Windows desktop bundles.
+list(FILTER PLUGIN_BUNDLED_LIBRARIES EXCLUDE REGEX "(^|[\\\\/])dartjni\\.dll$|\\$<TARGET_FILE:jni>")
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
@@ -81,6 +85,9 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+install(CODE "
+  file(REMOVE \"${INSTALL_BUNDLE_LIB_DIR}/dartjni.dll\")
+  " COMPONENT Runtime)
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

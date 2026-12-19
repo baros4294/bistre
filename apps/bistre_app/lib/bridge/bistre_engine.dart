@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
@@ -807,6 +808,9 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
     int limit = 50,
   }) => _list('list_checkpoints', [threadId, limit], EngineCheckpoint.fromJson);
   @override
+  Future<Uint8List?> getCheckpointBlob(String checkpointId) =>
+      frb.getCheckpointBlob(checkpointId: checkpointId);
+  @override
   Future<EngineNode> compactThread({
     required String threadId,
     int keepRecentTurns = 4,
@@ -938,6 +942,33 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
     beforeNodeId,
     limit,
   ], EngineNode.fromJson);
+  @override
+  Future<List<EngineNode>> listNodesWindowAround({
+    required String threadId,
+    required String anchorNodeId,
+    int before = 30,
+    int after = 30,
+  }) => _list('list_nodes_window_around', [
+    threadId,
+    anchorNodeId,
+    before,
+    after,
+  ], EngineNode.fromJson);
+  @override
+  Future<EngineThreadSummary> listThreadSummary(String threadId) =>
+      _obj('list_thread_summary', [threadId], EngineThreadSummary.fromJson);
+  @override
+  Future<List<EngineNode>> listPinnedNodes(String threadId) =>
+      _list('list_pinned_nodes', [threadId], EngineNode.fromJson);
+  @override
+  Future<List<EngineTreeOutlineNode>> listTreeOutline(String threadId) =>
+      _list('list_tree_outline', [threadId], EngineTreeOutlineNode.fromJson);
+  @override
+  Future<List<EngineUnreadDoneEntry>> listUnreadDoneSummary() => _list(
+    'list_unread_done_summary',
+    const [],
+    EngineUnreadDoneEntry.fromJson,
+  );
   @override
   Future<int> getThreadSpendMicros(String threadId) =>
       _int('thread_spend_micros', [threadId]);

@@ -156,7 +156,14 @@ fn spawn_unary_future<'a>(
     }
     let request_id = request.request_id;
     Box::pin(async move {
-        let response = match dispatch_engine_rpc(engine, &request.method, request.params).await {
+        let dispatched =
+            match crate::daemon::host_rpc::try_dispatch_host_rpc(&request.method, &request.params)
+                .await
+            {
+                Some(res) => res,
+                None => dispatch_engine_rpc(engine, &request.method, request.params).await,
+            };
+        let response = match dispatched {
             Ok(payload) => DaemonRpcResponse {
                 protocol_version: IPC_PROTOCOL_VERSION,
                 request_id,

@@ -5,11 +5,10 @@ use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
 use crate::events::{emit, emit_logged};
 use crate::off_worker::{in_place, off_worker};
 use crate::{
-    AgentRunRecord, BistreError, BistreResult, BoxFuture, CronJobRecord, CursorEventRecord,
-    DiagnosticKey, EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path,
-    PowerGuardStatus, ProviderProfile, RunStepRecord, SteeringMessage, SystemPowerEvent,
-    ThreadSummary, WorkspaceCheckpointRecord, agent, broadcast, compaction, cron, hooks, mcp,
-    skills, tools,
+    AgentRunRecord, BistreError, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord,
+    CursorEventRecord, DiagnosticKey, EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord,
+    Path, PowerGuardStatus, ProviderProfile, RunStepRecord, SteeringMessage, SystemPowerEvent,
+    ThreadSummary, agent, broadcast, compaction, cron, hooks, mcp, skills, tools,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -289,15 +288,8 @@ impl InProcessEngine {
         &self,
         thread_id: String,
         limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<WorkspaceCheckpointRecord>>> {
-        Box::pin(async move {
-            let mut cps = self.storage.list_workspace_checkpoints(&thread_id)?;
-            let max = usize::try_from(limit).unwrap_or(50);
-            if cps.len() > max {
-                cps.truncate(max);
-            }
-            Ok(cps)
-        })
+    ) -> BoxFuture<'_, BistreResult<Vec<CheckpointMetadata>>> {
+        self.list_checkpoints_metadata(thread_id, limit)
     }
 
     pub fn compact_thread(

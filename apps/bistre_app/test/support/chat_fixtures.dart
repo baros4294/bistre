@@ -281,18 +281,42 @@ EngineAgentRun makeAgentRun(String tid, String status, {String? err}) =>
       updatedAtMs: 20,
     );
 
-/// Wires `listAgentRuns` on [gw] to filter [runs].
-void wireAgentRuns(RecordingStubGateway gw, List<EngineAgentRun> runs) =>
-    gw.on<List<EngineAgentRun>>('listAgentRuns', (c) {
-      final tid = c.named['threadId'] as String?;
-      final act = c.named['onlyActive'] as bool? ?? false;
-      return runs
-          .where(
-            (r) => (tid == null || r.threadId == tid) && (!act || r.isActive),
-          )
-          .take(c.named['limit'] as int? ?? 50)
-          .toList(growable: false);
-    });
+/// Wires `listAgentRuns` and batched `listUnreadDoneSummary` on [gw] to filter [runs].
+void wireAgentRuns(RecordingStubGateway gw, List<EngineAgentRun> runs) {
+  gw.on<List<EngineAgentRun>>('listAgentRuns', (c) {
+    final tid = c.named['threadId'] as String?;
+    final act = c.named['onlyActive'] as bool? ?? false;
+    return runs
+        .where(
+          (r) => (tid == null || r.threadId == tid) && (!act || r.isActive),
+        )
+        .take(c.named['limit'] as int? ?? 50)
+        .toList(growable: false);
+  });
+  gw.on<List<EngineUnreadDoneEntry>>('listUnreadDoneSummary', (_) {
+    final finishedThreads = <String>{
+      for (final r in runs)
+        if (!r.isActive && r.status != 'cancelled') r.threadId,
+    };
+    final out = <EngineUnreadDoneEntry>[];
+    for (final tid in finishedThreads) {
+      final latestRev = gw.nodesOf(tid).length;
+      final rawViewed = gw.kvMeta['thread.last_viewed_rev:$tid'];
+      final viewed = int.tryParse(rawViewed ?? '') ?? 0;
+      if (latestRev > viewed) {
+        out.add(
+          EngineUnreadDoneEntry(
+            threadId: tid,
+            latestRev: latestRev,
+            lastViewedRev: viewed,
+            hasViewedRev: rawViewed != null,
+          ),
+        );
+      }
+    }
+    return out;
+  });
+}
 
 /// Sample long Markdown document used by streaming parse-cache checks.
 const String kStreamingSampleDoc =
