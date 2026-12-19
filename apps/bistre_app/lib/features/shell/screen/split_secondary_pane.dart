@@ -24,38 +24,88 @@ class SplitSecondaryPane extends StatefulWidget {
 class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
   String? _loadedThreadId;
   List<EngineNode> _nodes = const <EngineNode>[];
+  int _loadGen = 0;
 
   @override
   void initState() {
     super.initState();
-    _syncNodes();
+    _attachListeners(widget.controller);
+    _syncNodes(forceReload: true);
   }
 
   @override
   void didUpdateWidget(SplitSecondaryPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      _detachListeners(oldWidget.controller);
+      _attachListeners(widget.controller);
+    }
     _syncNodes();
   }
 
-  void _syncNodes() {
+  @override
+  void dispose() {
+    _detachListeners(widget.controller);
+    super.dispose();
+  }
+
+  void _attachListeners(FolioController ctrl) {
+    ctrl.threadLiveRevision.addListener(_onThreadRevision);
+    ctrl.addListener(_onControllerChanged);
+  }
+
+  void _detachListeners(FolioController ctrl) {
+    ctrl.threadLiveRevision.removeListener(_onThreadRevision);
+    ctrl.removeListener(_onControllerChanged);
+  }
+
+  void _onThreadRevision() {
+    final rev = widget.controller.threadLiveRevision.value;
+    final tid = widget.controller.splitSecondaryThreadId;
+    if (tid == null || rev.threadId != tid) return;
+    _syncNodes(forceReload: true);
+  }
+
+  void _onControllerChanged() {
+    final ctrl = widget.controller;
+    final tid = ctrl.splitSecondaryThreadId;
+    if (tid != _loadedThreadId ||
+        (tid != null && !ctrl.threads.any((t) => t.id == tid)) ||
+        (tid != null && tid == ctrl.activeThread?.id)) {
+      _syncNodes();
+    }
+  }
+
+  void _syncNodes({bool forceReload = false}) {
     final ctrl = widget.controller;
     final tid = ctrl.splitSecondaryThreadId;
     if (tid == null || !ctrl.threads.any((t) => t.id == tid)) {
-      _loadedThreadId = null;
-      _nodes = const <EngineNode>[];
+      if (_loadedThreadId != null || _nodes.isNotEmpty) {
+        _loadGen++;
+        _loadedThreadId = null;
+        _nodes = const <EngineNode>[];
+        if (mounted) setState(() {});
+      }
       return;
     }
     if (tid == ctrl.activeThread?.id) {
-      _loadedThreadId = tid;
-      _nodes = ctrl.visibleBranchNodes;
+      final live = ctrl.visibleBranchNodes;
+      if (_loadedThreadId != tid || !identical(_nodes, live)) {
+        _loadGen++;
+        _loadedThreadId = tid;
+        _nodes = live;
+        if (mounted) setState(() {});
+      }
       return;
     }
-    if (tid == _loadedThreadId) return;
+    if (!forceReload && tid == _loadedThreadId) return;
+    final switched = tid != _loadedThreadId;
     _loadedThreadId = tid;
-    _nodes = const <EngineNode>[];
+    if (switched) _nodes = const <EngineNode>[];
+    final gen = ++_loadGen;
     unawaited(
       ctrl.loadThreadPreviewNodes(tid).then((list) {
-        if (mounted && _loadedThreadId == tid) {
+        if (mounted && gen == _loadGen && _loadedThreadId == tid) {
           setState(() => _nodes = list);
         }
       }),

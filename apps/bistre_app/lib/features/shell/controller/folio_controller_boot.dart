@@ -60,7 +60,9 @@ mixin FolioBootMixin on FolioControllerBase {
     session.eventResubscribesLeft--;
     unawaited(
       Future<void>.delayed(Duration(milliseconds: 250 << attempt), () {
-        if (!session.disposed) _subscribeEvents();
+        if (session.disposed || session.engineShutDown) return;
+        _subscribeEvents();
+        unawaited(reconcileAfterReconnect());
       }),
     );
   }
@@ -75,7 +77,9 @@ mixin FolioBootMixin on FolioControllerBase {
         detectLowMemoryHost().then((low) {
           if (low && !session.disposed) {
             setLowMemoryMode(true);
-            PaintingBinding.instance.imageCache.maximumSizeBytes = 8 << 20;
+            PaintingBinding.instance.imageCache
+              ..maximumSize = 24
+              ..maximumSizeBytes = 6 << 20;
             unawaited(configureGpuResourceCacheCap(lowMemory: true));
           }
         }),
@@ -168,18 +172,37 @@ mixin FolioBootMixin on FolioControllerBase {
     }
   }
 
-  /// Hydrates secondary metadata (wallet totals, storage stats, recent runs, power status,
-  /// KV prefs, custom fonts) after first paint, notifying only if anything visible changed.
+  /// Hydrates minimal post-boot metadata (wallet totals, storage stats, active runs, power
+  /// status, KV prefs, custom fonts) after first paint. Full historical `agent_runs`, cached
+  /// model catalogs, and library contents load lazily when their panels open.
   Future<void> _hydratePostBootMetadata() async {
     try {
-      final (dailySpend, stats, runs, power, bgTasks) = await (
+      final activeTid = threadStore.activeThread?.id;
+      final (
+        dailySpend,
+        stats,
+        activeRuns,
+        activeThreadRun,
+        power,
+        bgTasks,
+      ) = await (
         gateway.getWalletDailySpendMicros(),
         gateway.getStorageStats(),
-        gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
+        gateway.listAgentRuns(onlyActive: true, limit: 8),
+        activeTid == null
+            ? Future<List<EngineAgentRun>>.value(const <EngineAgentRun>[])
+            : gateway.listAgentRuns(threadId: activeTid, limit: 1),
         gateway.powerGuardStatus(),
-        gateway.listBackgroundTasks(threadId: threadStore.activeThread?.id),
+        gateway.listBackgroundTasks(threadId: activeTid),
       ).wait;
       if (session.disposed) return;
+      final seenRunIds = <String>{};
+      final runs = <EngineAgentRun>[
+        for (final r in activeRuns)
+          if (seenRunIds.add(r.id)) r,
+        for (final r in activeThreadRun)
+          if (seenRunIds.add(r.id)) r,
+      ];
       final changed =
           dailySpend != catalog.walletDailySpendMicros ||
           runs.isNotEmpty ||
@@ -187,20 +210,19 @@ mixin FolioBootMixin on FolioControllerBase {
       catalog.walletDailySpendMicros = dailySpend;
       catalog.storageStats = stats;
       session.agentRuns = runs;
+      session.fullAgentRunsLoaded = false;
       session.powerStatus = power;
       session.chatState.backgroundTasks = bgTasks;
       // Run independent post-boot KV/workspace/font hydrations concurrently instead of
-      // paying 6 serial FFI roundtrips after first paint.
+      // paying serial FFI roundtrips after first paint; defer cached models & library.
       await Future.wait<void>(<Future<void>>[
         restoreUnreadDone(),
-        loadCachedModelsForProviders(),
         loadAgentWorkspaceConfig(),
         loadExtendedKvPrefs(),
         loadAllAssistantTools(),
         _hydrateCustomFontsFromSettings(),
       ]);
       if (session.disposed) return;
-      unawaited(refreshLibrary());
       unawaited(loadPendingUpdate());
       unawaited(restorePendingApprovals());
       if (prefs.settings.otaAutoCheck && !session.disposed) {

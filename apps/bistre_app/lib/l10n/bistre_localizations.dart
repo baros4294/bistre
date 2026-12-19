@@ -128,7 +128,13 @@ String _evalPlaceholder(String expr, String locale, Map<String, Object?> args) {
   return '${rawValue ?? '{$name}'}';
 }
 
+const int _kMaxBranchCacheEntries = 128;
+final Map<String, Map<String, String>> _kBranchCache =
+    <String, Map<String, String>>{};
+
 Map<String, String> _parseBranches(String body) {
+  final cached = _kBranchCache[body];
+  if (cached != null) return cached;
   final branches = <String, String>{};
   var i = 0;
   while (i < body.length) {
@@ -144,7 +150,10 @@ Map<String, String> _parseBranches(String body) {
     branches[key] = body.substring(braceStart + 1, braceEnd);
     i = braceEnd + 1;
   }
-  return branches;
+  if (_kBranchCache.length >= _kMaxBranchCacheEntries) {
+    _kBranchCache.remove(_kBranchCache.keys.first);
+  }
+  return _kBranchCache[body] = branches;
 }
 
 int _findMatchingBrace(String text, int openIndex) {
@@ -216,18 +225,37 @@ class BistreLocalizationController extends ChangeNotifier {
            ? initialLocale
            : 'en';
 
+  static const BistreLocaleCatalog _emptyFallback = BistreLocaleCatalog(
+    locale: 'en',
+    direction: TextDirection.ltr,
+    messages: <String, String>{},
+  );
+
+  /// Creates a zero-I/O controller ready for immediate `runApp` mount; call
+  /// [hydrateBundled] asynchronously after Frame 1 to load bundled catalogs.
+  factory BistreLocalizationController.deferred({
+    AssetBundle? bundle,
+    String initialLocale = 'en',
+  }) => BistreLocalizationController(
+    catalogs: const <String, BistreLocaleCatalog>{'en': _emptyFallback},
+    initialLocale: initialLocale,
+    bundledLocales: const <String>['en'],
+    assetBundle: bundle ?? rootBundle,
+  );
+
   final Map<String, BistreLocaleCatalog> _catalogs;
-  final List<String> _bundledLocales;
+  List<String> _bundledLocales;
   final AssetBundle? _assetBundle;
   final Set<String> _loadingLocales = <String>{};
   String _activeLocale;
   String _desiredLocale;
   bool _disposed = false;
+  bool _hydrated = false;
 
   String get activeLocale => _activeLocale;
 
   BistreLocaleCatalog get currentCatalog =>
-      _catalogs[_activeLocale] ?? _catalogs['en']!;
+      _catalogs[_activeLocale] ?? _catalogs['en'] ?? _emptyFallback;
 
   TextDirection get textDirection => currentCatalog.direction;
 
@@ -382,6 +410,49 @@ class BistreLocalizationController extends ChangeNotifier {
   /// [text] as its own direction run (Unicode first-strong isolate), so a Latin name next
   /// to Arabic text keeps its place in either direction.
   String isolate(String text) => '\u2068$text\u2069';
+
+  /// Asynchronously loads bundled `en` (and [_desiredLocale] when different)
+  /// after `runApp` so startup never blocks Frame 1 on asset I/O.
+  Future<void> hydrateBundled() async {
+    if (_hydrated || _disposed) return;
+    _hydrated = true;
+    final bundle = _assetBundle ?? rootBundle;
+    try {
+      final manifestRaw = await bundle.loadString('assets/l10n/manifest.json');
+      if (_disposed) return;
+      final manifest = jsonDecode(manifestRaw) as Map<String, dynamic>;
+      final locales = (manifest['locales'] as List<dynamic>).cast<String>();
+      _bundledLocales = List<String>.unmodifiable(locales);
+      final eager = <String>{
+        if (locales.contains('en')) 'en',
+        if (locales.contains(_desiredLocale)) _desiredLocale,
+      };
+      if (eager.isEmpty && locales.isNotEmpty) eager.add(locales.first);
+      final loaded = await Future.wait<MapEntry<String, BistreLocaleCatalog>>(
+        eager.map((code) async {
+          final raw = await bundle.loadString(
+            'assets/l10n/$code.bistre-l10n.json',
+          );
+          return MapEntry<String, BistreLocaleCatalog>(
+            code,
+            BistreLocaleCatalog.fromJsonString(raw),
+          );
+        }),
+      );
+      if (_disposed) return;
+      for (final entry in loaded) {
+        _catalogs[entry.key] = entry.value;
+      }
+      if (_catalogs.containsKey(_desiredLocale)) {
+        _activeLocale = _desiredLocale;
+      } else if (_catalogs.containsKey('en')) {
+        _activeLocale = 'en';
+      }
+      notifyListeners();
+    } on Object catch (e) {
+      debugPrint('[bistre] non-fatal deferred l10n hydration: $e');
+    }
+  }
 
   /// Loads `en` (plus `initialLocale` when different) at startup and defers other bundled
   /// catalogs (`vi`, `ar`) until selected via [setLocale].

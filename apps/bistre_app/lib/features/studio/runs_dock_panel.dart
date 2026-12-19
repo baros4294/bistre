@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/press_feedback.dart';
-import '../../design/layout/formatters.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -15,6 +14,7 @@ import '../../platform/power_guard_host.dart';
 import '../shell/controller/folio_controller.dart';
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
+import 'studio_run_card.dart';
 
 /// Single-column collapsible Studio workbench (`328 px` wide, docked at >= 960 dp or overlay
 /// below; ADR-0022). Surfaces Goal, Subagents, Background tasks, Queued messages, Files,
@@ -33,6 +33,43 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
 
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerUpdated);
+    unawaited(widget.controller.ensureAgentRunsLoaded());
+  }
+
+  @override
+  void didUpdateWidget(covariant RunsDockPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerUpdated);
+      widget.controller.addListener(_onControllerUpdated);
+      _syncNextRequestForActiveThread();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerUpdated);
+    super.dispose();
+  }
+
+  void _onControllerUpdated() => _syncNextRequestForActiveThread();
+
+  void _syncNextRequestForActiveThread() {
+    final tid = widget.controller.activeThread?.id;
+    if (tid == null) {
+      _loadedRequestThreadId = null;
+      return;
+    }
+    if (_nextRequestOpen && _loadedRequestThreadId != tid) {
+      _loadedRequestThreadId = tid;
+      unawaited(widget.controller.refreshPromptInspector());
+    }
+  }
+
   bool _isOpen(String id, {required bool defaultOpen}) =>
       _sectionOverrides[id] ?? defaultOpen;
 
@@ -43,10 +80,14 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
   void _toggleNextRequest() {
     final opening = !_nextRequestOpen;
     setState(() => _nextRequestOpen = opening);
-    final threadId = widget.controller.activeThread?.id;
-    if (opening && threadId != null && _loadedRequestThreadId != threadId) {
-      _loadedRequestThreadId = threadId;
-      unawaited(widget.controller.refreshPromptInspector());
+    if (opening) {
+      final threadId = widget.controller.activeThread?.id;
+      if (threadId != null &&
+          (_loadedRequestThreadId != threadId ||
+              widget.controller.inspectedRequest == null)) {
+        _loadedRequestThreadId = threadId;
+        unawaited(widget.controller.refreshPromptInspector());
+      }
     }
   }
 
@@ -211,7 +252,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                 children: [
                   for (var i = 0; i < runs.length; i++) ...[
                     if (i > 0) const SizedBox(height: 8),
-                    _RunCard(run: runs[i], controller: ctrl),
+                    StudioRunCard(run: runs[i], controller: ctrl),
                   ],
                 ],
               ),
@@ -619,127 +660,6 @@ class GroundingSourceRow extends StatelessWidget {
             semanticsLabel: l10n.t(L10nKey.chatSourcesCopyUrl),
             onPressed: onCopyLink,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RunCard extends StatelessWidget {
-  const _RunCard({required this.run, required this.controller});
-
-  final EngineAgentRun run;
-  final FolioController controller;
-
-  static L10nKey? _modeKey(String mode) => switch (mode) {
-    'act' || 'chat' || 'code' || 'build' => L10nKey.modeAct,
-    'plan' => L10nKey.modePlan,
-    _ => null,
-  };
-
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioRunStatusRunning,
-    'waiting_approval' => L10nKey.studioRunStatusWaitingApproval,
-    'waiting_for_tasks' => L10nKey.studioRunStatusWaitingForTasks,
-    'backoff_wait' => L10nKey.studioRunStatusBackoffWait,
-    'sleep_paused' => L10nKey.studioRunStatusSleepPaused,
-    'indeterminate_halt' => L10nKey.studioRunStatusIndeterminateHalt,
-    'completed' => L10nKey.studioRunStatusCompleted,
-    'cancelled' => L10nKey.studioRunStatusCancelled,
-    _ => L10nKey.studioRunStatusFailed,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final statusBadge = switch (run.status) {
-      'running' => WaxSealStatus.neutral,
-      'waiting_approval' ||
-      'waiting_for_tasks' ||
-      'backoff_wait' => WaxSealStatus.warn,
-      'completed' => WaxSealStatus.ok,
-      'indeterminate_halt' || 'failed' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
-    };
-
-    final thread = controller.threads
-        .where((t) => t.id == run.threadId)
-        .firstOrNull;
-    final runTitle = thread == null || thread.title.trim().isEmpty
-        ? l10n.t(L10nKey.shellThreadDefaultTitle)
-        : thread.title;
-    final modeKey = _modeKey(run.mode);
-    final meta = l10n.joinMeta(<String>[
-      if (modeKey != null) l10n.t(modeKey),
-      l10n.t(L10nKey.studioRunStep, <String, Object?>{
-        'step': run.stepIndex + 1,
-      }),
-      formatMicrosUsd(run.costMicros, showSubCent: true),
-    ]);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: InkText(
-                  runTitle,
-                  role: InkTextRole.labelStrong,
-                  color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              WaxSealBadge(
-                label: l10n.t(_statusKey(run.status)),
-                status: statusBadge,
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
-          if (run.status == 'indeterminate_halt') ...[
-            const SizedBox(height: 8),
-            InkText(
-              l10n.t(L10nKey.diagRunIndeterminateHalt),
-              role: InkTextRole.captionMeta,
-              color: theme.statusErr,
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: EngravedButton(
-                    label: l10n.t(L10nKey.studioConfirmCompleted),
-                    compact: true,
-                    onPressed: () => unawaited(
-                      controller.resolveIndeterminateRun(
-                        run.id,
-                        confirmCompleted: true,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: EngravedButton(
-                    label: l10n.t(L10nKey.studioRetryStep),
-                    primary: true,
-                    compact: true,
-                    onPressed: () => unawaited(
-                      controller.resolveIndeterminateRun(
-                        run.id,
-                        confirmCompleted: false,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
       ),
     );

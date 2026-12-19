@@ -11,7 +11,9 @@ import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -372,5 +374,119 @@ flowchart LR
       );
       expect(plainPreview('a' * 200).length, 109);
     });
+  });
+
+  group('Math AST / matrix caps and Mermaid canvas bounds', () {
+    testWidgets(
+      'MathFolioView caps AST nodes at 400, matrix cells at 100, and avoids IntrinsicWidth/NaN',
+      (tester) async {
+        String buildFrac(int d) => d <= 0
+            ? 'x'
+            : r'\frac{' + buildFrac(d - 1) + '}{' + buildFrac(d - 1) + '}';
+        final deepFrac = buildFrac(10);
+        expect(
+          MathFolioView.debugCountAstNodes(deepFrac),
+          lessThanOrEqualTo(MathFolioView.maxAstNodes),
+        );
+
+        final row = List<String>.filled(20, 'a').join(' & ');
+        final hugeMatrix =
+            r'\begin{pmatrix}' +
+            List<String>.filled(12, row).join(r' \\ ') +
+            r'\end{pmatrix}';
+        expect(
+          MathFolioView.debugCountMatrixCells(hugeMatrix),
+          lessThanOrEqualTo(MathFolioView.maxMatrixCells),
+        );
+
+        final l10n = loadShellCatalogs();
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: BistreLocalizations(
+                controller: l10n,
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      MathFolioView(latex: deepFrac, onCopyLatex: (_) {}),
+                      MathFolioView(latex: hugeMatrix, onCopyLatex: (_) {}),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(find.byType(IntrinsicWidth), findsNothing);
+        final box = tester.getSize(find.byType(MathFolioView).first);
+        expect(box.width.isFinite && box.height.isFinite, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'MermaidCanvasView bounds canvas to 8192x8192, stabilizes shouldRepaint, and disposes TextPainters',
+      (tester) async {
+        final wideFlow = StringBuffer('flowchart LR\n');
+        final tallSeq = StringBuffer('sequenceDiagram\n');
+        for (var i = 0; i < 300; i++) {
+          wideFlow.writeln('N$i[Node $i] --> N${i + 1}[Node ${i + 1}]');
+          tallSeq.writeln('P$i->>P${i + 1}: msg $i');
+        }
+        final flowSize = MermaidCanvasView.debugComputeCanvasSize(
+          wideFlow.toString(),
+        );
+        final seqSize = MermaidCanvasView.debugComputeCanvasSize(
+          tallSeq.toString(),
+        );
+        expect(
+          flowSize.width,
+          lessThanOrEqualTo(MermaidCanvasView.maxCanvasExtent),
+        );
+        expect(
+          flowSize.height,
+          lessThanOrEqualTo(MermaidCanvasView.maxCanvasExtent),
+        );
+        expect(
+          seqSize.width,
+          lessThanOrEqualTo(MermaidCanvasView.maxCanvasExtent),
+        );
+        expect(
+          seqSize.height,
+          lessThanOrEqualTo(MermaidCanvasView.maxCanvasExtent),
+        );
+
+        final l10n = loadShellCatalogs();
+        const src = 'flowchart TD\nA[Start] --> B[End]';
+        Widget buildCard() => Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreTheme(
+            data: BistreThemeData.warmSepia,
+            child: BistreLocalizations(
+              controller: l10n,
+              child: MermaidCanvasView(source: src, onCopySource: (_) {}),
+            ),
+          ),
+        );
+        final canvasFinder = find.descendant(
+          of: find.descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byWidgetPredicate(
+              (w) => w is SizedBox && (w.width ?? 0) >= 100,
+            ),
+          ),
+          matching: find.byType(CustomPaint),
+        );
+        await tester.pumpWidget(buildCard());
+        final p1 = tester.widget<CustomPaint>(canvasFinder).painter!;
+        await tester.pumpWidget(buildCard());
+        final p2 = tester.widget<CustomPaint>(canvasFinder).painter!;
+        expect(p2.shouldRepaint(p1), isFalse);
+        expect(MermaidCanvasView.debugActiveTextPainters, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

@@ -7,7 +7,7 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'live_turn_notifier.dart';
+import 'session_store.dart' show BackgroundTurnBuffer;
 
 mixin FolioRunsMixin on FolioControllerBase {
   /// The state the sidebar shows for [threadId].
@@ -90,7 +90,7 @@ mixin FolioRunsMixin on FolioControllerBase {
     if (threadId == threadStore.activeThread?.id) {
       liveTurn.start(threadId, nodeId);
     } else {
-      session.backgroundTurns[threadId] = LiveTurn(
+      session.backgroundTurns[threadId] = BackgroundTurnBuffer(
         threadId: threadId,
         nodeId: nodeId,
         runStartedAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -116,11 +116,7 @@ mixin FolioRunsMixin on FolioControllerBase {
     }
     final background = session.backgroundTurns[node.threadId];
     if (background != null) {
-      session.backgroundTurns[node.threadId] = LiveTurn(
-        threadId: background.threadId,
-        nodeId: background.nodeId,
-        runStartedAtMs: background.runStartedAtMs,
-      );
+      background.clearBuffers();
     }
   }
 
@@ -131,9 +127,7 @@ mixin FolioRunsMixin on FolioControllerBase {
     }
     final turn = session.backgroundTurns[threadId];
     if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    session.backgroundTurns[threadId] = turn.copyWith(
-      text: '${turn.text}$delta',
-    );
+    turn.appendText(delta);
   }
 
   void onThinkingDelta(String threadId, String delta, String nodeId) {
@@ -143,9 +137,7 @@ mixin FolioRunsMixin on FolioControllerBase {
     }
     final turn = session.backgroundTurns[threadId];
     if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    session.backgroundTurns[threadId] = turn.copyWith(
-      thinking: '${turn.thinking}$delta',
-    );
+    turn.appendThinking(delta);
   }
 
   static String _viewedKey(String threadId) =>
@@ -163,13 +155,21 @@ mixin FolioRunsMixin on FolioControllerBase {
   }
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
-  /// Only chats in core's recent run list are checked; one with no viewing record (older
-  /// data) gets no badge.
+  /// Queries a small transient window without retaining historical run buffers in RAM.
   Future<void> restoreUnreadDone() async {
+    final List<EngineAgentRun> recent;
+    try {
+      recent = await gateway.listAgentRuns(limit: 12);
+    } catch (e) {
+      noteNonFatal('unread_restore_runs', e);
+      return;
+    }
+    if (session.disposed) return;
     final finished = <String>{
-      for (final run in session.agentRuns)
+      for (final run in recent)
         if (!run.isActive && run.status != 'cancelled') run.threadId,
     }..remove(threadStore.activeThread?.id);
+    var added = false;
     for (final threadId in finished) {
       try {
         final seen = int.tryParse(
@@ -177,12 +177,13 @@ mixin FolioRunsMixin on FolioControllerBase {
         );
         if (seen == null) continue;
         if (await gateway.threadHistoryRev(threadId) > seen) {
-          session.unreadDone.add(threadId);
+          if (session.unreadDone.add(threadId)) added = true;
         }
       } catch (e) {
         noteNonFatal('unread_restore', e);
       }
     }
+    if (added && !session.disposed) notify();
   }
 
   /// Returns whether [threadId]'s live run ended with this event.
@@ -206,11 +207,39 @@ mixin FolioRunsMixin on FolioControllerBase {
     session.startingRuns.remove(threadId);
     session.liveRuns.remove(threadId);
     session.backgroundTurns.remove(threadId);
+    session.clearBackoffFor(threadId);
+    session.markThreadApprovalsResolved(threadId);
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
-    if (threadId == threadStore.activeThread?.id) {
-      session.backoffRetryAt = null;
-      session.retryReasonDetail = null;
-    }
+  }
+
+  @override
+  Future<void> ensureAgentRunsLoaded() async {
+    if (session.fullAgentRunsLoaded) return;
+    session.fullAgentRunsLoaded = true;
+    await refreshRunsAndPower();
+  }
+
+  /// Full active-thread, live-run, steering, and approval reconciliation after an IPC
+  /// event-stream drop (`A-039`).
+  @override
+  Future<void> reconcileAfterReconnect() async {
+    if (session.disposed || session.engineShutDown) return;
+    final activeTid = threadStore.activeThread?.id;
+    await Future.wait<void>(<Future<void>>[
+      reconcileLiveRuns(),
+      restorePendingApprovals(),
+      refreshRunsAndPower(),
+      if (activeTid != null) reloadActiveNodes(activeTid),
+      if (activeTid != null)
+        gateway
+            .listPendingSteering(activeTid)
+            .then((list) {
+              if (!session.disposed)
+                session.setPendingSteeringFor(activeTid, list);
+            })
+            .catchError((Object e) => noteNonFatal('reconnect_steering', e)),
+    ]);
+    if (!session.disposed) notify();
   }
 
   /// A chat whose `RunFinished` was lost (lagged events) is checked against core's run
@@ -239,7 +268,14 @@ mixin FolioRunsMixin on FolioControllerBase {
       noteNonFatal('pending_approvals', e);
       return;
     }
-    waiting.forEach(handleEngineEvent);
+    if (session.disposed) return;
+    for (final ev in waiting) {
+      if (ev is ToolApprovalRequestedEvent &&
+          session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {
+        continue;
+      }
+      handleEngineEvent(ev);
+    }
   }
 
   /// The app came back to the foreground.
@@ -267,7 +303,14 @@ mixin FolioRunsMixin on FolioControllerBase {
         current != null &&
         current.threadId == previousThreadId &&
         session.liveRuns.containsKey(previousThreadId)) {
-      session.backgroundTurns[previousThreadId] = current;
+      session.backgroundTurns[previousThreadId] = BackgroundTurnBuffer(
+        threadId: current.threadId,
+        nodeId: current.nodeId,
+        runStartedAtMs: current.runStartedAtMs,
+        thinkingStartedAtMs: current.thinkingStartedAtMs,
+        initialText: current.text,
+        initialThinking: current.thinking,
+      );
     }
     final nodeId = session.liveRuns[nextThreadId];
     if (nodeId == null) {
@@ -327,6 +370,41 @@ mixin FolioRunsMixin on FolioControllerBase {
     revealRequest
       ..value = null
       ..value = nodeId;
+  }
+
+  Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
+    final tid = threadId ?? threadStore.activeThread?.id;
+    final clean = text.trim();
+    if (tid == null || clean.isEmpty) return false;
+    final gen = threadStore.threadGeneration;
+    try {
+      session.clearDiagnosticFor(tid);
+      final committed = await gateway.steerActiveRunNow(
+        threadId: tid,
+        content: clean,
+      );
+      threadStore.bumpThreadRevision(tid);
+      if (session.disposed) return false;
+      if (isStillOn(tid, gen) &&
+          !threadStore.nodes.any((n) => n.id == committed.id)) {
+        threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
+      }
+      notify();
+      return true;
+    } catch (e) {
+      fail(e, threadId: tid);
+      return false;
+    }
+  }
+
+  Future<void> promoteQueuedSteeringNow(EngineSteeringMessage item) async {
+    final tid = item.threadId.isNotEmpty
+        ? item.threadId
+        : threadStore.activeThread?.id;
+    await removeSteeringMessage(item.id);
+    if (!session.disposed && tid != null) {
+      await steerActiveRunNow(item.content, threadId: tid);
+    }
   }
 
   /// Brings the Android service in line with active runs, background tasks, and keep-ready mode.

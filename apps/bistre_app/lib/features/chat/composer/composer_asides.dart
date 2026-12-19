@@ -276,7 +276,8 @@ class _SideAnswerCard extends StatelessWidget {
                     child: SingleChildScrollView(
                       child: MarkdownFolioView(
                         markdown: answer,
-                        onCopyCode: (code) => unawaited(ctrl.copyText(code)),
+                        onCopyCode: ctrl.copyCode,
+                        onOpenLink: ctrl.openLink,
                         renderMath: ctrl.uiPrefs.renderMathFormulas,
                       ),
                     ),

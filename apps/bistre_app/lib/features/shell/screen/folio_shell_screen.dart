@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -16,18 +17,15 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
-import '../../chat/overlays/chat_overlays.dart';
-import '../../chat/overlays/session_tree_overlay.dart';
 import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
 import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_tab_strip.dart';
-import '../chrome/command_palette.dart';
 import '../chrome/model_picker_popover.dart';
 import '../chrome/shortcut_combo.dart';
-import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
+import 'folio_shell_overlays.dart';
 import 'folio_shell_parts.dart';
 import 'split_secondary_pane.dart';
 
@@ -294,6 +292,28 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     return _cachedShortcutMap = _buildShortcutMap(ctrl);
   }
 
+  void _handleReplyToPassage(String content) {
+    widget.controller.replyToPassage(content);
+    _composerFocus.requestFocus();
+  }
+
+  void _handleSelectSearchHit(EngineSearchHit hit) {
+    final ctrl = widget.controller;
+    _searchController.clear();
+    if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
+    unawaited(ctrl.revealNode(hit.threadId, hit.nodeId));
+  }
+
+  bool _isModalOpen(FolioController ctrl, bool canDockInspector) =>
+      !ctrl.settingsOpen &&
+      ((!canDockInspector && (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
+          ctrl.commandPaletteOpen ||
+          ctrl.tabSwitcherOpen ||
+          ctrl.sessionTreeOpen ||
+          ctrl.pinnedPanelOpen ||
+          ctrl.inspectingTurnNode != null ||
+          ctrl.previewingAttachment != null);
+
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
@@ -305,363 +325,307 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBackNavigation();
       },
-      child: ListenableBuilder(
+      child: ListenableSelector<(BootState, String?)>(
         listenable: ctrl,
-        builder: (context, _) {
-          switch (ctrl.bootState) {
+        selector: () => (
+          ctrl.bootState,
+          ctrl.bootState == BootState.failed ? ctrl.lastDiagnosticKey : null,
+        ),
+        builder: (context, boot, _) {
+          switch (boot.$1) {
             case BootState.loading:
-              // A plain page until settings load, so default theme and the setup screen never
-              // flash before the user's own state appears.
               return ColoredBox(color: theme.bgCanvas);
             case BootState.failed:
               return BootFailedPage(
-                diagnosticKey: ctrl.lastDiagnosticKey,
+                diagnosticKey: boot.$2,
                 onRetry: () => unawaited(ctrl.retryBootstrap()),
               );
             case BootState.ready:
               break;
           }
-          return Shortcuts(
-            shortcuts: _shortcutsFor(ctrl),
-            child: Actions(
-              actions: _shellActions,
-              child: FocusScope(
-                autofocus: true,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isWide = constraints.maxWidth >= kPhoneBreakpoint;
-                    const halfBand = BistreBreakpoints.dockHysteresis / 2;
-                    final canDockInspector = _wasInspectorDocked
-                        ? constraints.maxWidth >=
-                              BistreBreakpoints.inspectorDock - halfBand
-                        : constraints.maxWidth >=
-                              BistreBreakpoints.inspectorDock + halfBand;
-                    _wasInspectorDocked = canDockInspector;
-                    _isWideViewport = isWide;
-
-                    final messageFeed = FolioMessageFeed(
-                      controller: ctrl,
-                      onReplyToPassage: (content) {
-                        ctrl.replyToPassage(content);
-                        _composerFocus.requestFocus();
-                      },
-                      onSelectSearchHit: (hit) {
-                        _searchController.clear();
-                        if (ctrl.searchPanelOpen) {
-                          ctrl.toggleSearchPanel();
-                        }
-                        unawaited(ctrl.revealNode(hit.threadId, hit.nodeId));
-                      },
-                    );
-
-                    final hasCrashBanner = ctrl.pendingCrashReport != null;
-                    final topBanner = UpdateTopBanner(
-                      controller: ctrl,
-                      suppressed: hasCrashBanner,
-                    );
-
-                    final crashBanner = FolioTopBanner(
-                      visible: hasCrashBanner,
-                      icon: BistreUiIcon.info,
-                      message: l10n.t(L10nKey.shellCrashBanner),
-                      actionLabel: l10n.t(L10nKey.shellCrashCopy),
-                      onAction: () => unawaited(ctrl.copyCrashReport()),
-                      dismissLabel: l10n.t(L10nKey.shellDismiss),
-                      onDismiss: ctrl.dismissCrashReport,
-                    );
-
-                    final keyboardOpen =
-                        MediaQuery.viewInsetsOf(context).bottom > 0;
-                    final centerEmpty =
-                        ctrl.visibleBranchNodes.isEmpty &&
-                        !ctrl.isStreaming &&
-                        ctrl.searchQuery.isEmpty &&
-                        !keyboardOpen &&
-                        constraints.maxHeight >= 520;
-                    final splitDocked = canDockInspector && ctrl.splitViewOpen;
-                    final workspace = SidebarDockSlideFollower(
-                      leadingFactor: splitDocked ? 0.75 : 0.5,
-                      trailingFactor: splitDocked ? 0.25 : 0.5,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            flex: centerEmpty ? 2 : 1,
-                            child: messageFeed,
-                          ),
-                          RepaintBoundary(
-                            child: FolioComposer(
-                              controller: ctrl,
-                              focusNode: _composerFocus,
-                            ),
-                          ),
-                          if (centerEmpty) const Spacer(flex: 3),
-                        ],
-                      ),
-                    );
-
-                    Widget buildRunsDock(BuildContext _) =>
-                        RunsDockPanel(controller: ctrl);
-
-                    // The header spans the chat and its side panes, so opening the inspector or
-                    // Studio never moves New chat, Studio and Settings (DESIGN §6).
-                    // The inspector and Studio slide on the GPU compositor with zero per-frame
-                    // relayout, and lazy `sidebarBuilder` skips building them while closed.
-                    Widget trailingDock(
-                      bool open,
-                      WidgetBuilder paneBuilder,
-                      VoidCallback onDismiss,
-                      Widget child,
-                    ) => SidebarDock(
-                      open: open,
-                      trailing: true,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      minDockedContentWidth: 420,
-                      onDismissOverlay: onDismiss,
-                      sidebarBuilder: (ctx) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const FolioDivider(vertical: true),
-                          paneBuilder(ctx),
-                        ],
-                      ),
-                      child: child,
-                    );
-                    final chatPanes = Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: workspace),
-                        if (splitDocked) ...[
-                          const FolioDivider(vertical: true),
-                          Expanded(
-                            child: SidebarDockSlideFollower(
-                              leadingFactor: 0.25,
-                              trailingFactor: 0.75,
-                              child: SplitSecondaryPane(controller: ctrl),
-                            ),
-                          ),
-                        ],
-                      ],
-                    );
-                    final panes = canDockInspector
-                        ? trailingDock(
-                            ctrl.studioPaneOpen,
-                            buildRunsDock,
-                            ctrl.toggleStudioPane,
-                            trailingDock(
-                              ctrl.inspectorOpen,
-                              (_) => ChatInspectorDrawer(controller: ctrl),
-                              ctrl.toggleInspector,
-                              chatPanes,
-                            ),
-                          )
-                        : chatPanes;
-                    final mainArea = BistreScaffold(
-                      header: RepaintBoundary(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildHeader(theme, l10n, ctrl, isWide: isWide),
-                            crashBanner,
-                            topBanner,
-                          ],
-                        ),
-                      ),
-                      body: panes,
-                      footer: const SizedBox.shrink(),
-                    );
-                    // Modals and overlays hide the occluded background from screen readers.
-                    final modalOpen =
-                        !ctrl.settingsOpen &&
-                        ((!canDockInspector &&
-                                (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
-                            ctrl.commandPaletteOpen ||
-                            ctrl.tabSwitcherOpen ||
-                            ctrl.sessionTreeOpen ||
-                            ctrl.pinnedPanelOpen ||
-                            ctrl.inspectingTurnNode != null ||
-                            ctrl.previewingAttachment != null);
-                    // The docked sidebar listens to its own leaf ValueNotifier so desktop toggling
-                    // slides smoothly with 0 shell rebuilds; mobile uses the 1:1 live-peek host.
-                    final desktopSidebar = Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        FolioSidebar(
-                          controller: ctrl,
-                          onSelectThreadComplete: () {},
-                        ),
-                        const FolioDivider(vertical: true),
-                      ],
-                    );
-                    final baseLayout = ColoredBox(
-                      color: theme.bgCanvas,
-                      child: isWide
-                          ? ValueListenableBuilder<bool>(
-                              valueListenable: ctrl.sidebarOpenNotifier,
-                              child: mainArea,
-                              builder: (context, open, child) => SidebarDock(
-                                open: open,
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                                minDockedContentWidth:
-                                    theme.typography.readingWidthPx,
-                                onDismissOverlay: ctrl.toggleSidebar,
-                                sidebar: desktopSidebar,
-                                child: child!,
-                              ),
-                            )
-                          : InteractiveSidebarHost(
-                              controller: _mobileSidebarCtrl,
-                              gestureEnabled: !ctrl.settingsOpen && !modalOpen,
-                              reduceMotionOverride: ctrl.reduceMotionOverride,
-                              sidebar: FolioSidebar(
-                                controller: ctrl,
-                                width: double.infinity,
-                                onSelectThreadComplete:
-                                    _mobileSidebarCtrl.close,
-                                onCloseSidebar: _mobileSidebarCtrl.close,
-                              ),
-                              child: ColoredBox(
-                                color: theme.bgCanvas,
-                                child: mainArea,
-                              ),
-                            ),
-                    );
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (ctrl.settingsOpen)
-                          SettingsWorkspace(
-                            controller: ctrl,
-                            onRegisterBackHandler: _registerSettingsBackHandler,
-                          )
-                        else
-                          // DESIGN §7: what a modal covers is hidden from screen readers and Tab.
-                          ExcludeSemantics(
-                            excluding: modalOpen,
-                            child: ExcludeFocus(
-                              excluding: modalOpen,
-                              child: baseLayout,
-                            ),
-                          ),
-                        if (!ctrl.settingsOpen &&
-                            !canDockInspector &&
-                            ctrl.inspectorOpen)
-                          FolioModalBackdrop(
-                            onDismiss: ctrl.toggleInspector,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: ChatInspectorDrawer(controller: ctrl),
-                          ),
-                        if (!ctrl.settingsOpen &&
-                            !canDockInspector &&
-                            ctrl.studioPaneOpen)
-                          FolioModalBackdrop(
-                            onDismiss: ctrl.toggleStudioPane,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: buildRunsDock(context),
-                          ),
-                        if (ctrl.commandPaletteOpen)
-                          CommandPalette(
-                            controller: ctrl,
-                            onTriggerSearch: _openSearchAndFocus,
-                          ),
-                        if (ctrl.tabSwitcherOpen)
-                          TabSwitcherModal(
-                            controller: ctrl,
-                            isWide: isWide,
-                            onClose: ctrl.closeTabSwitcher,
-                          ),
-                        if (ctrl.sessionTreeOpen)
-                          SessionTreeOverlay(
-                            controller: ctrl,
-                            onlyUserPrompts: ctrl.sessionTreePromptsOnly,
-                            onClose: ctrl.closeSessionTree,
-                          ),
-                        if (ctrl.pinnedPanelOpen)
-                          PinnedRepliesModal(
-                            controller: ctrl,
-                            onClose: ctrl.closePinnedPanel,
-                          ),
-                        if (ctrl.inspectingTurnNode case final inspected?)
-                          TurnDetailsModal(
-                            node: inspected,
-                            controller: ctrl,
-                            onClose: ctrl.closeTurnDetails,
-                          ),
-                        if (ctrl.previewingAttachment case final previewAtt?)
-                          AttachmentViewerModal(
-                            attachment: previewAtt,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            onClose: ctrl.closeAttachmentPreview,
-                            onOpenFolder: ctrl.canOpenFolderOf(previewAtt)
-                                ? () => unawaited(ctrl.openFolderOf(previewAtt))
-                                : null,
-                            onOpenInApp: ctrl.canOpenInAppOf(previewAtt)
-                                ? () => unawaited(ctrl.openInAppOf(previewAtt))
-                                : null,
-                            onSaveCopy: ctrl.canSaveCopyOf(previewAtt)
-                                ? () => unawaited(
-                                    ctrl.saveCopyOf(
-                                      previewAtt,
-                                      l10n.t(L10nKey.viewerSaveCopy),
-                                    ),
-                                  )
-                                : null,
-                            onCopyPicture: ctrl.canCopyPictureOf(previewAtt)
-                                ? () =>
-                                      unawaited(ctrl.copyPictureOf(previewAtt))
-                                : null,
-                            onPlay: ctrl.canPlayOf(previewAtt)
-                                ? () => unawaited(ctrl.playOf(previewAtt))
-                                : null,
-                            onStop: ctrl.canPlayOf(previewAtt)
-                                ? () => unawaited(ctrl.stopPlayback())
-                                : null,
-                            onCopied: () => ctrl.showToast(L10nKey.toastCopied),
-                          ),
-                        // Only the toast rebuilds when a notice shows or hides.
-                        ValueListenableBuilder<ToastMessage?>(
-                          valueListenable: ctrl.toast,
-                          builder: (context, toast, _) => toast == null
-                              ? const SizedBox.shrink()
-                              : FolioToastBanner(
-                                  key: ValueKey<Object>(
-                                    Object.hash(toast.key, toast.args?.length),
-                                  ),
-                                  message: l10n.t(
-                                    toast.key,
-                                    _resolveToastArgs(toast.args, l10n),
-                                  ),
-                                  dotColor: switch (toast.tone) {
-                                    ToastTone.ok => theme.statusOk,
-                                    ToastTone.error => theme.statusErr,
-                                    ToastTone.info => theme.accentBrass,
-                                  },
-                                  reduceMotionOverride:
-                                      ctrl.reduceMotionOverride,
-                                  actionLabel: toast.actionKey == null
-                                      ? null
-                                      : l10n.t(toast.actionKey!),
-                                  onAction: toast.onAction,
-                                  dismissLabel: l10n.t(L10nKey.shellDismiss),
-                                  onDismiss: ctrl.dismissToast,
-                                ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-          );
+          return _buildReadyShell(context, theme, l10n, ctrl);
         },
       ),
     );
   }
+
+  Widget _buildReadyShell(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final size = MediaQuery.sizeOf(context);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final isWide = size.width >= kPhoneBreakpoint;
+    const halfBand = BistreBreakpoints.dockHysteresis / 2;
+    final canDockInspector = _wasInspectorDocked
+        ? size.width >= BistreBreakpoints.inspectorDock - halfBand
+        : size.width >= BistreBreakpoints.inspectorDock + halfBand;
+    _wasInspectorDocked = canDockInspector;
+    _isWideViewport = isWide;
+
+    final feedLeaf = ListenableBuilder(
+      listenable: ctrl,
+      builder: (context, _) => FolioMessageFeed(
+        controller: ctrl,
+        onReplyToPassage: _handleReplyToPassage,
+        onSelectSearchHit: _handleSelectSearchHit,
+      ),
+    );
+    final composerLeaf = RepaintBoundary(
+      child: ListenableBuilder(
+        listenable: ctrl,
+        builder: (context, _) =>
+            FolioComposer(controller: ctrl, focusNode: _composerFocus),
+      ),
+    );
+    final workspace = ListenableSelector<(bool, bool)>(
+      listenable: ctrl,
+      selector: () => (
+        ctrl.visibleBranchNodes.isEmpty &&
+            !ctrl.isStreaming &&
+            ctrl.searchQuery.isEmpty &&
+            !keyboardOpen &&
+            size.height >= 520,
+        canDockInspector && ctrl.splitViewOpen,
+      ),
+      builder: (context, state, _) {
+        final (centerEmpty, splitDocked) = state;
+        return SidebarDockSlideFollower(
+          leadingFactor: splitDocked ? 0.75 : 0.5,
+          trailingFactor: splitDocked ? 0.25 : 0.5,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: centerEmpty ? 2 : 1, child: feedLeaf),
+              composerLeaf,
+              if (centerEmpty) const Spacer(flex: 3),
+            ],
+          ),
+        );
+      },
+    );
+
+    final panes = ListenableSelector<(bool, bool, bool, bool)>(
+      listenable: ctrl,
+      selector: () => (
+        ctrl.studioPaneOpen,
+        ctrl.inspectorOpen,
+        canDockInspector && ctrl.splitViewOpen,
+        ctrl.reduceMotionOverride,
+      ),
+      child: workspace,
+      builder: (context, d, ws) {
+        final (studioOpen, inspectorOpen, splitDocked, reduceMotion) = d;
+        final chatPanes = Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: ws!),
+            if (splitDocked) ...[
+              const FolioDivider(vertical: true),
+              Expanded(
+                child: SidebarDockSlideFollower(
+                  leadingFactor: 0.25,
+                  trailingFactor: 0.75,
+                  child: SplitSecondaryPane(controller: ctrl),
+                ),
+              ),
+            ],
+          ],
+        );
+        if (!canDockInspector) return chatPanes;
+        return _trailingDock(
+          studioOpen,
+          reduceMotion,
+          (_) => RunsDockPanel(controller: ctrl),
+          ctrl.toggleStudioPane,
+          _trailingDock(
+            inspectorOpen,
+            reduceMotion,
+            (_) => ChatInspectorDrawer(controller: ctrl),
+            ctrl.toggleInspector,
+            chatPanes,
+          ),
+        );
+      },
+    );
+
+    final mainArea = BistreScaffold(
+      header: RepaintBoundary(
+        child: ListenableBuilder(
+          listenable: ctrl,
+          builder: (context, _) {
+            final hasCrash = ctrl.pendingCrashReport != null;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHeader(theme, l10n, ctrl, isWide: isWide),
+                FolioTopBanner(
+                  visible: hasCrash,
+                  icon: BistreUiIcon.info,
+                  message: l10n.t(L10nKey.shellCrashBanner),
+                  actionLabel: l10n.t(L10nKey.shellCrashCopy),
+                  onAction: () => unawaited(ctrl.copyCrashReport()),
+                  dismissLabel: l10n.t(L10nKey.shellDismiss),
+                  onDismiss: ctrl.dismissCrashReport,
+                ),
+                UpdateTopBanner(controller: ctrl, suppressed: hasCrash),
+              ],
+            );
+          },
+        ),
+      ),
+      body: panes,
+      footer: const SizedBox.shrink(),
+    );
+
+    final desktopSidebar = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (context, _) =>
+              FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
+        ),
+        const FolioDivider(vertical: true),
+      ],
+    );
+    final baseLayout = ColoredBox(
+      color: theme.bgCanvas,
+      child: isWide
+          ? ValueListenableBuilder<bool>(
+              valueListenable: ctrl.sidebarOpenNotifier,
+              child: mainArea,
+              builder: (context, open, child) => SidebarDock(
+                open: open,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                minDockedContentWidth: theme.typography.readingWidthPx,
+                onDismissOverlay: ctrl.toggleSidebar,
+                sidebar: desktopSidebar,
+                child: child!,
+              ),
+            )
+          : ListenableSelector<(bool, bool)>(
+              listenable: ctrl,
+              selector: () => (
+                !ctrl.settingsOpen && !_isModalOpen(ctrl, canDockInspector),
+                ctrl.reduceMotionOverride,
+              ),
+              child: ColoredBox(color: theme.bgCanvas, child: mainArea),
+              builder: (context, m, body) => InteractiveSidebarHost(
+                controller: _mobileSidebarCtrl,
+                gestureEnabled: m.$1,
+                reduceMotionOverride: m.$2,
+                sidebar: ListenableBuilder(
+                  listenable: ctrl,
+                  builder: (context, _) => FolioSidebar(
+                    controller: ctrl,
+                    width: double.infinity,
+                    onSelectThreadComplete: _mobileSidebarCtrl.close,
+                    onCloseSidebar: _mobileSidebarCtrl.close,
+                  ),
+                ),
+                child: body!,
+              ),
+            ),
+    );
+
+    final shellStack = Stack(
+      fit: StackFit.expand,
+      children: [
+        ListenableSelector<(bool, bool)>(
+          listenable: ctrl,
+          selector: () =>
+              (ctrl.settingsOpen, _isModalOpen(ctrl, canDockInspector)),
+          child: baseLayout,
+          builder: (context, s, base) => s.$1
+              ? ListenableBuilder(
+                  listenable: ctrl,
+                  builder: (context, _) => SettingsWorkspace(
+                    controller: ctrl,
+                    onRegisterBackHandler: _registerSettingsBackHandler,
+                  ),
+                )
+              : ExcludeSemantics(
+                  excluding: s.$2,
+                  child: ExcludeFocus(excluding: s.$2, child: base!),
+                ),
+        ),
+        FolioModalOverlays(
+          controller: ctrl,
+          isWide: isWide,
+          canDockInspector: canDockInspector,
+          onTriggerSearch: _openSearchAndFocus,
+        ),
+        ValueListenableBuilder<ToastMessage?>(
+          valueListenable: ctrl.toast,
+          builder: (context, toast, _) => toast == null
+              ? const SizedBox.shrink()
+              : FolioToastBanner(
+                  key: ValueKey<Object>(
+                    Object.hash(toast.key, toast.args?.length),
+                  ),
+                  message: l10n.t(
+                    toast.key,
+                    _resolveToastArgs(toast.args, l10n),
+                  ),
+                  dotColor: switch (toast.tone) {
+                    ToastTone.ok => theme.statusOk,
+                    ToastTone.error => theme.statusErr,
+                    ToastTone.info => theme.accentBrass,
+                  },
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  actionLabel: toast.actionKey == null
+                      ? null
+                      : l10n.t(toast.actionKey!),
+                  onAction: toast.onAction,
+                  dismissLabel: l10n.t(L10nKey.shellDismiss),
+                  onDismiss: ctrl.dismissToast,
+                ),
+        ),
+      ],
+    );
+
+    return ListenableSelector<String>(
+      listenable: ctrl,
+      selector: () => ctrl.settings.customShortcutsJson,
+      child: Actions(
+        actions: _shellActions,
+        child: FocusScope(autofocus: true, child: shellStack),
+      ),
+      builder: (context, _, child) =>
+          Shortcuts(shortcuts: _shortcutsFor(ctrl), child: child!),
+    );
+  }
+
+  Widget _trailingDock(
+    bool open,
+    bool reduceMotionOverride,
+    WidgetBuilder paneBuilder,
+    VoidCallback onDismiss,
+    Widget child,
+  ) => SidebarDock(
+    open: open,
+    trailing: true,
+    reduceMotionOverride: reduceMotionOverride,
+    minDockedContentWidth: 420,
+    onDismissOverlay: onDismiss,
+    sidebarBuilder: (ctx) => Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FolioDivider(vertical: true),
+        ListenableBuilder(
+          listenable: widget.controller,
+          builder: (c, _) => paneBuilder(c),
+        ),
+      ],
+    ),
+    child: child,
+  );
 
   Map<String, Object?> _resolveToastArgs(
     Map<String, Object?>? raw,

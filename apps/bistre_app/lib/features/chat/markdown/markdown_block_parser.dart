@@ -1,6 +1,8 @@
 import 'dart:ui' show TextAlign;
 
+import 'markdown_container_parsers.dart';
 import 'markdown_inline_parser.dart';
+import 'markdown_streaming_fast_paths.dart';
 
 /// Supported GitHub-style blockquote callout kinds (`> [!NOTE]`, `> [!WARNING]`, etc.).
 enum MdCalloutKind { note, tip, important, warning, caution }
@@ -50,19 +52,29 @@ final class MdList extends MdBlock {
 final class MdCodeBlock extends MdBlock {
   const MdCodeBlock({
     required this.language,
-    required this.code,
+    String code = '',
     this.info = '',
     this.open = false,
     this.fenceChar = '`',
     this.fenceLen = 3,
-  });
+    this.sourceBuffer,
+    this.codeStart = 0,
+    this.codeEnd = 0,
+  }) : _code = code;
 
   final String language;
   final String info;
-  final String code;
+  final String _code;
+  final String? sourceBuffer;
+  final int codeStart;
+  final int codeEnd;
   final bool open;
   final String fenceChar;
   final int fenceLen;
+
+  String get code => sourceBuffer != null
+      ? sourceBuffer!.substring(codeStart, codeEnd)
+      : _code;
 }
 
 final class MdMathBlock extends MdBlock {
@@ -113,31 +125,26 @@ final class ParsedBlocksResult {
   final bool foundLinkDefs;
 }
 
-const int _kMaxBlockDepth = 6;
-final RegExp _kTableRulePattern = RegExp(r'^:?-{1,}:?$');
-final RegExp _kAtxHeadingPattern = RegExp(r'^(#{1,6})(?:[ \t]+(.*?))?[ \t]*$');
-final RegExp _kTrailingHashes = RegExp(r'[ \t]+#+[ \t]*$');
-final RegExp _kRulePattern = RegExp(r'^([-*_])(?:[ \t]*\1){2,}[ \t]*$');
-final RegExp _kSetextH1 = RegExp(r'^=+[ \t]*$');
-final RegExp _kSetextH2 = RegExp(r'^-+[ \t]*$');
-final RegExp _kFenceOpen = RegExp(r'^([ ]{0,3})(`{3,}|~{3,})(.*)$');
-final RegExp _kBulletStart = RegExp(r'^([ ]*)([-*+])(?:[ \t]+(.*)|$)');
-final RegExp _kOrderedStart = RegExp(r'^([ ]*)(\d{1,9})([.)])(?:[ \t]+(.*)|$)');
-final RegExp _kTaskPrefix = RegExp(r'^\[([ xX])\][ \t]+(.*)$');
-final RegExp _kCalloutMarker = RegExp(
-  r'^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*$',
-  caseSensitive: false,
-);
+/// Offset-tracked span parse result backing both one-shot and incremental streaming parses.
+final class ParsedSpanBlocksResult {
+  const ParsedSpanBlocksResult({
+    required this.spans,
+    required this.refs,
+    required this.cleanSplitOffset,
+    required this.cleanBlockCount,
+    required this.foundLinkDefs,
+  });
+
+  final List<MdSpanBlock> spans;
+  final Map<String, MdLinkDef> refs;
+  final int cleanSplitOffset;
+  final int cleanBlockCount;
+  final bool foundLinkDefs;
+}
+
 final RegExp _kRefDefPattern = RegExp(
   r'^[ ]{0,3}\[([^\]\n]+)\]:[ \t]*<?([^\s>]+)>?(?:[ \t]+(?:"([^"\n]*)"|'
   r"'([^'\n]*)'|\(([^)\n]*)\)))?[ \t]*$",
-);
-final RegExp _kDetailsOpen = RegExp(r'^<details\b[^>]*>', caseSensitive: false);
-final RegExp _kDetailsClose = RegExp(r'</details>', caseSensitive: false);
-final RegExp _kWhitespaceSplit = RegExp(r'\s+');
-final RegExp _kSummaryTag = RegExp(
-  r'<summary\b[^>]*>([\s\S]*?)</summary>',
-  caseSensitive: false,
 );
 
 /// Splits a GFM pipe table row into cells while preserving escaped pipes (`\|`)
@@ -154,19 +161,18 @@ List<String> splitGfmTableRow(String line) {
   var backticks = 0;
   while (i < s.length) {
     final cu = s.codeUnitAt(i);
-    if (cu == 0x5C /* \ */ && backticks == 0 && i + 1 < s.length) {
+    if (cu == 0x5C && backticks == 0 && i + 1 < s.length) {
       final next = s.codeUnitAt(i + 1);
-      if (next == 0x7C /* | */ ) {
+      if (next == 0x7C) {
         buf.writeCharCode(0x7C);
-        i += 2;
-        continue;
+      } else {
+        buf.writeCharCode(cu);
+        buf.writeCharCode(next);
       }
-      buf.writeCharCode(cu);
-      buf.writeCharCode(next);
       i += 2;
       continue;
     }
-    if (cu == 0x60 /* ` */ ) {
+    if (cu == 0x60) {
       var run = 0;
       while (i + run < s.length && s.codeUnitAt(i + run) == 0x60) {
         run++;
@@ -180,7 +186,7 @@ List<String> splitGfmTableRow(String line) {
       i += run;
       continue;
     }
-    if (cu == 0x7C /* | */ && backticks == 0) {
+    if (cu == 0x7C && backticks == 0) {
       cells.add(buf.toString().trim());
       buf.clear();
       i++;
@@ -204,36 +210,24 @@ bool _isEscapedAt(String s, int idx) {
 }
 
 bool isGfmTableSeparator(String line, int expectedCols) {
-  final trimmed = line.trim();
-  if (!trimmed.contains('|') && !trimmed.contains('-')) return false;
-  if (!trimmed.contains('-')) return false;
-  final cells = splitGfmTableRow(trimmed);
-  if (cells.isEmpty || cells.length != expectedCols) return false;
-  return cells.every(_kTableRulePattern.hasMatch);
+  final aligns = MdParserCaches().parseTableDelimiter(line, splitGfmTableRow);
+  return aligns != null && aligns.length == expectedCols;
 }
 
 List<TextAlign> parseGfmTableAlignments(String sepLine) =>
-    splitGfmTableRow(sepLine)
-        .map((c) {
-          final start = c.startsWith(':');
-          final end = c.endsWith(':');
-          if (start && end) return TextAlign.center;
-          if (end) return TextAlign.end;
-          return TextAlign.start;
-        })
-        .toList(growable: false);
+    MdParserCaches().parseTableDelimiter(sepLine, splitGfmTableRow) ??
+    const <TextAlign>[];
 
 /// Checks whether [line] is a valid closing fence for [fenceChar] of length >= [fenceLen].
 bool isClosingFenceLine(String line, String fenceChar, int fenceLen) {
-  final trimmed = line.trimLeft();
-  if (line.length - trimmed.length > 3) return false;
-  final charCode = fenceChar.codeUnitAt(0);
-  var run = 0;
-  while (run < trimmed.length && trimmed.codeUnitAt(run) == charCode) {
-    run++;
-  }
-  if (run < fenceLen) return false;
-  return trimmed.substring(run).trim().isEmpty;
+  if (fenceChar.isEmpty) return false;
+  final scanned = scanMarkdownLines(line);
+  if (scanned.isEmpty) return false;
+  return isClosingFenceScanned(
+    scanned.first,
+    fenceChar.codeUnitAt(0),
+    fenceLen,
+  );
 }
 
 /// Parses [source] into CommonMark + GFM + TeX blocks and records the clean streaming boundary.
@@ -242,327 +236,82 @@ ParsedBlocksResult parseMarkdownBlocksWithBoundary(
   int depth = 0,
   Map<String, MdLinkDef>? inheritedRefs,
 }) {
-  final normalized = source.contains('\r')
-      ? source.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
-      : source;
-  final lines = normalized.split('\n');
-  final lineStarts = List<int>.filled(lines.length, 0);
-  var pos = 0;
-  for (var k = 0; k < lines.length; k++) {
-    lineStarts[k] = pos;
-    pos += lines[k].length + 1;
-  }
+  final res = parseMarkdownSpanBlocks(
+    source,
+    depth: depth,
+    inheritedRefs: inheritedRefs,
+  );
+  final blocks = <MdBlock>[
+    for (final s in res.spans)
+      if (s.content.block != null) s.content.block!,
+  ];
+  return ParsedBlocksResult(
+    blocks: blocks,
+    refs: res.refs,
+    cleanSplitOffset: res.cleanSplitOffset,
+    cleanBlockCount: res.cleanBlockCount,
+    foundLinkDefs: res.foundLinkDefs,
+  );
+}
 
-  final refs = <String, MdLinkDef>{if (inheritedRefs != null) ...inheritedRefs};
-  var foundLinkDefs = false;
-
-  // Pre-scan top-level link reference definitions outside code fences so forward refs resolve.
-  if (depth == 0 && normalized.contains(']:')) {
-    var inFenceChar = '';
-    var inFenceLen = 0;
-    for (final line in lines) {
-      if (inFenceChar.isNotEmpty) {
-        if (isClosingFenceLine(line, inFenceChar, inFenceLen)) {
-          inFenceChar = '';
-          inFenceLen = 0;
-        }
-        continue;
-      }
-      final fm = _kFenceOpen.firstMatch(line);
-      if (fm != null) {
-        final f = fm.group(2)!;
-        final info = fm.group(3)!;
-        if (!(f.startsWith('`') && info.contains('`'))) {
-          inFenceChar = f[0];
-          inFenceLen = f.length;
-          continue;
-        }
-      }
-      final dm = _kRefDefPattern.firstMatch(line);
-      if (dm != null) {
-        final key = normalizeLinkLabel(dm.group(1)!);
-        final url = decodeHtmlEntities(dm.group(2)!);
-        final title = dm.group(3) ?? dm.group(4) ?? dm.group(5);
-        refs.putIfAbsent(
-          key,
-          () => MdLinkDef(
-            url: url,
-            title: title == null ? null : decodeHtmlEntities(title),
-          ),
-        );
-        foundLinkDefs = true;
-      }
-    }
-  }
-
-  final blocks = <MdBlock>[];
+/// Single-pass O(1)-dispatch block parser returning offset-tracked [MdSpanBlock] spans.
+ParsedSpanBlocksResult parseMarkdownSpanBlocks(
+  String source, {
+  int depth = 0,
+  int baseOffset = 0,
+  Map<String, MdLinkDef>? inheritedRefs,
+  MdParserCaches? caches,
+}) {
+  final memo = caches ?? MdParserCaches();
+  final lines = scanMarkdownLines(source, baseOffset: baseOffset);
+  final (refs, foundLinkDefs) = _collectLinkDefs(
+    source,
+    lines,
+    depth: depth,
+    inheritedRefs: inheritedRefs,
+  );
+  final spans = <MdSpanBlock>[];
+  var renderedCount = 0;
   var cleanSplitOffset = 0;
   var cleanBlockCount = 0;
   var i = 0;
 
   while (i < lines.length) {
     final line = lines[i];
-    final trimmed = line.trim();
-    if (trimmed.isEmpty) {
-      if (blocks.isNotEmpty) {
-        final nextStart = i + 1 < lines.length
-            ? lineStarts[i + 1]
-            : normalized.length;
-        cleanSplitOffset = nextStart;
-        cleanBlockCount = blocks.length;
+    if (line.isBlank) {
+      if (spans.isNotEmpty) {
+        final lastKind = spans.last.content.kind;
+        if (lastKind != MdSpanKind.indentedCode &&
+            lastKind != MdSpanKind.list) {
+          cleanSplitOffset = line.endOffset - baseOffset;
+          cleanBlockCount = renderedCount;
+        }
       }
       i++;
       continue;
     }
-
-    // Skip consumed link reference definitions.
-    if (_kRefDefPattern.hasMatch(line)) {
+    if (line.firstNonSpaceChar == 0x5B &&
+        line.leadingCols <= 3 &&
+        _kRefDefPattern.hasMatch(line.text)) {
       i++;
       continue;
     }
-
-    // Block-level HTML comments `<!-- ... -->`.
-    if (trimmed.startsWith('<!--')) {
-      if (trimmed.contains('-->')) {
-        i++;
-        continue;
-      }
-      var end = i + 1;
-      while (end < lines.length && !lines[end].contains('-->')) {
-        end++;
-      }
-      if (end < lines.length) {
-        i = end + 1;
-        continue;
-      }
-    }
-
-    // Collapsible `<details><summary>...</summary>...</details>` block.
-    if (_kDetailsOpen.hasMatch(trimmed) && depth < _kMaxBlockDepth) {
-      final parsed = _tryParseDetails(lines, i, depth, refs);
-      if (parsed != null) {
-        blocks.add(parsed.$1);
-        i = parsed.$2;
-        continue;
-      }
-    }
-
-    // Display TeX math: `$$...$$` or `\[...\]`.
-    if (trimmed.startsWith(r'$$') || trimmed.startsWith(r'\[')) {
-      final isDollar = trimmed.startsWith(r'$$');
-      final closeDelim = isDollar ? r'$$' : r'\]';
-      final parsed = _parseMathBlock(lines, i, closeDelim);
-      blocks.add(parsed.$1);
-      i = parsed.$2;
-      continue;
-    }
-
-    // Code fence (3+ backticks or 3+ tildes, matching fence length).
-    final fenceMatch = _kFenceOpen.firstMatch(line);
-    if (fenceMatch != null) {
-      final indent = fenceMatch.group(1)!.length;
-      final marker = fenceMatch.group(2)!;
-      final fenceChar = marker[0];
-      final fenceLen = marker.length;
-      final info = fenceMatch.group(3)!.trim();
-      // CommonMark §4.5: info string for backtick fences cannot contain backticks.
-      if (!(fenceChar == '`' && info.contains('`'))) {
-        final language = info.isEmpty
-            ? ''
-            : info.split(_kWhitespaceSplit).first;
-        final codeLines = <String>[];
-        i++;
-        while (i < lines.length &&
-            !isClosingFenceLine(lines[i], fenceChar, fenceLen)) {
-          codeLines.add(_stripLeadingSpaces(lines[i], indent));
-          i++;
-        }
-        final isOpen = i >= lines.length;
-        if (!isOpen) i++;
-        blocks.add(
-          MdCodeBlock(
-            language: language,
-            info: info,
-            code: codeLines.join('\n'),
-            open: isOpen,
-            fenceChar: fenceChar,
-            fenceLen: fenceLen,
-          ),
-        );
-        continue;
-      }
-    }
-
-    // Thematic break (`---`, `***`, `___`).
-    if (_kRulePattern.hasMatch(trimmed) &&
-        line.length - line.trimLeft().length <= 3) {
-      blocks.add(const MdRule());
-      i++;
-      continue;
-    }
-
-    // GFM pipe table: header line + valid separator line with matching column count.
-    if (trimmed.contains('|') && i + 1 < lines.length) {
-      final headers = splitGfmTableRow(lines[i]);
-      if (headers.isNotEmpty &&
-          isGfmTableSeparator(lines[i + 1], headers.length)) {
-        final rawTableLines = <String>[lines[i], lines[i + 1]];
-        final alignments = parseGfmTableAlignments(lines[i + 1]);
-        final rows = <List<String>>[];
-        i += 2;
-        while (i < lines.length &&
-            lines[i].trim().isNotEmpty &&
-            lines[i].contains('|') &&
-            !_startsOtherBlock(lines, i)) {
-          rawTableLines.add(lines[i]);
-          final row = splitGfmTableRow(lines[i]);
-          if (row.length < headers.length) {
-            rows.add(<String>[
-              ...row,
-              for (var k = row.length; k < headers.length; k++) '',
-            ]);
-          } else if (row.length > headers.length) {
-            rows.add(row.sublist(0, headers.length));
-          } else {
-            rows.add(row);
-          }
-          i++;
-        }
-        blocks.add(
-          MdTable(
-            headers: headers,
-            alignments: alignments,
-            rows: rows,
-            rawMarkdown: rawTableLines.join('\n'),
-          ),
-        );
-        continue;
-      }
-    }
-
-    // ATX headings (`#` through `######`).
-    final headingMatch = _kAtxHeadingPattern.firstMatch(trimmed);
-    if (headingMatch != null && line.length - line.trimLeft().length <= 3) {
-      final level = headingMatch.group(1)!.length;
-      final rawTitle = (headingMatch.group(2) ?? '')
-          .replaceFirst(_kTrailingHashes, '')
-          .trim();
-      blocks.add(MdHeading(level: level, text: rawTitle));
-      i++;
-      continue;
-    }
-
-    // Blockquote (`>`) with recursive inner blocks and GFM callout detection.
-    if (trimmed.startsWith('>') && line.length - line.trimLeft().length <= 3) {
-      final quoteLines = <String>[];
-      while (i < lines.length) {
-        final left = lines[i].trimLeft();
-        if (left.startsWith('>')) {
-          final after = left.substring(1);
-          quoteLines.add(after.startsWith(' ') ? after.substring(1) : after);
-          i++;
-        } else if (left.isNotEmpty &&
-            quoteLines.isNotEmpty &&
-            quoteLines.last.trim().isNotEmpty &&
-            !_startsOtherBlock(lines, i)) {
-          // CommonMark lazy continuation line inside blockquote paragraph.
-          quoteLines.add(lines[i]);
-          i++;
-        } else {
-          break;
-        }
-      }
-
-      MdCalloutKind? callout;
-      if (quoteLines.isNotEmpty) {
-        final cm = _kCalloutMarker.firstMatch(quoteLines.first.trim());
-        if (cm != null) {
-          callout = _parseCalloutKind(cm.group(1)!);
-          quoteLines.removeAt(0);
-        }
-      }
-      final innerSource = quoteLines.join('\n');
-      final innerBlocks = depth < _kMaxBlockDepth
-          ? parseMarkdownBlocksWithBoundary(
-              innerSource,
-              depth: depth + 1,
-              inheritedRefs: refs,
-            ).blocks
-          : <MdBlock>[
-              if (innerSource.trim().isNotEmpty)
-                MdParagraph(text: quoteLines.join(' ').trim()),
-            ];
-      if (innerBlocks.isNotEmpty || callout != null) {
-        blocks.add(MdQuote(blocks: innerBlocks, calloutKind: callout));
-      }
-      continue;
-    }
-
-    // Bullet or ordered list (including nested sublists, multi-block items, and task checkboxes).
-    final listMarker = _matchListLine(line);
-    if (listMarker != null && listMarker.indent <= 3) {
-      final parsed = _parseList(lines, i, listMarker, depth, refs);
-      blocks.add(parsed.$1);
-      i = parsed.$2;
-      continue;
-    }
-
-    // Paragraph (also recognizes Setext headings `===` / `---` and hard line breaks).
-    final paraBuf = StringBuffer();
-    var paraLineCount = 0;
-    var prevEndedHardBreak = false;
-    var resolvedAsHeading = false;
-    while (i < lines.length) {
-      final rawLine = lines[i];
-      final nextTrim = rawLine.trim();
-      if (paraLineCount > 0) {
-        // Setext heading underline right after paragraph text.
-        if (rawLine.length - rawLine.trimLeft().length <= 3 &&
-            (_kSetextH1.hasMatch(nextTrim) || _kSetextH2.hasMatch(nextTrim))) {
-          blocks.add(
-            MdHeading(
-              level: _kSetextH1.hasMatch(nextTrim) ? 1 : 2,
-              text: paraBuf.toString().trim(),
-            ),
-          );
-          i++;
-          resolvedAsHeading = true;
-          break;
-        }
-        if (nextTrim.isEmpty || _startsOtherBlock(lines, i)) {
-          break;
-        }
-      }
-      if (paraLineCount > 0 && !prevEndedHardBreak) {
-        paraBuf.write(' ');
-      }
-      // CommonMark §6.7 hard line breaks: 2+ trailing spaces or trailing `\`.
-      if (rawLine.endsWith('  ')) {
-        paraBuf
-          ..write(rawLine.trim())
-          ..write('\n');
-        prevEndedHardBreak = true;
-      } else if (rawLine.trimRight().endsWith(r'\') &&
-          !_isEscapedAt(rawLine.trimRight(), rawLine.trimRight().length - 1)) {
-        final tr = rawLine.trimRight();
-        paraBuf
-          ..write(tr.substring(0, tr.length - 1).trim())
-          ..write('\n');
-        prevEndedHardBreak = true;
-      } else {
-        paraBuf.write(nextTrim);
-        prevEndedHardBreak = false;
-      }
-      paraLineCount++;
-      i++;
-    }
-    if (!resolvedAsHeading && paraBuf.isNotEmpty) {
-      blocks.add(MdParagraph(text: paraBuf.toString().trimRight()));
-    }
+    final (span, nextIndex) = _dispatchBlock(
+      source,
+      lines,
+      i,
+      depth: depth,
+      baseOffset: baseOffset,
+      refs: refs,
+      caches: memo,
+    );
+    spans.add(span);
+    if (span.content.block != null) renderedCount++;
+    i = nextIndex;
   }
 
-  return ParsedBlocksResult(
-    blocks: blocks,
+  return ParsedSpanBlocksResult(
+    spans: spans,
     refs: refs,
     cleanSplitOffset: cleanSplitOffset,
     cleanBlockCount: cleanBlockCount,
@@ -570,315 +319,499 @@ ParsedBlocksResult parseMarkdownBlocksWithBoundary(
   );
 }
 
-bool _startsOtherBlock(List<String> lines, int i) {
-  final line = lines[i];
-  final trimmed = line.trim();
-  if (trimmed.isEmpty) return true;
-  if (_kRefDefPattern.hasMatch(line)) return true;
-  if (_kDetailsOpen.hasMatch(trimmed)) return true;
-  if (trimmed.startsWith(r'$$') || trimmed.startsWith(r'\[')) return true;
-  final indent = line.length - line.trimLeft().length;
-  if (indent <= 3) {
-    if (_kFenceOpen.hasMatch(line)) return true;
-    if (_kRulePattern.hasMatch(trimmed)) return true;
-    if (_kAtxHeadingPattern.hasMatch(trimmed)) return true;
-    if (trimmed.startsWith('>')) return true;
-    if (_matchListLine(line) != null) return true;
+(Map<String, MdLinkDef>, bool) _collectLinkDefs(
+  String source,
+  List<MdScannedLine> lines, {
+  required int depth,
+  required Map<String, MdLinkDef>? inheritedRefs,
+}) {
+  if (depth != 0 || !source.contains(']:')) {
+    return (inheritedRefs ?? const <String, MdLinkDef>{}, false);
   }
-  if (trimmed.contains('|') && i + 1 < lines.length) {
-    final headers = splitGfmTableRow(line);
+  Map<String, MdLinkDef>? refs = inheritedRefs == null
+      ? null
+      : <String, MdLinkDef>{...inheritedRefs};
+  var found = false;
+  var inFenceCu = 0;
+  var inFenceLen = 0;
+  for (final line in lines) {
+    if (inFenceCu != 0) {
+      if (isClosingFenceScanned(line, inFenceCu, inFenceLen)) {
+        inFenceCu = 0;
+        inFenceLen = 0;
+      }
+      continue;
+    }
+    final fence = matchFenceOpen(line);
+    if (fence != null) {
+      inFenceCu = fence.fenceCodeUnit;
+      inFenceLen = fence.fenceLen;
+      continue;
+    }
+    if (line.firstNonSpaceChar != 0x5B || line.leadingCols > 3) continue;
+    final dm = _kRefDefPattern.firstMatch(line.text);
+    if (dm == null) continue;
+    refs ??= <String, MdLinkDef>{};
+    final key = normalizeLinkLabel(dm.group(1)!);
+    final url = decodeHtmlEntities(dm.group(2)!);
+    final title = dm.group(3) ?? dm.group(4) ?? dm.group(5);
+    refs.putIfAbsent(
+      key,
+      () => MdLinkDef(
+        url: url,
+        title: title == null ? null : decodeHtmlEntities(title),
+      ),
+    );
+    found = true;
+  }
+  return (refs ?? const <String, MdLinkDef>{}, found);
+}
+
+(MdSpanBlock, int) _dispatchBlock(
+  String source,
+  List<MdScannedLine> lines,
+  int i, {
+  required int depth,
+  required int baseOffset,
+  required Map<String, MdLinkDef> refs,
+  required MdParserCaches caches,
+}) {
+  final line = lines[i];
+  if (line.leadingCols >= 4) {
+    return _parseIndentedCode(source, lines, i, baseOffset, caches);
+  }
+  bool startsOther(int idx) => _startsOtherBlockScanned(lines, idx, caches);
+  switch (line.firstNonSpaceChar) {
+    case 0x60 || 0x7E:
+      final fence = matchFenceOpen(line);
+      if (fence != null) {
+        return _parseFencedCode(source, lines, i, fence, baseOffset, caches);
+      }
+    case 0x24:
+      if (line.text.startsWith(r'$$', line.firstNonSpaceIdx)) {
+        return _parseMathSpan(source, lines, i, r'$$', baseOffset, caches);
+      }
+    case 0x5C:
+      if (line.text.startsWith(r'\[', line.firstNonSpaceIdx)) {
+        return _parseMathSpan(source, lines, i, r'\]', baseOffset, caches);
+      }
+    case 0x3C:
+      final html = tryParseHtmlSpan(
+        source,
+        lines,
+        i,
+        depth: depth,
+        baseOffset: baseOffset,
+        refs: refs,
+        caches: caches,
+      );
+      if (html != null) return html;
+    case 0x23:
+      final heading = matchAtxHeadingScanned(line);
+      if (heading != null) {
+        return _buildAtxHeadingSpan(
+          source,
+          line,
+          heading,
+          baseOffset,
+          caches,
+          i,
+        );
+      }
+    case 0x2D || 0x2A || 0x5F:
+      if (isThematicBreakScanned(line)) {
+        return _buildHrSpan(source, line, baseOffset, caches, i);
+      }
+    case 0x3E:
+      return parseBlockquoteSpan(
+        source,
+        lines,
+        i,
+        depth: depth,
+        baseOffset: baseOffset,
+        refs: refs,
+        caches: caches,
+        startsOtherBlock: startsOther,
+      );
+  }
+  final listMarker = matchListLineScanned(line);
+  if (listMarker != null && listMarker.leadingCols <= 3) {
+    return parseListSpan(
+      source,
+      lines,
+      i,
+      listMarker,
+      depth: depth,
+      baseOffset: baseOffset,
+      refs: refs,
+      caches: caches,
+      startsOtherBlock: startsOther,
+    );
+  }
+  final table = tryParseTableSpan(
+    source,
+    lines,
+    i,
+    baseOffset: baseOffset,
+    caches: caches,
+    startsOtherBlock: startsOther,
+  );
+  if (table != null) return table;
+  return _parseParagraphOrSetext(source, lines, i, baseOffset, caches);
+}
+
+(MdSpanBlock, int) _buildAtxHeadingSpan(
+  String source,
+  MdScannedLine line,
+  ({int level, String text}) heading,
+  int baseOffset,
+  MdParserCaches caches,
+  int index,
+) {
+  final raw = source.substring(
+    line.startOffset - baseOffset,
+    line.endOffset - baseOffset,
+  );
+  final content = caches.internContent(
+    MdSpanKind.heading,
+    raw,
+    (heading.level,),
+    () => MdBlockContent(
+      kind: MdSpanKind.heading,
+      raw: raw,
+      meta: (heading.level,),
+      block: MdHeading(level: heading.level, text: heading.text),
+      inlineFlags: caches.inlineFlagsFor(heading.text),
+      closed: true,
+    ),
+  );
+  return (
+    caches.internSpanBlock(line.startOffset, line.endOffset, content),
+    index + 1,
+  );
+}
+
+(MdSpanBlock, int) _buildHrSpan(
+  String source,
+  MdScannedLine line,
+  int baseOffset,
+  MdParserCaches caches,
+  int index,
+) {
+  final raw = source.substring(
+    line.startOffset - baseOffset,
+    line.endOffset - baseOffset,
+  );
+  final content = caches.internContent(
+    MdSpanKind.hr,
+    raw,
+    null,
+    () => MdBlockContent(
+      kind: MdSpanKind.hr,
+      raw: raw,
+      meta: null,
+      block: const MdRule(),
+      inlineFlags: MdInlineFlags.plain,
+      closed: true,
+    ),
+  );
+  return (
+    caches.internSpanBlock(line.startOffset, line.endOffset, content),
+    index + 1,
+  );
+}
+
+(MdSpanBlock, int) _parseIndentedCode(
+  String source,
+  List<MdScannedLine> lines,
+  int startIndex,
+  int baseOffset,
+  MdParserCaches caches,
+) {
+  var lastIndented = startIndex;
+  var i = startIndex + 1;
+  while (i < lines.length) {
+    if (lines[i].isBlank) {
+      i++;
+      continue;
+    }
+    if (lines[i].leadingCols >= 4) {
+      lastIndented = i;
+      i++;
+      continue;
+    }
+    break;
+  }
+  final codeLines = <String>[
+    for (var k = startIndex; k <= lastIndented; k++)
+      lines[k].isBlank ? '' : dedentColumns(lines[k].text, 4),
+  ];
+  final start = lines[startIndex].startOffset;
+  final end = lines[lastIndented].endOffset;
+  final raw = source.substring(start - baseOffset, end - baseOffset);
+  final content = caches.internContent(
+    MdSpanKind.indentedCode,
+    raw,
+    const ('indented',),
+    () => MdBlockContent(
+      kind: MdSpanKind.indentedCode,
+      raw: raw,
+      meta: const ('indented',),
+      block: MdCodeBlock(
+        language: '',
+        code: codeLines.join('\n'),
+        fenceChar: '',
+        fenceLen: 0,
+      ),
+      inlineFlags: MdInlineFlags.plain,
+      closed: true,
+    ),
+  );
+  return (caches.internSpanBlock(start, end, content), lastIndented + 1);
+}
+
+(MdSpanBlock, int) _parseFencedCode(
+  String source,
+  List<MdScannedLine> lines,
+  int startIndex,
+  MdFenceOpenInfo fence,
+  int baseOffset,
+  MdParserCaches caches,
+) {
+  final codeLines = <String>[];
+  var i = startIndex + 1;
+  while (i < lines.length &&
+      !isClosingFenceScanned(lines[i], fence.fenceCodeUnit, fence.fenceLen)) {
+    codeLines.add(dedentColumns(lines[i].text, fence.leadingCols));
+    i++;
+  }
+  final closed = i < lines.length;
+  final endIdx = closed ? i : lines.length - 1;
+  final start = lines[startIndex].startOffset;
+  final end = lines[endIdx].endOffset;
+  final raw = source.substring(start - baseOffset, end - baseOffset);
+  final meta = (fence.fenceChar, fence.fenceLen, fence.lang, closed);
+  final content = caches.internContent(
+    MdSpanKind.fencedCode,
+    raw,
+    meta,
+    () => MdBlockContent(
+      kind: MdSpanKind.fencedCode,
+      raw: raw,
+      meta: meta,
+      block: MdCodeBlock(
+        language: fence.lang,
+        info: fence.info,
+        code: codeLines.join('\n'),
+        open: !closed,
+        fenceChar: fence.fenceChar,
+        fenceLen: fence.fenceLen,
+      ),
+      inlineFlags: MdInlineFlags.plain,
+      closed: closed,
+    ),
+  );
+  return (
+    caches.internSpanBlock(start, end, content),
+    closed ? i + 1 : lines.length,
+  );
+}
+
+(MdSpanBlock, int) _parseMathSpan(
+  String source,
+  List<MdScannedLine> lines,
+  int startIndex,
+  String closeDelim,
+  int baseOffset,
+  MdParserCaches caches,
+) {
+  var i = startIndex;
+  final trimmed = lines[i].text.trim();
+  String latex;
+  bool closed;
+  int endIdx;
+  int nextIndex;
+  if (trimmed.length >= 4 && trimmed.endsWith(closeDelim)) {
+    latex = trimmed.substring(2, trimmed.length - 2).trim();
+    closed = true;
+    endIdx = i;
+    nextIndex = i + 1;
+  } else {
+    final mathLines = <String>[];
+    final firstRest = trimmed.substring(2).trim();
+    if (firstRest.isNotEmpty) mathLines.add(firstRest);
+    i++;
+    while (i < lines.length && !lines[i].text.trim().endsWith(closeDelim)) {
+      mathLines.add(lines[i].text);
+      i++;
+    }
+    closed = i < lines.length;
+    if (closed) {
+      final tail = lines[i].text.trim();
+      final beforeClose = tail.substring(0, tail.length - 2).trim();
+      if (beforeClose.isNotEmpty) mathLines.add(beforeClose);
+      endIdx = i;
+      nextIndex = i + 1;
+    } else {
+      endIdx = lines.length - 1;
+      nextIndex = lines.length;
+    }
+    latex = mathLines.join('\n').trim();
+  }
+  final start = lines[startIndex].startOffset;
+  final end = lines[endIdx].endOffset;
+  final raw = source.substring(start - baseOffset, end - baseOffset);
+  final meta = (closed,);
+  final content = caches.internContent(
+    MdSpanKind.mathBlock,
+    raw,
+    meta,
+    () => MdBlockContent(
+      kind: MdSpanKind.mathBlock,
+      raw: raw,
+      meta: meta,
+      block: MdMathBlock(latex: latex, open: !closed),
+      inlineFlags: MdInlineFlags.plain,
+      closed: closed,
+    ),
+  );
+  return (caches.internSpanBlock(start, end, content), nextIndex);
+}
+
+(MdSpanBlock, int) _parseParagraphOrSetext(
+  String source,
+  List<MdScannedLine> lines,
+  int startIndex,
+  int baseOffset,
+  MdParserCaches caches,
+) {
+  final paraBuf = StringBuffer();
+  var paraLineCount = 0;
+  var prevEndedHardBreak = false;
+  var setextLevel = 0;
+  var i = startIndex;
+
+  while (i < lines.length) {
+    final cur = lines[i];
+    if (paraLineCount > 0) {
+      final level = matchSetextUnderlineScanned(cur);
+      if (level > 0) {
+        setextLevel = level;
+        i++;
+        break;
+      }
+      if (cur.isBlank || _startsOtherBlockScanned(lines, i, caches)) break;
+    }
+    final rawLine = cur.text;
+    if (paraLineCount > 0 && !prevEndedHardBreak) paraBuf.write(' ');
+    if (rawLine.endsWith('  ')) {
+      paraBuf
+        ..write(rawLine.trim())
+        ..write('\n');
+      prevEndedHardBreak = true;
+    } else {
+      final tr = rawLine.trimRight();
+      if (tr.endsWith(r'\') && !_isEscapedAt(tr, tr.length - 1)) {
+        paraBuf
+          ..write(tr.substring(0, tr.length - 1).trim())
+          ..write('\n');
+        prevEndedHardBreak = true;
+      } else {
+        paraBuf.write(rawLine.trim());
+        prevEndedHardBreak = false;
+      }
+    }
+    paraLineCount++;
+    i++;
+  }
+
+  final start = lines[startIndex].startOffset;
+  final end = lines[i - 1].endOffset;
+  final raw = source.substring(start - baseOffset, end - baseOffset);
+  if (setextLevel > 0) {
+    final headingText = paraBuf.toString().trim();
+    final meta = (setextLevel,);
+    final content = caches.internContent(
+      MdSpanKind.heading,
+      raw,
+      meta,
+      () => MdBlockContent(
+        kind: MdSpanKind.heading,
+        raw: raw,
+        meta: meta,
+        block: MdHeading(level: setextLevel, text: headingText),
+        inlineFlags: caches.inlineFlagsFor(headingText),
+        closed: true,
+      ),
+    );
+    return (caches.internSpanBlock(start, end, content), i);
+  }
+  final text = paraBuf.toString().trimRight();
+  final content = caches.internContent(
+    MdSpanKind.paragraph,
+    raw,
+    null,
+    () => MdBlockContent(
+      kind: MdSpanKind.paragraph,
+      raw: raw,
+      meta: null,
+      block: MdParagraph(text: text),
+      inlineFlags: caches.inlineFlagsFor(text),
+      closed: true,
+    ),
+  );
+  return (caches.internSpanBlock(start, end, content), i);
+}
+
+bool _startsOtherBlockScanned(
+  List<MdScannedLine> lines,
+  int i,
+  MdParserCaches caches,
+) {
+  final line = lines[i];
+  if (line.isBlank) return true;
+  if (line.leadingCols <= 3) {
+    switch (line.firstNonSpaceChar) {
+      case 0x5B:
+        if (_kRefDefPattern.hasMatch(line.text)) return true;
+      case 0x60 || 0x7E:
+        if (matchFenceOpen(line) != null) return true;
+      case 0x24:
+        if (line.text.startsWith(r'$$', line.firstNonSpaceIdx)) return true;
+      case 0x5C:
+        if (line.text.startsWith(r'\[', line.firstNonSpaceIdx)) return true;
+      case 0x3C:
+        if (startsHtmlBlockLine(line)) return true;
+      case 0x23:
+        if (matchAtxHeadingScanned(line) != null) return true;
+      case 0x3E:
+        return true;
+      case 0x2D || 0x2A || 0x5F:
+        if (isThematicBreakScanned(line)) return true;
+        if (line.firstNonSpaceChar != 0x5F &&
+            matchListLineScanned(line) != null) {
+          return true;
+        }
+      case 0x2B:
+        if (matchListLineScanned(line) != null) return true;
+      default:
+        final ch = line.firstNonSpaceChar;
+        if (ch >= 0x30 && ch <= 0x39 && matchListLineScanned(line) != null) {
+          return true;
+        }
+    }
+  }
+  if (line.text.contains('|') && i + 1 < lines.length) {
+    final headers = caches.splitTableRow(line.text, splitGfmTableRow);
+    final aligns = caches.parseTableDelimiter(
+      lines[i + 1].text,
+      splitGfmTableRow,
+    );
     if (headers.isNotEmpty &&
-        isGfmTableSeparator(lines[i + 1], headers.length)) {
+        aligns != null &&
+        aligns.length == headers.length) {
       return true;
     }
   }
   return false;
 }
-
-(MdMathBlock, int) _parseMathBlock(
-  List<String> lines,
-  int startIndex,
-  String closeDelim,
-) {
-  var i = startIndex;
-  final trimmed = lines[i].trim();
-  if (trimmed.length >= 4 && trimmed.endsWith(closeDelim)) {
-    final inner = trimmed.substring(2, trimmed.length - 2).trim();
-    return (MdMathBlock(latex: inner), i + 1);
-  }
-  final mathLines = <String>[];
-  final firstRest = trimmed.substring(2).trim();
-  if (firstRest.isNotEmpty) mathLines.add(firstRest);
-  i++;
-  while (i < lines.length && !lines[i].trim().endsWith(closeDelim)) {
-    mathLines.add(lines[i]);
-    i++;
-  }
-  final isOpen = i >= lines.length;
-  if (!isOpen) {
-    final tail = lines[i].trim();
-    final beforeClose = tail.substring(0, tail.length - 2).trim();
-    if (beforeClose.isNotEmpty) mathLines.add(beforeClose);
-    i++;
-  }
-  return (MdMathBlock(latex: mathLines.join('\n').trim(), open: isOpen), i);
-}
-
-(MdDetails, int)? _tryParseDetails(
-  List<String> lines,
-  int startIndex,
-  int depth,
-  Map<String, MdLinkDef> refs,
-) {
-  var i = startIndex;
-  var nesting = 0;
-  final collected = <String>[];
-  while (i < lines.length) {
-    final line = lines[i];
-    if (_kDetailsOpen.hasMatch(line.trim())) nesting++;
-    collected.add(line);
-    if (_kDetailsClose.hasMatch(line)) {
-      nesting--;
-      if (nesting <= 0) {
-        i++;
-        break;
-      }
-    }
-    i++;
-  }
-  if (nesting > 0) return null;
-  var body = collected.join('\n');
-  body = body.replaceFirst(_kDetailsOpen, '');
-  final closeIdx = body.lastIndexOf(_kDetailsClose);
-  if (closeIdx >= 0) {
-    body = body.substring(0, closeIdx);
-  }
-  var summary = '';
-  final sumMatch = _kSummaryTag.firstMatch(body);
-  if (sumMatch != null) {
-    summary = decodeHtmlEntities(sumMatch.group(1)!.trim());
-    body = body.replaceRange(sumMatch.start, sumMatch.end, '');
-  }
-  final inner = parseMarkdownBlocksWithBoundary(
-    body.trim(),
-    depth: depth + 1,
-    inheritedRefs: refs,
-  ).blocks;
-  return (MdDetails(summary: summary, blocks: inner), i);
-}
-
-final class _ListLineMatch {
-  const _ListLineMatch({
-    required this.indent,
-    required this.contentIndent,
-    required this.ordered,
-    required this.marker,
-    required this.orderNumber,
-    required this.rest,
-  });
-
-  final int indent;
-  final int contentIndent;
-  final bool ordered;
-  final String marker;
-  final int orderNumber;
-  final String rest;
-}
-
-_ListLineMatch? _matchListLine(String line) {
-  final bm = _kBulletStart.firstMatch(line);
-  if (bm != null) {
-    final indent = bm.group(1)!.length;
-    final rest = bm.group(3) ?? '';
-    return _ListLineMatch(
-      indent: indent,
-      contentIndent: indent + 2,
-      ordered: false,
-      marker: '•',
-      orderNumber: 0,
-      rest: rest,
-    );
-  }
-  final om = _kOrderedStart.firstMatch(line);
-  if (om != null) {
-    final indent = om.group(1)!.length;
-    final digits = om.group(2)!;
-    final punct = om.group(3)!;
-    final rest = om.group(4) ?? '';
-    final numVal = int.tryParse(digits) ?? 1;
-    return _ListLineMatch(
-      indent: indent,
-      contentIndent: indent + digits.length + punct.length + 1,
-      ordered: true,
-      marker: '$digits.',
-      orderNumber: numVal,
-      rest: rest,
-    );
-  }
-  return null;
-}
-
-(MdList, int) _parseList(
-  List<String> lines,
-  int startIndex,
-  _ListLineMatch firstMatch,
-  int depth,
-  Map<String, MdLinkDef> refs,
-) {
-  final ordered = firstMatch.ordered;
-  final startNum = ordered ? firstMatch.orderNumber : 1;
-  final baseIndent = firstMatch.indent;
-  final items = <MdListItem>[];
-  var tight = true;
-  var i = startIndex;
-
-  while (i < lines.length) {
-    final cur = _matchListLine(lines[i]);
-    if (cur == null || cur.ordered != ordered || cur.indent != baseIndent) {
-      break;
-    }
-
-    bool? checked;
-    var firstRest = cur.rest;
-    if (!ordered) {
-      final taskMatch = _kTaskPrefix.firstMatch(firstRest);
-      if (taskMatch != null) {
-        checked = taskMatch.group(1)!.toLowerCase() == 'x';
-        firstRest = taskMatch.group(2)!;
-      }
-    }
-
-    final itemLines = <String>[firstRest];
-    final minContentIndent = cur.contentIndent;
-    i++;
-    var sawBlankInside = false;
-    var inFenceChar = '';
-    var inFenceLen = 0;
-
-    while (i < lines.length) {
-      final raw = lines[i];
-      final trimmed = raw.trim();
-
-      if (inFenceChar.isNotEmpty) {
-        final dedented = _stripLeadingSpaces(raw, minContentIndent);
-        itemLines.add(dedented);
-        if (isClosingFenceLine(dedented, inFenceChar, inFenceLen)) {
-          inFenceChar = '';
-          inFenceLen = 0;
-        }
-        i++;
-        continue;
-      }
-
-      if (trimmed.isEmpty) {
-        // Look ahead to see if the list continues after blank lines.
-        var peek = i + 1;
-        while (peek < lines.length && lines[peek].trim().isEmpty) {
-          peek++;
-        }
-        if (peek >= lines.length) {
-          i = peek;
-          break;
-        }
-        final nextLine = lines[peek];
-        final nextIndent = _leadingSpaces(nextLine);
-        final nextMarker = _matchListLine(nextLine);
-        if (nextMarker != null &&
-            nextMarker.ordered == ordered &&
-            nextMarker.indent == baseIndent) {
-          tight = false;
-          i = peek;
-          break;
-        }
-        if (nextIndent >= minContentIndent) {
-          tight = false;
-          sawBlankInside = true;
-          itemLines.add('');
-          i++;
-          continue;
-        }
-        break;
-      }
-
-      final leading = _leadingSpaces(raw);
-      final nextMarker = _matchListLine(raw);
-      if (nextMarker != null &&
-          nextMarker.indent <= baseIndent &&
-          leading <= baseIndent + 1) {
-        break;
-      }
-      if (leading >= minContentIndent) {
-        final dedented = _stripLeadingSpaces(raw, minContentIndent);
-        final fm = _kFenceOpen.firstMatch(dedented);
-        if (fm != null) {
-          final f = fm.group(2)!;
-          if (!(f.startsWith('`') && fm.group(3)!.contains('`'))) {
-            inFenceChar = f[0];
-            inFenceLen = f.length;
-          }
-        }
-        itemLines.add(dedented);
-        i++;
-        continue;
-      }
-      // Sublist indented by at least 2 spaces relative to parent marker.
-      if (nextMarker != null && nextMarker.indent > baseIndent) {
-        itemLines.add(_stripLeadingSpaces(raw, baseIndent + 2));
-        i++;
-        continue;
-      }
-      // Lazy continuation line of the current item paragraph (only if no blank line preceded).
-      if (!sawBlankInside && !_startsOtherBlock(lines, i)) {
-        itemLines.add(trimmed);
-        i++;
-        continue;
-      }
-      break;
-    }
-
-    final itemSource = itemLines.join('\n');
-    final itemBlocks = depth < _kMaxBlockDepth
-        ? parseMarkdownBlocksWithBoundary(
-            itemSource,
-            depth: depth + 1,
-            inheritedRefs: refs,
-          ).blocks
-        : <MdBlock>[
-            if (itemSource.trim().isNotEmpty)
-              MdParagraph(text: itemSource.trim()),
-          ];
-    items.add(
-      MdListItem(
-        marker: cur.marker,
-        checked: checked,
-        blocks: itemBlocks.isEmpty
-            ? const <MdBlock>[MdParagraph(text: '')]
-            : itemBlocks,
-      ),
-    );
-  }
-
-  return (
-    MdList(ordered: ordered, start: startNum, tight: tight, items: items),
-    i,
-  );
-}
-
-MdCalloutKind _parseCalloutKind(String raw) => switch (raw.toUpperCase()) {
-  'TIP' => MdCalloutKind.tip,
-  'IMPORTANT' => MdCalloutKind.important,
-  'WARNING' => MdCalloutKind.warning,
-  'CAUTION' => MdCalloutKind.caution,
-  _ => MdCalloutKind.note,
-};
-
-int _leadingSpaces(String line) {
-  var count = 0;
-  while (count < line.length && line.codeUnitAt(count) == 0x20) {
-    count++;
-  }
-  return count;
-}
-
-String _stripLeadingSpaces(String line, int maxSpaces) =>
-    line.substring(_leadingSpaces(line).clamp(0, maxSpaces));

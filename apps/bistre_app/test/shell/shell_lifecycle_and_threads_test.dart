@@ -443,4 +443,64 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'branch mutations guard stale switches, regen undo cancels target thread, and delete cleans split pane',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final a = gw.seedThread(title: 'Alpha', updatedAtMs: 2000);
+      final b = gw.seedThread(title: 'Beta', updatedAtMs: 1000);
+      final uA = gw.seedNode(threadId: a.id, role: 'user', content: 'Q-A');
+      final rA = gw.seedNode(
+        threadId: a.id,
+        parentId: uA.id,
+        role: 'assistant',
+        content: 'R-A',
+      );
+      gw.seedNode(threadId: b.id, role: 'user', content: 'Q-B');
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        expect(c.activeThread?.id, a.id);
+
+        // Stale edit completing after switching to Beta must not overwrite Beta's nodes.
+        gw.gate('editUserNodeAndStream');
+        final editFut = c.editUserMessageAndResend(uA.id, 'Edited Q-A');
+        await c.selectThread(b.id);
+        await pumpFrames(t);
+        gw.release('editUserNodeAndStream');
+        await editFut;
+        await pumpFrames(t);
+        expect(c.activeThread?.id, b.id);
+        expect(c.visibleBranchNodes.single.content, 'Q-B');
+
+        // Regenerate on Alpha, switch to Beta, tap Undo toast: cancels Alpha, never Beta.
+        await c.selectThread(a.id);
+        await pumpFrames(t);
+        await c.regenerateFromAssistantNode(rA);
+        gw.emit(RunStartedEvent(threadId: a.id, nodeId: 'r-new'));
+        gw.emit(RunStartedEvent(threadId: b.id, nodeId: 'b-live'));
+        await c.selectThread(b.id);
+        await pumpFrames(t);
+        c.toast.value?.onAction?.call();
+        await pumpFrames(t);
+        expect(
+          gw.callsTo('cancelActiveRun').map((x) => x.arg(0)),
+          contains(a.id),
+        );
+        expect(
+          gw.callsTo('cancelActiveRun').map((x) => x.arg(0)),
+          isNot(contains(b.id)),
+        );
+
+        // Deleting a thread open in SplitSecondaryPane clears its maps and closes split view.
+        c.toggleSplitView(secondaryThreadId: a.id);
+        c.attachLocalFile('/tmp/alpha.txt', threadId: a.id);
+        expect((c.splitViewOpen, c.splitSecondaryThreadId), (true, a.id));
+        await c.deleteThread(a.id);
+        await pumpFrames(t);
+        expect((c.splitViewOpen, c.splitSecondaryThreadId), (false, null));
+        expect(c.isThreadStreaming(a.id), isFalse);
+      });
+    },
+  );
 }

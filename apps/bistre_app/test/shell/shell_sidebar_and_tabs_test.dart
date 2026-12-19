@@ -6,9 +6,12 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -446,6 +449,97 @@ void main() {
         await t.drag(find.byType(CustomScrollView), const Offset(0, 180));
         await ms(300);
         expect(vis(), isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'SplitSecondaryPane paginates active branch live, RunsDockPanel hydrates Next Request, and ChatFilesTab derives line bounds',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final a = gw.seedThread(title: 'Primary', updatedAtMs: 2000);
+      final b = gw.seedThread(title: 'Secondary', updatedAtMs: 1000);
+      final rootB = gw.seedNode(threadId: b.id, role: 'user', content: 'Ask B');
+      gw.seedNode(
+        threadId: b.id,
+        parentId: rootB.id,
+        role: 'assistant',
+        content: 'Old sibling branch',
+      );
+      final activeB = gw.seedNode(
+        threadId: b.id,
+        parentId: rootB.id,
+        role: 'assistant',
+        content: 'Active branch reply',
+      );
+      gw.on<EngineInspectedRequest>('inspectNextRequest', (c) {
+        final tid = c.args['threadId'] as String? ?? '';
+        return EngineInspectedRequest(
+          method: 'POST',
+          url: 'https://api.example.test',
+          dialect: 'openai_chat',
+          model: 'test-chat-model',
+          headers: const <(String, String)>[],
+          bodyJson: '{"thread":"$tid"}',
+        );
+      });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.toggleSplitView(secondaryThreadId: b.id);
+        await pumpFrames(t);
+        expect(find.byType(SplitSecondaryPane), findsOneWidget);
+        expect(gw.callsTo('listNodesWindow'), isNotEmpty);
+        expect(gw.callsTo('listNodes'), isEmpty);
+        expect(find.text('Active branch reply'), findsOneWidget);
+        expect(find.text('Old sibling branch'), findsNothing);
+
+        // Live NodeCommittedEvent on Secondary updates SplitSecondaryPane without reopen.
+        final liveB = gw.seedNode(
+          threadId: b.id,
+          parentId: activeB.id,
+          role: 'user',
+          content: 'Live follow-up on B',
+        );
+        gw.emit(NodeCommittedEvent(liveB));
+        await pumpFrames(t);
+        expect(find.text('Live follow-up on B'), findsOneWidget);
+
+        // RunsDockPanel refreshes Next Request automatically across thread switches.
+        c.toggleStudioPane();
+        await pumpFrames(t);
+        await tapVisible(t, find.text(s.t(L10nKey.studioTabPrompt)));
+        await pumpFrames(t);
+        expect(c.inspectedRequest?.bodyJson, '{"thread":"${a.id}"}');
+        await c.selectThread(b.id);
+        await pumpFrames(t);
+        expect(c.inspectedRequest?.bodyJson, '{"thread":"${b.id}"}');
+
+        // ChatFilesTab resolves actual hunk/read bounds rather than hardcoding L1-L20.
+        final cp = EngineCheckpoint(
+          id: 'cp-1',
+          threadId: b.id,
+          filePath: 'lib/app.dart',
+          preHashBlake3: 'aaaa1111',
+          postHashBlake3: 'bbbb2222',
+          createdAtMs: 1000,
+        );
+        final diffRange = resolveCheckpointLineRange(cp, <ToolActivityEntry>[
+          const ToolActivityEntry(
+            id: 't1',
+            toolName: 'edit',
+            summary: 'edit lib/app.dart',
+            status: 'completed',
+            checkpointId: 'cp-1',
+            diffText: '@@ -40,3 +42,7 @@\n+line',
+          ),
+        ], const <EngineNode>[]);
+        final emptyRange = resolveCheckpointLineRange(
+          cp,
+          const <ToolActivityEntry>[],
+          const <EngineNode>[],
+        );
+        expect(diffRange, 'L42-L48');
+        expect(emptyRange, isEmpty);
       });
     },
   );

@@ -9,14 +9,13 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
 import 'media_options_control.dart';
 import 'thinking_control.dart';
 
-final RegExp _kArgCommandRe = RegExp(
-  r'^\s*/(compact|goal|btw|guide|draft)(?:\s+(\S[\s\S]*?))?\s*$',
-);
+export 'composer_slash_commands.dart' show runComposerArgumentCommand;
 
 /// Bottom composer controls, measured rather than guessed (any locale, any text size). The
 /// first form that fits in one row wins:
@@ -288,12 +287,18 @@ void runComposerSlashCommand({
           .where((s) => s.name == skillName)
           .firstOrNull;
       if (skill != null) {
+        final targetThreadId = ctrl.activeThread?.id;
+        final targetEpoch = ctrl.draftEpoch;
         unawaited(() async {
           final body = await ctrl.loadSkillBody(skill.path);
-          if (!isMounted() ||
-              body.trim().isEmpty ||
-              textController.text.isNotEmpty ||
-              textController.value.composing.isValid) {
+          if (body.trim().isEmpty ||
+              !canApplyAsyncComposerInsert(
+                ctrl,
+                textController,
+                isMounted,
+                targetThreadId,
+                targetEpoch,
+              )) {
             return;
           }
           final inserted = '$body\n';
@@ -307,59 +312,6 @@ void runComposerSlashCommand({
   focusNode.requestFocus();
 }
 
-/// The commands that take the rest of the line: `/compact <what to keep>`, `/goal [goal]`
-/// (alone it clears the goal), `/btw <question>`, `/guide <direction>` (regenerates the
-/// last reply that way), and `/draft [note]` (writes your next message into the field).
-/// Returns whether [text] was one.
-Future<bool> runComposerArgumentCommand({
-  required String text,
-  required FolioController ctrl,
-  required TextEditingController textController,
-  required void Function(String sent) clearSentText,
-  required bool Function() isMounted,
-}) async {
-  final trimmed = text.trim();
-  if (trimmed == '/build' || trimmed == '/act') {
-    clearSentText(text);
-    await ctrl.setActiveThreadMode('act');
-    return true;
-  }
-  if (trimmed == '/plan') {
-    clearSentText(text);
-    await ctrl.setActiveThreadMode('plan');
-    return true;
-  }
-  final match = _kArgCommandRe.firstMatch(text);
-  if (match == null) return false;
-  final name = match.group(1)!;
-  final rest = match.group(2)?.trim() ?? '';
-  if (name != 'goal' && name != 'draft' && rest.isEmpty) return false;
-  clearSentText(text);
-  switch (name) {
-    case 'compact':
-      await ctrl.compactActiveThread(instructions: rest);
-    case 'goal':
-      await ctrl.setThreadGoal(rest);
-    case 'guide':
-      await ctrl.guideLastReply(rest);
-    case 'draft':
-      final drafted = await ctrl.draftNextMessage(rest);
-      // The draft lands only in an untouched field: typing meanwhile wins.
-      if (drafted != null &&
-          isMounted() &&
-          textController.text.isEmpty &&
-          !textController.value.composing.isValid) {
-        textController.value = TextEditingValue(
-          text: drafted,
-          selection: TextSelection.collapsed(offset: drafted.length),
-        );
-      }
-    case _:
-      await ctrl.askSideQuestion(rest);
-  }
-  return true;
-}
-
 /// Types the clipboard's text at the cursor, unless it became attachments.
 Future<void> pasteIntoComposer({
   required FolioController ctrl,
@@ -368,11 +320,24 @@ Future<void> pasteIntoComposer({
   required bool Function() isMounted,
   required ValueChanged<String> onTextChanged,
 }) async {
+  final targetThreadId = ctrl.activeThread?.id;
+  final targetEpoch = ctrl.draftEpoch;
   final text = await ctrl.takeComposerPaste(
     textFileName: l10n.t(L10nKey.composerPastedTextName),
     imageFileName: l10n.t(L10nKey.composerPastedImageName),
   );
-  if (!isMounted() || text == null || text.isEmpty) return;
+  if (text == null ||
+      text.isEmpty ||
+      !canApplyAsyncComposerInsert(
+        ctrl,
+        textController,
+        isMounted,
+        targetThreadId,
+        targetEpoch,
+        requireEmpty: false,
+      )) {
+    return;
+  }
   final value = textController.value;
   final at = value.selection.isValid
       ? value.selection

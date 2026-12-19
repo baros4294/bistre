@@ -845,16 +845,20 @@ mixin FolioCatalogMixin on FolioControllerBase {
   /// Deletes a chat after an 8 s Undo window (`docs/design.md` §1.1: Undo instead of asking).
   Future<void> deleteThread(String threadId) async {
     threadStore.pendingThreadDeletes.remove(threadId)?.cancel();
+    final deleteToken = ++threadStore.deleteTokenSeq;
+    threadStore.pendingDeleteTokens[threadId] = deleteToken;
     // Register pending delete and close its tab BEFORE awaiting `createNewFolio()` so
     // `listThreads()` never resurrects the deleted thread into `threadStore.threads` or `openTabs`.
     threadStore.pendingThreadDeletes[threadId] = Timer(
       const Duration(seconds: 8),
-      () => unawaited(_commitThreadDelete(threadId)),
+      () => unawaited(_commitThreadDelete(threadId, deleteToken)),
     );
     // A deleted chat stops spending now, not when the Undo window ends; Undo restores the
     // chat and its messages, not the stopped reply.
     unawaited(_cancelRunOf(threadId));
+    cleanupThreadState(threadId);
     threadStore.openTabIds.remove(threadId);
+    threadStore.branchGeneration++;
     final remaining = threadStore.threads
         .where((t) => t.id != threadId)
         .toList();
@@ -867,6 +871,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         await createNewFolio();
       }
     }
+    if (session.disposed) return;
     showToast(
       L10nKey.toastDeleted,
       actionKey: L10nKey.toastUndo,
@@ -884,43 +889,6 @@ mixin FolioCatalogMixin on FolioControllerBase {
     }
   }
 
-  /// Permanently deletes all chats and opens a fresh empty chat with 1 clean tab.
-  Future<void> clearAllThreads() async {
-    final ids = <String>{
-      for (final t in threadStore.threads) t.id,
-      ...threadStore.pendingThreadDeletes.keys,
-    };
-    for (final id in threadStore.pendingThreadDeletes.keys.toList()) {
-      threadStore.pendingThreadDeletes.remove(id)?.cancel();
-    }
-    threadStore.openTabIds.clear();
-    threadStore.threads = const <EngineThread>[];
-    threadStore.activeThread = null;
-    threadStore.nodes = const <EngineNode>[];
-    liveTurn.clear();
-    for (final id in ids) {
-      try {
-        await gateway.cancelActiveRun(id);
-      } catch (e) {
-        noteNonFatal('clear_all_cancel', e);
-      }
-      try {
-        await gateway.deleteThread(id);
-      } catch (e) {
-        noteNonFatal('clear_all_delete', e);
-      }
-    }
-    await createNewFolio();
-    try {
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
-    } catch (e) {
-      noteNonFatal('clear_all_stats', e);
-    }
-    showToast(L10nKey.toastChatsCleared);
-    notify();
-  }
-
   List<EngineThread> withoutPendingDeletes(List<EngineThread> threads) =>
       threadStore.pendingThreadDeletes.isEmpty
       ? threads
@@ -928,19 +896,28 @@ mixin FolioCatalogMixin on FolioControllerBase {
             .where((t) => !threadStore.pendingThreadDeletes.containsKey(t.id))
             .toList();
 
-  Future<void> _commitThreadDelete(String threadId) async {
+  Future<void> _commitThreadDelete(String threadId, int deleteToken) async {
+    if (session.disposed ||
+        threadStore.pendingDeleteTokens[threadId] != deleteToken) {
+      return;
+    }
     threadStore.pendingThreadDeletes.remove(threadId);
+    threadStore.pendingDeleteTokens.remove(threadId);
+    cleanupThreadState(threadId);
     try {
       await gateway.deleteThread(threadId);
+      if (session.disposed) return;
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+      if (session.disposed) return;
       if (threadStore.threads.isEmpty) {
         await createNewFolio();
       } else if (threadStore.activeThread?.id == threadId) {
         await activateThread(threadStore.threads.first);
       }
+      if (session.disposed) return;
       session.health = await gateway.getHealth();
       catalog.storageStats = await gateway.getStorageStats();
-      notify();
+      if (!session.disposed) notify();
     } catch (e) {
       fail(e);
     }

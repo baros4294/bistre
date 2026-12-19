@@ -8,6 +8,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'mermaid_diagram_model.dart';
 
 /// Pure-Dart Mermaid vector diagram parser & `CustomPainter` renderer (zero WebView/JS).
 /// Supports `flowchart`/`graph` (TD/LR), `sequenceDiagram`, `stateDiagram`, and `erDiagram`
@@ -18,6 +19,15 @@ class MermaidCanvasView extends StatefulWidget {
     required this.source,
     required this.onCopySource,
   });
+
+  static const double maxCanvasExtent = kMaxMermaidCanvasExtent;
+
+  @visibleForTesting
+  static int debugActiveTextPainters = 0;
+
+  @visibleForTesting
+  static Size debugComputeCanvasSize(String source) =>
+      _parseMermaid(source).computeCanvasSize();
 
   final String source;
   final ValueChanged<String> onCopySource;
@@ -30,6 +40,25 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
   bool _copied = false;
   bool _showSource = false;
   Timer? _copiedTimer;
+  late ParsedMermaidDiagram _diagram;
+  late Size _canvasSize;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncDiagram();
+  }
+
+  @override
+  void didUpdateWidget(covariant MermaidCanvasView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) _syncDiagram();
+  }
+
+  void _syncDiagram() {
+    _diagram = _parseMermaid(widget.source);
+    _canvasSize = _diagram.computeCanvasSize();
+  }
 
   void _copy() {
     widget.onCopySource(widget.source);
@@ -48,7 +77,7 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
 
   static String _formatDiagramHeader(
     BistreLocalizationController l10n,
-    _ParsedDiagram diagram,
+    ParsedMermaidDiagram diagram,
   ) => l10n.joinMeta(<String>[
     l10n.t(L10nKey.chatMermaidDiagramTitle),
     l10n.t(diagram.kindLabelKey),
@@ -58,8 +87,8 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final diagram = _parseMermaid(widget.source);
-    final canvasSize = diagram.computeCanvasSize();
+    final diagram = _diagram;
+    final canvasSize = _canvasSize;
     final headerText = _formatDiagramHeader(l10n, diagram);
 
     return Directionality(
@@ -134,7 +163,11 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
                     width: canvasSize.width,
                     height: canvasSize.height,
                     child: CustomPaint(
-                      painter: _MermaidPainter(diagram: diagram, theme: theme),
+                      painter: _MermaidPainter(
+                        source: widget.source,
+                        diagram: diagram,
+                        theme: theme,
+                      ),
                     ),
                   ),
                 ),
@@ -146,68 +179,20 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
   }
 }
 
-class _DiagramNode {
-  const _DiagramNode({required this.id, required this.label});
-  final String id;
-  final String label;
-}
+final RegExp _reNodeToken = RegExp(
+  r'^([A-Za-z0-9_.-]+)\s*(?:\[\"?([^\]]+)\"?\]|\(\"?([^\)]+)\"?\)|\{\"?([^\}]+)\"?\})?',
+);
+final RegExp _reSeqParticipant = RegExp(
+  r'^(?:participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$',
+);
+final RegExp _reSeqMsg = RegExp(
+  r'^([A-Za-z0-9_.-]+)\s*(->>|-->>|->|-->)\s*([A-Za-z0-9_.-]+)\s*:\s*(.*)$',
+);
+final RegExp _reGraphEdge = RegExp(
+  r'^(.+?)\s*(-->|\-\.\->|===|-->\|([^|]+)\||--\s*([^-]+)\s*-->|\|\|--o\{|\|\|--\|\|)\s*(.+)$',
+);
 
-class _DiagramEdge {
-  const _DiagramEdge({
-    required this.from,
-    required this.to,
-    this.label = '',
-    this.dashed = false,
-  });
-  final String from;
-  final String to;
-  final String label;
-  final bool dashed;
-}
-
-class _ParsedDiagram {
-  const _ParsedDiagram({
-    required this.kind,
-    required this.horizontal,
-    required this.nodes,
-    required this.edges,
-  });
-
-  final String kind;
-  final bool horizontal;
-  final List<_DiagramNode> nodes;
-  final List<_DiagramEdge> edges;
-
-  L10nKey get kindLabelKey => switch (kind) {
-    'sequence' => L10nKey.chatMermaidKindSequence,
-    'state' => L10nKey.chatMermaidKindState,
-    'er' => L10nKey.chatMermaidKindEr,
-    _ =>
-      horizontal
-          ? L10nKey.chatMermaidKindFlowchartLr
-          : L10nKey.chatMermaidKindFlowchartTd,
-  };
-
-  Size computeCanvasSize() {
-    if (nodes.isEmpty) return const Size(320, 120);
-    if (kind == 'sequence') {
-      final w = math.max(360.0, nodes.length * 148.0 + 40.0);
-      final h = math.max(180.0, edges.length * 54.0 + 96.0);
-      return Size(w, h);
-    }
-    if (horizontal) {
-      final cols = math.max(1, nodes.length);
-      return Size(math.max(360.0, cols * 164.0 + 36.0), 170.0);
-    }
-    final rows = math.max(1, (nodes.length + 1) ~/ 2);
-    return Size(
-      math.max(420.0, 2 * 210.0),
-      math.max(180.0, rows * 96.0 + 40.0),
-    );
-  }
-}
-
-_ParsedDiagram _parseMermaid(String raw) {
+ParsedMermaidDiagram _parseMermaid(String raw) {
   final lines = raw
       .replaceAll('\r\n', '\n')
       .split('\n')
@@ -215,14 +200,13 @@ _ParsedDiagram _parseMermaid(String raw) {
       .where((l) => l.isNotEmpty && !l.startsWith('%%'))
       .toList(growable: false);
   if (lines.isEmpty) {
-    return const _ParsedDiagram(
+    return const ParsedMermaidDiagram(
       kind: 'flowchart',
       horizontal: false,
-      nodes: <_DiagramNode>[],
-      edges: <_DiagramEdge>[],
+      nodes: <MermaidDiagramNode>[],
+      edges: <MermaidDiagramEdge>[],
     );
   }
-
   final header = lines.first.toLowerCase();
   final isSeq = header.startsWith('sequencediagram');
   final isState = header.startsWith('statediagram');
@@ -230,32 +214,25 @@ _ParsedDiagram _parseMermaid(String raw) {
   final horizontal = header.contains(' lr') || header.contains(' rl') || isEr;
   final kind = isSeq
       ? 'sequence'
-      : isState
-      ? 'state'
-      : isEr
-      ? 'er'
-      : 'flowchart';
-
-  final nodeMap = <String, _DiagramNode>{};
-  final edges = <_DiagramEdge>[];
+      : (isState ? 'state' : (isEr ? 'er' : 'flowchart'));
+  final nodeMap = <String, MermaidDiagramNode>{};
+  final edges = <MermaidDiagramEdge>[];
 
   String registerNode(String rawToken) {
     final cleaned = rawToken.trim();
-    final bracket = RegExp(
-      r'^([A-Za-z0-9_.-]+)\s*(?:\[\"?([^\]]+)\"?\]|\(\"?([^\)]+)\"?\)|\{\"?([^\}]+)\"?\})?',
-    ).firstMatch(cleaned);
+    final bracket = _reNodeToken.firstMatch(cleaned);
     if (bracket != null) {
       final id = bracket.group(1)!;
       final lbl =
           (bracket.group(2) ?? bracket.group(3) ?? bracket.group(4) ?? id)
               .replaceAll('"', '')
               .trim();
-      nodeMap.putIfAbsent(id, () => _DiagramNode(id: id, label: lbl));
+      nodeMap.putIfAbsent(id, () => MermaidDiagramNode(id: id, label: lbl));
       return id;
     }
     nodeMap.putIfAbsent(
       cleaned,
-      () => _DiagramNode(id: cleaned, label: cleaned),
+      () => MermaidDiagramNode(id: cleaned, label: cleaned),
     );
     return cleaned;
   }
@@ -263,64 +240,51 @@ _ParsedDiagram _parseMermaid(String raw) {
   for (var idx = 1; idx < lines.length; idx++) {
     final line = lines[idx];
     if (isSeq) {
-      final pMatch = RegExp(
-        r'^(?:participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$',
-      ).firstMatch(line);
+      final pMatch = _reSeqParticipant.firstMatch(line);
       if (pMatch != null) {
         final id = pMatch.group(1)!;
-        final label = (pMatch.group(2) ?? id).trim();
-        nodeMap[id] = _DiagramNode(id: id, label: label);
+        nodeMap[id] = MermaidDiagramNode(
+          id: id,
+          label: (pMatch.group(2) ?? id).trim(),
+        );
         continue;
       }
-      final msgMatch = RegExp(
-        r'^([A-Za-z0-9_.-]+)\s*(->>|-->>|->|-->)\s*([A-Za-z0-9_.-]+)\s*:\s*(.*)$',
-      ).firstMatch(line);
+      final msgMatch = _reSeqMsg.firstMatch(line);
       if (msgMatch != null) {
-        final from = registerNode(msgMatch.group(1)!);
-        final arrow = msgMatch.group(2)!;
-        final to = registerNode(msgMatch.group(3)!);
-        final label = msgMatch.group(4)!.trim();
         edges.add(
-          _DiagramEdge(
-            from: from,
-            to: to,
-            label: label,
-            dashed: arrow.startsWith('--'),
+          MermaidDiagramEdge(
+            from: registerNode(msgMatch.group(1)!),
+            to: registerNode(msgMatch.group(3)!),
+            label: msgMatch.group(4)!.trim(),
+            dashed: msgMatch.group(2)!.startsWith('--'),
           ),
         );
       }
       continue;
     }
-
-    final edgeMatch = RegExp(
-      r'^(.+?)\s*(-->|\-\.\->|===|-->\|([^|]+)\||--\s*([^-]+)\s*-->|\|\|--o\{|\|\|--\|\|)\s*(.+)$',
-    ).firstMatch(line);
-    if (edgeMatch != null) {
-      final fromId = registerNode(edgeMatch.group(1)!);
-      final arrow = edgeMatch.group(2)!;
-      final label = (edgeMatch.group(3) ?? edgeMatch.group(4) ?? '').trim();
-      var rhs = edgeMatch.group(5)!.trim();
-      var finalLabel = label;
-      if (rhs.startsWith('|')) {
-        final pipeEnd = rhs.indexOf('|', 1);
-        if (pipeEnd > 1) {
-          finalLabel = rhs.substring(1, pipeEnd).trim();
-          rhs = rhs.substring(pipeEnd + 1).trim();
-        }
+    final edgeMatch = _reGraphEdge.firstMatch(line);
+    if (edgeMatch == null) continue;
+    final fromId = registerNode(edgeMatch.group(1)!);
+    final arrow = edgeMatch.group(2)!;
+    var rhs = edgeMatch.group(5)!.trim();
+    var finalLabel = (edgeMatch.group(3) ?? edgeMatch.group(4) ?? '').trim();
+    if (rhs.startsWith('|')) {
+      final pipeEnd = rhs.indexOf('|', 1);
+      if (pipeEnd > 1) {
+        finalLabel = rhs.substring(1, pipeEnd).trim();
+        rhs = rhs.substring(pipeEnd + 1).trim();
       }
-      final toId = registerNode(rhs);
-      edges.add(
-        _DiagramEdge(
-          from: fromId,
-          to: toId,
-          label: finalLabel,
-          dashed: arrow.contains('.'),
-        ),
-      );
     }
+    edges.add(
+      MermaidDiagramEdge(
+        from: fromId,
+        to: registerNode(rhs),
+        label: finalLabel,
+        dashed: arrow.contains('.'),
+      ),
+    );
   }
-
-  return _ParsedDiagram(
+  return ParsedMermaidDiagram(
     kind: kind,
     horizontal: horizontal,
     nodes: nodeMap.values.toList(growable: false),
@@ -329,26 +293,39 @@ _ParsedDiagram _parseMermaid(String raw) {
 }
 
 class _MermaidPainter extends CustomPainter {
-  const _MermaidPainter({required this.diagram, required this.theme});
+  const _MermaidPainter({
+    required this.source,
+    required this.diagram,
+    required this.theme,
+  });
 
-  final _ParsedDiagram diagram;
+  final String source;
+  final ParsedMermaidDiagram diagram;
   final BistreThemeData theme;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
     if (diagram.kind == 'sequence') {
       _paintSequence(canvas, size);
     } else {
       _paintGraph(canvas, size);
     }
+    canvas.restore();
   }
 
-  void _paintSequence(Canvas canvas, Size size) {
-    final boxFill = Paint()..color = theme.bgSurface;
-    final boxStroke = Paint()
+  (Paint, Paint) _boxPaints() => (
+    Paint()..color = theme.bgSurface,
+    Paint()
       ..color = theme.accentBrass
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
+      ..strokeWidth = 1.4,
+  );
+
+  void _paintSequence(Canvas canvas, Size size) {
+    final (boxFill, boxStroke) = _boxPaints();
     final linePaint = Paint()
       ..color = theme.borderHairline
       ..strokeWidth = 1.2;
@@ -360,6 +337,7 @@ class _MermaidPainter extends CustomPainter {
     for (var i = 0; i < diagram.nodes.length; i++) {
       final node = diagram.nodes[i];
       final cx = 74.0 + i * 148.0;
+      if (cx - 61.0 > size.width) break;
       centersX[node.id] = cx;
       final rect = RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(cx, 24), width: 122, height: 34),
@@ -378,11 +356,12 @@ class _MermaidPainter extends CustomPainter {
     }
 
     for (var i = 0; i < diagram.edges.length; i++) {
+      final y = 76.0 + i * 50.0;
+      if (y > size.height) break;
       final edge = diagram.edges[i];
       final x1 = centersX[edge.from];
       final x2 = centersX[edge.to];
       if (x1 == null || x2 == null) continue;
-      final y = 76.0 + i * 50.0;
       canvas.drawLine(Offset(x1, y), Offset(x2, y), arrowPaint);
       _drawArrowhead(canvas, Offset(x1, y), Offset(x2, y), arrowPaint);
       if (edge.label.isNotEmpty) {
@@ -399,11 +378,7 @@ class _MermaidPainter extends CustomPainter {
   }
 
   void _paintGraph(Canvas canvas, Size size) {
-    final boxFill = Paint()..color = theme.bgSurface;
-    final boxStroke = Paint()
-      ..color = theme.accentBrass
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
+    final (boxFill, boxStroke) = _boxPaints();
     final edgePaint = Paint()
       ..color = theme.inkMuted
       ..style = PaintingStyle.stroke
@@ -415,16 +390,16 @@ class _MermaidPainter extends CustomPainter {
       final Rect rect;
       if (diagram.horizontal) {
         final cx = 82.0 + i * 164.0;
+        if (cx - 66.0 > size.width) break;
         rect = Rect.fromCenter(
           center: Offset(cx, size.height / 2),
           width: 132,
           height: 46,
         );
       } else {
-        final col = i % 2;
-        final row = i ~/ 2;
-        final cx = col == 0 ? 115.0 : 305.0;
-        final cy = 44.0 + row * 94.0;
+        final cx = (i % 2) == 0 ? 115.0 : 305.0;
+        final cy = 44.0 + (i ~/ 2) * 94.0;
+        if (cy - 23.0 > size.height) break;
         rect = Rect.fromCenter(center: Offset(cx, cy), width: 152, height: 46);
       }
       rects[node.id] = rect;
@@ -434,10 +409,8 @@ class _MermaidPainter extends CustomPainter {
       final fromR = rects[edge.from];
       final toR = rects[edge.to];
       if (fromR == null || toR == null) continue;
-      final start = Offset(fromR.center.dx, fromR.center.dy);
-      final end = Offset(toR.center.dx, toR.center.dy);
-      final clippedStart = _clipToRectEdge(fromR, end);
-      final clippedEnd = _clipToRectEdge(toR, start);
+      final clippedStart = _clipToRectEdge(fromR, toR.center);
+      final clippedEnd = _clipToRectEdge(toR, fromR.center);
       canvas.drawLine(clippedStart, clippedEnd, edgePaint);
       _drawArrowhead(canvas, clippedStart, clippedEnd, edgePaint);
       if (edge.label.isNotEmpty) {
@@ -457,7 +430,8 @@ class _MermaidPainter extends CustomPainter {
     }
 
     for (final node in diagram.nodes) {
-      final rect = rects[node.id]!;
+      final rect = rects[node.id];
+      if (rect == null) continue;
       final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(9));
       canvas.drawRRect(rrect, boxFill);
       canvas.drawRRect(rrect, boxStroke);
@@ -505,6 +479,7 @@ class _MermaidPainter extends CustomPainter {
     Color color, {
     double fontSize = 12.5,
   }) {
+    final safeWidth = maxWidth.isFinite && maxWidth > 0 ? maxWidth : 120.0;
     final tp = TextPainter(
       text: TextSpan(
         text: text,
@@ -519,14 +494,23 @@ class _MermaidPainter extends CustomPainter {
       maxLines: 2,
       ellipsis: '…',
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: maxWidth);
-    tp.paint(
-      canvas,
-      Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
     );
+    MermaidCanvasView.debugActiveTextPainters++;
+    try {
+      tp.layout(maxWidth: safeWidth);
+      tp.paint(
+        canvas,
+        Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
+      );
+    } finally {
+      tp.dispose();
+      MermaidCanvasView.debugActiveTextPainters--;
+    }
   }
 
   @override
   bool shouldRepaint(covariant _MermaidPainter oldDelegate) =>
-      oldDelegate.diagram != diagram || oldDelegate.theme != theme;
+      oldDelegate.source != source ||
+      oldDelegate.diagram != diagram ||
+      oldDelegate.theme != theme;
 }

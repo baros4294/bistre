@@ -67,6 +67,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   String _cachedOptionsKey = '';
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(widget.controller.loadCachedModelsForProviders());
+  }
+
+  @override
   void dispose() {
     _queryCtrl.dispose();
     _queryFocus.dispose();
@@ -76,16 +82,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   List<_ModelOption> _ensureOptionsAndIndex(FolioController ctrl) {
     final keyBuf = StringBuffer();
     for (final p in ctrl.providers) {
-      final loaded = ctrl.modelsForProvider(p.id);
-      keyBuf
-        ..write(p.id)
-        ..write(':')
-        ..write(p.isReady ? 1 : 0)
-        ..write(':')
-        ..write(p.defaultModel)
-        ..write(':')
-        ..write(loaded.length)
-        ..write('|');
+      final len = ctrl.modelsForProvider(p.id).length;
+      keyBuf.write('${p.id}:${p.isReady ? 1 : 0}:${p.defaultModel}:$len|');
     }
     final sig = keyBuf.toString();
     if (_cachedIndex != null && _cachedOptionsKey == sig) {

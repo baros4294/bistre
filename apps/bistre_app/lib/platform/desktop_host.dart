@@ -707,47 +707,18 @@ class BistreDesktopHost {
   static Future<bool> openWebLink(String url) async {
     final link = webLink(url);
     if (link == null) return false;
-    try {
-      if (Platform.isWindows || Platform.isAndroid) {
-        return await _channel.invokeMethod<bool>(
-              'openWebLink',
-              <String, Object?>{'url': link},
-            ) ??
-            false;
-      }
-      if (Platform.isLinux) {
-        await core.linuxHostCall(
-          action: 'open_web_link',
-          argsJson: jsonEncode(<String, Object?>{'url': link}),
-        );
-        return true;
-      }
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal open_web_link: $e');
-    } on MissingPluginException catch (e) {
-      debugPrint('[bistre] non-fatal open_web_link: $e');
-    } on Object catch (e) {
-      debugPrint('[bistre] non-fatal linux_open_web_link: $e');
-    }
-    return false;
+    return _invokeHostOrLinux('openWebLink', 'open_web_link', <String, Object?>{
+      'url': link,
+    });
   }
 
   /// Android: opens the system installer on the verified update APK core staged; `false`
   /// when it did not open.
   static Future<bool> installUpdate(String apkPath) async {
     if (!Platform.isAndroid) return false;
-    try {
-      return await _channel.invokeMethod<bool>(
-            'installUpdate',
-            <String, Object?>{'path': apkPath},
-          ) ??
-          false;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal install_update: $e');
-    } on MissingPluginException catch (e) {
-      debugPrint('[bistre] non-fatal install_update: $e');
-    }
-    return false;
+    return _invokeBool('installUpdate', 'install_update', <String, Object?>{
+      'path': apkPath,
+    });
   }
 
   /// Opens `filePath` in its default app (safe local files only); `false` when it was not
@@ -755,26 +726,26 @@ class BistreDesktopHost {
   static Future<bool> openFile(String filePath) async {
     final safePath = _resolveSafeLocalFile(filePath);
     if (safePath == null) return false;
-    try {
-      if (Platform.isWindows || Platform.isAndroid) {
-        return await _channel.invokeMethod<bool>('openFile', <String, Object?>{
-              'path': safePath,
-            }) ??
-            false;
-      }
-      if (Platform.isLinux) {
-        await core.linuxHostCall(
-          action: 'open_file',
-          argsJson: jsonEncode(<String, Object?>{'path': safePath}),
-        );
+    return _invokeHostOrLinux('openFile', 'open_file', <String, Object?>{
+      'path': safePath,
+    });
+  }
+
+  static Future<bool> _invokeHostOrLinux(
+    String method,
+    String action,
+    Map<String, Object?> args,
+  ) async {
+    if (Platform.isWindows || Platform.isAndroid) {
+      return _invokeBool(method, action, args);
+    }
+    if (Platform.isLinux) {
+      try {
+        await core.linuxHostCall(action: action, argsJson: jsonEncode(args));
         return true;
+      } on Object catch (e) {
+        debugPrint('[bistre] non-fatal linux_$action: $e');
       }
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal open_file: $e');
-    } on MissingPluginException catch (e) {
-      debugPrint('[bistre] non-fatal open_file: $e');
-    } on Object catch (e) {
-      debugPrint('[bistre] non-fatal linux_open_file: $e');
     }
     return false;
   }
@@ -783,38 +754,61 @@ class BistreDesktopHost {
   static bool get canCopyPictures =>
       Platform.isWindows || Platform.isLinux || Platform.isAndroid;
 
+  @visibleForTesting
+  static void Function(ui.ImmutableBuffer buffer)? debugOnCopyPictureBuffer;
+
   /// Puts the picture at [filePath] on the clipboard; `false` when it was not copied. Android
   /// shares the file itself; a desktop gets its pixels (and on Windows a PNG as well), decoded
   /// here at most [kMaxCopiedPictureSidePx] on a side. A file that does not decode throws.
   static Future<bool> copyPicture(String filePath) async {
     if (!isSafeLocalFile(filePath) || !canCopyPictures) return false;
     if (Platform.isAndroid) {
-      return _invokeCopyPicture(<String, Object?>{'path': filePath});
+      return _invokeBool('copyPicture', 'copy_picture', <String, Object?>{
+        'path': filePath,
+      });
     }
     final file = File(filePath);
     if (await file.length() > kMaxCopiedPictureFileBytes) return false;
     final buffer = await ui.ImmutableBuffer.fromUint8List(
       await file.readAsBytes(),
     );
-    final codec = await ui.instantiateImageCodecWithSize(
-      buffer,
-      getTargetSize: (w, h) {
-        final side = w > h ? w : h;
-        if (side <= kMaxCopiedPictureSidePx) {
-          return ui.TargetImageSize(width: w, height: h);
-        }
-        final scale = kMaxCopiedPictureSidePx / side;
-        return ui.TargetImageSize(
-          width: (w * scale).round().clamp(1, kMaxCopiedPictureSidePx),
-          height: (h * scale).round().clamp(1, kMaxCopiedPictureSidePx),
-        );
-      },
-    );
+    debugOnCopyPictureBuffer?.call(buffer);
     final ui.Image image;
     try {
-      image = (await codec.getNextFrame()).image;
+      final ui.ImageDescriptor descriptor;
+      try {
+        descriptor = await ui.ImageDescriptor.encoded(buffer);
+      } on Exception {
+        return false;
+      }
+      try {
+        final w = descriptor.width;
+        final h = descriptor.height;
+        final side = w > h ? w : h;
+        final int targetW;
+        final int targetH;
+        if (side <= kMaxCopiedPictureSidePx || side <= 0) {
+          targetW = w;
+          targetH = h;
+        } else {
+          final scale = kMaxCopiedPictureSidePx / side;
+          targetW = (w * scale).round().clamp(1, kMaxCopiedPictureSidePx);
+          targetH = (h * scale).round().clamp(1, kMaxCopiedPictureSidePx);
+        }
+        final codec = await descriptor.instantiateCodec(
+          targetWidth: targetW,
+          targetHeight: targetH,
+        );
+        try {
+          image = (await codec.getNextFrame()).image;
+        } finally {
+          codec.dispose();
+        }
+      } finally {
+        descriptor.dispose();
+      }
     } finally {
-      codec.dispose();
+      buffer.dispose();
     }
     try {
       final rgba = await image.toByteData(
@@ -824,7 +818,7 @@ class BistreDesktopHost {
           ? await image.toByteData(format: ui.ImageByteFormat.png)
           : null;
       if (rgba == null) return false;
-      return await _invokeCopyPicture(<String, Object?>{
+      return await _invokeBool('copyPicture', 'copy_picture', <String, Object?>{
         'rgba': rgba.buffer.asUint8List(),
         'width': image.width,
         'height': image.height,
@@ -835,13 +829,17 @@ class BistreDesktopHost {
     }
   }
 
-  static Future<bool> _invokeCopyPicture(Map<String, Object?> args) async {
+  static Future<bool> _invokeBool(
+    String method,
+    String tag,
+    Map<String, Object?> args,
+  ) async {
     try {
-      return await _channel.invokeMethod<bool>('copyPicture', args) ?? false;
+      return await _channel.invokeMethod<bool>(method, args) ?? false;
     } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal copy_picture: $e');
+      debugPrint('[bistre] non-fatal $tag: $e');
     } on MissingPluginException catch (e) {
-      debugPrint('[bistre] non-fatal copy_picture: $e');
+      debugPrint('[bistre] non-fatal $tag: $e');
     }
     return false;
   }

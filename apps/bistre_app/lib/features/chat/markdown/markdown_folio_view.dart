@@ -14,8 +14,8 @@ import '../feed/content_direction.dart';
 import 'markdown_block_parser.dart';
 import 'markdown_cards.dart';
 import 'markdown_code_card.dart';
-import 'markdown_inline_parser.dart';
 import 'markdown_streaming.dart';
+import 'markdown_streaming_fast_paths.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
 
@@ -201,10 +201,14 @@ class MarkdownFolioView extends StatelessWidget {
             ? MermaidCanvasView(source: block.code, onCopySource: onCopyCode)
             : FencedCodeCard(
                 language: block.language,
-                code: block.code,
-                onCopy: () => onCopyCode(block.code),
+                code: block.sourceBuffer == null ? block.code : '',
+                sourceBuffer: block.sourceBuffer,
+                codeStart: block.codeStart,
+                codeEnd: block.codeEnd,
+                onCopyCode: onCopyCode,
                 onSave: onSaveCode,
                 startFolded: foldCodeBlocks,
+                isOpen: block.open,
               ),
       MdMathBlock() =>
         renderMath && (!block.open || !isStreaming)
@@ -460,6 +464,9 @@ class MarkdownFolioView extends StatelessWidget {
 
   /// Releases cached parsed Markdown ASTs (called on OS memory pressure).
   static void clearParseCache() {
+    for (final memo in _proseStreamMemos) {
+      memo.parser.reset();
+    }
     _parsedBlocks.clear();
     _openFenceMemos.clear();
     _proseStreamMemos.clear();
@@ -486,21 +493,6 @@ class MarkdownFolioView extends StatelessWidget {
       source.contains(r'\(', start) ||
       source.contains(r'\[', start);
 
-  /// Constant-time prefix probe for monotonically growing streams (checks head, midpoint, and
-  /// boundary tail instead of scanning 80+ KB every delta frame).
-  static bool _matchesPrefixFast(String longer, String prefix) {
-    final n = prefix.length;
-    if (longer.length < n) return false;
-    if (n <= 96) return longer.startsWith(prefix);
-    const sample = 32;
-    if (!longer.startsWith(prefix.substring(0, sample))) return false;
-    final mid = n >> 1;
-    if (!longer.startsWith(prefix.substring(mid, mid + sample), mid)) {
-      return false;
-    }
-    return longer.startsWith(prefix.substring(n - sample), n - sample);
-  }
-
   static ParsedMarkdownDoc _parseBlocksStreaming(String source) {
     for (var i = 0; i < _openFenceMemos.length; i++) {
       final memo = _openFenceMemos[i];
@@ -508,7 +500,7 @@ class MarkdownFolioView extends StatelessWidget {
         return memo.doc;
       }
       if (source.length <= memo.source.length ||
-          !_matchesPrefixFast(source, memo.source)) {
+          !matchesMarkdownPrefixFast(source, memo.source)) {
         continue;
       }
       final open = memo.doc.blocks.last as MdCodeBlock;
@@ -522,15 +514,22 @@ class MarkdownFolioView extends StatelessWidget {
         _openFenceMemos.removeAt(i);
         break;
       }
+      final codeEnd =
+          source.length > memo.codeStart &&
+              source.codeUnitAt(source.length - 1) == 0x0A
+          ? source.length - 1
+          : source.length;
       final blocks = <MdBlock>[
         ...memo.doc.blocks.sublist(0, memo.doc.blocks.length - 1),
         MdCodeBlock(
           language: open.language,
           info: open.info,
-          code: source.substring(memo.codeStart),
           open: true,
           fenceChar: open.fenceChar,
           fenceLen: open.fenceLen,
+          sourceBuffer: source,
+          codeStart: memo.codeStart,
+          codeEnd: codeEnd,
         ),
       ];
       final hasMath =
@@ -551,67 +550,43 @@ class MarkdownFolioView extends StatelessWidget {
         return memo.doc;
       }
       if (source.length <= memo.source.length ||
-          !_matchesPrefixFast(source, memo.source) ||
-          source.contains('\r', memo.source.length)) {
+          !matchesMarkdownPrefixFast(source, memo.source)) {
         continue;
       }
-      final tailSlice = source.substring(memo.splitOffset);
-      final tailParsed = parseMarkdownBlocksWithBoundary(
-        tailSlice,
-        inheritedRefs: memo.prefixRefs,
+      final nextVersion = memo.version + 1;
+      final spans = memo.parser.updateStream(
+        streamId: memo.streamId,
+        version: nextVersion,
+        text: source,
       );
-      final prevTail = memo.doc.blocks.sublist(memo.prefixCount);
-      final reconciledTail = reconcileMarkdownBlocks(
-        prevTail,
-        tailParsed.blocks,
-      );
-      final blocks = <MdBlock>[
-        ...memo.doc.blocks.sublist(0, memo.prefixCount),
-        ...reconciledTail,
+      final rawBlocks = <MdBlock>[
+        for (final s in spans)
+          if (s.content.block != null) s.content.block!,
       ];
+      final blocks = reconcileMarkdownBlocks(memo.doc.blocks, rawBlocks);
       final hasMath =
           memo.doc.hasMath ||
           _containsMathDelimiter(source, math.max(0, memo.source.length - 2));
       final direction = memo.doc.direction ?? contentDirection(source);
       final doc = ParsedMarkdownDoc(
         blocks,
-        tailParsed.refs,
+        memo.parser.refs,
         direction,
         hasMath,
       );
-      final codeStart = _openFenceCodeStart(source, blocks);
+      final codeStart = openFenceCodeStartOffset(source, blocks);
       if (codeStart >= 0) {
-        _proseStreamMemos.removeAt(i);
+        _proseStreamMemos.removeAt(i).parser.reset();
         if (_openFenceMemos.length >= 4) _openFenceMemos.removeAt(0);
         _openFenceMemos.add(_OpenFenceMemo(source, doc, codeStart));
         return doc;
       }
-      final (advOff, advCnt) = safeAdvanceMarkdownSplit(
-        tailSlice,
-        tailParsed.cleanSplitOffset,
-        tailParsed.cleanBlockCount,
-        reconciledTail,
-      );
-      final nextSplit = advOff > 0
-          ? memo.splitOffset + advOff
-          : memo.splitOffset;
-      final nextPrefixCount = advOff > 0
-          ? memo.prefixCount + advCnt
-          : memo.prefixCount;
-      final nextPrefixRefs = advOff > 0
-          ? advancePrefixRefs(
-              tailSlice: tailSlice,
-              advOffset: advOff,
-              prevPrefixRefs: memo.prefixRefs,
-              tailParsedRefs: tailParsed.refs,
-            )
-          : memo.prefixRefs;
       _proseStreamMemos[i] = ProseStreamMemo(
         source,
         doc,
-        nextSplit,
-        nextPrefixCount,
-        nextPrefixRefs,
+        memo.parser,
+        memo.streamId,
+        nextVersion,
       );
       return doc;
     }
@@ -630,7 +605,8 @@ class MarkdownFolioView extends StatelessWidget {
     );
     if (_parsedBlocks.isNotEmpty) {
       final newest = _parsedBlocks.keys.last;
-      if (newest.length < source.length && _matchesPrefixFast(source, newest)) {
+      if (newest.length < source.length &&
+          matchesMarkdownPrefixFast(source, newest)) {
         _evictParsed(newest);
       }
     }
@@ -641,46 +617,20 @@ class MarkdownFolioView extends StatelessWidget {
             _parsedChars > parseCacheMaxChars)) {
       _evictParsed(_parsedBlocks.keys.first);
     }
-    final codeStart = _openFenceCodeStart(source, blocks);
+    final codeStart = openFenceCodeStartOffset(source, blocks);
     if (codeStart >= 0) {
       if (_openFenceMemos.length >= 4) _openFenceMemos.removeAt(0);
       _openFenceMemos.add(_OpenFenceMemo(source, doc, codeStart));
-    } else if (!source.contains('\r')) {
-      final (advOff, advCnt) = safeAdvanceMarkdownSplit(
-        source,
-        parsedFull.cleanSplitOffset,
-        parsedFull.cleanBlockCount,
-        blocks,
-      );
-      final prefixRefs = advOff > 0
-          ? advancePrefixRefs(
-              tailSlice: source,
-              advOffset: advOff,
-              prevPrefixRefs: const <String, MdLinkDef>{},
-              tailParsedRefs: parsedFull.refs,
-            )
-          : const <String, MdLinkDef>{};
-      if (_proseStreamMemos.length >= 4) _proseStreamMemos.removeAt(0);
-      _proseStreamMemos.add(
-        ProseStreamMemo(source, doc, advOff, advCnt, prefixRefs),
-      );
+    } else {
+      final parser = IncrementalMarkdownParser();
+      final streamId = Object();
+      parser.updateStream(streamId: streamId, version: 1, text: source);
+      if (_proseStreamMemos.length >= 4) {
+        _proseStreamMemos.removeAt(0).parser.reset();
+      }
+      _proseStreamMemos.add(ProseStreamMemo(source, doc, parser, streamId, 1));
     }
     return doc;
-  }
-
-  /// Offset where the code of a trailing, still-open fence starts, or `-1`.
-  static int _openFenceCodeStart(String source, List<MdBlock> blocks) {
-    final last = blocks.isEmpty ? null : blocks.last;
-    if (last is! MdCodeBlock || !last.open) return -1;
-    final markerStr = last.fenceChar * last.fenceLen;
-    final marker = source.lastIndexOf(markerStr);
-    if (marker < 0) return -1;
-    final lineStart = source.lastIndexOf('\n', marker) + 1;
-    if (source.substring(lineStart, marker).trim().isNotEmpty) return -1;
-    final lineEnd = source.indexOf('\n', marker);
-    if (lineEnd < 0) return -1;
-    final codeStart = lineEnd + 1;
-    return source.substring(codeStart) == last.code ? codeStart : -1;
   }
 }
 

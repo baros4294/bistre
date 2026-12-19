@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/scheduler.dart';
+
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -10,6 +12,7 @@ import '../../../platform/power_guard_host.dart';
 import '../../chat/composer/media_options_control.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'thread_store.dart';
 import 'ui_display_prefs.dart';
 
 mixin FolioExtrasMixin on FolioControllerBase {
@@ -176,7 +179,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
       } else if (threadStore.workspaceRootPath.isNotEmpty) {
         threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
       }
-      unawaited(refreshGitBranch());
+      // Defer `.git/HEAD` filesystem probe until after Frame 1 paints.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!session.disposed) unawaited(refreshGitBranch());
+      });
     } catch (e) {
       noteNonFatal('load_extended_prefs', e);
     }
@@ -186,10 +192,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> setMediaOptions(MediaOptions next) async {
     prefs.mediaOptions = next;
     notify();
+    await _saveKvJson(MediaOptions.kvKey, next.toJson(), 'media_options_save');
+  }
+
+  Future<void> _saveKvJson(String key, Object value, String where) async {
     try {
-      await gateway.setKvMeta(MediaOptions.kvKey, jsonEncode(next.toJson()));
+      await gateway.setKvMeta(key, jsonEncode(value));
     } catch (e) {
-      noteNonFatal('media_options_save', e);
+      noteNonFatal(where, e);
     }
   }
 
@@ -207,26 +217,19 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> saveDefaultModels(DefaultModelsConfig next) async {
     catalog.defaultModels = next;
     notify();
-    try {
-      await gateway.setKvMeta(
-        'settings.default_models',
-        jsonEncode(next.toJson()),
-      );
-      showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      noteNonFatal('save_default_models', e);
-    }
+    await _saveKvJson(
+      'settings.default_models',
+      next.toJson(),
+      'save_default_models',
+    );
+    showToast(L10nKey.toastSettingsSaved);
   }
 
   Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false}) async {
     prefs.uiPrefs = next;
     notify();
-    try {
-      await gateway.setKvMeta(kUiPrefsKvKey, jsonEncode(next.toJson()));
-      if (!quiet) showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      noteNonFatal('save_ui_prefs', e);
-    }
+    await _saveKvJson(kUiPrefsKvKey, next.toJson(), 'save_ui_prefs');
+    if (!quiet) showToast(L10nKey.toastSettingsSaved);
   }
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
@@ -415,7 +418,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) async {
     try {
-      return await gateway.listNodes(threadId);
+      final page = await loadNodes(threadId);
+      return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
     } catch (e) {
       noteNonFatal('split_preview_nodes', e);
       return const <EngineNode>[];
@@ -482,16 +486,17 @@ mixin FolioExtrasMixin on FolioControllerBase {
   @override
   Future<void> undoDeleteThread(String threadId) async {
     final timer = threadStore.pendingThreadDeletes.remove(threadId);
-    if (timer == null) return;
+    threadStore.pendingDeleteTokens.remove(threadId);
+    if (timer == null || session.disposed) return;
     timer.cancel();
     dismissToast();
     try {
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      showToast(L10nKey.toastRestored);
+      if (!session.disposed) showToast(L10nKey.toastRestored);
     } catch (e) {
       session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
     }
-    notify();
+    if (!session.disposed) notify();
   }
 
   /// Commits every chat still inside its Undo window (app pause, close, or dispose).
@@ -500,6 +505,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final ids = threadStore.pendingThreadDeletes.keys.toList();
     for (final id in ids) {
       threadStore.pendingThreadDeletes.remove(id)?.cancel();
+      threadStore.pendingDeleteTokens.remove(id);
       try {
         await gateway.deleteThread(id);
       } catch (e) {
@@ -518,10 +524,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
         title: trimmed,
       );
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (threadStore.activeThread?.id == threadId) {
-        if (threadStore.activeThread?.id == updated.id) {
-          threadStore.activeThread = updated;
-        }
+      if (threadStore.activeThread?.id == updated.id) {
+        threadStore.activeThread = updated;
       }
       notify();
     } catch (e) {

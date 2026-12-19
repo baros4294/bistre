@@ -513,34 +513,6 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  // --- Immediate Steer Now ---
-
-  Future<bool> steerActiveRunNow(String text) async {
-    final active = threadStore.activeThread;
-    final clean = text.trim();
-    if (active == null || clean.isEmpty) return false;
-    try {
-      session.lastDiagnosticKey = null;
-      final committed = await gateway.steerActiveRunNow(
-        threadId: active.id,
-        content: clean,
-      );
-      if (!threadStore.nodes.any((n) => n.id == committed.id)) {
-        threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
-      }
-      notify();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-
-  Future<void> promoteQueuedSteeringNow(EngineSteeringMessage item) async {
-    await removeSteeringMessage(item.id);
-    await steerActiveRunNow(item.content);
-  }
-
   // --- OS Dictation Mic ---
 
   static const String _kDictateStatusPrefix = '__bistre_status:';

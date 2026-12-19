@@ -22,16 +22,26 @@ class FencedCodeCard extends StatefulWidget {
     super.key,
     required this.language,
     required this.code,
-    required this.onCopy,
+    this.sourceBuffer,
+    this.codeStart = 0,
+    this.codeEnd = 0,
+    this.onCopy,
+    this.onCopyCode,
     this.onSave,
     this.startFolded = false,
-  });
+    this.isOpen = false,
+  }) : assert(onCopy != null || onCopyCode != null);
 
   final String language;
   final String code;
-  final VoidCallback onCopy;
+  final String? sourceBuffer;
+  final int codeStart;
+  final int codeEnd;
+  final VoidCallback? onCopy;
+  final ValueChanged<String>? onCopyCode;
   final void Function(String code, String language)? onSave;
   final bool startFolded;
+  final bool isOpen;
 
   @override
   State<FencedCodeCard> createState() => _FencedCodeCardState();
@@ -43,18 +53,20 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   bool _previewSvg = false;
   Timer? _copiedTimer;
 
-  /// Completed chunk texts and the widgets built for them. While a fence streams, only the
-  /// growing tail chunk is re-highlighted; identical widget instances let Flutter skip rebuild,
-  /// layout, and (behind each `RepaintBoundary`) repaint for every finished chunk.
-  final List<String> _chunkTexts = <String>[];
-  final List<Widget> _chunkWidgets = <Widget>[];
+  /// Completed chunks each behind their own `RepaintBoundary` so finished chunks keep
+  /// identical widget and RenderObject identity while only the growing tail updates.
+  final List<String> _completedTexts = <String>[];
+  final List<Widget> _completedChunks = <Widget>[];
   Object? _chunkStyleKey;
-  int _completeChunks = 0;
   int _completeOffset = 0;
   String _completeHead = '';
   String _completeTail = '';
   int _lineCount = 1;
-  int _codeVersion = 0;
+  final CodeLangLabelCache _langLabelCache = CodeLangLabelCache();
+  int _completedVersion = 0;
+  int _tailVersion = 0;
+  String _tailText = '';
+  Widget? _tailWidget;
   Object? _shellKey;
   Widget? _cachedShell;
 
@@ -73,116 +85,145 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     super.dispose();
   }
 
-  bool _canResumeCompletePrefix(String code) {
-    if (_completeChunks == 0 || code.length < _completeOffset) return false;
-    if (_completeHead.isNotEmpty && !code.startsWith(_completeHead)) {
-      return false;
-    }
-    if (_completeTail.isNotEmpty &&
-        !code.startsWith(
-          _completeTail,
-          _completeOffset - _completeTail.length,
-        )) {
-      return false;
-    }
-    return true;
+  String get _resolvedCode => widget.sourceBuffer != null
+      ? widget.sourceBuffer!.substring(widget.codeStart, widget.codeEnd)
+      : widget.code;
+
+  bool _canResumeCompletePrefix(String buf, int base, int len) =>
+      _completedChunks.isNotEmpty &&
+      len >= _completeOffset &&
+      (_completeHead.isEmpty || buf.startsWith(_completeHead, base)) &&
+      (_completeTail.isEmpty ||
+          buf.startsWith(
+            _completeTail,
+            base + _completeOffset - _completeTail.length,
+          ));
+
+  void _resetChunks() {
+    _completedTexts.clear();
+    _completedChunks.clear();
+    _completeOffset = 0;
+    _completeHead = '';
+    _completeTail = '';
+    _tailText = '';
+    _tailWidget = null;
+    _completedVersion++;
+    _tailVersion++;
   }
 
-  List<Widget> _codeChunks(String code, BistreThemeData theme, bool wrap) {
+  void _syncCodeChunks(
+    String buf,
+    int base,
+    int end,
+    BistreThemeData theme,
+    bool wrap,
+  ) {
+    final len = end - base;
     final styleKey = (theme, wrap, widget.language);
     if (styleKey != _chunkStyleKey) {
       _chunkStyleKey = styleKey;
-      _chunkTexts.clear();
-      _chunkWidgets.clear();
-      _completeChunks = 0;
-      _completeOffset = 0;
-      _completeHead = '';
-      _completeTail = '';
+      _resetChunks();
     }
-    int keep;
-    int offset;
-    if (_canResumeCompletePrefix(code)) {
-      // O(1) streaming fast path: completed leading chunks are immutable while the fence grows.
-      keep = _completeChunks;
+    var keep = 0;
+    var offset = 0;
+    if (_canResumeCompletePrefix(buf, base, len)) {
+      keep = _completedChunks.length;
       offset = _completeOffset;
     } else {
-      keep = 0;
-      offset = 0;
-      while (keep < _completeChunks) {
-        final chunk = _chunkTexts[keep];
-        if (!code.startsWith(chunk, offset)) break;
+      while (keep < _completedTexts.length) {
+        final chunk = _completedTexts[keep];
+        if (offset + chunk.length > len ||
+            !buf.startsWith(chunk, base + offset)) {
+          break;
+        }
         offset += chunk.length;
         keep++;
       }
     }
-    _chunkTexts.removeRange(keep, _chunkTexts.length);
-    _chunkWidgets.removeRange(keep, _chunkWidgets.length);
+    var completedChanged = false;
+    if (keep < _completedTexts.length) {
+      _completedTexts.removeRange(keep, _completedTexts.length);
+      _completedChunks.removeRange(keep, _completedChunks.length);
+      completedChanged = true;
+    }
     var start = offset;
     var lines = 0;
     var totalLines = keep * kCodeChunkLines;
-    for (var i = offset; i < code.length; i++) {
-      if (code.codeUnitAt(i) != 0x0A) continue;
-      lines++;
-      if (lines == kCodeChunkLines) {
-        _addChunk(code.substring(start, i + 1), theme, wrap);
-        start = i + 1;
+    for (var i = base + offset; i < end; i++) {
+      if (buf.codeUnitAt(i) != 0x0A) continue;
+      if (++lines == kCodeChunkLines) {
+        final chunkText = buf.substring(base + start, i + 1);
+        _completedTexts.add(chunkText);
+        _completedChunks.add(
+          RepaintBoundary(
+            child: _buildChunkRichText(chunkText, theme, wrap, completed: true),
+          ),
+        );
+        completedChanged = true;
+        start = i + 1 - base;
         totalLines += kCodeChunkLines;
         lines = 0;
       }
     }
-    _completeChunks = _chunkTexts.length;
+    if (completedChanged) _completedVersion++;
     _completeOffset = start;
-    if (_completeOffset > 0) {
-      final headLen = math.min(32, _completeOffset);
-      _completeHead = code.substring(0, headLen);
-      final tailLen = math.min(32, _completeOffset);
-      _completeTail = code.substring(
-        _completeOffset - tailLen,
-        _completeOffset,
-      );
+    if (start > 0) {
+      final sample = math.min(32, start);
+      _completeHead = buf.substring(base, base + sample);
+      _completeTail = buf.substring(base + start - sample, base + start);
     } else {
       _completeHead = '';
       _completeTail = '';
     }
-    if (start < code.length) {
-      final tail = code.substring(start);
-      _addChunk(tail, theme, wrap);
-      // Count visible non-trailing-newline lines in O(tail.length).
-      var trimmedEnd = tail.length;
-      while (trimmedEnd > 0 && tail.codeUnitAt(trimmedEnd - 1) <= 0x20) {
-        trimmedEnd--;
+    if (start < len) {
+      final tail = buf.substring(base + start, end);
+      if (tail != _tailText || _tailWidget == null) {
+        _tailText = tail;
+        _tailWidget = RepaintBoundary(
+          child: _buildChunkRichText(
+            tail,
+            theme,
+            wrap,
+            completed: !widget.isOpen,
+          ),
+        );
+        _tailVersion++;
       }
-      if (trimmedEnd > 0) {
-        var tailNewlines = 0;
-        for (var i = 0; i < trimmedEnd; i++) {
-          if (tail.codeUnitAt(i) == 0x0A) tailNewlines++;
-        }
-        totalLines += tailNewlines + 1;
-      }
+      totalLines += countCodeTailLines(tail);
+    } else if (_tailWidget != null) {
+      _tailText = '';
+      _tailWidget = null;
+      _tailVersion++;
     }
     _lineCount = totalLines > 0 ? totalLines : 1;
-    return _chunkWidgets;
   }
 
-  void _addChunk(String text, BistreThemeData theme, bool wrap) {
-    // A chunk ends with its newline; strip it from the painted text so chunk rows join exactly.
+  Widget _buildChunkRichText(
+    String text,
+    BistreThemeData theme,
+    bool wrap, {
+    required bool completed,
+  }) {
     final painted = text.endsWith('\n')
         ? text.substring(0, text.length - 1)
         : text;
-    _chunkTexts.add(text);
-    _chunkWidgets.add(
-      RepaintBoundary(
-        child: Text.rich(
-          _highlightCode(painted, theme, widget.language),
-          textDirection: TextDirection.ltr,
-          softWrap: wrap,
-        ),
+    return CodeChunkRichText(
+      span: highlightCodeSpans(
+        painted,
+        theme,
+        language: widget.language,
+        cacheResult: completed,
       ),
+      softWrap: wrap,
     );
   }
 
   void _handleCopy() {
-    widget.onCopy();
+    if (widget.onCopyCode != null) {
+      widget.onCopyCode!(_resolvedCode);
+    } else {
+      widget.onCopy?.call();
+    }
     setState(() => _copied = true);
     _copiedTimer?.cancel();
     _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
@@ -194,23 +235,25 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final head = widget.code.length > 64
-        ? widget.code.substring(0, 64)
-        : widget.code;
+    final buf = widget.sourceBuffer ?? widget.code;
+    final base = widget.sourceBuffer != null ? widget.codeStart : 0;
+    final end = widget.sourceBuffer != null ? widget.codeEnd : buf.length;
+    final head = end - base > 64
+        ? buf.substring(base, base + 64)
+        : buf.substring(base, end);
     final fenceKey = Object.hash(widget.language, head);
     final wrap = CodeWrapScope.wrapFor(context, fenceKey);
     final overrides = CodeWrapScope.maybeOf(context)?.notifier;
-    final chunks = _codeChunks(widget.code, theme, wrap);
-    final langLabel = l10n.t(L10nKey.chatCodeHeader, <String, Object?>{
-      'language': widget.language.isEmpty
-          ? l10n.t(L10nKey.modeCode)
-          : widget.language,
-      'count': _lineCount,
-    });
+    _syncCodeChunks(buf, base, end, theme, wrap);
+    final langLabel = _langLabelCache.resolve(
+      l10n,
+      language: widget.language,
+      lineCount: _lineCount,
+      isOpen: widget.isOpen,
+    );
     final isSvg =
         widget.language.trim().toLowerCase() == 'svg' ||
         head.trimLeft().toLowerCase().startsWith('<svg');
-    _codeVersion++;
 
     final shellKey = (
       theme,
@@ -231,7 +274,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       // Chunk rows paint without their newline; copying puts it back.
       const codeText = LineSelection(
         appendOrder: true,
-        child: _CodeChunkColumn(),
+        child: CodeChunkColumn(),
       );
       // Source code is always left-to-right even inside RTL Arabic conversations.
       // Right-click menu exposes the same actions as the code card header.
@@ -263,126 +306,147 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
             ContextMenuEntry(
               label: l10n.t(L10nKey.chatCodeSave),
               icon: BistreUiIcon.download,
-              onSelected: () => widget.onSave!(widget.code, widget.language),
+              onSelected: () => widget.onSave!(_resolvedCode, widget.language),
             ),
         ],
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child: ClipRRect(
-            borderRadius: BistreRadius.card,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: codeSurface,
-                borderRadius: BistreRadius.card,
-                border: Border.all(color: theme.borderHairline),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SelectionContainer.disabled(
-                    child: ColoredBox(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: codeSurface,
+              borderRadius: BistreRadius.card,
+              border: Border.all(color: theme.borderHairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SelectionContainer.disabled(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
                       color: headerSurface,
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          12,
-                          5,
-                          8,
-                          5,
-                        ),
-                        child: Row(
-                          children: [
-                            BistreIcon(
-                              BistreUiIcon.code,
-                              size: 13,
-                              color: theme.accentBrass,
+                      borderRadius: _folded
+                          ? BistreRadius.card
+                          : BorderRadius.vertical(
+                              top: BistreRadius.card.topLeft,
                             ),
-                            const SizedBox(width: 7),
-                            const Expanded(child: _CodeLangLabel()),
-                            RepaintBoundary(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (isSvg) ...[
-                                    InkChip(
-                                      label: _previewSvg
-                                          ? l10n.t(L10nKey.chatSvgSource)
-                                          : l10n.t(L10nKey.chatSvgPreview),
-                                      selected: _previewSvg,
-                                      onSelected: () => setState(
-                                        () => _previewSvg = !_previewSvg,
-                                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        12,
+                        5,
+                        8,
+                        5,
+                      ),
+                      child: Row(
+                        children: [
+                          BistreIcon(
+                            BistreUiIcon.code,
+                            size: 13,
+                            color: theme.accentBrass,
+                          ),
+                          const SizedBox(width: 7),
+                          const Expanded(
+                            child: RepaintBoundary(child: CodeLangLabel()),
+                          ),
+                          RepaintBoundary(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isSvg) ...[
+                                  InkChip(
+                                    label: _previewSvg
+                                        ? l10n.t(L10nKey.chatSvgSource)
+                                        : l10n.t(L10nKey.chatSvgPreview),
+                                    selected: _previewSvg,
+                                    onSelected: () => setState(
+                                      () => _previewSvg = !_previewSvg,
                                     ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  if (overrides != null)
-                                    BistreIconButton(
-                                      icon: BistreUiIcon.wrap,
-                                      size: 13,
-                                      dimension: 26,
-                                      active: wrap,
-                                      semanticsLabel: wrap
-                                          ? l10n.t(L10nKey.chatCodeNoWrap)
-                                          : l10n.t(L10nKey.chatCodeWrap),
-                                      onPressed: () =>
-                                          overrides.set(fenceKey, !wrap),
-                                    ),
-                                  BistreIconButton(
-                                    icon: _folded
-                                        ? BistreUiIcon.chevronDown
-                                        : BistreUiIcon.chevronUp,
-                                    size: 13,
-                                    dimension: 26,
-                                    semanticsLabel: _folded
-                                        ? l10n.t(L10nKey.chatCodeUnfold)
-                                        : l10n.t(L10nKey.chatCodeFold),
-                                    onPressed: () =>
-                                        setState(() => _folded = !_folded),
                                   ),
-                                  if (widget.onSave != null)
-                                    BistreIconButton(
-                                      icon: BistreUiIcon.download,
-                                      size: 13,
-                                      dimension: 26,
-                                      semanticsLabel: l10n.t(
-                                        L10nKey.chatCodeSave,
-                                      ),
-                                      onPressed: () => widget.onSave!(
-                                        widget.code,
-                                        widget.language,
-                                      ),
-                                    ),
-                                  BistreIconButton(
-                                    icon: _copied
-                                        ? BistreUiIcon.check
-                                        : BistreUiIcon.copy,
-                                    size: 13,
-                                    dimension: 26,
-                                    color: _copied
-                                        ? theme.statusOk
-                                        : theme.inkSecondary,
-                                    semanticsLabel: _copied
-                                        ? l10n.t(L10nKey.chatActionCopied)
-                                        : l10n.t(L10nKey.chatCodeCopy),
-                                    onPressed: _handleCopy,
-                                  ),
+                                  const SizedBox(width: 4),
                                 ],
-                              ),
+                                if (overrides != null)
+                                  BistreIconButton(
+                                    icon: BistreUiIcon.wrap,
+                                    size: 13,
+                                    dimension: 26,
+                                    active: wrap,
+                                    semanticsLabel: wrap
+                                        ? l10n.t(L10nKey.chatCodeNoWrap)
+                                        : l10n.t(L10nKey.chatCodeWrap),
+                                    onPressed: () =>
+                                        overrides.set(fenceKey, !wrap),
+                                  ),
+                                BistreIconButton(
+                                  icon: _folded
+                                      ? BistreUiIcon.chevronDown
+                                      : BistreUiIcon.chevronUp,
+                                  size: 13,
+                                  dimension: 26,
+                                  semanticsLabel: _folded
+                                      ? l10n.t(L10nKey.chatCodeUnfold)
+                                      : l10n.t(L10nKey.chatCodeFold),
+                                  onPressed: () =>
+                                      setState(() => _folded = !_folded),
+                                ),
+                                if (widget.onSave != null)
+                                  BistreIconButton(
+                                    icon: BistreUiIcon.download,
+                                    size: 13,
+                                    dimension: 26,
+                                    semanticsLabel: l10n.t(
+                                      L10nKey.chatCodeSave,
+                                    ),
+                                    onPressed: () => widget.onSave!(
+                                      _resolvedCode,
+                                      widget.language,
+                                    ),
+                                  ),
+                                BistreIconButton(
+                                  icon: _copied
+                                      ? BistreUiIcon.check
+                                      : BistreUiIcon.copy,
+                                  size: 13,
+                                  dimension: 26,
+                                  color: _copied
+                                      ? theme.statusOk
+                                      : theme.inkSecondary,
+                                  semanticsLabel: _copied
+                                      ? l10n.t(L10nKey.chatActionCopied)
+                                      : l10n.t(L10nKey.chatCodeCopy),
+                                  onPressed: _handleCopy,
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  DisclosureReveal(
-                    open: !_folded,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const FolioDivider(),
-                        if (isSvg && _previewSvg)
-                          const _CodeSvgPreview()
-                        else if (wrap)
-                          const Padding(
+                ),
+                DisclosureReveal(
+                  open: !_folded,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const FolioDivider(),
+                      if (isSvg && _previewSvg)
+                        const CodeSvgPreviewSlot()
+                      else if (wrap)
+                        const Padding(
+                          padding: EdgeInsetsDirectional.fromSTEB(
+                            14,
+                            12,
+                            18,
+                            12,
+                          ),
+                          child: codeText,
+                        )
+                      else
+                        ScrollEdgeFade(
+                          axis: Axis.horizontal,
+                          fadeColor: codeSurface,
+                          child: const SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
                             padding: EdgeInsetsDirectional.fromSTEB(
                               14,
                               12,
@@ -390,109 +454,26 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                               12,
                             ),
                             child: codeText,
-                          )
-                        else
-                          ScrollEdgeFade(
-                            axis: Axis.horizontal,
-                            fadeColor: codeSurface,
-                            child: const SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              padding: EdgeInsetsDirectional.fromSTEB(
-                                14,
-                                12,
-                                18,
-                                12,
-                              ),
-                              child: codeText,
-                            ),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
       );
     }
 
-    return _CodeBodyScope(
-      codeVersion: _codeVersion,
+    return CodeBodyScope(
       langLabel: langLabel,
-      chunks: chunks,
-      code: widget.code,
+      completedVersion: _completedVersion,
+      completedChunks: _completedChunks,
+      tailVersion: _tailVersion,
+      tailWidget: _tailWidget,
+      svgCode: isSvg && _previewSvg ? _resolvedCode : '',
       child: _cachedShell!,
     );
   }
 }
-
-class _CodeBodyScope extends InheritedWidget {
-  const _CodeBodyScope({
-    required this.codeVersion,
-    required this.langLabel,
-    required this.chunks,
-    required this.code,
-    required super.child,
-  });
-
-  final int codeVersion;
-  final String langLabel;
-  final List<Widget> chunks;
-  final String code;
-
-  @override
-  bool updateShouldNotify(_CodeBodyScope oldWidget) =>
-      codeVersion != oldWidget.codeVersion ||
-      langLabel != oldWidget.langLabel ||
-      !identical(chunks, oldWidget.chunks) ||
-      code != oldWidget.code;
-
-  static _CodeBodyScope of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_CodeBodyScope>()!;
-}
-
-class _CodeLangLabel extends StatelessWidget {
-  const _CodeLangLabel();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final label = _CodeBodyScope.of(context).langLabel;
-    return InkText(
-      label,
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
-  }
-}
-
-class _CodeChunkColumn extends StatelessWidget {
-  const _CodeChunkColumn();
-
-  @override
-  Widget build(BuildContext context) {
-    final chunks = _CodeBodyScope.of(context).chunks;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: chunks,
-    );
-  }
-}
-
-class _CodeSvgPreview extends StatelessWidget {
-  const _CodeSvgPreview();
-
-  @override
-  Widget build(BuildContext context) =>
-      CodeSvgPreview(svgSource: _CodeBodyScope.of(context).code);
-}
-
-TextSpan _highlightCode(
-  String source,
-  BistreThemeData theme,
-  String language,
-) => highlightCodeSpans(source, theme, language: language);

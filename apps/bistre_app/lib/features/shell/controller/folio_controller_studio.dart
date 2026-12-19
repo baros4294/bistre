@@ -18,7 +18,8 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   bool get sessionTreePromptsOnly => prefs.sessionTreePromptsOnly;
 
-  List<ComposerAttachment> get attachments => media.attachments;
+  List<ComposerAttachment> get attachments =>
+      media.attachmentsFor(threadStore.activeThread?.id);
 
   List<EngineNode> get allThreadNodes => threadStore.nodes;
 
@@ -54,6 +55,7 @@ mixin FolioStudioMixin on FolioControllerBase {
         if (idx >= 0) {
           threadStore.selectedChildIndex[parentKey] = idx;
           threadStore.branchSelectionVersion++;
+          threadStore.branchGeneration++;
         }
       }
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
@@ -61,30 +63,22 @@ mixin FolioStudioMixin on FolioControllerBase {
     notify();
   }
 
-  /// Attaches a file to the composer, enforcing a max of 4 image attachments per recall window.
-  void addAttachment(ComposerAttachment item) {
-    final currentImages = media.attachments.where((a) => a.isImage).length;
-    if (item.isImage && currentImages >= 4) {
-      final oldestImageIdx = media.attachments.indexWhere((a) => a.isImage);
-      final trimmed = List<ComposerAttachment>.of(media.attachments);
-      if (oldestImageIdx >= 0) trimmed.removeAt(oldestImageIdx);
-      trimmed.add(item);
-      media.attachments = trimmed;
-    } else {
-      media.attachments = <ComposerAttachment>[...media.attachments, item];
-    }
+  /// Attaches a file to the target thread's composer, capping images at 4 (`A-095`).
+  void addAttachment(ComposerAttachment item, {String? threadId}) {
+    final tid = threadId ?? threadStore.activeThread?.id;
+    media.addAttachmentFor(tid, item, maxAttachments: 12, maxImages: 4);
     notify();
   }
 
-  void removeAttachment(String id) {
-    media.attachments = media.attachments
-        .where((a) => a.id != id)
-        .toList(growable: false);
+  void removeAttachment(String id, {String? threadId}) {
+    final tid = threadId ?? threadStore.activeThread?.id;
+    media.removeAttachmentFor(tid, id);
     notify();
   }
 
   void attachInlineFileComment(String filePath, String lineRange) {
-    final ref = '@$filePath:$lineRange';
+    final cleanRange = lineRange.trim();
+    final ref = cleanRange.isEmpty ? '@$filePath' : '@$filePath:$cleanRange';
     addAttachment(
       ComposerAttachment(
         id: 'ref_${DateTime.now().millisecondsSinceEpoch}',
@@ -100,6 +94,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String title,
     required String filterLabel,
   }) async {
+    final targetThreadId = threadStore.activeThread?.id;
     final path = await BistreDesktopHost.pickLocalFile(
       title: title,
       filterLabel: filterLabel,
@@ -109,8 +104,8 @@ mixin FolioStudioMixin on FolioControllerBase {
           '*.flac;*.mp4;*.webm;*.mov;*.txt;*.md;*.csv;*.tsv;*.json;*.xml;*.yaml;'
           '*.yml;*.rs;*.dart;*.py;*.js;*.ts',
     );
-    if (path == null || path.trim().isEmpty) return;
-    attachLocalFile(path);
+    if (session.disposed || path == null || path.trim().isEmpty) return;
+    attachLocalFile(path, threadId: targetThreadId);
   }
 
   /// Ctrl+V in the composer. Returns the text to type, or null when the clipboard became
@@ -120,6 +115,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String textFileName,
     required String imageFileName,
   }) async {
+    final targetThreadId = threadStore.activeThread?.id;
     try {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
@@ -129,23 +125,31 @@ mixin FolioStudioMixin on FolioControllerBase {
       } catch (e) {
         noteNonFatal('clipboard_attachments', e);
       }
+      if (session.disposed) return null;
       if (copied != null && copied.files.isNotEmpty) {
-        copied.files.forEach(attachLocalFile);
+        for (final f in copied.files) {
+          attachLocalFile(f, threadId: targetThreadId);
+        }
         return null;
       }
       final png = copied?.png;
       if (png != null) {
-        attachLocalFile(await _writePastedFile('$imageFileName.png', png));
+        final written = await _writePastedFile('$imageFileName.png', png);
+        if (!session.disposed)
+          attachLocalFile(written, threadId: targetThreadId);
         return null;
       }
       final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+      if (session.disposed) return null;
       if (text.length <= kPasteAsFileChars) return text;
-      attachLocalFile(
-        await _writePastedFile('$textFileName.txt', utf8.encode(text)),
+      final written = await _writePastedFile(
+        '$textFileName.txt',
+        utf8.encode(text),
       );
+      if (!session.disposed) attachLocalFile(written, threadId: targetThreadId);
       return null;
     } catch (e) {
-      fail(e);
+      fail(e, threadId: targetThreadId);
       return null;
     }
   }
@@ -157,6 +161,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     required Uint8List? bytes,
     required String imageFileName,
   }) async {
+    final targetThreadId = threadStore.activeThread?.id;
     if (bytes == null || bytes.isEmpty) {
       noteNonFatal('keyboard_insert_empty', mimeType);
       return false;
@@ -171,10 +176,12 @@ mixin FolioStudioMixin on FolioControllerBase {
       return false;
     }
     try {
-      attachLocalFile(await _writePastedFile('$imageFileName.$ext', bytes));
+      final written = await _writePastedFile('$imageFileName.$ext', bytes);
+      if (session.disposed) return false;
+      attachLocalFile(written, threadId: targetThreadId);
       return true;
     } catch (e) {
-      fail(e);
+      fail(e, threadId: targetThreadId);
       return false;
     }
   }
@@ -190,9 +197,10 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   /// Adds a local file to the message being written (picked, dropped, or pasted), its kind
   /// taken from the extension.
-  void attachLocalFile(String path) {
+  void attachLocalFile(String path, {String? threadId}) {
     final clean = path.trim();
     if (clean.isEmpty) return;
+    final targetThreadId = threadId ?? threadStore.activeThread?.id;
     final name = clean.split(RegExp(r'[/\\]')).last;
     final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
     final isImg =
@@ -243,26 +251,20 @@ mixin FolioStudioMixin on FolioControllerBase {
         path: clean,
         isImage: isImg,
       ),
+      threadId: targetThreadId,
     );
-    unawaited(_populateAttachmentSize(id, clean));
+    unawaited(_populateAttachmentSize(id, clean, threadId: targetThreadId));
   }
 
-  Future<void> _populateAttachmentSize(String id, String path) async {
+  Future<void> _populateAttachmentSize(
+    String id,
+    String path, {
+    String? threadId,
+  }) async {
     try {
       final size = await File(path).length();
       if (session.disposed) return;
-      final idx = media.attachments.indexWhere((a) => a.id == id);
-      if (idx < 0 || media.attachments[idx].sizeBytes == size) return;
-      final cur = media.attachments[idx];
-      media.attachments[idx] = ComposerAttachment(
-        id: cur.id,
-        name: cur.name,
-        mimeType: cur.mimeType,
-        path: cur.path,
-        sizeBytes: size,
-        isImage: cur.isImage,
-      );
-      notify();
+      if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
     } catch (e) {
       noteNonFatal('attachment_size', e);
     }
@@ -472,10 +474,12 @@ mixin FolioStudioMixin on FolioControllerBase {
         callId: callId,
         decision: decision,
       );
+      if (session.disposed) return;
+      session.markApprovalResolved(entry.runId, callId);
       final refused = decision == 'deny' || decision == 'stop';
       recordToolActivity(entry.withStatus(refused ? 'failed' : 'running'));
     } catch (e) {
-      fail(e);
+      fail(e, threadId: entry.threadId);
     }
   }
 

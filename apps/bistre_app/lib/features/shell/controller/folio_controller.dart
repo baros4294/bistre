@@ -152,7 +152,8 @@ class FolioController extends FolioControllerBase
       session.liveRuns.isNotEmpty || session.agentRuns.any((r) => r.isActive);
   int get activeRunCount => session.agentRuns.where((r) => r.isActive).length;
   List<EngineAgentRun> get agentRuns => session.agentRuns;
-  List<EngineSteeringMessage> get pendingSteering => session.pendingSteering;
+  List<EngineSteeringMessage> get pendingSteering =>
+      session.pendingSteeringFor(activeThread?.id);
   EnginePowerGuardStatus get powerStatus => session.powerStatus;
   bool get studioPaneOpen => prefs.studioPaneOpen;
   bool get sidebarOpen => prefs.sidebarOpen;
@@ -176,8 +177,7 @@ class FolioController extends FolioControllerBase
   int get draftEpoch => threadStore.draftEpoch;
   bool get draftSaved => threadStore.draftSavedState.value;
   String? get lastDiagnosticKey => session.lastDiagnosticKey;
-  String? get lastDiagnosticReason =>
-      session.lastDiagnosticKey == null ? null : session.lastDiagnosticReason;
+  String? get lastDiagnosticReason => session.lastDiagnosticReason;
   MediaOptions get mediaOptions => prefs.mediaOptions;
   Set<String> get disabledThinkingLevels => prefs.disabledThinkingLevels;
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
@@ -238,15 +238,14 @@ class FolioController extends FolioControllerBase
   Future<void> retryNow() async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null || !session.liveRuns.containsKey(threadId)) return;
-    session.backoffRetryAt = null;
+    session.clearBackoffFor(threadId);
     notifyListeners();
     await guardVoid(() => gateway.retryRunNow(threadId));
   }
 
   void clearDiagnostic() {
     if (session.lastDiagnosticKey == null) return;
-    session.lastDiagnosticKey = null;
-    session.lastDiagnosticReason = null;
+    session.clearDiagnosticFor(threadStore.activeThread?.id);
     notifyListeners();
   }
 
@@ -299,6 +298,7 @@ class FolioController extends FolioControllerBase
     if (idx < 0) return;
     threadStore.selectedChildIndex[parentKey] = idx;
     threadStore.branchSelectionVersion++;
+    threadStore.branchGeneration++;
     notifyListeners();
   }
 

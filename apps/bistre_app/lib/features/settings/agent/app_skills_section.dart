@@ -28,6 +28,12 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
   final FocusNode _linkFocus = FocusNode();
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(widget.controller.ensureLibraryLoaded());
+  }
+
+  @override
   void dispose() {
     _linkCtrl.dispose();
     _linkFocus.dispose();

@@ -3,11 +3,14 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
+import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_streaming.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -441,5 +444,121 @@ void main() {
       expect(sched.hasBacklog, isFalse);
       expect(StreamingFrameScheduler.safeUtf16SliceEnd('Hi \u{1F600}!', 4), 5);
     });
+
+    test('IncrementalMarkdownParser matches full parse across streams and edge probes', () {
+      List<String> sig(List<MdSpanBlock> blocks) => <String>[
+        for (final b in blocks)
+          '${b.content.kind.name}:${b.start}:${b.end}:${b.content.raw}:${b.content.meta}',
+      ];
+      const mixedDoc =
+          '# Title\n\nPara with **bold** and `code`.\n\n```rust\nfn a() {}\n```\n\n'
+          '> Quote line\n\n- one\n- two\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n\$\$\nx^2\n\$\$\n';
+      const docs = <String>[
+        mixedDoc,
+        '    indented1\n\n\n    indented2\n\nTail\n',
+        '- item1\n\n\n- item2\n\nAfter\n',
+      ];
+      for (final doc in docs) {
+        final parser = IncrementalMarkdownParser();
+        var version = 0;
+        var parsed = const <MdSpanBlock>[];
+        for (var i = 0; i < doc.length; i += 7) {
+          final end = (i + 7).clamp(0, doc.length);
+          parsed = parser.appendDelta(
+            streamId: 'doc',
+            version: ++version,
+            delta: doc.substring(i, end),
+          );
+        }
+        expect(sig(parsed), sig(parseMarkdownSpanBlocks(doc).spans));
+      }
+
+      // Mid-document CRLF split probe after a frozen heading.
+      final crlfParser = IncrementalMarkdownParser();
+      crlfParser.updateStream(
+        streamId: 's1',
+        version: 1,
+        text: '# Title\r\n\r\nBody line',
+      );
+      const edited = '# Title\r\n\nBody line edited';
+      final crlfBlocks = crlfParser.updateStream(
+        streamId: 's1',
+        version: 2,
+        text: edited,
+      );
+      expect(sig(crlfBlocks), sig(parseMarkdownSpanBlocks(edited).spans));
+
+      // 64 KB bounded cache size and reset().
+      final bigParser = IncrementalMarkdownParser();
+      const chunk =
+          'Paragraph block with [link](https://example.test) and `code`.\n\n';
+      var ver = 0;
+      final buf = StringBuffer();
+      while (buf.length < 64 * 1024) {
+        final piece = '${++ver}: $chunk';
+        buf.write(piece);
+        bigParser.appendDelta(streamId: 'big', version: ver, delta: piece);
+      }
+      expect(bigParser.caches.totalEntries, lessThanOrEqualTo(2048));
+      bigParser.reset();
+      expect(bigParser.caches.totalEntries, 0);
+    });
+
+    testWidgets(
+      'InlineRichText cache stays >=80% with fresh onOpenLink and codeSpanCache caps bytes',
+      (tester) async {
+        InlineRichTextState.debugResetCacheStats();
+        const md =
+            'Read [Guide](https://example.test) with **strong** and `code`.';
+        final links = <String>[];
+        for (var i = 0; i < 15; i++) {
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: BistreTheme(
+                data: BistreThemeData.warmSepia,
+                child: BistreLocalizations(
+                  controller: l10n,
+                  child: MarkdownFolioView(
+                    markdown: md,
+                    onCopyCode: (_) {},
+                    onOpenLink: (u) => links.add('$i:$u'),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        final hits = InlineRichTextState.debugCacheHits;
+        final misses = InlineRichTextState.debugCacheMisses;
+        expect(hits + misses, greaterThanOrEqualTo(15));
+        expect(hits / (hits + misses), greaterThanOrEqualTo(0.80));
+
+        // Code span cache enforces hard byte cap and distinguishes (lang, source) keys.
+        clearSyntaxHighlightCaches();
+        const theme = BistreThemeData.warmSepia;
+        final rustSpan = highlightCodeSpans(
+          'fn x() { let a = 1; }',
+          theme,
+          language: 'rust',
+        );
+        final pySpan = highlightCodeSpans(
+          'fn x() { let a = 1; }',
+          theme,
+          language: 'python',
+        );
+        expect(identical(rustSpan, pySpan), isFalse);
+        final block = 'let v = 42;\n' * 1500;
+        for (var i = 0; i < 160; i++) {
+          highlightCodeSpans('// $i\n$block', theme, language: 'rust');
+        }
+        expect(
+          debugCodeSpanCacheBytes,
+          lessThanOrEqualTo(kMaxCodeSpanCacheBytes),
+        );
+        expect(debugCodeSpanCacheEntries, lessThanOrEqualTo(256));
+        clearSyntaxHighlightCaches();
+      },
+    );
   });
 }

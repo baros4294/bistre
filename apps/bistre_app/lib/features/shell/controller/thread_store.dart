@@ -47,11 +47,24 @@ class ThreadStore extends ChangeNotifier {
 
   final List<String> openTabIds = <String>[];
   final Map<String, Timer> pendingThreadDeletes = <String, Timer>{};
+  final Map<String, int> pendingDeleteTokens = <String, int>{};
+  int deleteTokenSeq = 0;
   final Set<String> manuallyRenamedThreads = <String>{};
 
   int threadGeneration = 0;
+  int branchGeneration = 0;
   String? switchingToThreadId;
   int threadExtrasVersion = 0;
+
+  /// Bumped whenever a thread's committed nodes or branch changes (`A-094` split pane sync).
+  final ValueNotifier<({String threadId, int rev})> threadLiveRevision =
+      ValueNotifier<({String threadId, int rev})>((threadId: '', rev: 0));
+  int _liveRevSeq = 0;
+
+  void bumpThreadRevision(String threadId) {
+    if (_disposed || threadId.isEmpty) return;
+    threadLiveRevision.value = (threadId: threadId, rev: ++_liveRevSeq);
+  }
 
   String restoredDraft = '';
   int draftEpoch = 0;
@@ -156,10 +169,37 @@ class ThreadStore extends ChangeNotifier {
     return current.id;
   }
 
+  /// Walks the active (latest) linear branch of [allNodes] without mixing sibling branches (`A-094`).
+  static List<EngineNode> activeBranchOf(
+    List<EngineNode> allNodes, {
+    bool hasEarlier = false,
+  }) {
+    if (allNodes.isEmpty) return const <EngineNode>[];
+    final loaded = <String>{for (final n in allNodes) n.id};
+    final byParent = groupNodesByParent(allNodes, loaded);
+    final newestTop = hasEarlier
+        ? topLoadedAncestor(allNodes, allNodes.lastOrNull)
+        : null;
+    final out = <EngineNode>[];
+    var parentKey = '__root__';
+    for (var depth = 0; depth < allNodes.length; depth++) {
+      final siblings = byParent[parentKey];
+      if (siblings == null || siblings.isEmpty) break;
+      final idx = parentKey == '__root__' && newestTop != null
+          ? siblings.indexWhere((n) => n.id == newestTop)
+          : siblings.length - 1;
+      final chosen = siblings[idx < 0 ? siblings.length - 1 : idx];
+      out.add(chosen);
+      parentKey = chosen.id;
+    }
+    return out;
+  }
+
   @override
   void dispose() {
     _disposed = true;
     draftDebounce?.cancel();
+    threadLiveRevision.dispose();
     revealRequest.dispose();
     search.dispose();
     contextBreakdown.dispose();

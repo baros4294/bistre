@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
@@ -445,6 +446,40 @@ void main() {
           expect(calls, isEmpty);
         }
       });
+    },
+  );
+
+  testWidgets(
+    'copyPicture disposes ui.ImmutableBuffer across 20 calls and corrupt inputs',
+    (tester) async {
+      final tmp = Directory.systemTemp.createTempSync('bistre_copy_pic_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      // Valid 1x1 transparent PNG.
+      final pngBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      );
+      final validPng = File('${tmp.path}/sample.png')
+        ..writeAsBytesSync(pngBytes);
+      final corruptPng = File('${tmp.path}/corrupt.png')
+        ..writeAsBytesSync(const <int>[1, 2, 3, 4, 5]);
+      final seen = <ui.ImmutableBuffer>[];
+      BistreDesktopHost.debugOnCopyPictureBuffer = seen.add;
+      addTearDown(() => BistreDesktopHost.debugOnCopyPictureBuffer = null);
+      mockHostChannel(
+        tester,
+        (call) => call.method == 'copyPicture' || call.method == 'copy_picture',
+      );
+
+      await tester.runAsync(() async {
+        for (var i = 0; i < 20; i++) {
+          final ok = await BistreDesktopHost.copyPicture(validPng.path);
+          expect(ok, isTrue);
+        }
+        final badOk = await BistreDesktopHost.copyPicture(corruptPng.path);
+        expect(badOk, isFalse);
+      });
+      expect(seen.length, 21);
+      expect(seen.every((b) => b.debugDisposed), isTrue);
     },
   );
 }

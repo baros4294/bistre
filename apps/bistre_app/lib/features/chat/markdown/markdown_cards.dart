@@ -85,12 +85,7 @@ class _GfmTableCardState extends State<GfmTableCard> {
         .clamp(1.0, 2.0);
     final maxCellWidth = 300.0 * textScale;
 
-    // The card is as wide as its table (up to the column), so a narrow table has no
-    // empty band beside it; a wide one fills the column and scrolls.
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: IntrinsicWidth(child: _card(theme, l10n, colCount, maxCellWidth)),
-    );
+    return _card(theme, l10n, colCount, maxCellWidth);
   }
 
   Widget _card(
@@ -389,10 +384,32 @@ class InlineRichText extends StatefulWidget {
 }
 
 class InlineRichTextState extends State<InlineRichText> {
+  @visibleForTesting
+  static int debugCacheHits = 0;
+
+  @visibleForTesting
+  static int debugCacheMisses = 0;
+
+  @visibleForTesting
+  static void debugResetCacheStats() {
+    debugCacheHits = 0;
+    debugCacheMisses = 0;
+  }
+
   final List<TapGestureRecognizer> _linkRecognizers = <TapGestureRecognizer>[];
+  ValueChanged<String>? _onOpenLink;
   String? _cachedPlain;
   TextSpan? _cachedSpan;
   Object? _cachedKey;
+
+  void _openLink(String safeUrl) {
+    final opener = _onOpenLink;
+    if (opener != null) {
+      opener(safeUrl);
+    } else {
+      unawaited(BistreDesktopHost.openWebLink(safeUrl));
+    }
+  }
 
   void _disposeRecognizers() {
     for (final rec in _linkRecognizers) {
@@ -410,7 +427,6 @@ class InlineRichTextState extends State<InlineRichText> {
   void _rebuildSpans(
     BistreThemeData theme,
     bool rendersMath,
-    ValueChanged<String>? onOpenLink,
     Map<String, MdLinkDef> refs,
     bool isRtl,
   ) {
@@ -436,7 +452,6 @@ class InlineRichTextState extends State<InlineRichText> {
       widget.baseStyle,
       theme,
       rendersMath,
-      onOpenLink,
       isRtl,
       null,
     );
@@ -448,7 +463,6 @@ class InlineRichTextState extends State<InlineRichText> {
     TextStyle currentStyle,
     BistreThemeData theme,
     bool rendersMath,
-    ValueChanged<String>? onOpenLink,
     bool isRtl,
     TapGestureRecognizer? linkRecognizer,
   ) {
@@ -507,7 +521,6 @@ class InlineRichTextState extends State<InlineRichText> {
               nextStyle,
               theme,
               rendersMath,
-              onOpenLink,
               isRtl,
               linkRecognizer,
             ),
@@ -520,7 +533,6 @@ class InlineRichTextState extends State<InlineRichText> {
               nextStyle,
               theme,
               rendersMath,
-              onOpenLink,
               isRtl,
               linkRecognizer,
             ),
@@ -535,7 +547,6 @@ class InlineRichTextState extends State<InlineRichText> {
               nextStyle,
               theme,
               rendersMath,
-              onOpenLink,
               isRtl,
               linkRecognizer,
             ),
@@ -544,13 +555,7 @@ class InlineRichTextState extends State<InlineRichText> {
           final safeUrl = BistreDesktopHost.webLink(url);
           if (safeUrl != null) {
             final rec = TapGestureRecognizer()
-              ..onTap = () {
-                if (onOpenLink != null) {
-                  onOpenLink(safeUrl);
-                } else {
-                  unawaited(BistreDesktopHost.openWebLink(safeUrl));
-                }
-              };
+              ..onTap = () => _openLink(safeUrl);
             _linkRecognizers.add(rec);
             final linkStyle = currentStyle.copyWith(
               color: theme.accentBrass,
@@ -563,7 +568,6 @@ class InlineRichTextState extends State<InlineRichText> {
                 linkStyle,
                 theme,
                 rendersMath,
-                onOpenLink,
                 isRtl,
                 rec,
               ),
@@ -577,13 +581,7 @@ class InlineRichTextState extends State<InlineRichText> {
           final safeUrl = BistreDesktopHost.webLink(url);
           if (safeUrl != null) {
             final rec = TapGestureRecognizer()
-              ..onTap = () {
-                if (onOpenLink != null) {
-                  onOpenLink(safeUrl);
-                } else {
-                  unawaited(BistreDesktopHost.openWebLink(safeUrl));
-                }
-              };
+              ..onTap = () => _openLink(safeUrl);
             _linkRecognizers.add(rec);
             spans.add(
               TextSpan(
@@ -652,14 +650,14 @@ class InlineRichTextState extends State<InlineRichText> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final rendersMath = MdDisplay.rendersMath(context);
-    final onOpenLink = MdDisplay.linkOpener(context);
-    final refs = MdDisplay.refsOf(context);
+    _onOpenLink = MdDisplay.linkOpener(context);
+    final rawRefs = MdDisplay.refsOf(context);
+    final refs = rawRefs.isEmpty ? const <String, MdLinkDef>{} : rawRefs;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final key = (
       widget.text,
       widget.baseStyle,
       rendersMath,
-      onOpenLink,
       refs,
       isRtl,
       theme.accentBrass,
@@ -671,8 +669,11 @@ class InlineRichTextState extends State<InlineRichText> {
       theme.typography.monoFontFamily,
     );
     if ((_cachedSpan == null && _cachedPlain == null) || _cachedKey != key) {
+      debugCacheMisses++;
       _cachedKey = key;
-      _rebuildSpans(theme, rendersMath, onOpenLink, refs, isRtl);
+      _rebuildSpans(theme, rendersMath, refs, isRtl);
+    } else {
+      debugCacheHits++;
     }
     if (_cachedPlain != null) {
       return Text(

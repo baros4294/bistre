@@ -50,7 +50,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   EnginePrefsGateway get prefsGateway => gateway;
   final DateTime Function() clock;
   final void Function(String locale)? onLocaleSynced;
-  final bool isDevEnvironment;
+  bool isDevEnvironment;
+
+  void attachPendingCrashReport(String? report) {
+    session.pendingCrashReport = report;
+  }
 
   late final SessionStore session;
   final ThreadStore threadStore;
@@ -72,6 +76,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;
   ToastNotifier get toast => prefs.toast;
+  ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
+      threadStore.threadLiveRevision;
   ValueNotifier<bool> get draftSavedState => threadStore.draftSavedState;
 
   void notify() => notifyListeners();
@@ -135,14 +141,39 @@ abstract class FolioControllerBase extends ChangeNotifier {
     debugPrint('[bistre] non-fatal $where: $key');
   }
 
-  void fail(Object error) {
+  void fail(Object error, {String? threadId}) {
+    if (session.disposed) return;
     final key = extractDiagKey(error);
     final detail = extractDiagDetail(error);
-    session.lastDiagnosticKey = key;
+    final targetTid = threadId ?? threadStore.activeThread?.id;
+    session.setDiagnosticFor(
+      targetTid,
+      key,
+      detail: detail,
+      reason: extractDiagReason(detail),
+    );
     session.chatState.lastDiagnosticDetail = detail;
-    session.lastDiagnosticReason = extractDiagReason(detail);
     recordUiLog('error', 'action', '$key ($error)');
     notify();
+  }
+
+  /// Whether async work bound to `(threadId, threadGen, branchGen)` may still mutate
+  /// the open thread's DAG/branch state (`A-040`).
+  bool isSameBranchState(String threadId, int threadGen, int branchGen) =>
+      !session.disposed &&
+      threadStore.activeThread?.id == threadId &&
+      threadStore.threadGeneration == threadGen &&
+      threadStore.branchGeneration == branchGen;
+
+  /// Clears all per-thread maps, attachments, and split-pane references (`A-040` / `A-095`).
+  void cleanupThreadState(String threadId) {
+    session.clearThreadData(threadId);
+    media.clearAttachmentsFor(threadId);
+    threadStore.manuallyRenamedThreads.remove(threadId);
+    if (prefs.splitSecondaryThreadId == threadId) {
+      prefs.splitSecondaryThreadId = null;
+      prefs.splitViewOpen = false;
+    }
   }
 
   Future<void> guardVoid(Future<void> Function() action) async {
@@ -314,6 +345,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> restoreUnreadDone();
   Future<void> restorePendingApprovals();
   Future<void> reconcileLiveRuns();
+  Future<void> reconcileAfterReconnect();
+  Future<void> cancelStreamingFor(String threadId);
   Future<void> syncAndroidService();
   void swapLiveTurnFor(String? previousThreadId, String nextThreadId);
   void onRunStarted(String threadId, String nodeId);
@@ -335,6 +368,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
+  void copyCode(String text) => unawaited(copyText(text));
   Future<void> updateSettings(EngineSettings next, {bool quiet = false});
   Future<void> persistCurrentWindowBounds();
   Future<void> refreshPrices();
@@ -378,6 +412,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> refreshChatFiles();
   Future<void> refreshCheckpoints();
   Future<void> refreshLibrary();
+  Future<void> ensureLibraryLoaded();
+  Future<void> ensureAgentRunsLoaded();
   Future<void> loadExtendedKvPrefs();
   Future<void> refreshThreadGrounding();
   Future<void> refreshWorkspaceHooks();

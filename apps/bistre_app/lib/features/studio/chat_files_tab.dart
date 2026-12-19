@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
@@ -11,6 +12,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/folio_message_feed.dart'
     show attachmentIconFor, middleEllipsis;
+import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 
 /// Pre-image digest sentinel written by core `fs_write` for newly created workspace files.
@@ -204,8 +206,14 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                     EngravedButton(
                       label: l10n.t(L10nKey.studioCommentAdd),
                       compact: true,
-                      onPressed: () =>
-                          ctrl.attachInlineFileComment(cp.filePath, 'L1-L20'),
+                      onPressed: () {
+                        final range = resolveCheckpointLineRange(
+                          cp,
+                          ctrl.toolActivities,
+                          ctrl.visibleBranchNodes,
+                        );
+                        ctrl.attachInlineFileComment(cp.filePath, range);
+                      },
                     ),
                     EngravedButton(
                       label: l10n.t(L10nKey.toolRewind),
@@ -306,4 +314,113 @@ class _ChatFileRow extends StatelessWidget {
       ),
     );
   }
+}
+
+final RegExp _reUnifiedHunk = RegExp(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
+
+String _formatLineSpan(int start, int end) {
+  final safeStart = start < 1 ? 1 : start;
+  final safeEnd = end < safeStart ? safeStart : end;
+  return safeStart == safeEnd ? 'L$safeStart' : 'L$safeStart-L$safeEnd';
+}
+
+String? _rangeFromDiffText(String? diff) {
+  if (diff == null || diff.isEmpty) return null;
+  final match = _reUnifiedHunk.firstMatch(diff);
+  if (match == null) return null;
+  final start = int.tryParse(match.group(1) ?? '');
+  if (start == null || start < 1) return null;
+  final count = int.tryParse(match.group(2) ?? '') ?? 1;
+  final end = count <= 1 ? start : start + count - 1;
+  return _formatLineSpan(start, end);
+}
+
+String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
+  if (rawJson.trim().isEmpty) return null;
+  Object? decoded;
+  try {
+    decoded = jsonDecode(rawJson);
+  } on FormatException {
+    return null;
+  }
+  if (decoded is! Map<String, Object?>) return null;
+  final map = decoded;
+  if (requiredPath != null) {
+    final argPath = (map['path'] ?? map['file_path'] ?? map['file'])
+        ?.toString()
+        .replaceAll(r'\', '/');
+    final normTarget = requiredPath.replaceAll(r'\', '/');
+    if (argPath == null ||
+        (argPath != normTarget && !argPath.endsWith('/$normTarget'))) {
+      return null;
+    }
+  }
+  int? numField(List<String> keys) {
+    for (final k in keys) {
+      final v = map[k];
+      if (v is num) return v.toInt();
+      if (v is String) {
+        final parsed = int.tryParse(v);
+        if (parsed != null) return parsed;
+      }
+    }
+    return null;
+  }
+
+  final start = numField(const <String>[
+    'start_line',
+    'line_start',
+    'startLine',
+    'offset',
+    'line',
+  ]);
+  if (start == null || start < 1) return null;
+  final end = numField(const <String>['end_line', 'line_end', 'endLine']);
+  if (end != null && end >= start) return _formatLineSpan(start, end);
+  final limit = numField(const <String>['limit', 'lines', 'count']);
+  if (limit != null && limit > 0) {
+    return _formatLineSpan(start, start + limit - 1);
+  }
+  return _formatLineSpan(start, start);
+}
+
+/// Derives actual read/edited line bounds for [cp] from live tool activities or committed
+/// tool nodes (`A-155`), returning `''` when no explicit line bounds exist.
+String resolveCheckpointLineRange(
+  EngineCheckpoint cp,
+  List<ToolActivityEntry> activities,
+  List<EngineNode> nodes,
+) {
+  for (final entry in activities.reversed) {
+    final exactCp = entry.checkpointId == cp.id;
+    if (exactCp) {
+      final fromDiff = _rangeFromDiffText(entry.diffText);
+      if (fromDiff != null) return fromDiff;
+      final fromArgs = _rangeFromArgsJson(entry.argumentsJson);
+      if (fromArgs != null) return fromArgs;
+    }
+  }
+  final normPath = cp.filePath.replaceAll(r'\', '/');
+  for (final entry in activities.reversed) {
+    final fromArgs = _rangeFromArgsJson(
+      entry.argumentsJson,
+      requiredPath: normPath,
+    );
+    if (fromArgs != null) return fromArgs;
+    if (entry.argumentsJson.replaceAll(r'\', '/').contains(normPath)) {
+      final fromDiff = _rangeFromDiffText(entry.diffText);
+      if (fromDiff != null) return fromDiff;
+    }
+  }
+  for (final node in nodes.reversed) {
+    final content = node.content;
+    if (content.isEmpty || !content.replaceAll(r'\', '/').contains(normPath)) {
+      continue;
+    }
+    final fromDiff = _rangeFromDiffText(content);
+    if (fromDiff != null) return fromDiff;
+    final fromArgs = _rangeFromArgsJson(content, requiredPath: normPath);
+    if (fromArgs != null) return fromArgs;
+  }
+  return '';
 }

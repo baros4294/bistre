@@ -1,6 +1,13 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_inline_parser.dart' show MdLinkDef;
 import 'svg_preview_painter.dart';
 
@@ -36,15 +43,16 @@ class MdDisplay extends InheritedWidget {
   bool updateShouldNotify(MdDisplay oldWidget) =>
       renderMath != oldWidget.renderMath ||
       onOpenLink != oldWidget.onOpenLink ||
-      !identical(refs, oldWidget.refs);
+      (!(refs.isEmpty && oldWidget.refs.isEmpty) &&
+          !identical(refs, oldWidget.refs));
 }
 
 /// Lines per independently built, laid-out, and painted code-fence chunk (Spec 08).
 const int kCodeChunkLines = 8;
 
 /// SVG diagram preview widget rendered when a fenced `svg` block toggles preview on.
-class CodeSvgPreview extends StatelessWidget {
-  const CodeSvgPreview({super.key, required this.svgSource});
+class _CodeSvgPreview extends StatelessWidget {
+  const _CodeSvgPreview({required this.svgSource});
 
   final String svgSource;
 
@@ -114,4 +122,299 @@ class CodeWrapScope extends InheritedNotifier<CodeWrapOverrides> {
   bool updateShouldNotify(CodeWrapScope oldWidget) =>
       oldWidget.wrapByDefault != wrapByDefault ||
       super.updateShouldNotify(oldWidget);
+}
+
+enum CodeBodyAspect { label, completed, tail, svg }
+
+/// Fine-grained `InheritedModel` isolating header count, completed chunks, live tail, and SVG.
+class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
+  const CodeBodyScope({
+    super.key,
+    required this.langLabel,
+    required this.completedVersion,
+    required this.completedChunks,
+    required this.tailVersion,
+    required this.tailWidget,
+    required this.svgCode,
+    required super.child,
+  });
+
+  final String langLabel;
+  final int completedVersion;
+  final List<Widget> completedChunks;
+  final int tailVersion;
+  final Widget? tailWidget;
+  final String svgCode;
+
+  @override
+  bool updateShouldNotify(CodeBodyScope oldWidget) =>
+      langLabel != oldWidget.langLabel ||
+      completedVersion != oldWidget.completedVersion ||
+      tailVersion != oldWidget.tailVersion ||
+      svgCode != oldWidget.svgCode;
+
+  @override
+  bool updateShouldNotifyDependent(
+    CodeBodyScope oldWidget,
+    Set<CodeBodyAspect> dependencies,
+  ) =>
+      (dependencies.contains(CodeBodyAspect.label) &&
+          langLabel != oldWidget.langLabel) ||
+      (dependencies.contains(CodeBodyAspect.completed) &&
+          completedVersion != oldWidget.completedVersion) ||
+      (dependencies.contains(CodeBodyAspect.tail) &&
+          tailVersion != oldWidget.tailVersion) ||
+      (dependencies.contains(CodeBodyAspect.svg) &&
+          svgCode != oldWidget.svgCode);
+
+  static CodeBodyScope of(BuildContext context, CodeBodyAspect aspect) =>
+      InheritedModel.inheritFrom<CodeBodyScope>(context, aspect: aspect)!;
+}
+
+class CodeLangLabel extends StatelessWidget {
+  const CodeLangLabel({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final label = CodeBodyScope.of(context, CodeBodyAspect.label).langLabel;
+    return InkText(
+      label,
+      role: InkTextRole.captionMeta,
+      color: theme.inkSecondary,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+class CodeChunkColumn extends StatelessWidget {
+  const CodeChunkColumn({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final completed = CodeBodyScope.of(
+      context,
+      CodeBodyAspect.completed,
+    ).completedChunks;
+    final tail = CodeBodyScope.of(context, CodeBodyAspect.tail).tailWidget;
+    return _CodeChunkStack(
+      completedCount: completed.length,
+      textScaler: MediaQuery.textScalerOf(context),
+      children: <Widget>[...completed, if (tail != null) tail],
+    );
+  }
+}
+
+class _CodeChunkStack extends MultiChildRenderObjectWidget {
+  const _CodeChunkStack({
+    required this.completedCount,
+    required this.textScaler,
+    required super.children,
+  });
+
+  final int completedCount;
+  final TextScaler textScaler;
+
+  @override
+  _RenderCodeChunkStack createRenderObject(BuildContext context) =>
+      _RenderCodeChunkStack(
+        completedCount: completedCount,
+        textScaler: textScaler,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCodeChunkStack renderObject,
+  ) {
+    renderObject
+      ..completedCount = completedCount
+      ..textScaler = textScaler;
+  }
+}
+
+class _CodeChunkParentData extends ContainerBoxParentData<RenderBox> {}
+
+/// Vertical code-chunk stack that caches prefix geometry across monotonically appended
+/// completed chunks, reducing steady-state streaming `performLayout` from O(chunks) to O(1).
+class _RenderCodeChunkStack extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _CodeChunkParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _CodeChunkParentData> {
+  _RenderCodeChunkStack({
+    required int completedCount,
+    required TextScaler textScaler,
+  }) : _completedCount = completedCount,
+       _textScaler = textScaler;
+
+  int _completedCount;
+  TextScaler _textScaler;
+  BoxConstraints? _lastConstraints;
+  int _cachedPrefixCount = 0;
+  RenderBox? _lastPrefixChild;
+  double _cachedPrefixHeight = 0;
+  double _cachedPrefixMaxWidth = 0;
+
+  set completedCount(int value) {
+    if (_completedCount == value) return;
+    if (value < _cachedPrefixCount) _invalidatePrefix();
+    _completedCount = value;
+    markNeedsLayout();
+  }
+
+  set textScaler(TextScaler value) {
+    if (_textScaler == value) return;
+    _textScaler = value;
+    _invalidatePrefix();
+    markNeedsLayout();
+  }
+
+  void _invalidatePrefix() {
+    _cachedPrefixCount = 0;
+    _lastPrefixChild = null;
+    _cachedPrefixHeight = 0;
+    _cachedPrefixMaxWidth = 0;
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _CodeChunkParentData) {
+      child.parentData = _CodeChunkParentData();
+    }
+  }
+
+  @override
+  void remove(RenderBox child) {
+    _invalidatePrefix();
+    super.remove(child);
+  }
+
+  @override
+  void move(RenderBox child, {RenderBox? after}) {
+    _invalidatePrefix();
+    super.move(child, after: after);
+  }
+
+  @override
+  void performLayout() {
+    final childConstraints = BoxConstraints(maxWidth: constraints.maxWidth);
+    final canResume =
+        _lastConstraints == childConstraints &&
+        _cachedPrefixCount > 0 &&
+        _cachedPrefixCount <= _completedCount &&
+        _lastPrefixChild != null &&
+        _lastPrefixChild!.parent == this;
+    RenderBox? child;
+    var index = 0;
+    var y = 0.0;
+    var maxW = 0.0;
+    if (canResume) {
+      child = childAfter(_lastPrefixChild!);
+      index = _cachedPrefixCount;
+      y = _cachedPrefixHeight;
+      maxW = _cachedPrefixMaxWidth;
+    } else {
+      _invalidatePrefix();
+      child = firstChild;
+    }
+    while (child != null) {
+      child.layout(childConstraints, parentUsesSize: true);
+      (child.parentData! as _CodeChunkParentData).offset = Offset(0, y);
+      y += child.size.height;
+      maxW = math.max(maxW, child.size.width);
+      index++;
+      if (index == _completedCount) {
+        _cachedPrefixCount = index;
+        _lastPrefixChild = child;
+        _cachedPrefixHeight = y;
+        _cachedPrefixMaxWidth = maxW;
+      }
+      child = childAfter(child);
+    }
+    _lastConstraints = childConstraints;
+    size = constraints.constrain(Size(maxW, y));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+}
+
+class CodeSvgPreviewSlot extends StatelessWidget {
+  const CodeSvgPreviewSlot({super.key});
+
+  @override
+  Widget build(BuildContext context) => _CodeSvgPreview(
+    svgSource: CodeBodyScope.of(context, CodeBodyAspect.svg).svgCode,
+  );
+}
+
+/// Direct `Text.rich` code chunk preserving exact selection and text semantics.
+class CodeChunkRichText extends StatelessWidget {
+  const CodeChunkRichText({
+    super.key,
+    required this.span,
+    required this.softWrap,
+  });
+
+  final TextSpan span;
+  final bool softWrap;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text.rich(span, textDirection: TextDirection.ltr, softWrap: softWrap);
+}
+
+/// Counts non-trailing-whitespace lines in the active streaming code fence tail.
+int countCodeTailLines(String tail) {
+  var trimmedEnd = tail.length;
+  while (trimmedEnd > 0 && tail.codeUnitAt(trimmedEnd - 1) <= 0x20) {
+    trimmedEnd--;
+  }
+  if (trimmedEnd == 0) return 0;
+  var newlines = 0;
+  for (var i = 0; i < trimmedEnd; i++) {
+    if (tail.codeUnitAt(i) == 0x0A) newlines++;
+  }
+  return newlines + 1;
+}
+
+/// Throttles code-card header line-count label formatting to ~8 Hz while streaming.
+final class CodeLangLabelCache {
+  int _lines = -1;
+  String _lang = '';
+  BistreLocaleCatalog? _catalog;
+  String _label = '';
+  Duration? _lastStamp;
+
+  String resolve(
+    BistreLocalizationController l10n, {
+    required String language,
+    required int lineCount,
+    required bool isOpen,
+  }) {
+    final now = SchedulerBinding.instance.currentFrameTimeStamp;
+    final staleMeta =
+        _lang != language || _catalog != l10n.currentCatalog || _label.isEmpty;
+    final due =
+        !isOpen ||
+        lineCount <= 20 ||
+        _lastStamp == null ||
+        now < _lastStamp! ||
+        now - _lastStamp! >= const Duration(milliseconds: 120);
+    if (!staleMeta && (_lines == lineCount || !due)) return _label;
+    _lines = lineCount;
+    _lang = language;
+    _catalog = l10n.currentCatalog;
+    _lastStamp = now;
+    return _label = l10n.t(L10nKey.chatCodeHeader, <String, Object?>{
+      'language': language.isEmpty ? l10n.t(L10nKey.modeCode) : language,
+      'count': lineCount,
+    });
+  }
 }

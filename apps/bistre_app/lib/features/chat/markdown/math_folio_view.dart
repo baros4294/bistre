@@ -7,6 +7,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'math_fraction_layout.dart';
 
 /// Pure-Dart TeX math formula renderer backed by Bistre's bundled offline `NotoSansMath` font.
 /// Zero WebView, zero third-party packages, zero Material/Cupertino dependencies.
@@ -24,9 +25,21 @@ class MathFolioView extends StatefulWidget {
   final ValueChanged<String> onCopyLatex;
   final bool displayMode;
 
+  /// Hard caps guarding against exponential/pathological TeX AST blowups (`3D D2-04`).
+  static const int maxAstNodes = kMaxMathAstNodes,
+      maxMatrixCells = kMaxMathMatrixCells;
+
   /// Converts TeX commands, fractions, roots, superscripts, and subscripts into clean
   /// copyable Unicode glyphs rendered in `NotoSansMath`.
   static String renderInlineUnicode(String tex) => _renderInlineMath(tex);
+
+  @visibleForTesting
+  static int debugCountAstNodes(String latex) =>
+      countMathAstNodes(_parseMathNodes(latex.trim()));
+
+  @visibleForTesting
+  static int debugCountMatrixCells(String latex) =>
+      countMathMatrixCells(_parseMathNodes(latex.trim()));
 
   @override
   State<MathFolioView> createState() => _MathFolioViewState();
@@ -125,38 +138,6 @@ class _MathFolioViewState extends State<MathFolioView> {
   }
 }
 
-sealed class _MathNode {
-  const _MathNode();
-}
-
-final class _MathText extends _MathNode {
-  const _MathText(this.text);
-  final String text;
-}
-
-final class _MathFrac extends _MathNode {
-  const _MathFrac(this.num, this.den);
-  final List<_MathNode> num;
-  final List<_MathNode> den;
-}
-
-final class _MathSqrt extends _MathNode {
-  const _MathSqrt(this.body);
-  final List<_MathNode> body;
-}
-
-final class _MathScript extends _MathNode {
-  const _MathScript({required this.base, this.sup, this.sub});
-  final _MathNode base;
-  final List<_MathNode>? sup;
-  final List<_MathNode>? sub;
-}
-
-final class _MathMatrix extends _MathNode {
-  const _MathMatrix(this.rows);
-  final List<List<List<_MathNode>>> rows;
-}
-
 class _MathExprWidget extends StatelessWidget {
   const _MathExprWidget({
     required this.nodes,
@@ -164,7 +145,7 @@ class _MathExprWidget extends StatelessWidget {
     required this.hairlineColor,
   });
 
-  final List<_MathNode> nodes;
+  final List<MathNode> nodes;
   final TextStyle style;
   final Color hairlineColor;
 
@@ -180,42 +161,37 @@ class _MathExprWidget extends StatelessWidget {
   static const String _openBracketGlyph = '[';
   static const String _closeBracketGlyph = ']';
 
-  Widget _buildNode(_MathNode node) {
-    final fontSize = style.fontSize ?? 16.0;
+  Widget _buildNode(MathNode node) {
+    final rawFontSize = style.fontSize ?? 16.0;
+    final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
+    double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
     return switch (node) {
-      _MathText(:final text) => Text.rich(TextSpan(text: text, style: style)),
-      _MathFrac(:final num, :final den) => Padding(
+      MathTextNode(:final text) => Text.rich(
+        TextSpan(text: text, style: style),
+      ),
+      MathFracNode(:final num, :final den) => Padding(
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-        child: IntrinsicWidth(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _MathExprWidget(
-                nodes: num,
-                style: style.copyWith(fontSize: fontSize * 0.84),
-                hairlineColor: hairlineColor,
-              ),
-              Container(
-                margin: const EdgeInsetsDirectional.symmetric(vertical: 2),
-                height: 1.2,
-                color: hairlineColor,
-              ),
-              _MathExprWidget(
-                nodes: den,
-                style: style.copyWith(fontSize: fontSize * 0.84),
-                hairlineColor: hairlineColor,
-              ),
-            ],
+        child: MathFractionBox(
+          barColor: hairlineColor,
+          numerator: _MathExprWidget(
+            nodes: num,
+            style: style.copyWith(fontSize: scaled(0.84)),
+            hairlineColor: hairlineColor,
+          ),
+          denominator: _MathExprWidget(
+            nodes: den,
+            style: style.copyWith(fontSize: scaled(0.84)),
+            hairlineColor: hairlineColor,
           ),
         ),
       ),
-      _MathSqrt(:final body) => Row(
+      MathSqrtNode(:final body) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text.rich(
             TextSpan(
               text: _radicalGlyph,
-              style: style.copyWith(fontSize: fontSize * 1.08),
+              style: style.copyWith(fontSize: scaled(1.08)),
             ),
           ),
           DecoratedBox(
@@ -226,14 +202,14 @@ class _MathExprWidget extends StatelessWidget {
               padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
               child: _MathExprWidget(
                 nodes: body,
-                style: style.copyWith(fontSize: fontSize * 0.94),
+                style: style.copyWith(fontSize: scaled(0.94)),
                 hairlineColor: hairlineColor,
               ),
             ),
           ),
         ],
       ),
-      _MathScript(:final base, :final sup, :final sub) => Row(
+      MathScriptNode(:final base, :final sup, :final sub) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _buildNode(base),
@@ -246,7 +222,7 @@ class _MathExprWidget extends StatelessWidget {
                   offset: Offset(0, -fontSize * 0.18),
                   child: _MathExprWidget(
                     nodes: sup,
-                    style: style.copyWith(fontSize: fontSize * 0.68),
+                    style: style.copyWith(fontSize: scaled(0.68)),
                     hairlineColor: hairlineColor,
                   ),
                 ),
@@ -255,7 +231,7 @@ class _MathExprWidget extends StatelessWidget {
                   offset: Offset(0, fontSize * 0.14),
                   child: _MathExprWidget(
                     nodes: sub,
-                    style: style.copyWith(fontSize: fontSize * 0.68),
+                    style: style.copyWith(fontSize: scaled(0.68)),
                     hairlineColor: hairlineColor,
                   ),
                 ),
@@ -263,13 +239,13 @@ class _MathExprWidget extends StatelessWidget {
           ),
         ],
       ),
-      _MathMatrix(:final rows) => Row(
+      MathMatrixNode(:final rows) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text.rich(
             TextSpan(
               text: _openBracketGlyph,
-              style: style.copyWith(fontSize: fontSize * 1.45),
+              style: style.copyWith(fontSize: scaled(1.45)),
             ),
           ),
           Padding(
@@ -287,7 +263,7 @@ class _MathExprWidget extends StatelessWidget {
                           if (c > 0) const SizedBox(width: 12),
                           _MathExprWidget(
                             nodes: row[c],
-                            style: style.copyWith(fontSize: fontSize * 0.92),
+                            style: style.copyWith(fontSize: scaled(0.92)),
                             hairlineColor: hairlineColor,
                           ),
                         ],
@@ -300,7 +276,7 @@ class _MathExprWidget extends StatelessWidget {
           Text.rich(
             TextSpan(
               text: _closeBracketGlyph,
-              style: style.copyWith(fontSize: fontSize * 1.45),
+              style: style.copyWith(fontSize: scaled(1.45)),
             ),
           ),
         ],
@@ -311,17 +287,26 @@ class _MathExprWidget extends StatelessWidget {
 
 const int _kMaxMathDepth = 16;
 
-List<_MathNode> _parseMathNodes(String input, {int depth = 0}) {
+List<MathNode> _parseMathNodes(
+  String input, {
+  int depth = 0,
+  MathParseBudget? budget,
+}) {
+  final cap = budget ?? MathParseBudget();
+  if (cap.remainingNodes <= 0) return const <MathNode>[];
   if (depth >= _kMaxMathDepth) {
-    return <_MathNode>[_MathText(_substituteSymbols(input))];
+    if (!cap.takeNode()) return const <MathNode>[];
+    return <MathNode>[MathTextNode(_substituteSymbols(input))];
   }
-  final nodes = <_MathNode>[];
+  final nodes = <MathNode>[];
   var i = 0;
   final buf = StringBuffer();
 
   void flushText() {
     if (buf.isNotEmpty) {
-      nodes.add(_MathText(_substituteSymbols(buf.toString())));
+      if (cap.takeNode()) {
+        nodes.add(MathTextNode(_substituteSymbols(buf.toString())));
+      }
       buf.clear();
     }
   }
@@ -354,7 +339,7 @@ List<_MathNode> _parseMathNodes(String input, {int depth = 0}) {
     return (input.substring(bodyStart), input.length);
   }
 
-  while (i < input.length) {
+  while (i < input.length && cap.remainingNodes > 0) {
     if (input.startsWith(r'\begin{pmatrix}', i) ||
         input.startsWith(r'\begin{bmatrix}', i) ||
         input.startsWith(r'\begin{matrix}', i)) {
@@ -364,18 +349,22 @@ List<_MathNode> _parseMathNodes(String input, {int depth = 0}) {
       final closeTag = '\\end{$envName}';
       final closeIdx = input.indexOf(closeTag, envEnd + 1);
       if (closeIdx > envEnd) {
+        if (!cap.takeNode()) break;
         final body = input.substring(envEnd + 1, closeIdx);
-        final rows = body
-            .split(r'\\')
-            .where((r) => r.trim().isNotEmpty)
-            .map(
-              (row) => row
-                  .split('&')
-                  .map((cell) => _parseMathNodes(cell.trim(), depth: depth + 1))
-                  .toList(growable: false),
-            )
-            .toList(growable: false);
-        nodes.add(_MathMatrix(rows));
+        final rows = <List<List<MathNode>>>[];
+        for (final rawRow in body.split(r'\\')) {
+          if (rawRow.trim().isEmpty) continue;
+          if (cap.remainingMatrixCells <= 0 || cap.remainingNodes <= 0) break;
+          final cells = <List<MathNode>>[];
+          for (final rawCell in rawRow.split('&')) {
+            if (!cap.takeMatrixCell() || cap.remainingNodes <= 0) break;
+            cells.add(
+              _parseMathNodes(rawCell.trim(), depth: depth + 1, budget: cap),
+            );
+          }
+          if (cells.isNotEmpty) rows.add(cells);
+        }
+        nodes.add(MathMatrixNode(rows));
         i = closeIdx + closeTag.length;
         continue;
       }
@@ -385,10 +374,11 @@ List<_MathNode> _parseMathNodes(String input, {int depth = 0}) {
       flushText();
       final (numStr, p1) = readGroup(i + 5);
       final (denStr, p2) = readGroup(p1);
+      if (!cap.takeNode()) break;
       nodes.add(
-        _MathFrac(
-          _parseMathNodes(numStr, depth: depth + 1),
-          _parseMathNodes(denStr, depth: depth + 1),
+        MathFracNode(
+          _parseMathNodes(numStr, depth: depth + 1, budget: cap),
+          _parseMathNodes(denStr, depth: depth + 1, budget: cap),
         ),
       );
       i = p2;
@@ -398,43 +388,57 @@ List<_MathNode> _parseMathNodes(String input, {int depth = 0}) {
     if (input.startsWith(r'\sqrt', i)) {
       flushText();
       final (radStr, p1) = readGroup(i + 5);
-      nodes.add(_MathSqrt(_parseMathNodes(radStr, depth: depth + 1)));
+      if (!cap.takeNode()) break;
+      nodes.add(
+        MathSqrtNode(_parseMathNodes(radStr, depth: depth + 1, budget: cap)),
+      );
       i = p1;
       continue;
     }
 
     if (input[i] == '^' || input[i] == '_') {
-      _MathNode base;
+      MathNode base;
       if (buf.isNotEmpty) {
         final raw = buf.toString();
         buf.clear();
         if (raw.length > 1) {
-          nodes.add(
-            _MathText(_substituteSymbols(raw.substring(0, raw.length - 1))),
-          );
-          base = _MathText(_substituteSymbols(raw[raw.length - 1]));
+          if (cap.takeNode()) {
+            nodes.add(
+              MathTextNode(
+                _substituteSymbols(raw.substring(0, raw.length - 1)),
+              ),
+            );
+          }
+          if (!cap.takeNode()) break;
+          base = MathTextNode(_substituteSymbols(raw[raw.length - 1]));
         } else {
-          base = _MathText(_substituteSymbols(raw));
+          if (!cap.takeNode()) break;
+          base = MathTextNode(_substituteSymbols(raw));
         }
       } else if (nodes.isNotEmpty) {
         base = nodes.removeLast();
       } else {
-        base = const _MathText('');
+        if (!cap.takeNode()) break;
+        base = const MathTextNode('');
+      }
+      if (!cap.takeNode()) {
+        nodes.add(base);
+        break;
       }
 
-      List<_MathNode>? sup;
-      List<_MathNode>? sub;
+      List<MathNode>? sup;
+      List<MathNode>? sub;
       while (i < input.length && (input[i] == '^' || input[i] == '_')) {
         final isSup = input[i] == '^';
         final (grp, nextPos) = readGroup(i + 1);
         if (isSup) {
-          sup = _parseMathNodes(grp, depth: depth + 1);
+          sup = _parseMathNodes(grp, depth: depth + 1, budget: cap);
         } else {
-          sub = _parseMathNodes(grp, depth: depth + 1);
+          sub = _parseMathNodes(grp, depth: depth + 1, budget: cap);
         }
         i = nextPos;
       }
-      nodes.add(_MathScript(base: base, sup: sup, sub: sub));
+      nodes.add(MathScriptNode(base: base, sup: sup, sub: sub));
       continue;
     }
 
@@ -451,7 +455,7 @@ List<_MathNode> _parseMathNodes(String input, {int depth = 0}) {
         i = nextPos;
         continue;
       }
-      buf.write(_mathSymbols[cmd] ?? cmd.substring(1));
+      buf.write(kMathSymbols[cmd] ?? cmd.substring(1));
       i = cmdEnd;
       continue;
     }
@@ -615,9 +619,14 @@ const Map<String, String> _kSubscripts = <String, String>{
   'x': 'ₓ',
 };
 
+final RegExp _kTextMacroPattern = RegExp(
+  r'\\(?:text|mathrm|mathbf)\{([^}]*)\}',
+);
+final RegExp _kWhitespaceRunPattern = RegExp(r'\s+');
+
 String _substituteSymbols(String input) {
   var out = input.replaceAllMapped(
-    RegExp(r'\\(?:text|mathrm|mathbf)\{([^}]*)\}'),
+    _kTextMacroPattern,
     (m) => ' ${m.group(1) ?? ''}',
   );
   // Match whole TeX command names so shorter prefixes (`\le`, `\subset`) never
@@ -625,83 +634,7 @@ String _substituteSymbols(String input) {
   out = out.replaceAllMapped(_kTexCommandPattern, (m) {
     final cmd = m.group(0)!;
     if (cmd == r'\left' || cmd == r'\right') return '';
-    return _mathSymbols[cmd] ?? cmd;
+    return kMathSymbols[cmd] ?? cmd;
   });
-  return out.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return out.replaceAll(_kWhitespaceRunPattern, ' ').trim();
 }
-
-const Map<String, String> _mathSymbols = <String, String>{
-  r'\alpha': 'α',
-  r'\beta': 'β',
-  r'\gamma': 'γ',
-  r'\delta': 'δ',
-  r'\epsilon': 'ε',
-  r'\varepsilon': 'ε',
-  r'\zeta': 'ζ',
-  r'\eta': 'η',
-  r'\theta': 'θ',
-  r'\lambda': 'λ',
-  r'\mu': 'μ',
-  r'\nu': 'ν',
-  r'\xi': 'ξ',
-  r'\pi': 'π',
-  r'\rho': 'ρ',
-  r'\sigma': 'σ',
-  r'\tau': 'τ',
-  r'\phi': 'φ',
-  r'\varphi': 'φ',
-  r'\chi': 'χ',
-  r'\psi': 'ψ',
-  r'\omega': 'ω',
-  r'\Gamma': 'Γ',
-  r'\Delta': 'Δ',
-  r'\Theta': 'Θ',
-  r'\Lambda': 'Λ',
-  r'\Pi': 'Π',
-  r'\Sigma': 'Σ',
-  r'\Phi': 'Φ',
-  r'\Psi': 'Ψ',
-  r'\Omega': 'Ω',
-  r'\sum': '∑',
-  r'\prod': '∏',
-  r'\int': '∫',
-  r'\oint': '∮',
-  r'\partial': '∂',
-  r'\nabla': '∇',
-  r'\infty': '∞',
-  r'\pm': '±',
-  r'\mp': '∓',
-  r'\times': '×',
-  r'\cdot': '·',
-  r'\div': '÷',
-  r'\leq': '≤',
-  r'\le': '≤',
-  r'\geq': '≥',
-  r'\ge': '≥',
-  r'\neq': '≠',
-  r'\ne': '≠',
-  r'\approx': '≈',
-  r'\equiv': '≡',
-  r'\sim': '∼',
-  r'\propto': '∝',
-  r'\to': '→',
-  r'\rightarrow': '→',
-  r'\leftarrow': '←',
-  r'\Rightarrow': '⇒',
-  r'\Leftarrow': '⇐',
-  r'\iff': '⇔',
-  r'\in': '∈',
-  r'\notin': '∉',
-  r'\subset': '⊂',
-  r'\subseteq': '⊆',
-  r'\cup': '∪',
-  r'\cap': '∩',
-  r'\forall': '∀',
-  r'\exists': '∃',
-  r'\mathbb{R}': 'ℝ',
-  r'\mathbb{N}': 'ℕ',
-  r'\mathbb{Z}': 'ℤ',
-  r'\mathbb{C}': 'ℂ',
-  r'\quad': '  ',
-  r'\,': ' ',
-};

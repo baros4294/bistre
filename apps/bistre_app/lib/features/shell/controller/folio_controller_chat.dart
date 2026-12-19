@@ -16,7 +16,8 @@ mixin FolioChatMixin on FolioControllerBase {
   /// The open chat's goal, or null.
   EngineThreadGoal? get threadGoal => session.chatState.goal;
 
-  String? get lastDiagnosticDetail => session.chatState.lastDiagnosticDetail;
+  String? get lastDiagnosticDetail =>
+      session.diagnosticFor(threadStore.activeThread?.id)?.detail;
   List<EngineBackgroundTask> get backgroundTasks =>
       session.chatState.backgroundTasks;
   bool get dictationPaused => session.chatState.dictationPaused;
@@ -54,6 +55,22 @@ mixin FolioChatMixin on FolioControllerBase {
   /// Saves the global default Persistent Mode setting for new chats.
   Future<void> setDefaultPersistentMode(bool enabled) async {
     await updateSettings(prefs.settings.copyWith(persistentMode: enabled));
+  }
+
+  Future<void> requestAndroidBatteryUnrestricted() async {
+    final state =
+        await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
+    if (session.disposed) return;
+    session.chatState.androidPowerState = state;
+    try {
+      session.powerStatus = await gateway.setAndroidPowerState(
+        fgsActive: state.fgsActive,
+        batteryUnrestricted: state.batteryUnrestricted,
+      );
+      notify();
+    } catch (e) {
+      noteNonFatal('android_battery_state', e);
+    }
   }
 
   Future<void> setAndroidKeepReadyInBackground(bool enabled) async {

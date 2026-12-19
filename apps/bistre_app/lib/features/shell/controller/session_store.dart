@@ -7,8 +7,68 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
 
+/// Mutable O(T) background-thread delta accumulator (avoids O(T^2) string concatenation
+/// while streaming runs execute in non-active threads).
+final class BackgroundTurnBuffer {
+  BackgroundTurnBuffer({
+    required this.threadId,
+    required this.nodeId,
+    this.runStartedAtMs,
+    this.thinkingStartedAtMs,
+    String initialText = '',
+    String initialThinking = '',
+  }) {
+    if (initialText.isNotEmpty) _textBuf.write(initialText);
+    if (initialThinking.isNotEmpty) _thinkingBuf.write(initialThinking);
+  }
+
+  final String threadId;
+  final String nodeId;
+  final int? runStartedAtMs;
+  int? thinkingStartedAtMs;
+  final StringBuffer _textBuf = StringBuffer();
+  final StringBuffer _thinkingBuf = StringBuffer();
+
+  String get text => _textBuf.toString();
+  String get thinking => _thinkingBuf.toString();
+
+  void appendText(String delta) {
+    if (delta.isNotEmpty) _textBuf.write(delta);
+  }
+
+  void appendThinking(String delta) {
+    if (delta.isEmpty) return;
+    thinkingStartedAtMs ??= DateTime.now().millisecondsSinceEpoch;
+    _thinkingBuf.write(delta);
+  }
+
+  void clearBuffers() {
+    _textBuf.clear();
+    _thinkingBuf.clear();
+    thinkingStartedAtMs = null;
+  }
+}
+
+/// Per-thread retry backoff state (`A-095`).
+final class ThreadBackoffState {
+  const ThreadBackoffState({this.retryAt, this.attempt, this.reasonDetail});
+
+  final DateTime? retryAt;
+  final int? attempt;
+  final String? reasonDetail;
+}
+
+/// Per-thread (or global pre-boot) diagnostic banner state (`A-095`).
+final class ThreadDiagnosticState {
+  const ThreadDiagnosticState({required this.key, this.detail, this.reason});
+
+  final String key;
+  final String? detail;
+  final String? reason;
+}
+
 /// Standalone store for engine boot lifecycle, active runs, live streaming,
-/// backoff/retry diagnostics, power guard, and crash reporting.
+/// per-thread backoff/retry/diagnostics/steering, IPC watermarks, power guard, and crash reporting.
 class SessionStore extends ChangeNotifier {
   SessionStore({
     String? pendingCrashReport,
@@ -18,6 +78,11 @@ class SessionStore extends ChangeNotifier {
 
   static const int kMaxEventResubscribes = 3;
   static const int kAgentRunsPageLimit = 30;
+  static const int kMaxResolvedApprovals = 512;
+
+  static final RegExp _reRetryMs = RegExp(r'retry_in_ms=(\d+)');
+  static final RegExp _reReason = RegExp(r'reason=([^;]+)');
+  static final RegExp _reAttempt = RegExp(r'(?:^|;)attempt=(\d+)');
 
   BootState bootState = BootState.loading;
   String? bootDataDir;
@@ -28,27 +93,205 @@ class SessionStore extends ChangeNotifier {
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
 
+  /// Monotonic IPC event watermark per daemon epoch (`A-039`).
+  int? daemonEpoch;
+  int lastAppliedEventSeq = -1;
+  final Set<String> resolvedApprovalKeys = <String>{};
+
+  /// Mirrors the active thread ID so thread-scoped diagnostics stay isolated (`A-095`).
+  String? activeThreadId;
+
   String? pendingCrashReport;
-  String? lastDiagnosticKey;
-  String? lastDiagnosticReason;
-  DateTime? backoffRetryAt;
-  int? backoffAttempt;
-  String? retryReasonDetail;
+  ThreadDiagnosticState? globalDiagnostic;
+  final Map<String, ThreadDiagnosticState> diagnosticsByThread =
+      <String, ThreadDiagnosticState>{};
+  final Map<String, ThreadBackoffState> backoffByThread =
+      <String, ThreadBackoffState>{};
+  final Map<String, List<EngineSteeringMessage>> pendingSteeringByThread =
+      <String, List<EngineSteeringMessage>>{};
 
   final Map<String, String> liveRuns = <String, String>{};
   final Set<String> startingRuns = <String>{};
-  final Map<String, LiveTurn> backgroundTurns = <String, LiveTurn>{};
+  final Map<String, BackgroundTurnBuffer> backgroundTurns =
+      <String, BackgroundTurnBuffer>{};
   final Set<String> unreadDone = <String>{};
   final Map<String, List<ToolActivityEntry>> toolActivitiesByThread =
       <String, List<ToolActivityEntry>>{};
   final Set<String> dismissedInterruptions = <String>{};
 
   List<EngineAgentRun> agentRuns = const <EngineAgentRun>[];
-  List<EngineSteeringMessage> pendingSteering = const <EngineSteeringMessage>[];
+  bool fullAgentRunsLoaded = false;
   EnginePowerGuardStatus powerStatus = const EnginePowerGuardStatus();
 
   final FolioChatActionState chatState = FolioChatActionState();
   final LiveTurnNotifier liveTurn;
+
+  // --- A-039: Monotonic Event Watermark & Dead-Approval Guard ---
+
+  /// Returns false for stale/duplicate sequenced events within the same daemon epoch.
+  bool acceptEventWatermark(BistreEvent event) {
+    final epoch = event.daemonEpoch;
+    if (epoch != null && epoch != daemonEpoch) {
+      daemonEpoch = epoch;
+      lastAppliedEventSeq = -1;
+      resolvedApprovalKeys.clear();
+    }
+    final seq = event.eventSeq;
+    if (seq != null) {
+      if (seq <= lastAppliedEventSeq) return false;
+      lastAppliedEventSeq = seq;
+    }
+    return true;
+  }
+
+  static String _approvalKey(String runId, String callId) => '$runId:$callId';
+
+  void markApprovalResolved(String runId, String callId) {
+    if (callId.isEmpty) return;
+    final key = _approvalKey(runId, callId);
+    if (resolvedApprovalKeys.add(key) &&
+        resolvedApprovalKeys.length > kMaxResolvedApprovals) {
+      resolvedApprovalKeys.remove(resolvedApprovalKeys.first);
+    }
+  }
+
+  bool isToolActivityTerminal(String threadId, String runId, String callId) {
+    if (resolvedApprovalKeys.contains(_approvalKey(runId, callId))) return true;
+    final rows = toolActivitiesByThread[threadId];
+    if (rows == null) return false;
+    for (final row in rows) {
+      if (row.id == callId &&
+          (runId.isEmpty || row.runId == runId) &&
+          row.status != 'awaiting_approval') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void markThreadApprovalsResolved(String threadId) {
+    final rows = toolActivitiesByThread[threadId];
+    if (rows == null) return;
+    for (final row in rows) {
+      if (row.status == 'awaiting_approval') {
+        markApprovalResolved(row.runId, row.id);
+      }
+    }
+  }
+
+  // --- A-095: Per-Thread Backoff, Diagnostics & Steering Isolation ---
+
+  ThreadBackoffState? backoffFor(String? threadId) =>
+      threadId == null ? null : backoffByThread[threadId];
+
+  DateTime? get backoffRetryAt => backoffFor(activeThreadId)?.retryAt;
+  int? get backoffAttempt => backoffFor(activeThreadId)?.attempt;
+  String? get retryReasonDetail => backoffFor(activeThreadId)?.reasonDetail;
+
+  void clearBackoffFor(String? threadId) {
+    if (threadId != null) backoffByThread.remove(threadId);
+  }
+
+  void recordBackoffFromDetail(String? threadId, String? rawDetail) {
+    if (threadId == null || threadId.isEmpty) return;
+    final raw = rawDetail ?? '';
+    final ms = int.tryParse(_reRetryMs.firstMatch(raw)?.group(1) ?? '');
+    final reason = _reReason.firstMatch(raw)?.group(1);
+    final attempt = int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? '');
+    if (ms == null) {
+      backoffByThread.remove(threadId);
+      return;
+    }
+    backoffByThread[threadId] = ThreadBackoffState(
+      retryAt: DateTime.now().add(Duration(milliseconds: ms)),
+      attempt: attempt,
+      reasonDetail: reason,
+    );
+  }
+
+  ThreadDiagnosticState? diagnosticFor(String? threadId) =>
+      (threadId != null ? diagnosticsByThread[threadId] : null) ??
+      globalDiagnostic;
+
+  void setDiagnosticFor(
+    String? threadId,
+    String? key, {
+    String? detail,
+    String? reason,
+  }) {
+    if (key == null) {
+      if (threadId != null) {
+        diagnosticsByThread.remove(threadId);
+      } else {
+        globalDiagnostic = null;
+      }
+      return;
+    }
+    final state = ThreadDiagnosticState(
+      key: key,
+      detail: detail,
+      reason: reason,
+    );
+    if (threadId != null && threadId.isNotEmpty) {
+      diagnosticsByThread[threadId] = state;
+    } else {
+      globalDiagnostic = state;
+    }
+  }
+
+  void clearDiagnosticFor(String? threadId) {
+    if (threadId != null) diagnosticsByThread.remove(threadId);
+    globalDiagnostic = null;
+  }
+
+  String? get lastDiagnosticKey => diagnosticFor(activeThreadId)?.key;
+  set lastDiagnosticKey(String? key) {
+    final tid = activeThreadId;
+    if (key == null) {
+      clearDiagnosticFor(tid);
+      return;
+    }
+    final prev = diagnosticFor(tid);
+    setDiagnosticFor(tid, key, detail: prev?.detail, reason: prev?.reason);
+  }
+
+  String? get lastDiagnosticReason => diagnosticFor(activeThreadId)?.reason;
+  set lastDiagnosticReason(String? reason) {
+    final tid = activeThreadId;
+    final prev = diagnosticFor(tid);
+    if (prev == null) return;
+    setDiagnosticFor(tid, prev.key, detail: prev.detail, reason: reason);
+  }
+
+  List<EngineSteeringMessage> pendingSteeringFor(String? threadId) =>
+      threadId == null
+      ? const <EngineSteeringMessage>[]
+      : (pendingSteeringByThread[threadId] ?? const <EngineSteeringMessage>[]);
+
+  void setPendingSteeringFor(
+    String threadId,
+    List<EngineSteeringMessage> items,
+  ) {
+    if (items.isEmpty) {
+      pendingSteeringByThread.remove(threadId);
+    } else {
+      pendingSteeringByThread[threadId] = items;
+    }
+  }
+
+  /// Removes all per-thread transient maps when [threadId] is deleted or cleared (`A-040`).
+  void clearThreadData(String threadId) {
+    markThreadApprovalsResolved(threadId);
+    liveRuns.remove(threadId);
+    startingRuns.remove(threadId);
+    backgroundTurns.remove(threadId);
+    unreadDone.remove(threadId);
+    toolActivitiesByThread.remove(threadId);
+    backoffByThread.remove(threadId);
+    diagnosticsByThread.remove(threadId);
+    pendingSteeringByThread.remove(threadId);
+    if (liveTurn.value?.threadId == threadId) liveTurn.clear();
+  }
 
   void notify() {
     if (!disposed) notifyListeners();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/primitives/ink_primitives.dart';
@@ -32,10 +33,22 @@ class InlineLiveRunStatus extends StatefulWidget {
 }
 
 class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
+  static const Duration _kWordCountInterval = Duration(milliseconds: 120);
+
   Timer? _secondTimer;
   String? _cachedToolId;
   String? _cachedToolArgsJson;
   Map<String, Object?> _cachedToolArgs = const <String, Object?>{};
+  Duration? _lastWordFrameStamp;
+  int _shownWords = -1;
+  bool _shownHasAnswer = false;
+  String _shownElapsed = '';
+  String _cachedMessage = '';
+  Color? _cachedDotColor;
+  Widget? _cachedBody;
+  Object? _cachedBodyKey;
+  BistreLocaleCatalog? _cachedCatalog;
+  BistreThemeData? _cachedTheme;
 
   @override
   void initState() {
@@ -136,29 +149,60 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               final words = hasAnswer
                   ? textWords
                   : (turn?.resolvedThinkingWordCount ?? 0);
-              final parts = <String>[
-                if (words > 0)
-                  l10n.t(L10nKey.chatStatusWordCount, <String, Object?>{
-                    'count': words,
-                  }),
-                elapsedStr,
-              ];
-              final meta = l10n.joinMeta(parts);
-              if (widget.compactMetaOnly && !hasAnswer) {
-                message = meta;
+              final frameStamp =
+                  SchedulerBinding.instance.currentFrameTimeStamp;
+              final phaseChanged =
+                  hasAnswer != _shownHasAnswer ||
+                  elapsedStr != _shownElapsed ||
+                  _cachedCatalog != l10n.currentCatalog ||
+                  _cachedTheme != theme ||
+                  _cachedMessage.isEmpty;
+              final due =
+                  words < 10 ||
+                  _lastWordFrameStamp == null ||
+                  frameStamp < _lastWordFrameStamp! ||
+                  frameStamp - _lastWordFrameStamp! >= _kWordCountInterval;
+              if (!phaseChanged && !due && words >= _shownWords) {
+                message = _cachedMessage;
+                dotColor = _cachedDotColor ?? theme.accentBrass;
               } else {
-                message = l10n.t(
-                  hasAnswer
-                      ? L10nKey.chatStatusWritingLive
-                      : L10nKey.chatStatusThinkingLive,
-                  <String, Object?>{'meta': meta},
-                );
+                _shownWords = words;
+                _shownHasAnswer = hasAnswer;
+                _shownElapsed = elapsedStr;
+                _cachedCatalog = l10n.currentCatalog;
+                _cachedTheme = theme;
+                _lastWordFrameStamp = frameStamp;
+                final parts = <String>[
+                  if (words > 0)
+                    l10n.t(L10nKey.chatStatusWordCount, <String, Object?>{
+                      'count': words,
+                    }),
+                  elapsedStr,
+                ];
+                final meta = l10n.joinMeta(parts);
+                if (widget.compactMetaOnly && !hasAnswer) {
+                  message = meta;
+                } else {
+                  message = l10n.t(
+                    hasAnswer
+                        ? L10nKey.chatStatusWritingLive
+                        : L10nKey.chatStatusThinkingLive,
+                    <String, Object?>{'meta': meta},
+                  );
+                }
+                dotColor = theme.accentBrass;
+                _cachedMessage = message;
+                _cachedDotColor = dotColor;
               }
-              dotColor = theme.accentBrass;
             }
 
+            final bodyKey = (message, dotColor, theme, widget.compactMetaOnly);
+            if (_cachedBody != null && _cachedBodyKey == bodyKey) {
+              return _cachedBody!;
+            }
+            _cachedBodyKey = bodyKey;
             if (widget.compactMetaOnly) {
-              return InkText(
+              return _cachedBody = InkText(
                 message,
                 role: InkTextRole.captionMeta,
                 color: theme.inkMuted,
@@ -167,7 +211,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               );
             }
 
-            return Row(
+            return _cachedBody = Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox.square(

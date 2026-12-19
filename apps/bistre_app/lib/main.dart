@@ -88,51 +88,21 @@ Directory? _findRepoRoot(Directory start) {
 Future<void> main() async {
   final bootClock = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
-  // Bound decoded image memory (16 MiB normal; lowered to 8 MiB on < 4 GB hosts).
+  // Bound decoded image memory (12 MiB normal on 8 GB hosts; lowered to 6 MiB on < 4 GB).
   PaintingBinding.instance.imageCache
-    ..maximumSize = 128
-    ..maximumSizeBytes = 16 << 20;
+    ..maximumSize = 64
+    ..maximumSizeBytes = 12 << 20;
   unawaited(configureGpuResourceCacheCap(lowMemory: false));
 
-  final (l10nController, (dataDir, isDevEnv)) = await (
-    BistreLocalizationController.loadBundled(),
-    resolveBistreDataDir(),
-  ).wait;
-
-  // Local-only redacted crash recorder (zero telemetry; scrubs API keys/bearer tokens).
-  final prevFlutterError = FlutterError.onError;
-  FlutterError.onError = (FlutterErrorDetails details) {
-    CrashRecorder.recordSync(dataDir.path, details.exception, details.stack);
-    prevFlutterError?.call(details);
-  };
-  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
-    CrashRecorder.recordSync(dataDir.path, error, stack);
-    return false;
-  };
-
-  final pendingCrashReport = CrashRecorder.readAndClearPending(dataDir.path);
+  // Mount the canvas immediately with zero pre-runApp asset or filesystem I/O.
+  final l10nController = BistreLocalizationController.deferred();
   final gateway = FrbBistreEngineGateway();
   final folioController = FolioController(
     gateway: gateway,
-    defaultThreadTitle: l10nController.t(L10nKey.shellThreadDefaultTitle),
+    defaultThreadTitle: 'New chat',
     onLocaleSynced: l10nController.setLocale,
-    isDevEnvironment: isDevEnv,
-    pendingCrashReport: pendingCrashReport,
+    isDevEnvironment: kDebugMode,
   );
-  // New chats are named, and the tray menu reads, in the language showing.
-  final bootstrapDone = folioController.bootstrap(dataDir.path);
-  if (Platform.isLinux) {
-    unawaited(
-      bootstrapDone.then((_) {
-        unawaited(
-          BistreDesktopHost.setTrayLabels(
-            open: l10nController.t(L10nKey.trayOpen),
-            quit: l10nController.t(L10nKey.trayQuit),
-          ),
-        );
-      }),
-    );
-  }
 
   // Opt-in perf probe for `just perf` (Spec 11 §5): metrics are appended as `key=value` lines to
   // the file named by `BISTRE_PERF_PROBE`. Never set in normal use.
@@ -149,62 +119,103 @@ Future<void> main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     final firstFrameMs = bootClock.elapsedMilliseconds;
     final rss = ProcessInfo.currentRss;
-    debugPrint(
-      '[BISTRE_PERF] first_frame_ms=$firstFrameMs rss_bytes=$rss data_dir=${dataDir.path} dev=$isDevEnv',
-    );
+    debugPrint('[BISTRE_PERF] first_frame_ms=$firstFrameMs rss_bytes=$rss');
     probe('first_frame_ms=$firstFrameMs');
     probe('first_frame_rss_bytes=$rss');
   });
-  unawaited(
-    bootstrapDone.then((_) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        probe('chat_ready_ms=${bootClock.elapsedMilliseconds}');
-        probe('chat_count=${folioController.threads.length}');
-        if (probePath.isNotEmpty) {
-          // Wait one settle beat (500 ms) after chat_ready paint before sampling 10 s of true
-          // idle frames (Spec 11: 0 wakeups/sec once settled) plus frame-timing percentiles.
-          Timer(const Duration(milliseconds: 500), () {
-            var idleFrames = 0;
-            final vsyncOverheadUs = <int>[];
-            final buildUs = <int>[];
-            final rasterUs = <int>[];
-            void countFrames(List<FrameTiming> timings) {
-              idleFrames += timings.length;
-              for (final t in timings) {
-                vsyncOverheadUs.add(t.vsyncOverhead.inMicroseconds);
-                buildUs.add(t.buildDuration.inMicroseconds);
-                rasterUs.add(t.rasterDuration.inMicroseconds);
-              }
-            }
 
-            WidgetsBinding.instance.addTimingsCallback(countFrames);
-            Timer(const Duration(seconds: 10), () {
-              WidgetsBinding.instance.removeTimingsCallback(countFrames);
-              probe('idle_frames=$idleFrames');
-              probe('idle_rss_bytes=${ProcessInfo.currentRss}');
-              if (buildUs.isNotEmpty) {
-                vsyncOverheadUs.sort();
-                buildUs.sort();
-                rasterUs.sort();
-                double p95Ms(List<int> xs) =>
-                    xs[((xs.length - 1) * 0.95).round()] / 1000.0;
-                probe(
-                  'vsync_overhead_p95_ms=${p95Ms(vsyncOverheadUs).toStringAsFixed(2)}',
-                );
-                probe('build_p95_ms=${p95Ms(buildUs).toStringAsFixed(2)}');
-                probe('raster_p95_ms=${p95Ms(rasterUs).toStringAsFixed(2)}');
-              }
-            });
-          });
-        }
-      });
-      WidgetsBinding.instance.scheduleFrame();
-    }),
+  unawaited(
+    _bootstrapAfterFirstFrame(
+      bootClock: bootClock,
+      l10nController: l10nController,
+      folioController: folioController,
+      probePath: probePath,
+      probe: probe,
+    ),
   );
 
   runApp(
     BistreApp(l10nController: l10nController, folioController: folioController),
   );
+}
+
+Future<void> _bootstrapAfterFirstFrame({
+  required Stopwatch bootClock,
+  required BistreLocalizationController l10nController,
+  required FolioController folioController,
+  required String probePath,
+  required void Function(String line) probe,
+}) async {
+  final (_, (dataDir, isDevEnv)) = await (
+    l10nController.hydrateBundled(),
+    resolveBistreDataDir(),
+  ).wait;
+
+  // Local-only redacted crash recorder (zero telemetry; scrubs API keys/bearer tokens).
+  final prevFlutterError = FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails details) {
+    CrashRecorder.recordSync(dataDir.path, details.exception, details.stack);
+    prevFlutterError?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    CrashRecorder.recordSync(dataDir.path, error, stack);
+    return false;
+  };
+
+  folioController
+    ..isDevEnvironment = isDevEnv
+    ..defaultThreadTitle = l10nController.t(L10nKey.shellThreadDefaultTitle)
+    ..attachPendingCrashReport(CrashRecorder.readAndClearPending(dataDir.path));
+
+  await folioController.bootstrap(dataDir.path);
+  if (Platform.isLinux) {
+    unawaited(
+      BistreDesktopHost.setTrayLabels(
+        open: l10nController.t(L10nKey.trayOpen),
+        quit: l10nController.t(L10nKey.trayQuit),
+      ),
+    );
+  }
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    probe('chat_ready_ms=${bootClock.elapsedMilliseconds}');
+    probe('chat_count=${folioController.threads.length}');
+    if (probePath.isEmpty) return;
+    // Wait one settle beat (500 ms) after chat_ready paint before sampling 10 s of true
+    // idle frames (Spec 11: 0 wakeups/sec once settled) plus frame-timing percentiles.
+    Timer(const Duration(milliseconds: 500), () {
+      var idleFrames = 0;
+      final vsyncOverheadUs = <int>[];
+      final buildUs = <int>[];
+      final rasterUs = <int>[];
+      void countFrames(List<FrameTiming> timings) {
+        idleFrames += timings.length;
+        for (final t in timings) {
+          vsyncOverheadUs.add(t.vsyncOverhead.inMicroseconds);
+          buildUs.add(t.buildDuration.inMicroseconds);
+          rasterUs.add(t.rasterDuration.inMicroseconds);
+        }
+      }
+
+      WidgetsBinding.instance.addTimingsCallback(countFrames);
+      Timer(const Duration(seconds: 10), () {
+        WidgetsBinding.instance.removeTimingsCallback(countFrames);
+        probe('idle_frames=$idleFrames');
+        probe('idle_rss_bytes=${ProcessInfo.currentRss}');
+        if (buildUs.isEmpty) return;
+        vsyncOverheadUs.sort();
+        buildUs.sort();
+        rasterUs.sort();
+        double p95Ms(List<int> xs) =>
+            xs[((xs.length - 1) * 0.95).round()] / 1000.0;
+        probe(
+          'vsync_overhead_p95_ms=${p95Ms(vsyncOverheadUs).toStringAsFixed(2)}',
+        );
+        probe('build_p95_ms=${p95Ms(buildUs).toStringAsFixed(2)}');
+        probe('raster_p95_ms=${p95Ms(rasterUs).toStringAsFixed(2)}');
+      });
+    });
+  });
+  WidgetsBinding.instance.scheduleFrame();
 }
 
 /// Pure `WidgetsApp` root shell: zero Material or Cupertino UI library dependencies (ADR-0001).

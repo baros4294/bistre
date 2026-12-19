@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -457,4 +459,178 @@ void main() {
       expect(g.callsTo('continueTurn').single.args['assistantNodeId'], a);
     });
   });
+
+  testWidgets(
+    'IPC reconnect dedups seq/epoch, refuses dead approval resurrection, and reconciles on stream loss',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final runs = <EngineAgentRun>[];
+      wireAgentRuns(gw, runs);
+      final chat = gw.seedThread(title: 'Chat A', updatedAtMs: 1000);
+      var subCount = 0;
+      final sc1 = StreamController<BistreEvent>.broadcast();
+      final sc2 = StreamController<BistreEvent>.broadcast();
+      addTearDown(() async {
+        await sc1.close();
+        await sc2.close();
+      });
+      gw.onSync('subscribeEvents', (_) => (++subCount == 1 ? sc1 : sc2).stream);
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        sc1.add(
+          RunStartedEvent(
+            threadId: chat.id,
+            nodeId: 'n1',
+            eventSeq: 10,
+            daemonEpoch: 1,
+          ),
+        );
+        sc1.add(
+          ToolApprovalRequestedEvent(
+            threadId: chat.id,
+            runId: 'run-1',
+            callId: 'call-1',
+            toolName: 'edit',
+            argumentsJson: '{"path":"a.rs"}',
+            riskTier: 'tier1_reversible_edit',
+            eventSeq: 11,
+            daemonEpoch: 1,
+          ),
+        );
+        await _pump(t);
+        expect(c.toolActivities.single.status, 'awaiting_approval');
+        await c.respondToolApproval('call-1', 'approve_once');
+        expect(c.toolActivities.single.status, 'running');
+
+        // Replayed seq <= 11 or dead approval in same epoch must not resurrect approval.
+        sc1.add(
+          ToolApprovalRequestedEvent(
+            threadId: chat.id,
+            runId: 'run-1',
+            callId: 'call-1',
+            toolName: 'edit',
+            argumentsJson: '{"path":"a.rs"}',
+            riskTier: 'tier1_reversible_edit',
+            eventSeq: 11,
+            daemonEpoch: 1,
+          ),
+        );
+        gw.on<List<BistreEvent>>(
+          'pendingToolApprovals',
+          (_) => <BistreEvent>[
+            ToolApprovalRequestedEvent(
+              threadId: chat.id,
+              runId: 'run-1',
+              callId: 'call-1',
+              toolName: 'edit',
+              argumentsJson: '{"path":"a.rs"}',
+              riskTier: 'tier1_reversible_edit',
+            ),
+          ],
+        );
+        // Simulate IPC stream error: backoff reconnect must reconcile live runs & approvals.
+        runs.add(makeAgentRun(chat.id, 'completed'));
+        sc1.addError(StateError('ipc_dropped'));
+        await t.pump(const Duration(milliseconds: 300));
+        await _pump(t);
+        expect(subCount, 2);
+        expect(c.isThreadStreaming(chat.id), isFalse);
+        expect(c.toolActivities.single.status, 'running');
+
+        // New daemon epoch resets sequence watermark cleanly.
+        sc2.add(
+          RunStartedEvent(
+            threadId: chat.id,
+            nodeId: 'n2',
+            eventSeq: 1,
+            daemonEpoch: 2,
+          ),
+        );
+        await _pump(t);
+        expect(c.isThreadStreaming(chat.id), isTrue);
+      });
+    },
+  );
+
+  testWidgets(
+    'thread switch isolates attachments, backoff, diagnostics, steering, background buffer, and /skill',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final a = gw.seedThread(title: 'Chat A', updatedAtMs: 2000).id;
+      final b = gw.seedThread(title: 'Chat B', updatedAtMs: 1000).id;
+      final skillGate = Completer<String>();
+      gw.on<List<EngineSkillIndex>>(
+        'discoverWorkspaceSkills',
+        (_) => const <EngineSkillIndex>[
+          EngineSkillIndex(
+            name: 'review',
+            description: 'Code review',
+            path: '/s/review.md',
+          ),
+        ],
+      );
+      gw.on<String>('loadSkillBody', (_) => skillGate.future);
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.attachLocalFile('/tmp/a_only.txt');
+        gw.emit(
+          DiagnosticRaisedEvent(
+            key: 'diag.run.backoff_waiting',
+            detailCode:
+                'retry_in_ms=4000;attempt=1;reason=diag.provider.rate_limited',
+            threadId: a,
+          ),
+        );
+        gw.emit(
+          DiagnosticRaisedEvent(key: 'diag.provider.rate_limited', threadId: a),
+        );
+        await _pump(t);
+        expect(c.attachments.map((x) => x.name), ['a_only.txt']);
+        expect(c.backoffRetryAt, isNotNull);
+        expect(c.lastDiagnosticKey, 'diag.provider.rate_limited');
+
+        // Trigger async /skill load on A, then switch to B before it resolves.
+        await c.setWorkspaceRootPath('/ws');
+        await c.refreshMemorySkillsAndCron();
+        final tc = TextEditingController();
+        final fn = FocusNode();
+        addTearDown(() {
+          tc.dispose();
+          fn.dispose();
+        });
+        runComposerSlashCommand(
+          token: '/review',
+          ctrl: c,
+          textController: tc,
+          focusNode: fn,
+          l10n: s.l10n,
+          isMounted: () => true,
+        );
+
+        await c.selectThread(b);
+        await _pump(t);
+        expect(c.attachments, isEmpty);
+        expect(c.backoffRetryAt, isNull);
+        expect(c.lastDiagnosticKey, isNull);
+        skillGate.complete('Skill body from A');
+        await _pump(t);
+        expect(tc.text, isEmpty);
+
+        // Background turn buffer accumulates deltas in O(T) across switches.
+        gw
+          ..emit(_start(a, 'bg-1'))
+          ..emit(
+            DeltaBatchEvent(threadId: a, nodeId: 'bg-1', textDelta: 'Hello '),
+          )
+          ..emit(
+            DeltaBatchEvent(threadId: a, nodeId: 'bg-1', textDelta: 'world'),
+          );
+        await _pump(t);
+        await c.selectThread(a);
+        await _pump(t);
+        expect(c.liveTurn.value?.text, 'Hello world');
+        expect(c.attachments.map((x) => x.name), ['a_only.txt']);
+      });
+    },
+  );
 }

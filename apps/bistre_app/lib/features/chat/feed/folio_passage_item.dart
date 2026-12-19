@@ -85,9 +85,7 @@ class PassageItem extends StatefulWidget {
   final String Function(EngineNodeAttachment)? attachmentPath;
 
   /// Settings > Your name; empty shows the plain `You` label.
-  final String userName;
-  final String userAvatarPath;
-  final String assistantName;
+  final String userName, userAvatarPath, assistantName;
   final EngineProvider? activeProvider;
   final FolioLayoutMode layoutMode;
   final bool showTokenMetrics;
@@ -189,6 +187,9 @@ class _PassageItemState extends State<PassageItem>
     updateKeepAlive();
   }
 
+  void _handleSaveCode(String code, String language) =>
+      unawaited(widget.onSaveCode(code, language));
+
   static void _noopLink(String _) {}
 
   void _startEdit() {
@@ -263,8 +264,8 @@ class _PassageItemState extends State<PassageItem>
               else if (!isAssistant || widget.node.content.trim().isNotEmpty)
                 _collapsedIfLong(
                   MarkdownFolioView(
-                    onSaveCode: (code, language) =>
-                        unawaited(widget.onSaveCode(code, language)),
+                    onSaveCode: _handleSaveCode,
+                    onOpenLink: widget.onOpenLink,
                     markdown: widget.node.content,
                     onCopyCode: widget.onCopyCode,
                     renderMath: widget.prefs.renderMathFormulas,
@@ -295,15 +296,14 @@ class _PassageItemState extends State<PassageItem>
                           color: theme.inkSecondary,
                         ),
                       ),
-                      if (widget.onContinue != null) ...[
-                        const SizedBox(width: 8),
+                      if (widget.onContinue != null) const SizedBox(width: 8),
+                      if (widget.onContinue != null)
                         EngravedButton(
                           label: l10n.t(L10nKey.chatActionContinue),
                           primary: true,
                           compact: true,
                           onPressed: widget.onContinue,
                         ),
-                      ],
                     ],
                   ),
                 ),

@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/live_turn_notifier.dart';
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
 import '../timeline/tool_timeline_view.dart';
@@ -231,10 +232,6 @@ class StreamingPassageCard extends StatelessWidget {
     required this.assistantName,
     required this.provider,
     required this.modelId,
-    required this.buffer,
-    this.thinkingBuffer = '',
-    this.thinkingStartedAtMs,
-    this.runStartedAtMs,
     this.committedSteps = const <TurnTimelineStep>[],
     this.committedDurationMs = 0,
     this.hasSignature = false,
@@ -255,10 +252,6 @@ class StreamingPassageCard extends StatelessWidget {
   final String assistantName;
   final EngineProvider? provider;
   final String modelId;
-  final String buffer;
-  final String thinkingBuffer;
-  final int? thinkingStartedAtMs;
-  final int? runStartedAtMs;
   final List<TurnTimelineStep> committedSteps;
   final int committedDurationMs;
   final bool hasSignature;
@@ -278,24 +271,15 @@ class StreamingPassageCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     // Hidden tool cards never hide a question: approvals always show.
-    final shownTools = prefs.showToolCards
-        ? toolActivities
-        : <ToolActivityEntry>[
-            for (final e in toolActivities)
-              if (e.status == 'awaiting_approval') e,
-          ];
     final combinedSteps = <TurnTimelineStep>[
       ...committedSteps,
-      for (final e in shownTools) ToolTimelineStep(entry: e),
+      for (final e in toolActivities)
+        if (prefs.showToolCards || e.status == 'awaiting_approval')
+          ToolTimelineStep(entry: e),
     ];
-    final liveThinking = prefs.showThinkingCards ? thinkingBuffer : '';
-    final startedAt = runStartedAtMs ?? thinkingStartedAtMs;
-    final liveElapsedMs = startedAt != null
-        ? (DateTime.now().millisecondsSinceEpoch - startedAt).clamp(0, 86400000)
-        : committedDurationMs;
-    final hasActivity = combinedSteps.isNotEmpty || liveThinking.isNotEmpty;
     final phone = isPhoneWidth(context);
-    final headerRow = Row(
+    final staticHeaderPrefix = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         LabIcon(
           iconSlug: provider?.iconSlug,
@@ -317,68 +301,85 @@ class StreamingPassageCard extends StatelessWidget {
         ),
         const SizedBox(width: BistreSpacing.s8),
         FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
-        if (!hasActivity) ...[
-          const SizedBox(width: BistreSpacing.s12),
-          Expanded(child: InlineLiveRunStatus(controller: controller)),
-        ],
       ],
     );
-    final contentChildren = <Widget>[
-      if (hasActivity)
-        UnifiedThinkingToolDrawer(
-          steps: combinedSteps,
-          liveThinking: liveThinking,
-          totalDurationMs: liveElapsedMs > committedDurationMs
-              ? liveElapsedMs
-              : committedDurationMs,
-          isStreaming: true,
-          hasSignature: hasSignature,
-          autoCollapse: prefs.autoCollapseThinking,
-          renderMath: prefs.renderMathFormulas,
-          foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-          reduceMotionOverride: reduceMotionOverride,
-          liveStatusWidget: InlineLiveRunStatus(
-            controller: controller,
-            compactMetaOnly: true,
-          ),
-          peekFadeColor: layoutMode == FolioLayoutMode.bubbles
-              ? theme.bgElevated
-              : theme.bgCanvas,
-          onCopyCode: onCopyCode,
-          onQuoteThinking: onQuoteThinking,
-          onApproveOnce: onApproveToolOnce,
-          onApproveChat: onApproveToolChat,
-          onDeny: onDenyTool,
-          onStop: onStopTool,
-          onRewindCheckpoint: onRewindCheckpoint,
-          onOpenLink: controller.openLink,
-          onOpenAttachment: controller.openSentAttachment,
-          attachmentPathResolver: controller.sentAttachmentPath,
-        ),
-      if (buffer.isNotEmpty) ...[
-        if (hasActivity) const SizedBox(height: 8),
-        MarkdownFolioView(
-          markdown: buffer,
-          onCopyCode: onCopyCode,
-          renderMath: prefs.renderMathFormulas,
-          foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-          isStreaming: true,
-        ),
+    final staticHeaderRow = Row(
+      children: [
+        Flexible(flex: 0, child: staticHeaderPrefix),
+        const SizedBox(width: BistreSpacing.s12),
+        Expanded(child: InlineLiveRunStatus(controller: controller)),
       ],
-    ];
-
-    if (layoutMode == FolioLayoutMode.bubbles) {
-      return Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          vertical: BistreSpacing.s8,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            headerRow,
-            if (contentChildren.isNotEmpty) ...[
-              const SizedBox(height: BistreSpacing.s8),
-              FolioSurface(
+    );
+    return ValueListenableBuilder<LiveTurn?>(
+      valueListenable: controller.liveTurn,
+      child: staticHeaderRow,
+      builder: (context, turn, cachedHeaderRow) {
+        final buffer = turn?.text ?? '';
+        final liveThinking = prefs.showThinkingCards
+            ? (turn?.thinking ?? '')
+            : '';
+        final hasActivity = combinedSteps.isNotEmpty || liveThinking.isNotEmpty;
+        final startedAt = hasActivity
+            ? (turn?.runStartedAtMs ?? turn?.thinkingStartedAtMs)
+            : null;
+        final rawElapsed = startedAt == null
+            ? 0
+            : (DateTime.now().millisecondsSinceEpoch - startedAt).clamp(
+                0,
+                86400000,
+              );
+        final headerRow = hasActivity
+            ? Row(children: [Flexible(child: staticHeaderPrefix)])
+            : cachedHeaderRow!;
+        final contentChildren = <Widget>[
+          if (hasActivity)
+            UnifiedThinkingToolDrawer(
+              steps: combinedSteps,
+              liveThinking: liveThinking,
+              totalDurationMs: rawElapsed > committedDurationMs
+                  ? rawElapsed
+                  : committedDurationMs,
+              isStreaming: true,
+              hasSignature: hasSignature,
+              autoCollapse: prefs.autoCollapseThinking,
+              renderMath: prefs.renderMathFormulas,
+              foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+              reduceMotionOverride: reduceMotionOverride,
+              liveStatusWidget: InlineLiveRunStatus(
+                controller: controller,
+                compactMetaOnly: true,
+              ),
+              peekFadeColor: layoutMode == FolioLayoutMode.bubbles
+                  ? theme.bgElevated
+                  : theme.bgCanvas,
+              onCopyCode: onCopyCode,
+              onQuoteThinking: onQuoteThinking,
+              onApproveOnce: onApproveToolOnce,
+              onApproveChat: onApproveToolChat,
+              onDeny: onDenyTool,
+              onStop: onStopTool,
+              onRewindCheckpoint: onRewindCheckpoint,
+              onOpenLink: controller.openLink,
+              onOpenAttachment: controller.openSentAttachment,
+              attachmentPathResolver: controller.sentAttachmentPath,
+            ),
+          if (buffer.isNotEmpty) ...[
+            if (hasActivity) const SizedBox(height: 8),
+            MarkdownFolioView(
+              markdown: buffer,
+              onCopyCode: onCopyCode,
+              onOpenLink: controller.openLink,
+              renderMath: prefs.renderMathFormulas,
+              foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+              isStreaming: true,
+            ),
+          ],
+        ];
+        final isBubbles = layoutMode == FolioLayoutMode.bubbles;
+        final body = contentChildren.isEmpty
+            ? null
+            : isBubbles
+            ? FolioSurface(
                 tone: FolioTone.elevated,
                 padding: EdgeInsetsDirectional.all(
                   phone ? BistreSpacing.s12 : BistreSpacing.s16,
@@ -389,25 +390,26 @@ class StreamingPassageCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: contentChildren,
                 ),
-              ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: contentChildren,
+              );
+        return Padding(
+          padding: EdgeInsetsDirectional.symmetric(
+            vertical: isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              headerRow,
+              if (body != null)
+                SizedBox(height: isBubbles ? BistreSpacing.s8 : 10),
+              if (body != null) body,
             ],
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s12,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          headerRow,
-          if (contentChildren.isNotEmpty) const SizedBox(height: 10),
-          ...contentChildren,
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -539,33 +541,28 @@ class GoalCheckNote extends StatelessWidget {
   const GoalCheckNote({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s8,
-      ),
-      child: Row(
-        children: [
-          BistreIcon(BistreUiIcon.check, size: 12, color: theme.inkMuted),
-          const SizedBox(width: BistreSpacing.s8),
-          Expanded(
-            child: InkText(
-              l10n.t(L10nKey.chatGoalCheckNote),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const _FeedSystemNote(
+    icon: BistreUiIcon.check,
+    labelKey: L10nKey.chatGoalCheckNote,
+  );
 }
 
 /// A reactive wakeup note core injected when a background shell task or subagent finished.
 class BackgroundTaskWakeupNote extends StatelessWidget {
   const BackgroundTaskWakeupNote({super.key});
+
+  @override
+  Widget build(BuildContext context) => const _FeedSystemNote(
+    icon: BistreUiIcon.terminal,
+    labelKey: L10nKey.chatBgTaskWakeupNote,
+  );
+}
+
+class _FeedSystemNote extends StatelessWidget {
+  const _FeedSystemNote({required this.icon, required this.labelKey});
+
+  final BistreUiIcon icon;
+  final L10nKey labelKey;
 
   @override
   Widget build(BuildContext context) {
@@ -577,11 +574,11 @@ class BackgroundTaskWakeupNote extends StatelessWidget {
       ),
       child: Row(
         children: [
-          BistreIcon(BistreUiIcon.terminal, size: 12, color: theme.inkMuted),
+          BistreIcon(icon, size: 12, color: theme.inkMuted),
           const SizedBox(width: BistreSpacing.s8),
           Expanded(
             child: InkText(
-              l10n.t(L10nKey.chatBgTaskWakeupNote),
+              l10n.t(labelKey),
               role: InkTextRole.captionMeta,
               color: theme.inkMuted,
             ),

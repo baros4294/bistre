@@ -18,7 +18,16 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   List<EngineSkillIndex> get appSkills => catalog.library.appSkills;
   bool get installingSkill => catalog.library.installingSkill;
-  List<PromptPreset> get promptPresets => catalog.library.presets;
+  List<PromptPreset> get promptPresets {
+    final raw = prefs.settings.promptPresetsJson;
+    if (catalog.library.presetsSourceJson != raw) {
+      catalog.library
+        ..presetsSourceJson = raw
+        ..presets = _parsePresets(raw);
+    }
+    return catalog.library.presets;
+  }
+
   bool get dataWipePending => catalog.library.wipePending;
 
   Future<void> refreshChatFiles() async {
@@ -49,12 +58,23 @@ mixin FolioLibraryMixin on FolioControllerBase {
     }
   }
 
+  @override
+  Future<void> ensureLibraryLoaded() async {
+    if (catalog.library.loaded) return;
+    catalog.library.loaded = true;
+    await refreshLibrary();
+  }
+
+  @override
   Future<void> refreshLibrary() async {
     try {
+      final raw = prefs.settings.promptPresetsJson;
       catalog.library
+        ..loaded = true
         ..appSkills = await gateway.listAppSkills()
         ..wipePending = await gateway.dataWipePending()
-        ..presets = _parsePresets(prefs.settings.promptPresetsJson);
+        ..presetsSourceJson = raw
+        ..presets = _parsePresets(raw);
       notify();
     } catch (e) {
       noteNonFatal('library_refresh', e);
@@ -278,5 +298,145 @@ mixin FolioLibraryMixin on FolioControllerBase {
         ]),
       ),
     );
+  }
+
+  // --- MCP Server Catalog & Bulk Chat Clear ---
+
+  Future<void> addMcpServer(EngineMcpServerConfig server) async {
+    catalog.mcpServers = <EngineMcpServerConfig>[...catalog.mcpServers, server];
+    try {
+      await gateway.setKvMeta(
+        'agent.mcp_servers',
+        jsonEncode(
+          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
+        ),
+      );
+      showToast(L10nKey.toastSettingsSaved);
+      notify();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  Future<void> setMcpServerEnabled(String serverId, bool enabled) async {
+    catalog.mcpServers = catalog.mcpServers
+        .map(
+          (s) => s.id == serverId
+              ? EngineMcpServerConfig(
+                  id: s.id,
+                  name: s.name,
+                  transport: s.transport,
+                  command: s.command,
+                  args: s.args,
+                  url: s.url,
+                  enabled: enabled,
+                )
+              : s,
+        )
+        .toList(growable: false);
+    try {
+      await gateway.setKvMeta(
+        'agent.mcp_servers',
+        jsonEncode(
+          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
+        ),
+      );
+      notify();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  Future<void> removeMcpServer(String serverId) async {
+    catalog.mcpServers = catalog.mcpServers
+        .where((s) => s.id != serverId)
+        .toList(growable: false);
+    try {
+      await gateway.setKvMeta(
+        'agent.mcp_servers',
+        jsonEncode(
+          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
+        ),
+      );
+      showToast(L10nKey.toastDeleted);
+      notify();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  /// One page of MCP Registry results; `null` when the registry could not be reached.
+  Future<EngineMcpRegistryPage?> searchMcpRegistry(
+    String query, {
+    String? cursor,
+  }) async {
+    try {
+      return await gateway.searchMcpRegistry(query, cursor: cursor);
+    } catch (e) {
+      noteNonFatal('mcp_registry', e);
+      return null;
+    }
+  }
+
+  Future<EngineMcpDiscoveryReport?> discoverMcpServer(
+    EngineMcpServerConfig server,
+  ) async {
+    try {
+      final report = await gateway.discoverMcpServer(server);
+      session.lastDiagnosticKey = null;
+      notify();
+      return report;
+    } catch (e) {
+      fail(e);
+      return null;
+    }
+  }
+
+  /// Permanently deletes all chats and opens a fresh empty chat with 1 clean tab.
+  Future<void> clearAllThreads() async {
+    final ids = <String>{
+      for (final t in threadStore.threads) t.id,
+      ...threadStore.pendingThreadDeletes.keys,
+    };
+    for (final id in threadStore.pendingThreadDeletes.keys.toList()) {
+      threadStore.pendingThreadDeletes.remove(id)?.cancel();
+      threadStore.pendingDeleteTokens.remove(id);
+    }
+    for (final id in ids) {
+      cleanupThreadState(id);
+    }
+    prefs.splitViewOpen = false;
+    prefs.splitSecondaryThreadId = null;
+    threadStore.openTabIds.clear();
+    threadStore.threads = const <EngineThread>[];
+    threadStore.activeThread = null;
+    session.activeThreadId = null;
+    threadStore.nodes = const <EngineNode>[];
+    threadStore.branchGeneration++;
+    liveTurn.clear();
+    for (final id in ids) {
+      try {
+        await gateway.cancelActiveRun(id);
+      } catch (e) {
+        noteNonFatal('clear_all_cancel', e);
+      }
+      try {
+        await gateway.deleteThread(id);
+      } catch (e) {
+        noteNonFatal('clear_all_delete', e);
+      }
+    }
+    if (session.disposed) return;
+    await createNewFolio();
+    if (session.disposed) return;
+    try {
+      session.health = await gateway.getHealth();
+      catalog.storageStats = await gateway.getStorageStats();
+    } catch (e) {
+      noteNonFatal('clear_all_stats', e);
+    }
+    if (session.disposed) return;
+    showToast(L10nKey.toastChatsCleared);
+    notify();
   }
 }

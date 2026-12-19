@@ -41,15 +41,16 @@ class _UpdatesStorageSettingsViewState
   bool _showOtaDetails = false;
 
   /// First click on Delete all chats asks; the second deletes.
-  bool _confirmingDeleteAll = false;
-  bool _confirmingResetSettings = false;
-  bool _confirmingErase = false;
+  bool _confirmingDeleteAll = false,
+      _confirmingResetSettings = false,
+      _confirmingErase = false;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_syncFeedUrl);
     _syncFeedUrl();
+    unawaited(widget.controller.ensureLibraryLoaded());
     unawaited(widget.controller.refreshStorageFiles());
   }
 
@@ -68,9 +69,7 @@ class _UpdatesStorageSettingsViewState
     final desired = widget.controller.settings.otaFeedUrl.isEmpty
         ? _kDefaultRepoSlug
         : widget.controller.settings.otaFeedUrl;
-    if (_feedUrlCtrl.text != desired) {
-      _feedUrlCtrl.text = desired;
-    }
+    if (_feedUrlCtrl.text != desired) _feedUrlCtrl.text = desired;
   }
 
   @override

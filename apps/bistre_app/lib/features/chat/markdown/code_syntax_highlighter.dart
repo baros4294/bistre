@@ -5,14 +5,37 @@ import '../../../design/theme/bistre_theme.dart';
 final Map<String, _CodeHighlightStyles> _codeStyleCache =
     <String, _CodeHighlightStyles>{};
 const int _kMaxCodeStyleCacheEntries = 32;
-final Map<int, TextSpan> _codeSpanCache = <int, TextSpan>{};
+BistreThemeData? _lastStyleTheme;
+String? _lastStyleSyntaxOverride;
+String _lastStyleCacheKey = '';
+_CodeHighlightStyles? _lastStyleEntry;
+
+/// Hard UTF-16 byte budget for cached syntax-highlighted code spans (`2 MiB`).
+const int kMaxCodeSpanCacheBytes = 2 * 1024 * 1024;
 const int _kMaxCodeSpanCacheEntries = 256;
+
+typedef _CodeSpanKey = (String styleKey, String lang, String source);
+
+final Map<_CodeSpanKey, ({TextSpan span, int bytes})> _codeSpanCache =
+    <_CodeSpanKey, ({TextSpan span, int bytes})>{};
+int _codeSpanCacheBytes = 0;
 
 /// Clears cached syntax highlight styles and spans on system memory pressure.
 void clearSyntaxHighlightCaches() {
   _codeStyleCache.clear();
   _codeSpanCache.clear();
+  _codeSpanCacheBytes = 0;
+  _lastStyleTheme = null;
+  _lastStyleSyntaxOverride = null;
+  _lastStyleCacheKey = '';
+  _lastStyleEntry = null;
 }
+
+@visibleForTesting
+int get debugCodeSpanCacheBytes => _codeSpanCacheBytes;
+
+@visibleForTesting
+int get debugCodeSpanCacheEntries => _codeSpanCache.length;
 
 final class _CodeHighlightStyles {
   _CodeHighlightStyles(BistreSyntaxPalette palette, BistreTypographyConfig typo)
@@ -45,69 +68,206 @@ TextSpan highlightCodeSpans(
   BistreThemeData theme, {
   String? syntaxThemeIdOverride,
   String language = '',
+  bool cacheResult = true,
 }) {
-  final syntaxId = syntaxThemeIdOverride ?? theme.effectiveSyntaxThemeId;
-  final palette = BistreSyntaxPalette.forId(syntaxId, isDark: theme.isDark);
-  final cacheKey =
-      '${palette.id}:${theme.typography.monoFontFamily}:'
-      '${theme.typography.baseFontSizePx}';
-  final styles = _codeStyleCache.putIfAbsent(cacheKey, () {
-    if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {
-      _codeStyleCache.remove(_codeStyleCache.keys.first);
-    }
-    return _CodeHighlightStyles(palette, theme.typography);
-  });
+  final String cacheKey;
+  final _CodeHighlightStyles styles;
+  if (identical(theme, _lastStyleTheme) &&
+      syntaxThemeIdOverride == _lastStyleSyntaxOverride &&
+      _lastStyleEntry != null) {
+    cacheKey = _lastStyleCacheKey;
+    styles = _lastStyleEntry!;
+  } else {
+    final syntaxId = syntaxThemeIdOverride ?? theme.effectiveSyntaxThemeId;
+    final palette = BistreSyntaxPalette.forId(syntaxId, isDark: theme.isDark);
+    cacheKey =
+        '${palette.id}:${theme.typography.monoFontFamily}:'
+        '${theme.typography.baseFontSizePx}';
+    styles = _codeStyleCache.putIfAbsent(cacheKey, () {
+      if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {
+        _codeStyleCache.remove(_codeStyleCache.keys.first);
+      }
+      return _CodeHighlightStyles(palette, theme.typography);
+    });
+    _lastStyleTheme = theme;
+    _lastStyleSyntaxOverride = syntaxThemeIdOverride;
+    _lastStyleCacheKey = cacheKey;
+    _lastStyleEntry = styles;
+  }
 
   final lang = language.trim().toLowerCase();
-  final spanCacheKey = Object.hash(cacheKey, lang, source);
-  final cachedSpan = _codeSpanCache.remove(spanCacheKey);
-  if (cachedSpan != null) {
-    _codeSpanCache[spanCacheKey] = cachedSpan;
-    return cachedSpan;
-  }
-  final pattern = _usesHashComments(lang)
-      ? _codeTokenPatternHash
-      : (_usesDashComments(lang)
-            ? _codeTokenPatternDash
-            : _codeTokenPatternSlash);
-  final spans = <InlineSpan>[];
-  var cursor = 0;
-
-  for (final match in pattern.allMatches(source)) {
-    if (match.start > cursor) {
-      spans.add(TextSpan(text: source.substring(cursor, match.start)));
-    }
-    final tok = match.group(0)!;
-    if (tok.startsWith('//') ||
-        tok.startsWith('/*') ||
-        (tok.startsWith('#') && _usesHashComments(lang)) ||
-        (tok.startsWith('--') && _usesDashComments(lang))) {
-      spans.add(TextSpan(text: tok, style: styles.comment));
-    } else if (tok.startsWith('"') ||
-        tok.startsWith("'") ||
-        tok.startsWith('`')) {
-      spans.add(TextSpan(text: tok, style: styles.string));
-    } else if (_codeKeywords.contains(tok)) {
-      spans.add(TextSpan(text: tok, style: styles.keyword));
-    } else if (_isTypeOrNumber(tok)) {
-      spans.add(TextSpan(text: tok, style: styles.typeOrNumber));
-    } else {
-      spans.add(TextSpan(text: tok));
-    }
-    cursor = match.end;
+  final spanCacheKey = (cacheKey, lang, source);
+  final cachedEntry = _codeSpanCache.remove(spanCacheKey);
+  if (cachedEntry != null) {
+    _codeSpanCache[spanCacheKey] = cachedEntry;
+    return cachedEntry.span;
   }
 
-  if (cursor < source.length) {
-    spans.add(TextSpan(text: source.substring(cursor)));
-  }
-
+  final spans = _tokenizeCode(
+    source,
+    styles,
+    hashComments: _usesHashComments(lang),
+    dashComments: _usesDashComments(lang),
+  );
   final result = TextSpan(style: styles.base, children: spans);
-  if (_codeSpanCache.length >= _kMaxCodeSpanCacheEntries) {
-    _codeSpanCache.remove(_codeSpanCache.keys.first);
+  final sourceBytes = source.length * 2;
+  if (cacheResult && sourceBytes <= kMaxCodeSpanCacheBytes) {
+    while (_codeSpanCache.isNotEmpty &&
+        (_codeSpanCache.length >= _kMaxCodeSpanCacheEntries ||
+            _codeSpanCacheBytes + sourceBytes > kMaxCodeSpanCacheBytes)) {
+      final oldestKey = _codeSpanCache.keys.first;
+      final evicted = _codeSpanCache.remove(oldestKey);
+      if (evicted != null) _codeSpanCacheBytes -= evicted.bytes;
+    }
+    _codeSpanCache[spanCacheKey] = (span: result, bytes: sourceBytes);
+    _codeSpanCacheBytes += sourceBytes;
   }
-  _codeSpanCache[spanCacheKey] = result;
   return result;
 }
+
+List<InlineSpan> _tokenizeCode(
+  String source,
+  _CodeHighlightStyles styles, {
+  required bool hashComments,
+  required bool dashComments,
+}) {
+  final spans = <InlineSpan>[];
+  final len = source.length;
+  var plainStart = 0;
+  var i = 0;
+
+  void emitStyled(int start, int end, TextStyle style) {
+    if (start > plainStart) {
+      spans.add(TextSpan(text: source.substring(plainStart, start)));
+    }
+    spans.add(TextSpan(text: source.substring(start, end), style: style));
+    plainStart = end;
+  }
+
+  while (i < len) {
+    final cu = source.codeUnitAt(i);
+    if (cu == 0x2F && i + 1 < len) {
+      final next = source.codeUnitAt(i + 1);
+      if (next == 0x2F && !dashComments) {
+        final end = _scanToNewline(source, i + 2);
+        emitStyled(i, end, styles.comment);
+        i = end;
+        continue;
+      }
+      if (next == 0x2A) {
+        final end = _scanBlockComment(source, i + 2);
+        emitStyled(i, end, styles.comment);
+        i = end;
+        continue;
+      }
+    } else if (cu == 0x23 && hashComments) {
+      final end = _scanToNewline(source, i + 1);
+      emitStyled(i, end, styles.comment);
+      i = end;
+      continue;
+    } else if (cu == 0x2D &&
+        dashComments &&
+        i + 1 < len &&
+        source.codeUnitAt(i + 1) == 0x2D) {
+      final end = _scanToNewline(source, i + 2);
+      emitStyled(i, end, styles.comment);
+      i = end;
+      continue;
+    } else if (cu == 0x22 || cu == 0x27) {
+      final end = _scanQuotedString(source, i, cu);
+      if (end > i) {
+        emitStyled(i, end, styles.string);
+        i = end;
+        continue;
+      }
+    } else if (_isDigit(cu)) {
+      final end = _scanNumber(source, i);
+      emitStyled(i, end, styles.typeOrNumber);
+      i = end;
+      continue;
+    } else if (_isIdentStart(cu)) {
+      final end = _scanIdent(source, i);
+      final tok = source.substring(i, end);
+      if (_codeKeywords.contains(tok)) {
+        emitStyled(i, end, styles.keyword);
+      } else if (_isTypeToken(tok, cu)) {
+        emitStyled(i, end, styles.typeOrNumber);
+      }
+      i = end;
+      continue;
+    }
+    i++;
+  }
+
+  if (plainStart < len) {
+    spans.add(TextSpan(text: source.substring(plainStart)));
+  }
+  return spans;
+}
+
+int _scanToNewline(String s, int i) {
+  final nl = s.indexOf('\n', i);
+  return nl < 0 ? s.length : nl;
+}
+
+int _scanBlockComment(String s, int i) {
+  final end = s.indexOf('*/', i);
+  return end < 0 ? s.length : end + 2;
+}
+
+int _scanQuotedString(String s, int start, int quote) {
+  var i = start + 1;
+  while (i < s.length) {
+    final cu = s.codeUnitAt(i);
+    if (cu == 0x5C && i + 1 < s.length) {
+      i += 2;
+      continue;
+    }
+    if (cu == quote) return i + 1;
+    i++;
+  }
+  return start;
+}
+
+int _scanNumber(String s, int start) {
+  var i = start;
+  if (s.codeUnitAt(i) == 0x30 &&
+      i + 1 < s.length &&
+      (s.codeUnitAt(i + 1) == 0x78 || s.codeUnitAt(i + 1) == 0x58)) {
+    i += 2;
+    while (i < s.length && _isHex(s.codeUnitAt(i))) {
+      i++;
+    }
+    return i;
+  }
+  while (i < s.length && _isDigit(s.codeUnitAt(i))) {
+    i++;
+  }
+  if (i + 1 < s.length &&
+      s.codeUnitAt(i) == 0x2E &&
+      _isDigit(s.codeUnitAt(i + 1))) {
+    i++;
+    while (i < s.length && _isDigit(s.codeUnitAt(i))) {
+      i++;
+    }
+  }
+  return i;
+}
+
+int _scanIdent(String s, int start) {
+  var i = start + 1;
+  while (i < s.length && _isIdentPart(s.codeUnitAt(i))) {
+    i++;
+  }
+  return i;
+}
+
+bool _isDigit(int cu) => cu >= 0x30 && cu <= 0x39;
+bool _isHex(int cu) =>
+    _isDigit(cu) || (cu >= 0x41 && cu <= 0x46) || (cu >= 0x61 && cu <= 0x66);
+bool _isIdentStart(int cu) =>
+    (cu >= 0x41 && cu <= 0x5A) || (cu >= 0x61 && cu <= 0x7A) || cu == 0x5F;
+bool _isIdentPart(int cu) => _isIdentStart(cu) || _isDigit(cu);
 
 bool _usesHashComments(String lang) =>
     lang.isEmpty || _kHashCommentLanguages.contains(lang);
@@ -144,24 +304,6 @@ const Set<String> _kHashCommentLanguages = <String>{
   'ex',
   'coffee',
 };
-
-final RegExp _codeTokenPatternHash = RegExp(
-  r'//[^\n]*|/\*[\s\S]*?\*/|#[^\n]*|"(?:\\.|[^"\\])*"|'
-  r"'(?:\\.|[^'\\])*'"
-  r'|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b[A-Za-z_][A-Za-z0-9_]*\b',
-);
-
-final RegExp _codeTokenPatternSlash = RegExp(
-  r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'
-  r"'(?:\\.|[^'\\])*'"
-  r'|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b[A-Za-z_][A-Za-z0-9_]*\b',
-);
-
-final RegExp _codeTokenPatternDash = RegExp(
-  r'--[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'
-  r"'(?:\\.|[^'\\])*'"
-  r'|\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b[A-Za-z_][A-Za-z0-9_]*\b',
-);
 
 const Set<String> _codeKeywords = <String>{
   'pub',
@@ -213,11 +355,8 @@ const Set<String> _codeKeywords = <String>{
   'DELETE',
 };
 
-bool _isTypeOrNumber(String token) {
-  if (token.isEmpty) return false;
-  final first = token.codeUnitAt(0);
-  if (first >= 48 && first <= 57) return true;
-  if (first >= 65 && first <= 90) return true;
+bool _isTypeToken(String token, int first) {
+  if (first >= 0x41 && first <= 0x5A) return true;
   return token == 'i32' ||
       token == 'i64' ||
       token == 'u32' ||

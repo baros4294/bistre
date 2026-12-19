@@ -157,6 +157,8 @@ class FolioLibraryState {
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
   List<PromptPreset> presets = const <PromptPreset>[];
+  String? presetsSourceJson;
+  bool loaded = false;
   bool wipePending = false;
   bool installingSkill = false;
 }

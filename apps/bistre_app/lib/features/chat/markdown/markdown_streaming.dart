@@ -2,10 +2,8 @@ import 'dart:ui' show TextDirection;
 
 import 'markdown_block_parser.dart';
 import 'markdown_inline_parser.dart';
+import 'markdown_streaming_fast_paths.dart';
 
-final RegExp _reRefDef = RegExp(r'(?:^|\n)[ ]{0,3}\[[^\^\]]+\]:[ \t]*');
-final RegExp _reDetailsOpenTag = RegExp(r'<details\b', caseSensitive: false);
-final RegExp _reDetailsCloseTag = RegExp(r'</details>', caseSensitive: false);
 final RegExp _reCurrencyStart = RegExp(
   r'^\d[\d.,]*(?:[kKmMbBtT])?(?:$|[\s,;:\(\)\[\]\-\u2013\u2014]|[/.][A-Za-z])',
 );
@@ -23,59 +21,54 @@ final class ParsedMarkdownDoc {
   final bool hasMath;
 }
 
-/// Prefix-freeze streaming memo: freezes settled leading blocks and reparses only the tail
-/// through the single [parseMarkdownBlocksWithBoundary] parser.
+/// Prefix-freeze streaming memo backed by [IncrementalMarkdownParser].
 final class ProseStreamMemo {
   const ProseStreamMemo(
     this.source,
     this.doc,
-    this.splitOffset,
-    this.prefixCount,
-    this.prefixRefs,
+    this.parser,
+    this.streamId,
+    this.version,
   );
 
   final String source;
   final ParsedMarkdownDoc doc;
-  final int splitOffset;
-  final int prefixCount;
-  final Map<String, MdLinkDef> prefixRefs;
+  final IncrementalMarkdownParser parser;
+  final Object streamId;
+  final int version;
 }
 
-/// Advances the frozen prefix boundary only when no reference link definitions can retroactively
-/// rewrite earlier blocks.
-(int, int) safeAdvanceMarkdownSplit(
-  String tailSlice,
-  int cleanSplitOffset,
-  int cleanBlockCount,
-  List<MdBlock> tailBlocks,
-) {
-  if (cleanSplitOffset <= 0 ||
-      cleanBlockCount <= 0 ||
-      cleanBlockCount > tailBlocks.length ||
-      cleanSplitOffset >= tailSlice.length) {
-    return (0, 0);
+/// Constant-time prefix probe for monotonically growing streams.
+bool matchesMarkdownPrefixFast(String longer, String prefix) {
+  final n = prefix.length;
+  if (longer.length < n) return false;
+  if (n <= 96) return longer.startsWith(prefix);
+  const sample = 32;
+  if (!longer.startsWith(prefix.substring(0, sample))) return false;
+  final mid = n >> 1;
+  if (!longer.startsWith(prefix.substring(mid, mid + sample), mid)) {
+    return false;
   }
-  final prefix = tailSlice.substring(0, cleanSplitOffset);
-  if (_reDetailsOpenTag.allMatches(prefix).length >
-      _reDetailsCloseTag.allMatches(prefix).length) {
-    return (0, 0);
-  }
-  final suffix = tailSlice.substring(cleanSplitOffset);
-  if (_reRefDef.hasMatch(suffix)) return (0, 0);
-  return (cleanSplitOffset, cleanBlockCount);
+  return longer.startsWith(prefix.substring(n - sample), n - sample);
 }
 
-Map<String, MdLinkDef> advancePrefixRefs({
-  required String tailSlice,
-  required int advOffset,
-  required Map<String, MdLinkDef> prevPrefixRefs,
-  required Map<String, MdLinkDef> tailParsedRefs,
-}) {
-  if (advOffset <= 0) return prevPrefixRefs;
-  if (!_reRefDef.hasMatch(tailSlice.substring(0, advOffset))) {
-    return prevPrefixRefs;
-  }
-  return Map<String, MdLinkDef>.unmodifiable(tailParsedRefs);
+/// Offset where the code of a trailing, still-open fence starts, or `-1`.
+int openFenceCodeStartOffset(String source, List<MdBlock> blocks) {
+  final last = blocks.isEmpty ? null : blocks.last;
+  if (last is! MdCodeBlock || !last.open) return -1;
+  final markerStr = last.fenceChar * last.fenceLen;
+  final marker = source.lastIndexOf(markerStr);
+  if (marker < 0) return -1;
+  final lineStart = source.lastIndexOf('\n', marker) + 1;
+  if (source.substring(lineStart, marker).trim().isNotEmpty) return -1;
+  final lineEnd = source.indexOf('\n', marker);
+  if (lineEnd < 0) return -1;
+  final codeStart = lineEnd + 1;
+  final tail = source.substring(codeStart);
+  final stripped = tail.endsWith('\n')
+      ? tail.substring(0, tail.length - 1)
+      : tail;
+  return tail == last.code || stripped == last.code ? codeStart : -1;
 }
 
 /// Reconciles newly parsed tail blocks against the previous tail so unchanged leading blocks

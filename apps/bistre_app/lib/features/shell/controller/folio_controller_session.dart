@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
-import '../../../platform/power_guard_host.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_runs.dart' show approvalSummary;
@@ -83,36 +82,22 @@ mixin FolioSessionMixin on FolioControllerBase {
     return m;
   }
 
-  /// A user action failed: [error]'s diagnostic key and provider reason become the notice.
-  void fail(Object error) {
-    final key = FolioControllerBase.extractDiagKey(error);
-    final detail = FolioControllerBase.extractDiagDetail(error);
-    session.lastDiagnosticKey = key;
-    session.chatState.lastDiagnosticDetail = detail;
-    session.lastDiagnosticReason = FolioControllerBase.extractDiagReason(
-      detail,
-    );
-    recordUiLog('error', 'action', '$key ($error)');
-    notify();
-  }
-
   // --- Engine Event Bus ---
 
   void handleEngineEvent(BistreEvent event) {
+    if (session.disposed || !session.acceptEventWatermark(event)) return;
     switch (event) {
       case RunStartedEvent():
-        if (event.threadId == threadStore.activeThread?.id)
-          session.backoffRetryAt = null;
+        session.clearBackoffFor(event.threadId);
         onRunStarted(event.threadId, event.nodeId);
         unawaited(syncAndroidService());
         unawaited(refreshRunsAndPower());
         notify();
       case DeltaBatchEvent():
         // Leaf-only update: no notifyListeners() on the hot path.
-        if (session.backoffRetryAt != null &&
-            event.threadId == threadStore.activeThread?.id) {
-          session.backoffRetryAt = null;
-          notify();
+        if (session.backoffFor(event.threadId) != null) {
+          session.clearBackoffFor(event.threadId);
+          if (event.threadId == threadStore.activeThread?.id) notify();
         }
         onTextDelta(event.threadId, event.textDelta, event.nodeId);
       case ThinkingDeltaEvent():
@@ -120,13 +105,12 @@ mixin FolioSessionMixin on FolioControllerBase {
       case RunStateChangedEvent():
         unawaited(refreshRunsAndPower());
       case SteeringQueueChangedEvent():
-        if (threadStore.activeThread?.id == event.threadId) {
-          unawaited(_refreshPendingSteering(event.threadId));
-        }
+        unawaited(_refreshPendingSteering(event.threadId));
       case PowerStatusChangedEvent():
         unawaited(refreshRunsAndPower());
       case NodeCommittedEvent():
         onStepCommitted(event.node);
+        threadStore.bumpThreadRevision(event.node.threadId);
         if (threadStore.activeThread?.id == event.node.threadId) {
           final exists = threadStore.nodes.any((n) => n.id == event.node.id);
           if (!exists) {
@@ -136,12 +120,14 @@ mixin FolioSessionMixin on FolioControllerBase {
             if (siblings != null && siblings.isNotEmpty) {
               threadStore.selectedChildIndex[parentKey] = siblings.length - 1;
               threadStore.branchSelectionVersion++;
+              threadStore.branchGeneration++;
             }
           }
           notify();
         }
       case RunFinishedEvent():
         onRunFinished(event.threadId, event.nodeId, cancelled: event.cancelled);
+        threadStore.bumpThreadRevision(event.threadId);
         if (event.threadId == threadStore.activeThread?.id) {
           unawaited(refreshThreadGrounding());
           // `goal_complete` may have closed the goal; the reply may have created files.
@@ -175,27 +161,21 @@ mixin FolioSessionMixin on FolioControllerBase {
         // so it must not rebuild the shell.
         break;
       case DiagnosticRaisedEvent():
+        final targetTid = (event.threadId != null && event.threadId!.isNotEmpty)
+            ? event.threadId
+            : threadStore.activeThread?.id;
         if (event.key == 'diag.run.backoff_waiting') {
-          final raw = event.detailCode ?? '';
-          final ms = int.tryParse(
-            RegExp(r'retry_in_ms=(\d+)').firstMatch(raw)?.group(1) ?? '',
-          );
-          final reason = RegExp(r'reason=([^;]+)').firstMatch(raw)?.group(1);
-          session.backoffAttempt = int.tryParse(
-            RegExp(r'(?:^|;)attempt=(\d+)').firstMatch(raw)?.group(1) ?? '',
-          );
-          session.backoffRetryAt = ms == null
-              ? null
-              : DateTime.now().add(Duration(milliseconds: ms));
-          // Only the reason's key is kept; the notice shows it in words (the raw
-          // technical detail was shown verbatim).
-          session.retryReasonDetail = reason;
+          session.recordBackoffFromDetail(targetTid, event.detailCode);
         } else {
-          session.lastDiagnosticKey = event.key;
-          session.chatState.lastDiagnosticDetail = event.detailCode;
-          session.lastDiagnosticReason = FolioControllerBase.extractDiagReason(
-            event.detailCode,
+          session.setDiagnosticFor(
+            targetTid,
+            event.key,
+            detail: event.detailCode,
+            reason: FolioControllerBase.extractDiagReason(event.detailCode),
           );
+          if (targetTid == threadStore.activeThread?.id) {
+            session.chatState.lastDiagnosticDetail = event.detailCode;
+          }
         }
         recordUiLog(
           'warn',
@@ -212,6 +192,13 @@ mixin FolioSessionMixin on FolioControllerBase {
       case HostActionRequestedEvent():
         unawaited(handleHostActionRequested(event));
       case ToolApprovalRequestedEvent():
+        if (session.isToolActivityTerminal(
+          event.threadId,
+          event.runId,
+          event.callId,
+        )) {
+          return;
+        }
         // Recorded for its own chat, open or not; it waits there until answered.
         recordToolActivity(
           ToolActivityEntry(
@@ -230,6 +217,9 @@ mixin FolioSessionMixin on FolioControllerBase {
         );
       case ToolExecutionUpdatedEvent():
         {
+          if (event.status != 'awaiting_approval') {
+            session.markApprovalResolved(event.runId, event.callId);
+          }
           recordToolActivity(
             ToolActivityEntry(
               id: event.callId,
@@ -340,13 +330,12 @@ mixin FolioSessionMixin on FolioControllerBase {
       catalog.storageStats = stats;
       session.agentRuns = runs;
       session.powerStatus = power;
-      // The user may have switched chats while these loaded.
-      if (steering != null && threadStore.activeThread?.id == threadId) {
-        session.pendingSteering = steering;
+      if (steering != null) {
+        session.setPendingSteeringFor(threadId, steering);
       }
-      notify();
+      if (!session.disposed) notify();
     } catch (e) {
-      fail(e);
+      fail(e, threadId: threadId);
     }
   }
 
@@ -356,7 +345,9 @@ mixin FolioSessionMixin on FolioControllerBase {
         gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
         gateway.powerGuardStatus(),
       ).wait;
+      if (session.disposed) return;
       session.agentRuns = runs;
+      session.fullAgentRunsLoaded = true;
       session.powerStatus = power;
       notify();
     } catch (e) {
@@ -366,54 +357,44 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   Future<void> _refreshPendingSteering(String threadId) async {
     try {
-      session.pendingSteering = await gateway.listPendingSteering(threadId);
-      notify();
+      final list = await gateway.listPendingSteering(threadId);
+      if (session.disposed) return;
+      session.setPendingSteeringFor(threadId, list);
+      if (threadStore.activeThread?.id == threadId) notify();
     } catch (e) {
       noteNonFatal('steering_refresh', e);
     }
   }
 
-  Future<void> requestAndroidBatteryUnrestricted() async {
-    final state =
-        await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
-    if (session.disposed) return;
-    session.chatState.androidPowerState = state;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: state.fgsActive,
-        batteryUnrestricted: state.batteryUnrestricted,
-      );
-      notify();
-    } catch (e) {
-      noteNonFatal('android_battery_state', e);
-    }
-  }
-
   Future<bool> enqueueSteeringMessage(String rawText) async {
     final clean = rawText.trim();
-    final active = threadStore.activeThread;
-    if (clean.isEmpty || active == null) return false;
+    final targetThreadId = threadStore.activeThread?.id;
+    if (clean.isEmpty || targetThreadId == null) return false;
     try {
-      await gateway.enqueueSteering(threadId: active.id, content: clean);
-      session.pendingSteering = await gateway.listPendingSteering(active.id);
+      await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
+      final list = await gateway.listPendingSteering(targetThreadId);
+      if (session.disposed) return false;
+      session.setPendingSteeringFor(targetThreadId, list);
       showToast(L10nKey.toastSteeringQueued);
       notify();
       return true;
     } catch (e) {
-      fail(e);
+      fail(e, threadId: targetThreadId);
       return false;
     }
   }
 
   Future<void> removeSteeringMessage(String steeringId) async {
-    final active = threadStore.activeThread;
-    if (active == null) return;
+    final targetThreadId = threadStore.activeThread?.id;
+    if (targetThreadId == null) return;
     try {
       await gateway.deleteSteering(steeringId);
-      session.pendingSteering = await gateway.listPendingSteering(active.id);
+      final list = await gateway.listPendingSteering(targetThreadId);
+      if (session.disposed) return;
+      session.setPendingSteeringFor(targetThreadId, list);
       notify();
     } catch (e) {
-      fail(e);
+      fail(e, threadId: targetThreadId);
     }
   }
 
@@ -479,14 +460,16 @@ mixin FolioSessionMixin on FolioControllerBase {
     session.unreadDone.remove(thread.id);
     unawaited(markThreadViewed(thread.id));
     threadStore.activeThread = thread;
+    session.activeThreadId = thread.id;
     catalog.activeAssistantId = thread.assistantId;
     threadStore.selectedChildIndex.clear();
     threadStore.branchSelectionVersion++;
+    threadStore.branchGeneration++;
     threadStore.quotedExcerpt = null;
     threadStore.nodes = page.nodes;
     threadStore.hasEarlierNodes = page.earlier;
     threadStore.partialThreadSpendMicros = spend;
-    session.pendingSteering = steering;
+    session.setPendingSteeringFor(thread.id, steering);
     threadStore.pinnedContextNodeId = pin;
     threadStore.checkpoints = checkpoints;
     threadStore.inspectedRequest = null;

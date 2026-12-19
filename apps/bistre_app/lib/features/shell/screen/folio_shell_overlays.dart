@@ -1,0 +1,187 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/overlays/chat_overlays.dart';
+import '../../chat/overlays/session_tree_overlay.dart';
+import '../../studio/chat_inspector_drawer.dart';
+import '../../studio/runs_dock_panel.dart';
+import '../chrome/command_palette.dart';
+import '../chrome/tab_switcher_modal.dart';
+import '../controller/folio_controller.dart';
+
+/// Leaf-scoped listener that rebuilds only when [selector] yields a different value.
+class ListenableSelector<T> extends StatefulWidget {
+  const ListenableSelector({
+    super.key,
+    required this.listenable,
+    required this.selector,
+    required this.builder,
+    this.child,
+  });
+
+  final Listenable listenable;
+  final T Function() selector;
+  final Widget Function(BuildContext context, T value, Widget? child) builder;
+  final Widget? child;
+
+  @override
+  State<ListenableSelector<T>> createState() => _ListenableSelectorState<T>();
+}
+
+class _ListenableSelectorState<T> extends State<ListenableSelector<T>> {
+  late T _value = widget.selector();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.listenable.addListener(_onChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ListenableSelector<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.listenable != widget.listenable) {
+      oldWidget.listenable.removeListener(_onChanged);
+      widget.listenable.addListener(_onChanged);
+    }
+    _value = widget.selector();
+  }
+
+  @override
+  void dispose() {
+    widget.listenable.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    final next = widget.selector();
+    if (next == _value) return;
+    setState(() => _value = next);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _value, widget.child);
+}
+
+/// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
+class FolioModalOverlays extends StatelessWidget {
+  const FolioModalOverlays({
+    super.key,
+    required this.controller,
+    required this.isWide,
+    required this.canDockInspector,
+    required this.onTriggerSearch,
+  });
+
+  final FolioController controller;
+  final bool isWide;
+  final bool canDockInspector;
+  final VoidCallback onTriggerSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = controller;
+    return ListenableSelector<Object>(
+      listenable: ctrl,
+      selector: () => (
+        ctrl.settingsOpen,
+        ctrl.inspectorOpen,
+        ctrl.studioPaneOpen,
+        ctrl.commandPaletteOpen,
+        ctrl.tabSwitcherOpen,
+        ctrl.sessionTreeOpen,
+        ctrl.sessionTreePromptsOnly,
+        ctrl.pinnedPanelOpen,
+        ctrl.inspectingTurnNode,
+        ctrl.previewingAttachment,
+        ctrl.reduceMotionOverride,
+      ),
+      builder: (context, _, _) => _buildStack(context, ctrl),
+    );
+  }
+
+  Widget _buildStack(BuildContext context, FolioController ctrl) {
+    final l10n = BistreLocalizations.of(context);
+    final overlays = <Widget>[
+      if (!ctrl.settingsOpen && !canDockInspector && ctrl.inspectorOpen)
+        _backdrop(
+          ctrl,
+          onDismiss: ctrl.toggleInspector,
+          child: ChatInspectorDrawer(controller: ctrl),
+        ),
+      if (!ctrl.settingsOpen && !canDockInspector && ctrl.studioPaneOpen)
+        _backdrop(
+          ctrl,
+          onDismiss: ctrl.toggleStudioPane,
+          child: RunsDockPanel(controller: ctrl),
+        ),
+      if (ctrl.commandPaletteOpen)
+        CommandPalette(controller: ctrl, onTriggerSearch: onTriggerSearch),
+      if (ctrl.tabSwitcherOpen)
+        TabSwitcherModal(
+          controller: ctrl,
+          isWide: isWide,
+          onClose: ctrl.closeTabSwitcher,
+        ),
+      if (ctrl.sessionTreeOpen)
+        SessionTreeOverlay(
+          controller: ctrl,
+          onlyUserPrompts: ctrl.sessionTreePromptsOnly,
+          onClose: ctrl.closeSessionTree,
+        ),
+      if (ctrl.pinnedPanelOpen)
+        PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
+      if (ctrl.inspectingTurnNode case final inspected?)
+        TurnDetailsModal(
+          node: inspected,
+          controller: ctrl,
+          onClose: ctrl.closeTurnDetails,
+        ),
+      if (ctrl.previewingAttachment case final previewAtt?)
+        _buildAttachmentModal(ctrl, l10n, previewAtt),
+    ];
+    if (overlays.isEmpty) return const SizedBox.shrink();
+    return Stack(fit: StackFit.expand, children: overlays);
+  }
+
+  Widget _backdrop(
+    FolioController ctrl, {
+    required VoidCallback onDismiss,
+    required Widget child,
+  }) => FolioModalBackdrop(
+    onDismiss: onDismiss,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
+    alignment: AlignmentDirectional.centerEnd,
+    child: ListenableBuilder(listenable: ctrl, builder: (_, _) => child),
+  );
+
+  Widget _buildAttachmentModal(
+    FolioController ctrl,
+    BistreLocalizationController l10n,
+    ComposerAttachment att,
+  ) => AttachmentViewerModal(
+    attachment: att,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
+    onClose: ctrl.closeAttachmentPreview,
+    onOpenFolder: ctrl.canOpenFolderOf(att)
+        ? () => unawaited(ctrl.openFolderOf(att))
+        : null,
+    onOpenInApp: ctrl.canOpenInAppOf(att)
+        ? () => unawaited(ctrl.openInAppOf(att))
+        : null,
+    onSaveCopy: ctrl.canSaveCopyOf(att)
+        ? () => unawaited(ctrl.saveCopyOf(att, l10n.t(L10nKey.viewerSaveCopy)))
+        : null,
+    onCopyPicture: ctrl.canCopyPictureOf(att)
+        ? () => unawaited(ctrl.copyPictureOf(att))
+        : null,
+    onPlay: ctrl.canPlayOf(att) ? () => unawaited(ctrl.playOf(att)) : null,
+    onStop: ctrl.canPlayOf(att) ? () => unawaited(ctrl.stopPlayback()) : null,
+    onCopied: () => ctrl.showToast(L10nKey.toastCopied),
+  );
+}
