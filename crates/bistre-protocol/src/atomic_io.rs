@@ -49,11 +49,39 @@ impl Drop for TempFileGuard {
     }
 }
 
-fn write_atomic_inner(dest: &Path, bytes: &[u8], _private_mode: bool) -> std::io::Result<()> {
+/// Creates `dir` (and missing parents) and enforces owner-only `0o700` permissions on Unix (`A-049`).
+pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// Enforces owner-only `0o600` file permissions on Unix (`A-049`).
+#[cfg(unix)]
+pub fn restrict_file_permissions(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+}
+
+/// No-op permission hook on non-Unix platforms (Windows user profile ACLs + explicit DACL helpers).
+#[cfg(not(unix))]
+pub fn restrict_file_permissions(_path: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+fn write_atomic_inner(dest: &Path, bytes: &[u8], private_mode: bool) -> std::io::Result<()> {
     if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent)?;
+        if private_mode {
+            ensure_private_dir(parent)?;
+        } else {
+            std::fs::create_dir_all(parent)?;
+        }
     }
     let tmp = unique_sibling_tmp(dest);
     let mut guard = TempFileGuard::new(tmp.clone());
@@ -61,16 +89,14 @@ fn write_atomic_inner(dest: &Path, bytes: &[u8], _private_mode: bool) -> std::io
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
-    if _private_mode {
+    if private_mode {
         use std::os::unix::fs::OpenOptionsExt as _;
         opts.mode(0o600);
     }
 
     let mut file = opts.open(&tmp)?;
-    #[cfg(unix)]
-    if _private_mode {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+    if private_mode {
+        restrict_file_permissions(&tmp)?;
     }
     file.write_all(bytes)?;
     file.sync_all()?;

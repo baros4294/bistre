@@ -1,0 +1,249 @@
+//! Crash-safe pre-migration SQLite backups (`VACUUM INTO`), advisory migration locking,
+//! non-UTF-8 path handling, and bounded backup/log retention (`D3-01`, `D3-04`, `A-049`, `A-121`, `A-171`).
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, TempFileGuard, ensure_private_dir,
+    restrict_file_permissions, unique_sibling_tmp,
+};
+use rusqlite::Connection;
+
+use crate::durability::{
+    STORAGE_DETAIL_READONLY, StorageErrorKind, append_os_suffix, classify_storage_error,
+    map_sqlite_err,
+};
+
+/// Maximum orphaned `task_logs/` files removed in a single bounded maintenance pass (`D3-04`).
+const MAX_PRUNED_TASK_LOGS_PER_PASS: usize = 2_000;
+
+/// Acquires an advisory exclusive file lock `<db_path>.migrate.lock` to serialize pre-migration
+/// backup and migration execution across processes (`D3-01`).
+pub(crate) fn acquire_migration_lock(db_path: &Path) -> BistreResult<std::fs::File> {
+    let lock_path = append_os_suffix(db_path, ".migrate.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::StorageIoError, "migrate_lock_open")
+        })?;
+    if let Err(err) = restrict_file_permissions(&lock_path) {
+        tracing::debug!(error = %err, "migration lock permission hardening skipped");
+    }
+    file.lock()
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageBusy, "migrate_lock"))?;
+    Ok(file)
+}
+
+/// Runs `VACUUM INTO` atomically outside any transaction, supporting non-UTF-8 destination paths
+/// (`A-171`), enforcing `0o600` permissions (`A-049`), and unlinking partial outputs on failure
+/// including `SQLITE_FULL` / `ENOSPC` (`D3-04`).
+pub(crate) fn vacuum_into_atomic(
+    conn: &Connection,
+    dest: &Path,
+    err_key: DiagnosticKey,
+) -> BistreResult<()> {
+    if let Some(parent) = dest.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        ensure_private_dir(parent).map_err(|err| map_io_backup_err(&err, err_key, "backup_dir"))?;
+    }
+    let tmp = unique_sibling_tmp(dest);
+    let mut tmp_guard = TempFileGuard::new(tmp.clone());
+
+    if let Some(tmp_utf8) = tmp.to_str() {
+        run_vacuum_into(conn, tmp_utf8, err_key)?;
+    } else {
+        // Non-UTF-8 Unix destination: stage inside a private user-owned UTF-8 directory
+        // (never world-writable temp_dir) before copying into the sibling temp file.
+        let stage_base = std::env::var_os("XDG_RUNTIME_DIR")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+            .ok_or_else(|| BistreError::with_detail(err_key, "backup_stage_dir"))?
+            .join(".bistre-backup-stage");
+        ensure_private_dir(&stage_base)
+            .map_err(|err| map_io_backup_err(&err, err_key, "backup_stage_dir"))?;
+        let stage = stage_base.join(format!(
+            "bistre-vac-{}.sqlite",
+            uuid::Uuid::now_v7().simple()
+        ));
+        let mut stage_guard = TempFileGuard::new(stage.clone());
+        let stage_utf8 = stage
+            .to_str()
+            .ok_or_else(|| BistreError::with_detail(err_key, "backup_path"))?;
+        run_vacuum_into(conn, stage_utf8, err_key)?;
+        std::fs::copy(&stage, &tmp)
+            .map_err(|err| map_io_backup_err(&err, err_key, "backup_copy"))?;
+        stage_guard.disarm();
+        if let Err(err) = std::fs::remove_file(&stage)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!(error = %err, "backup stage temp cleanup skipped");
+        }
+    }
+
+    restrict_file_permissions(&tmp)
+        .map_err(|err| map_io_backup_err(&err, err_key, "backup_perms"))?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp)
+        .and_then(|f| f.sync_all())
+        .map_err(|err| map_io_backup_err(&err, err_key, "backup_sync"))?;
+    std::fs::rename(&tmp, dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
+    tmp_guard.disarm();
+    Ok(())
+}
+
+fn run_vacuum_into(
+    conn: &Connection,
+    target_utf8: &str,
+    err_key: DiagnosticKey,
+) -> BistreResult<()> {
+    conn.execute("VACUUM INTO ?1", [target_utf8])
+        .map_err(|err| {
+            tracing::error!(error = %err, "VACUUM INTO snapshot failed");
+            let mapped = map_sqlite_err(err);
+            match classify_storage_error(&mapped) {
+                StorageErrorKind::StorageDiskFull
+                | StorageErrorKind::StorageReadOnly
+                | StorageErrorKind::StorageCorrupt => mapped,
+                _ if err_key == DiagnosticKey::ExportFailed => mapped,
+                _ => BistreError::with_detail(err_key, "backup_vacuum"),
+            }
+        })?;
+    Ok(())
+}
+
+fn map_io_backup_err(
+    err: &std::io::Error,
+    fallback_key: DiagnosticKey,
+    detail: &str,
+) -> BistreError {
+    if err.kind() == std::io::ErrorKind::StorageFull || matches!(err.raw_os_error(), Some(28 | 112))
+    {
+        return BistreError::with_detail(DiagnosticKey::StorageDiskFull, detail);
+    }
+    if err.kind() == std::io::ErrorKind::PermissionDenied
+        || err.kind() == std::io::ErrorKind::ReadOnlyFilesystem
+    {
+        return BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY);
+    }
+    BistreError::with_detail(fallback_key, detail)
+}
+
+/// Creates a pre-migration `.pre-v{from+1}.bak` snapshot strictly outside any SQLite transaction.
+/// Skips `from == 0` (fresh DB). Unlinks partial backups on failure and preserves typed errors.
+pub(crate) fn backup_before_migration_unlocked(
+    conn: &Connection,
+    db_path: &Path,
+    from: u32,
+) -> BistreResult<()> {
+    if from == 0 || std::fs::symlink_metadata(db_path).is_err() {
+        return Ok(());
+    }
+    let backup_path = append_os_suffix(db_path, &format!(".pre-v{}.bak", from + 1));
+    if std::fs::symlink_metadata(&backup_path).is_ok() {
+        return Ok(());
+    }
+    if let Err(err) = vacuum_into_atomic(conn, &backup_path, DiagnosticKey::StorageMigrationFailed)
+    {
+        if let Err(clean) = std::fs::remove_file(&backup_path)
+            && clean.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(error = %clean, "could not unlink partial pre-migration backup");
+        }
+        return Err(match classify_storage_error(&err) {
+            StorageErrorKind::StorageDiskFull
+            | StorageErrorKind::StorageReadOnly
+            | StorageErrorKind::StorageCorrupt => err,
+            _ => BistreError::with_detail(
+                DiagnosticKey::StorageMigrationFailed,
+                format!("backup_v{from}"),
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Removes sibling `<db_name>.pre-v*.bak` backups beyond `keep_latest` (`D3-04`, `A-121`).
+pub(crate) fn prune_pre_migration_backups(db_path: &Path, keep_latest: usize) {
+    let Some(parent) = db_path.parent() else {
+        return;
+    };
+    let Some(db_name) = db_path.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let prefix = format!("{db_name}.pre-v");
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    let mut backups: Vec<(u32, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if let Some(ver_str) = name_str
+            .strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix(".bak"))
+            && let Ok(ver) = ver_str.parse::<u32>()
+        {
+            backups.push((ver, entry.path()));
+        }
+    }
+    backups.sort_by_key(|a| std::cmp::Reverse(a.0));
+    for (_, path) in backups.into_iter().skip(keep_latest) {
+        if let Err(err) = std::fs::remove_file(&path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(error = %err, "could not prune pre-migration backup");
+        }
+    }
+}
+
+/// Best-effort cleanup of orphaned `<data_dir>/task_logs/` files not referenced by any known task (`D3-04`).
+pub(crate) fn cleanup_orphaned_logs(conn: &Connection, db_path: &Path) {
+    let Some(data_dir) = db_path.parent() else {
+        return;
+    };
+    let mut known = HashSet::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT id FROM background_tasks")
+        && let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0))
+    {
+        for id in rows.flatten() {
+            known.insert(id);
+        }
+    }
+    let log_dir = data_dir.join("task_logs");
+    let Ok(entries) = std::fs::read_dir(&log_dir) else {
+        return;
+    };
+    let mut removed = 0_usize;
+    for entry in entries.flatten().take(MAX_PRUNED_TASK_LOGS_PER_PASS) {
+        let path = entry.path();
+        if entry
+            .file_type()
+            .is_ok_and(|t| t.is_dir() || t.is_symlink())
+        {
+            continue;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if !known.contains(stem) {
+            match std::fs::remove_file(&path) {
+                Ok(()) => removed = removed.saturating_add(1),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => tracing::debug!(error = %err, "could not prune orphaned task log"),
+            }
+        }
+    }
+    if removed > 0 {
+        tracing::info!(removed, "pruned orphaned task_logs files");
+    }
+}

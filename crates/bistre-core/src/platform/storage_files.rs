@@ -12,9 +12,10 @@ use std::time::UNIX_EPOCH;
 
 use bistre_protocol::{
     AppSettings, BistreError, BistreResult, DiagnosticKey, NodeRole, StorageFileEntry, ThreadMode,
-    ThreadPatch,
 };
-use bistre_storage::StorageHandle;
+use bistre_storage::{
+    ImportedNodeInput, ImportedThreadInput, StorageHandle, sanitize_portable_meta,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::attachments::parse_node_attachments;
@@ -24,6 +25,14 @@ use crate::net::is_windows_unc_path;
 const MAX_LISTED_FILES: usize = 512;
 /// Maximum JSON size accepted when importing chats or settings (`32 MiB`).
 pub(crate) const MAX_IMPORT_JSON_BYTES: usize = 32 * 1024 * 1024;
+/// Maximum threads accepted in a single JSON chat import (explicitly enforced; never silently truncated).
+const MAX_IMPORT_THREADS: usize = 500;
+/// Maximum messages per thread accepted in a single JSON chat import (never silently truncated).
+const MAX_IMPORT_NODES_PER_THREAD: usize = 2_000;
+/// Maximum threads emitted by a single JSON chat export.
+const MAX_EXPORT_THREADS: usize = 2_000;
+/// Maximum messages per thread emitted by a single JSON chat export.
+const MAX_EXPORT_NODES_PER_THREAD: usize = 10_000;
 
 fn is_protected_file(rel_path: &str) -> bool {
     let lower = rel_path.to_ascii_lowercase();
@@ -261,51 +270,26 @@ struct ExportedNodeBundle {
     provider_meta_json: Option<String>,
 }
 
-/// Strips volatile/provider-opaque keys (cryptographic signatures, server response IDs, encrypted
-/// blobs) from `provider_meta_json` while keeping portable thinking text, attachments, and usage.
-fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
-    let text = raw?;
-    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(text) else {
-        return None;
-    };
-    if let Some(obj) = val.as_object_mut() {
-        for volatile in [
-            "server_state",
-            "reasoning_blocks",
-            "signature",
-            "encrypted_content",
-            "thought_signature",
-            "redacted_thinking",
-            "response_id",
-            "interaction_id",
-        ] {
-            obj.remove(volatile);
-        }
-        // A Gemini signature also rides on each stored tool call.
-        if let Some(serde_json::Value::Array(calls)) = obj.get_mut("tool_calls") {
-            for call in calls
-                .iter_mut()
-                .filter_map(serde_json::Value::as_object_mut)
-            {
-                call.remove("thought_signature");
-            }
-        }
-        if obj.is_empty() {
-            return None;
-        }
-    }
-    let Ok(encoded) = serde_json::to_string(&val) else {
-        return None;
-    };
-    Some(encoded)
-}
+use crate::platform::archive_validate::validate_imported_attachments_meta;
 
 /// Exports every thread and its message tree as a portable JSON archive.
 pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<String> {
     let threads = storage.list_threads(None)?;
+    if threads.len() > MAX_EXPORT_THREADS {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ExportFailed,
+            "export_thread_cap_exceeded",
+        ));
+    }
     let mut exported = Vec::with_capacity(threads.len());
     for thread in threads {
         let nodes = storage.list_nodes(&thread.id)?;
+        if nodes.len() > MAX_EXPORT_NODES_PER_THREAD {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ExportFailed,
+                "export_node_cap_exceeded",
+            ));
+        }
         exported.push(ExportedThreadBundle {
             title: thread.title,
             mode: thread.mode,
@@ -335,7 +319,8 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_threads_json"))
 }
 
-/// Imports threads from either a `ChatArchiveBundle` JSON (all chats) or a single-thread export JSON.
+/// Imports threads from either a `ChatArchiveBundle` JSON (all chats) or a single-thread export JSON
+/// inside one atomic SQLite transaction with explicit cap enforcement and attachment confinement (`D3-05`).
 pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreResult<u32> {
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
         return Err(BistreError::with_detail(
@@ -355,53 +340,42 @@ pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> Bi
             ));
         };
 
-    let mut imported_count = 0_u32;
-    for bundle in bundles.into_iter().take(500) {
-        let title = if bundle.title.trim().is_empty() {
-            "Imported chat".to_owned()
-        } else {
-            bundle.title
-        };
-        let created = storage.create_thread(
-            None,
-            &title,
-            bundle.mode,
-            if bundle.topic.trim().is_empty() {
-                None
-            } else {
-                Some(bundle.topic.as_str())
-            },
-            None,
-        )?;
-        if bundle.is_pinned {
-            storage.update_thread(
-                created.id.clone(),
-                ThreadPatch {
-                    is_pinned: Some(true),
-                    ..ThreadPatch::default()
-                },
-            )?;
-        }
-        let mut id_map: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
-        for node in bundle.nodes.into_iter().take(2_000) {
-            let mapped_parent = node
-                .parent_id
-                .as_ref()
-                .and_then(|old| id_map.get(old))
-                .cloned();
-            let saved = storage.append_node(
-                created.id.clone(),
-                mapped_parent,
-                node.role,
-                node.content,
-                sanitize_portable_meta(node.provider_meta_json.as_deref()),
-            )?;
-            id_map.insert(node.id, saved.id);
-        }
-        imported_count = imported_count.saturating_add(1);
+    if bundles.len() > MAX_IMPORT_THREADS {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_thread_cap_exceeded",
+        ));
     }
-    Ok(imported_count)
+
+    let data_dir = storage.db_path().parent();
+    let mut prepared = Vec::with_capacity(bundles.len());
+    for bundle in bundles {
+        if bundle.nodes.len() > MAX_IMPORT_NODES_PER_THREAD {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "import_node_cap_exceeded",
+            ));
+        }
+        let mut nodes = Vec::with_capacity(bundle.nodes.len());
+        for node in bundle.nodes {
+            validate_imported_attachments_meta(data_dir, node.provider_meta_json.as_deref())?;
+            nodes.push(ImportedNodeInput {
+                old_id: node.id,
+                parent_old_id: node.parent_id,
+                role: node.role,
+                content: node.content,
+                provider_meta_json: sanitize_portable_meta(node.provider_meta_json.as_deref()),
+            });
+        }
+        prepared.push(ImportedThreadInput {
+            title: bundle.title,
+            mode: bundle.mode,
+            topic: bundle.topic,
+            is_pinned: bundle.is_pinned,
+            nodes,
+        });
+    }
+    storage.import_threads_atomic(prepared)
 }
 
 /// Exports all non-provider user settings as a portable v2 JSON bundle (excluding provider

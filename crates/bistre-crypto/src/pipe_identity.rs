@@ -50,15 +50,19 @@ unsafe impl Send for OwnerOnlyPipeSecurity {}
     reason = "Audited Win32 token/SDDL FFI for owner-only daemon pipes (R29, ADR-0003)."
 )]
 impl OwnerOnlyPipeSecurity {
-    /// Builds `D:P(A;;GA;;;<current user SID>)(A;;GA;;;SY)`.
+    /// Builds `D:P(A;;GA;;;<current user SID>)(A;;GA;;;SY)` (or `OICI` for directories).
     pub fn new() -> BistreResult<Self> {
+        Self::from_sddl_flags("")
+    }
+
+    fn from_sddl_flags(ace_flags: &str) -> BistreResult<Self> {
         use windows_sys::Win32::Security::Authorization::{
             ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
         };
         use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 
         let sid = current_user_sid_string()?;
-        let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)")
+        let sddl: Vec<u16> = format!("D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY)")
             .encode_utf16()
             .chain(core::iter::once(0))
             .collect();
@@ -124,45 +128,52 @@ impl Drop for OwnedHandle {
     }
 }
 
-/// The `TOKEN_USER` of `process`'s primary token, in an 8-byte-aligned buffer.
+/// Opens `process`'s primary token for read-only security queries.
 #[cfg(windows)]
 #[expect(
     unsafe_code,
-    reason = "Audited Win32 token query FFI for daemon pipe identity (R29)."
+    reason = "Audited Win32 OpenProcessToken FFI for daemon pipe identity (R29, A-032)."
 )]
-fn token_user(process: windows_sys::Win32::Foundation::HANDLE) -> BistreResult<Vec<u64>> {
-    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenUser};
+fn open_process_token(
+    process: windows_sys::Win32::Foundation::HANDLE,
+) -> BistreResult<OwnedHandle> {
+    use windows_sys::Win32::Security::TOKEN_QUERY;
     use windows_sys::Win32::System::Threading::OpenProcessToken;
 
     let mut token: windows_sys::Win32::Foundation::HANDLE = core::ptr::null_mut();
     // SAFETY: `process` is a live process handle with query access; `token` is a valid out-pointer.
-    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 {
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 || token.is_null() {
         return Err(denied("pipe_token_open"));
     }
-    let token = OwnedHandle(token);
+    Ok(OwnedHandle(token))
+}
+
+/// Queries a variable-sized `TOKEN_INFORMATION_CLASS` into an 8-byte-aligned buffer.
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 GetTokenInformation FFI for daemon pipe identity (R29, A-032)."
+)]
+fn query_token_info(
+    token: windows_sys::Win32::Foundation::HANDLE,
+    class: windows_sys::Win32::Security::TOKEN_INFORMATION_CLASS,
+) -> BistreResult<Vec<u64>> {
+    use windows_sys::Win32::Security::GetTokenInformation;
+
     let mut needed = 0_u32;
     // SAFETY: a null buffer with length 0 asks only for the required size.
-    unsafe {
-        GetTokenInformation(
-            token.0,
-            TokenUser,
-            core::ptr::null_mut(),
-            0,
-            &raw mut needed,
-        )
-    };
+    unsafe { GetTokenInformation(token, class, core::ptr::null_mut(), 0, &raw mut needed) };
     if needed == 0 || needed > 4096 {
         return Err(denied("pipe_token_size"));
     }
-    // `u64` words keep the TOKEN_USER header aligned.
     let words = (needed as usize).div_ceil(8);
     let mut buf = vec![0_u64; words];
     let byte_len = u32::try_from(words * 8).map_err(|_| denied("pipe_token_size"))?;
     // SAFETY: `buf` is writable, 8-byte aligned, and at least `needed` bytes long.
     let ok = unsafe {
         GetTokenInformation(
-            token.0,
-            TokenUser,
+            token,
+            class,
             buf.as_mut_ptr().cast(),
             byte_len,
             &raw mut needed,
@@ -172,6 +183,82 @@ fn token_user(process: windows_sys::Win32::Foundation::HANDLE) -> BistreResult<V
         return Err(denied("pipe_token_query"));
     }
     Ok(buf)
+}
+
+/// Whether `token` belongs to a sandboxed `AppContainer` (`A-032`).
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 TokenIsAppContainer query (A-032)."
+)]
+fn token_is_app_container(token: windows_sys::Win32::Foundation::HANDLE) -> BistreResult<bool> {
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenIsAppContainer};
+
+    let mut is_app_container = 0_u32;
+    let mut returned = 0_u32;
+    let byte_len = u32::try_from(size_of::<u32>()).map_err(|_| denied("pipe_token_size"))?;
+    // SAFETY: `is_app_container` is a valid 4-byte out-buffer matching `TokenIsAppContainer`.
+    let ok = unsafe {
+        GetTokenInformation(
+            token,
+            TokenIsAppContainer,
+            (&raw mut is_app_container).cast(),
+            byte_len,
+            &raw mut returned,
+        )
+    };
+    if ok == 0 {
+        return Err(denied("pipe_appcontainer_query"));
+    }
+    Ok(is_app_container != 0)
+}
+
+/// Extracts the Mandatory Integrity Level RID (`SECURITY_MANDATORY_*_RID`) from `token` (`A-032`).
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 TokenIntegrityLevel SID sub-authority query (A-032)."
+)]
+fn token_integrity_rid(token: windows_sys::Win32::Foundation::HANDLE) -> BistreResult<u32> {
+    use windows_sys::Win32::Security::{
+        GetSidSubAuthority, GetSidSubAuthorityCount, TOKEN_MANDATORY_LABEL, TokenIntegrityLevel,
+    };
+
+    let aligned = query_token_info(token, TokenIntegrityLevel)?;
+    // SAFETY: `aligned` holds a valid `TOKEN_MANDATORY_LABEL` written by `GetTokenInformation`.
+    let sid = unsafe {
+        (*aligned.as_ptr().cast::<TOKEN_MANDATORY_LABEL>())
+            .Label
+            .Sid
+    };
+    if sid.is_null() {
+        return Err(denied("pipe_integrity_sid"));
+    }
+    // SAFETY: `sid` is a valid SID pointer owned by `aligned`.
+    let count_ptr = unsafe { GetSidSubAuthorityCount(sid) };
+    if count_ptr.is_null() {
+        return Err(denied("pipe_integrity_sid"));
+    }
+    // SAFETY: `count_ptr` is non-null and points into the initialized SID header inside `aligned`.
+    let count = u32::from(unsafe { *count_ptr });
+    let last_idx = count
+        .checked_sub(1)
+        .ok_or_else(|| denied("pipe_integrity_sid"))?;
+    // SAFETY: `last_idx < count` for the live SID inside `aligned`.
+    let rid_ptr = unsafe { GetSidSubAuthority(sid, last_idx) };
+    if rid_ptr.is_null() {
+        return Err(denied("pipe_integrity_sid"));
+    }
+    // SAFETY: `rid_ptr` is non-null and points to the integrity RID inside `aligned`.
+    Ok(unsafe { *rid_ptr })
+}
+
+/// The `TOKEN_USER` of `process`'s primary token, in an 8-byte-aligned buffer.
+#[cfg(windows)]
+fn token_user(process: windows_sys::Win32::Foundation::HANDLE) -> BistreResult<Vec<u64>> {
+    use windows_sys::Win32::Security::TokenUser;
+    let token = open_process_token(process)?;
+    query_token_info(token.0, TokenUser)
 }
 
 /// The current user's SID in string form (`S-1-5-21-...`).
@@ -208,20 +295,22 @@ fn current_user_sid_string() -> BistreResult<String> {
     text
 }
 
-/// Whether the process serving `pipe` runs as the current user.
+/// Whether the process serving `pipe` runs as the current user at a matching Medium/High+
+/// integrity level and is NOT a sandboxed `AppContainer` (`A-032`).
 ///
 /// Fails closed: any lookup error is an `Err`, which the caller treats as "do not talk".
 #[cfg(windows)]
 #[expect(
     unsafe_code,
-    reason = "Audited Win32 named-pipe server identity FFI (R29, ADR-0003)."
+    reason = "Audited Win32 named-pipe server identity, IL, and AppContainer FFI (R29, A-032)."
 )]
 pub fn pipe_server_is_current_user(
     pipe: std::os::windows::io::BorrowedHandle<'_>,
 ) -> BistreResult<bool> {
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Security::{EqualSid, TOKEN_USER};
+    use windows_sys::Win32::Security::{EqualSid, TOKEN_USER, TokenUser};
     use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    use windows_sys::Win32::System::SystemServices::SECURITY_MANDATORY_MEDIUM_RID;
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
@@ -238,17 +327,109 @@ pub fn pipe_server_is_current_user(
         return Err(denied("pipe_server_open"));
     }
     let process = OwnedHandle(process);
-    let theirs = token_user(process.0)?;
+    let server_token = open_process_token(process.0)?;
     // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
-    let mine = token_user(unsafe { GetCurrentProcess() })?;
-    let (a, b) = (theirs, mine);
+    let client_token = open_process_token(unsafe { GetCurrentProcess() })?;
+
+    let theirs = query_token_info(server_token.0, TokenUser)?;
+    let mine = query_token_info(client_token.0, TokenUser)?;
     // SAFETY: both buffers hold aligned TOKEN_USER values that stay alive for these reads.
-    let same = unsafe {
-        let ua = &*a.as_ptr().cast::<TOKEN_USER>();
-        let ub = &*b.as_ptr().cast::<TOKEN_USER>();
-        EqualSid(ua.User.Sid, ub.User.Sid)
+    let same_user = unsafe {
+        let ua = &*theirs.as_ptr().cast::<TOKEN_USER>();
+        let ub = &*mine.as_ptr().cast::<TOKEN_USER>();
+        EqualSid(ua.User.Sid, ub.User.Sid) != 0
     };
-    Ok(same != 0)
+    if !same_user {
+        return Ok(false);
+    }
+    if token_is_app_container(server_token.0)? {
+        return Ok(false);
+    }
+    let server_il = token_integrity_rid(server_token.0)?;
+    let client_il = token_integrity_rid(client_token.0)?;
+    let min_il = u32::try_from(SECURITY_MANDATORY_MEDIUM_RID).unwrap_or(0x2000);
+    Ok(server_il == client_il && server_il >= min_il)
+}
+
+/// Applies an owner-only protected DACL (`current user` + `SYSTEM`, no inherited ACEs) to a file
+/// or directory on Windows, or `0o700`/`0o600` on Unix (`A-049`).
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 SetNamedSecurityInfoW owner-only DACL hardening (A-049)."
+)]
+pub fn restrict_path_owner_only(path: &std::path::Path) -> BistreResult<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
+    use windows_sys::Win32::Security::{
+        ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl,
+        PROTECTED_DACL_SECURITY_INFORMATION,
+    };
+
+    let ace_flags = if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+        "OICI"
+    } else {
+        ""
+    };
+    let security = OwnerOnlyPipeSecurity::from_sddl_flags(ace_flags)?;
+    let mut dacl_present = 0_i32;
+    let mut dacl_defaulted = 0_i32;
+    let mut dacl: *mut ACL = core::ptr::null_mut();
+    let sd = security.descriptor as *mut core::ffi::c_void;
+    // SAFETY: `sd` is a valid security descriptor owned by `security` for the duration of this call.
+    if unsafe {
+        GetSecurityDescriptorDacl(
+            sd,
+            &raw mut dacl_present,
+            &raw mut dacl,
+            &raw mut dacl_defaulted,
+        )
+    } == 0
+        || dacl_present == 0
+        || dacl.is_null()
+    {
+        return Err(denied("acl_extract"));
+    }
+    let mut wide_path: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(core::iter::once(0))
+        .collect();
+    // SAFETY: `wide_path` is NUL-terminated UTF-16 and `dacl` remains valid while `security` lives.
+    let status = unsafe {
+        SetNamedSecurityInfoW(
+            wide_path.as_mut_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            dacl,
+            core::ptr::null_mut(),
+        )
+    };
+    if status != 0 {
+        return Err(denied("acl_apply"));
+    }
+    Ok(())
+}
+
+/// Enforces `0o700` (directories) or `0o600` (files) on Unix (`A-049`).
+#[cfg(unix)]
+pub fn restrict_path_owner_only(path: &std::path::Path) -> bistre_protocol::BistreResult<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let meta = std::fs::symlink_metadata(path).map_err(|_| {
+        bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::InternalError,
+            "acl_stat",
+        )
+    })?;
+    let mode = if meta.is_dir() { 0o700 } else { 0o600 };
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|_| {
+        bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::InternalError,
+            "acl_apply",
+        )
+    })
 }
 
 /// The calling process's real user id (Unix), for comparing a socket peer's credentials.

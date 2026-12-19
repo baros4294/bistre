@@ -205,7 +205,7 @@ fn write_skill(
     let (name, _) = skills::parse_skill_frontmatter(&text, fallback_name);
     let base = slug(&name)?;
     let root = skills_dir(data_dir);
-    std::fs::create_dir_all(&root).map_err(io_err("skills_dir"))?;
+    bistre_protocol::ensure_private_dir(&root).map_err(io_err("skills_dir"))?;
     let folder = if replace {
         base
     } else {
@@ -229,7 +229,7 @@ fn write_skill(
     let staged = (|| -> std::io::Result<()> {
         for (rel, bytes) in &files.files {
             let dest = staging.join(rel);
-            bistre_protocol::atomic_write_bytes(&dest, bytes)?;
+            bistre_protocol::atomic_write_bytes_private(&dest, bytes)?;
         }
         Ok(())
     })();

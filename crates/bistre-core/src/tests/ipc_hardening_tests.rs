@@ -1,0 +1,443 @@
+//! IPC hardening, canonical endpoint parity, non-replaying mutating RPCs, protocol version
+//! mismatch rejection, attachment import confinement, and data-wipe completion tests
+//! (`D3-05`, `D5-2`, `D5-6`, `A-026`, `A-082`, `A-083`, `A-147`).
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use bistre_protocol::{
+    BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
+    IPC_PROTOCOL_VERSION, ThreadMode,
+};
+use tempfile::tempdir;
+use tokio::task::JoinHandle;
+
+use crate::daemon_serve::{AttachedApps, serve_ipc_connection};
+use crate::engine_rpc::{DaemonRelauncher, LocalIpcEngine};
+use crate::ipc_client::{daemon_ipc_endpoint, read_ipc_frame, write_ipc_frame};
+use crate::{EngineClient, InProcessEngine, VaultKey};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn test_engine(dir: &Path) -> BistreResult<Arc<InProcessEngine>> {
+    InProcessEngine::open(dir, Some(VaultKey::generate()?))
+}
+
+#[cfg(windows)]
+fn unique_endpoint(_dir: &Path) -> String {
+    let id = uuid::Uuid::now_v7().simple();
+    format!(r"\\.\pipe\bistre-hardening-{id}")
+}
+
+#[cfg(unix)]
+fn unique_endpoint(dir: &Path) -> String {
+    let id = uuid::Uuid::now_v7().simple();
+    format!("{}/h-{id}.sock", dir.display())
+}
+
+/// Spawns a test IPC server backed by `engine`.
+fn spawn_test_server(
+    engine: Arc<InProcessEngine>,
+    endpoint: &str,
+    apps: Arc<AttachedApps>,
+) -> BistreResult<JoinHandle<()>> {
+    let ep = endpoint.to_owned();
+    #[cfg(windows)]
+    {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let mut opts = ServerOptions::new();
+        opts.first_pipe_instance(true).reject_remote_clients(true);
+        let mut server = opts
+            .create(&ep)
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+        opts.first_pipe_instance(false);
+        Ok(tokio::spawn(async move {
+            let mut conns = tokio::task::JoinSet::new();
+            loop {
+                if server.connect().await.is_err() {
+                    return;
+                }
+                let Ok(next) = opts.create(&ep) else {
+                    return;
+                };
+                let conn = std::mem::replace(&mut server, next);
+                let eng = Arc::clone(&engine);
+                let apps = Arc::clone(&apps);
+                conns.spawn(async move {
+                    serve_ipc_connection(eng.as_ref(), conn, &apps).await;
+                });
+            }
+        }))
+    }
+    #[cfg(unix)]
+    {
+        let listener = tokio::net::UnixListener::bind(&ep)
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+        Ok(tokio::spawn(async move {
+            let mut conns = tokio::task::JoinSet::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                let eng = Arc::clone(&engine);
+                let apps = Arc::clone(&apps);
+                conns.spawn(async move {
+                    serve_ipc_connection(eng.as_ref(), stream, &apps).await;
+                });
+            }
+        }))
+    }
+}
+
+/// Spawns a server that handles `subscribe_events` normally, but drops the transport mid-flight
+/// immediately after receiving any `send_and_stream_reply` request (incrementing `seen`).
+fn spawn_drop_mutating_server(
+    engine: Arc<InProcessEngine>,
+    endpoint: &str,
+    seen: Arc<AtomicUsize>,
+) -> BistreResult<JoinHandle<()>> {
+    let ep = endpoint.to_owned();
+    let apps = Arc::new(AttachedApps::default());
+    #[cfg(windows)]
+    {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let mut opts = ServerOptions::new();
+        opts.first_pipe_instance(true).reject_remote_clients(true);
+        let mut server = opts
+            .create(&ep)
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+        opts.first_pipe_instance(false);
+        Ok(tokio::spawn(async move {
+            loop {
+                if server.connect().await.is_err() {
+                    return;
+                }
+                let Ok(next) = opts.create(&ep) else {
+                    return;
+                };
+                let mut conn = std::mem::replace(&mut server, next);
+                let eng = Arc::clone(&engine);
+                let apps = Arc::clone(&apps);
+                let seen = Arc::clone(&seen);
+                tokio::spawn(async move {
+                    handle_drop_on_mutating(&eng, &mut conn, &apps, &seen).await;
+                });
+            }
+        }))
+    }
+    #[cfg(unix)]
+    {
+        let listener = tokio::net::UnixListener::bind(&ep)
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+        Ok(tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let eng = Arc::clone(&engine);
+                let apps = Arc::clone(&apps);
+                let seen = Arc::clone(&seen);
+                tokio::spawn(async move {
+                    handle_drop_on_mutating(&eng, &mut stream, &apps, &seen).await;
+                });
+            }
+        }))
+    }
+}
+
+async fn handle_drop_on_mutating<S>(
+    engine: &Arc<InProcessEngine>,
+    stream: &mut S,
+    apps: &AttachedApps,
+    seen: &AtomicUsize,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+{
+    let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(stream).await else {
+        return;
+    };
+    if req.method == "send_and_stream_reply" {
+        seen.fetch_add(1, Ordering::SeqCst);
+        // Drop stream immediately without replying: simulates daemon crash mid-mutating-RPC.
+        return;
+    }
+    if req.method == crate::engine_rpc::SUBSCRIBE_EVENTS {
+        let ready = bistre_protocol::DaemonEventFrame {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            cursor: 0,
+            event: None,
+        };
+        if write_ipc_frame(stream, &ready).await.is_ok() {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+        return;
+    }
+    apps.touch_activity();
+    let resp = match crate::engine_rpc::dispatch_engine_rpc(
+        engine.as_ref(),
+        &req.method,
+        req.params,
+    )
+    .await
+    {
+        Ok(payload) => DaemonRpcResponse {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: req.request_id,
+            payload,
+            error: None,
+        },
+        Err(err) => DaemonRpcResponse {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: req.request_id,
+            payload: serde_json::Value::Null,
+            error: Some(err),
+        },
+    };
+    if write_ipc_frame(stream, &resp).await.is_err() {
+        tracing::debug!("test server reply failed");
+    }
+}
+
+/// Req #5 & `D3-05`: Out-of-root imported `attachments` paths are rejected fail-closed and roll
+/// back the entire atomic archive import.
+#[test]
+fn out_of_root_imported_attachments_paths_are_rejected_atomically() -> TestResult {
+    let dir = tempdir()?;
+    let storage = bistre_storage::StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let initial_threads = storage.list_threads(None)?.len();
+
+    for evil_path in [
+        "attachments/../vault.bin",
+        "/etc/passwd",
+        "attachments/sub/nested.png",
+        r"\\server\share\leak.png",
+    ] {
+        let archive = serde_json::json!({
+            "format_version": 2,
+            "exported_at_ms": 1,
+            "threads": [
+                {
+                    "title": "Clean first thread",
+                    "mode": "act",
+                    "topic": "general",
+                    "is_pinned": false,
+                    "nodes": [{ "id": "n1", "parent_id": null, "role": "user", "content": "hi" }]
+                },
+                {
+                    "title": "Malicious second thread",
+                    "mode": "act",
+                    "topic": "general",
+                    "is_pinned": false,
+                    "nodes": [{
+                        "id": "n2",
+                        "parent_id": null,
+                        "role": "user",
+                        "content": "look",
+                        "provider_meta_json": serde_json::json!({
+                            "attachments": [{
+                                "id": "a1",
+                                "name": "evil.bin",
+                                "mime_type": "application/octet-stream",
+                                "blob_rel_path": evil_path,
+                                "size_bytes": 4,
+                                "blake3_hex": "00"
+                            }]
+                        }).to_string()
+                    }]
+                }
+            ]
+        })
+        .to_string();
+        let err = crate::storage_files::import_threads_json(&storage, &archive)
+            .err()
+            .ok_or("expected attachment path denial")?;
+        assert_eq!(err.key, DiagnosticKey::ToolPathDenied);
+        assert_eq!(
+            err.detail_code.as_deref(),
+            Some("import_attachment_path_denied")
+        );
+        // Atomic rollback: even the valid first thread must not have been committed.
+        assert_eq!(storage.list_threads(None)?.len(), initial_threads);
+    }
+    Ok(())
+}
+
+/// Req #6 & `D5-2`: Canonical IPC endpoint hash matches identically across trailing slashes,
+/// `.` / `..` segments, and relative paths.
+#[test]
+fn canonical_ipc_endpoint_matches_across_path_variants() -> TestResult {
+    let dir = tempdir()?;
+    let base = daemon_ipc_endpoint(dir.path());
+    let with_dot = daemon_ipc_endpoint(&dir.path().join("."));
+    let with_parent = daemon_ipc_endpoint(&dir.path().join("child").join(".."));
+    let with_slash_str = format!("{}/", dir.path().display());
+    let with_slash = daemon_ipc_endpoint(Path::new(&with_slash_str));
+
+    assert_eq!(base, with_dot);
+    assert_eq!(base, with_parent);
+    assert_eq!(base, with_slash);
+    Ok(())
+}
+
+/// Req #8 (`D5-6`, `A-083`): Concurrent callers trigger a single-flight daemon spawn (not a
+/// thundering herd).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn single_flight_relaunch_spawns_daemon_once_across_concurrent_callers() -> TestResult {
+    let dir = tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let endpoint = unique_endpoint(dir.path());
+    let apps = Arc::new(AttachedApps::default());
+    let initial_server = spawn_test_server(Arc::clone(&engine), &endpoint, Arc::clone(&apps))?;
+
+    let spawn_count = Arc::new(AtomicUsize::new(0));
+    let spawned_handle: Arc<std::sync::Mutex<Option<JoinHandle<()>>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let relaunch: DaemonRelauncher = {
+        let count = Arc::clone(&spawn_count);
+        let eng = Arc::clone(&engine);
+        let ep = endpoint.clone();
+        let apps = Arc::clone(&apps);
+        let slot = Arc::clone(&spawned_handle);
+        Arc::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            #[cfg(unix)]
+            if std::fs::symlink_metadata(&ep).is_ok() {
+                drop(std::fs::remove_file(&ep));
+            }
+            let h = spawn_test_server(Arc::clone(&eng), &ep, Arc::clone(&apps))?;
+            *bistre_protocol::lock_or_recover(&slot, "relaunch_slot") = Some(h);
+            Ok(())
+        })
+    };
+
+    let ipc = LocalIpcEngine::connect(endpoint.clone(), Some(relaunch)).await?;
+    initial_server.abort();
+    if initial_server.await.is_err() {
+        tracing::debug!("initial test IPC server aborted to simulate daemon crash");
+    }
+    #[cfg(unix)]
+    if std::fs::symlink_metadata(&endpoint).is_ok() {
+        std::fs::remove_file(&endpoint)?;
+    }
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    let mut handles = Vec::new();
+    for _ in 0..6 {
+        let client = Arc::clone(&ipc);
+        handles.push(tokio::spawn(async move { client.health().await }));
+    }
+    for h in handles {
+        let res = h.await??;
+        assert_eq!(res.core_version, crate::CORE_VERSION);
+    }
+    assert_eq!(
+        spawn_count.load(Ordering::SeqCst),
+        1,
+        "single-flight mutex must spawn daemon exactly once across concurrent callers"
+    );
+    ipc.shutdown().await?;
+    if let Some(h) = bistre_protocol::lock_or_recover(&spawned_handle, "relaunch_slot").take() {
+        h.abort();
+    }
+    Ok(())
+}
+
+/// Req #8 (`D5-6`): A mutating `send_and_stream_reply` RPC is NEVER auto-replayed across a
+/// dropped transport or failover.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mutating_rpc_is_never_replayed_on_dropped_transport() -> TestResult {
+    let drop_dir = tempdir()?;
+    let drop_engine = test_engine(drop_dir.path())?;
+    let thread = drop_engine
+        .create_thread(None, "Mutate".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    let drop_ep = unique_endpoint(drop_dir.path());
+    let seen = Arc::new(AtomicUsize::new(0));
+    let drop_server =
+        spawn_drop_mutating_server(Arc::clone(&drop_engine), &drop_ep, Arc::clone(&seen))?;
+
+    let ipc =
+        LocalIpcEngine::connect_with_failover(drop_ep, drop_dir.path().to_path_buf(), None).await?;
+    let err = ipc
+        .send_and_stream_reply(thread.id.clone(), None, "Do not duplicate spend".to_owned())
+        .await
+        .err()
+        .ok_or("expected interrupted mutating RPC")?;
+    assert_eq!(err.key, DiagnosticKey::RunInterrupted);
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("ipc_mutating_rpc_interrupted")
+    );
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        1,
+        "mutating RPC must never be auto-replayed"
+    );
+    ipc.shutdown().await?;
+    drop_server.abort();
+    Ok(())
+}
+
+/// `A-082` & `A-147`: Mismatched wire `protocol_version` is rejected fail-fast and unary RPCs
+/// refresh `AttachedApps::last_activity_ms()` while waking all concurrent waiters.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiters() -> TestResult {
+    let dir = tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let apps = Arc::new(AttachedApps::default());
+
+    let w1 = {
+        let a = Arc::clone(&apps);
+        tokio::spawn(async move { a.changed().notified().await })
+    };
+    let w2 = {
+        let a = Arc::clone(&apps);
+        tokio::spawn(async move { a.changed().notified().await })
+    };
+    tokio::task::yield_now().await;
+    assert_eq!(apps.last_activity_ms(), 0);
+
+    let (mut client, server) = tokio::io::duplex(4096);
+    let eng_srv = Arc::clone(&engine);
+    let apps_srv = Arc::clone(&apps);
+    let srv_task = tokio::spawn(async move {
+        serve_ipc_connection(eng_srv.as_ref(), server, &apps_srv).await;
+    });
+    // Send a legacy protocol_version (0) request: server must reject immediately.
+    let bad_req = DaemonRpcRequest {
+        protocol_version: 0,
+        request_id: 42,
+        method: "health".to_owned(),
+        params: serde_json::Value::Null,
+    };
+    write_ipc_frame(&mut client, &bad_req).await?;
+    let resp: DaemonRpcResponse = read_ipc_frame(&mut client).await?;
+    assert_eq!(resp.protocol_version, IPC_PROTOCOL_VERSION);
+    let err = resp.error.ok_or("expected protocol mismatch error")?;
+    assert_eq!(err.key, DiagnosticKey::DaemonUnavailable);
+    assert!(
+        err.detail_code
+            .as_deref()
+            .is_some_and(|d| d.starts_with("ipc_protocol_mismatch"))
+    );
+    srv_task.await?;
+
+    // Non-probe unary RPC refreshes last_activity_ms and wakes BOTH waiting tasks via notify_waiters().
+    let (mut c2, s2) = tokio::io::duplex(4096);
+    let eng_srv2 = Arc::clone(&engine);
+    let apps_srv2 = Arc::clone(&apps);
+    let srv_task2 = tokio::spawn(async move {
+        serve_ipc_connection(eng_srv2.as_ref(), s2, &apps_srv2).await;
+    });
+    let good_req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 43,
+        method: "list_threads".to_owned(),
+        params: serde_json::json!([null]),
+    };
+    write_ipc_frame(&mut c2, &good_req).await?;
+    let good_resp: DaemonRpcResponse = read_ipc_frame(&mut c2).await?;
+    assert!(good_resp.error.is_none());
+    srv_task2.await?;
+
+    assert!(apps.last_activity_ms() > 0);
+    tokio::time::timeout(Duration::from_secs(2), w1).await??;
+    tokio::time::timeout(Duration::from_secs(2), w2).await??;
+    Ok(())
+}

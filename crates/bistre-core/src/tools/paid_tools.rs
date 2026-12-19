@@ -49,8 +49,8 @@ pub(crate) fn paid_tools(
     }
 }
 
-/// Anthropic's basic web search (every model, no code execution needed) and the most
-/// searches one request runs.
+/// Anthropic server-side Web Search tool version (verified against published Feb 2026 Messages API
+/// dynamic-filtering specification) and maximum searches permitted per request.
 const ANTHROPIC_WEB_SEARCH: &str = "web_search_20260209";
 const MAX_PROVIDER_SEARCHES: u32 = 5;
 

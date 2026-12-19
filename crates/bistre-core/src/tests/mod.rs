@@ -3,6 +3,7 @@ mod core_tests;
 mod daemon_ipc_tests;
 pub(crate) mod egress_tests;
 mod gemini_signature_tests;
+mod ipc_hardening_tests;
 mod prompt_surface_tests;
 mod slot_and_agent_tests;
 pub(crate) mod test_support;

@@ -43,7 +43,7 @@ pub(crate) use context::{
     continuation, grounding, harness_prompt, history_limit, history_recall, long_decode,
     reasoning_details, tokenizer, tps_metrics, turn_context, wire_history, wire_history_gemini,
 };
-pub(crate) use daemon::off_worker;
+pub(crate) use daemon::{ipc_relaunch, off_worker};
 pub(crate) use engine::{
     chat_extras, durability, engine_client, engine_extras, engine_grounding, engine_rpc,
     engine_runs, events, run_commit, wallet,

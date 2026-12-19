@@ -8,10 +8,13 @@
 //! - Serves deterministic per-`data_dir` local IPC over Windows Named Pipe or Linux Unix Domain Socket
 //!   with lossless `resume_after_cursor` event replay.
 
+mod ipc_server;
 #[cfg(target_os = "linux")]
 mod power_linux;
 #[cfg(windows)]
 mod power_win32;
+#[cfg(windows)]
+mod shutdown_win32;
 mod tray_config;
 #[cfg(target_os = "linux")]
 mod tray_linux;
@@ -24,18 +27,22 @@ use std::time::Duration;
 
 use bistre_core::InProcessEngine;
 use bistre_core::daemon_launch::WriterLock;
-use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection};
-use bistre_core::ipc_client::daemon_ipc_endpoint;
+use bistre_core::daemon_serve::AttachedApps;
+use bistre_core::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
 use bistre_core::power::PowerGuardBackend;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRole, SystemPowerEvent, ThreadMode,
+    ensure_private_dir,
 };
-use tokio::sync::Notify;
+use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
+use tokio::sync::{Notify, watch};
 
 struct DaemonCli {
     data_dir: PathBuf,
     health_check: bool,
     active_scoped: bool,
+    /// `--stop`: send an authenticated local IPC `daemon_shutdown` RPC and wait for clean exit (`D5-5`).
+    stop: bool,
     /// `--seed-synthetic N`: seed N synthetic chats for `just perf` (temp data dirs only).
     seed_synthetic: u32,
 }
@@ -44,13 +51,14 @@ struct DaemonCli {
 const MAX_SYNTHETIC_CHATS: u32 = 1000;
 
 fn parse_cli() -> BistreResult<DaemonCli> {
-    let (mut data_dir, mut health_check, mut active_scoped, mut seed_synthetic) =
-        (None, false, false, 0_u32);
+    let (mut data_dir, mut health_check, mut active_scoped, mut stop, mut seed_synthetic) =
+        (None, false, false, false, 0_u32);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--health-check") => health_check = true,
             Some("--active-scoped") => active_scoped = true,
+            Some("--stop") => stop = true,
             Some("--seed-synthetic") => {
                 if let Some(val) = args.next()
                     && let Ok(s) = val.into_string()
@@ -63,13 +71,15 @@ fn parse_cli() -> BistreResult<DaemonCli> {
             _ => {}
         }
     }
+    let resolved_dir = match data_dir {
+        Some(dir) => canonical_data_dir(&dir),
+        None => canonical_data_dir(&default_data_dir()?),
+    };
     Ok(DaemonCli {
-        data_dir: match data_dir {
-            Some(dir) => dir,
-            None => default_data_dir()?,
-        },
+        data_dir: resolved_dir,
         health_check,
         active_scoped,
+        stop,
         seed_synthetic,
     })
 }
@@ -191,6 +201,33 @@ fn is_idle(
     }
 }
 
+async fn run_due_cron_jobs(engine: &InProcessEngine, now_ms: i64) {
+    match bistre_core::cron::poll_due_cron_jobs(&engine.storage(), now_ms) {
+        Ok(due) if !due.is_empty() => {
+            tracing::info!(count = due.len(), "daemon triggered scheduled cron jobs");
+            for job in due {
+                let (last_run_id, last_status) = match engine.start_scheduled_run(job.clone()).await
+                {
+                    Ok(thread_id) => (Some(thread_id), "started".to_owned()),
+                    Err(err) => {
+                        tracing::warn!(key = err.key.as_key(), "scheduled run did not start");
+                        (job.last_run_id.clone(), err.key.as_key().to_owned())
+                    }
+                };
+                if let Err(err) =
+                    engine
+                        .storage()
+                        .update_cron_job_run_state(job.id, last_run_id, last_status)
+                {
+                    tracing::warn!(key = err.key.as_key(), "saving the job's last run failed");
+                }
+            }
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(key = err.key.as_key(), "cron poll failed"),
+    }
+}
+
 /// Event-driven housekeeping: fires due cron jobs and exits an idle active-scoped daemon.
 /// Sleeps until the next cron deadline (at most [`MAX_SCHEDULE_SLEEP`]) and wakes early on
 /// engine events or an app attaching or leaving; it never polls on a short timer.
@@ -206,37 +243,7 @@ fn spawn_idle_and_cron_task(
         let tray_changed = engine.tray_config_changed();
         loop {
             let now_ms = unix_now_ms();
-            match bistre_core::cron::poll_due_cron_jobs(&engine.storage(), now_ms) {
-                Ok(due) if !due.is_empty() => {
-                    tracing::info!(count = due.len(), "daemon triggered scheduled cron jobs");
-                    // Each due job starts its real run (it was only marked "triggered").
-                    for job in due {
-                        let (last_run_id, last_status) =
-                            match engine.start_scheduled_run(job.clone()).await {
-                                Ok(thread_id) => (Some(thread_id), "started".to_owned()),
-                                Err(err) => {
-                                    tracing::warn!(
-                                        key = err.key.as_key(),
-                                        "scheduled run did not start"
-                                    );
-                                    (job.last_run_id.clone(), err.key.as_key().to_owned())
-                                }
-                            };
-                        if let Err(err) = engine.storage().update_cron_job_run_state(
-                            job.id,
-                            last_run_id,
-                            last_status,
-                        ) {
-                            tracing::warn!(
-                                key = err.key.as_key(),
-                                "saving the job's last run failed"
-                            );
-                        }
-                    }
-                }
-                Ok(_) => {}
-                Err(err) => tracing::warn!(key = err.key.as_key(), "cron poll failed"),
-            }
+            run_due_cron_jobs(&engine, now_ms).await;
             let until_cron = next_cron_due_ms(&engine).map_or(MAX_SCHEDULE_SLEEP, |due| {
                 Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
             });
@@ -247,22 +254,7 @@ fn spawn_idle_and_cron_task(
                 tray_active.load(Ordering::Relaxed),
             );
             let deadline = tokio::time::Instant::now() + housekeeping_wait(until_cron, idle);
-            // Only events that change whether work is running wake the housekeeping;
-            // the stream of deltas during a run does not (each wake re-reads the schedule).
-            let woke = loop {
-                tokio::select! {
-                    () = tokio::time::sleep_until(deadline) => break Wake::Deadline,
-                    recv = events.recv() => match recv {
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                            break Wake::Closed;
-                        }
-                        Ok(ev) if !wakes_housekeeping(&ev) => {}
-                        _ => break Wake::Event,
-                    },
-                    () = apps.changed().notified() => break Wake::Event,
-                    () = tray_changed.notified() => break Wake::Event,
-                }
-            };
+            let woke = wait_housekeeping_wake(deadline, &mut events, &apps, &tray_changed).await;
             match woke {
                 Wake::Closed => break,
                 Wake::Deadline => {
@@ -277,19 +269,39 @@ fn spawn_idle_and_cron_task(
                         tracing::info!(
                             "active-scoped daemon idle after window close; shutting down cleanly"
                         );
-                        shutdown.notify_one();
+                        shutdown.notify_waiters();
                         break;
                     }
                 }
                 Wake::Event if engine.update_handed_over() && !apps.any() => {
                     tracing::info!("update handed over and the app left; shutting down");
-                    shutdown.notify_one();
+                    shutdown.notify_waiters();
                     break;
                 }
                 Wake::Event => {}
             }
         }
     })
+}
+
+async fn wait_housekeeping_wake(
+    deadline: tokio::time::Instant,
+    events: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
+    apps: &AttachedApps,
+    tray_changed: &Notify,
+) -> Wake {
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep_until(deadline) => return Wake::Deadline,
+            recv = events.recv() => match recv {
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return Wake::Closed,
+                Ok(ev) if !wakes_housekeeping(&ev) => {}
+                _ => return Wake::Event,
+            },
+            () = apps.changed().notified() => return Wake::Event,
+            () = tray_changed.notified() => return Wake::Event,
+        }
+    }
 }
 
 async fn run_health_check_and_exit(engine: &InProcessEngine) -> ExitCode {
@@ -332,12 +344,10 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHand
     })
 }
 
-async fn bootstrap_daemon() -> Result<(DaemonCli, WriterLock, Arc<InProcessEngine>), ExitCode> {
-    let cli = parse_cli().map_err(|err| {
-        tracing::error!(diagnostic = %err, "failed to resolve daemon data directory");
-        ExitCode::FAILURE
-    })?;
-    std::fs::create_dir_all(&cli.data_dir).map_err(|err| {
+async fn bootstrap_daemon(
+    cli: DaemonCli,
+) -> Result<(DaemonCli, WriterLock, Arc<InProcessEngine>), ExitCode> {
+    ensure_private_dir(&cli.data_dir).map_err(|err| {
         tracing::error!(error = %err, "failed to create daemon data directory");
         ExitCode::FAILURE
     })?;
@@ -365,6 +375,59 @@ async fn bootstrap_daemon() -> Result<(DaemonCli, WriterLock, Arc<InProcessEngin
     Ok((cli, lock, engine))
 }
 
+async fn wait_for_os_shutdown_signal() {
+    #[cfg(windows)]
+    {
+        shutdown_win32::wait_for_windows_console_signal().await;
+    }
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sigterm = match signal(SignalKind::terminate()) {
+            Ok(s) => Some(s),
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to install SIGTERM handler");
+                None
+            }
+        };
+        let mut sigint = match signal(SignalKind::interrupt()) {
+            Ok(s) => Some(s),
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to install SIGINT handler");
+                None
+            }
+        };
+        tokio::select! {
+            () = async {
+                match sigterm.as_mut() {
+                    Some(s) => {
+                        if s.recv().await.is_none() {
+                            tracing::debug!("SIGTERM stream ended");
+                        }
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            } => tracing::info!("SIGTERM received"),
+            () = async {
+                match sigint.as_mut() {
+                    Some(s) => {
+                        if s.recv().await.is_none() {
+                            tracing::debug!("SIGINT stream ended");
+                        }
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            } => tracing::info!("SIGINT received"),
+        }
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        if tokio::signal::ctrl_c().await.is_err() {
+            tracing::warn!("ctrl_c handler unavailable");
+        }
+    }
+}
+
 // Two workers: enough for IPC plus one run, and far less idle RSS than one per core.
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> ExitCode {
@@ -373,7 +436,17 @@ async fn main() -> ExitCode {
         .with_target(false)
         .init();
 
-    let (cli, lock, engine) = match bootstrap_daemon().await {
+    let cli = match parse_cli() {
+        Ok(cli) => cli,
+        Err(err) => {
+            tracing::error!(diagnostic = %err, "failed to resolve daemon data directory");
+            return ExitCode::FAILURE;
+        }
+    };
+    if cli.stop {
+        return stop_running_daemon(&cli.data_dir).await;
+    }
+    let (cli, lock, engine) = match bootstrap_daemon(cli).await {
         Ok(ctx) => ctx,
         Err(code) => return code,
     };
@@ -389,26 +462,34 @@ async fn main() -> ExitCode {
             }
         };
     }
-
     if cli.health_check {
         let outcome = run_health_check_and_exit(&engine).await;
         shutdown_and_unlock(&engine, lock).await;
         return outcome;
     }
+    run_resident_daemon(cli, lock, engine).await
+}
 
+async fn run_resident_daemon(
+    cli: DaemonCli,
+    lock: WriterLock,
+    engine: Arc<InProcessEngine>,
+) -> ExitCode {
     if let Err(err) = engine.reconcile_power_event(SystemPowerEvent::DidResume) {
         tracing::warn!(
             key = err.key.as_key(),
             "startup resume reconciliation failed"
         );
     }
+    let shutdown_notify = Arc::new(Notify::new());
     #[cfg(windows)]
     let _win32_watcher = power_win32::Win32SuspendWatcher::register(engine.power_coordinator());
+    #[cfg(windows)]
+    let _win32_session =
+        power_win32::Win32SessionShutdownWatcher::spawn(Arc::clone(&shutdown_notify));
 
     let power_task = spawn_power_event_task(Arc::clone(&engine));
-
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
-    let shutdown_notify = Arc::new(Notify::new());
     let apps = Arc::new(AttachedApps::default());
     let tray_active = Arc::new(AtomicBool::new(false));
     #[cfg(target_os = "linux")]
@@ -429,15 +510,12 @@ async fn main() -> ExitCode {
         Arc::clone(&tray_active),
     );
 
-    let ipc_engine = Arc::clone(&engine);
-    let ipc_endpoint = endpoint.clone();
-    let ipc_shutdown = Arc::clone(&shutdown_notify);
-    let ipc_task = tokio::spawn(async move {
-        if let Err(err) = serve_local_ipc(ipc_engine, &ipc_endpoint, apps).await {
-            tracing::error!(diagnostic = %err, "local IPC server terminated");
-            ipc_shutdown.notify_one();
-        }
-    });
+    let (ipc_stop_tx, ipc_task) = spawn_ipc_server_task(
+        Arc::clone(&engine),
+        endpoint.clone(),
+        apps,
+        Arc::clone(&shutdown_notify),
+    );
 
     tracing::info!(
         data_dir = %cli.data_dir.display(),
@@ -447,31 +525,75 @@ async fn main() -> ExitCode {
     );
 
     tokio::select! {
-        _ = tokio::signal::ctrl_c() => {
-            tracing::info!("shutdown signal received; draining engine and checkpointing WAL");
+        () = wait_for_os_shutdown_signal() => {
+            tracing::info!("shutdown signal received; draining IPC, engine, and WAL");
         }
         () = shutdown_notify.notified() => {
             tracing::info!("graceful daemon shutdown requested");
         }
     }
 
+    drain_and_shutdown_daemon(
+        #[cfg(unix)]
+        &endpoint,
+        &engine,
+        lock,
+        ResidentTasks {
+            ipc_stop_tx,
+            ipc_task,
+            idle_task,
+            power_task,
+            #[cfg(target_os = "linux")]
+            tray_stop,
+            #[cfg(target_os = "linux")]
+            tray_task,
+        },
+    )
+    .await;
+    ExitCode::SUCCESS
+}
+
+struct ResidentTasks {
+    ipc_stop_tx: watch::Sender<bool>,
+    ipc_task: tokio::task::JoinHandle<()>,
+    idle_task: tokio::task::JoinHandle<()>,
+    power_task: tokio::task::JoinHandle<()>,
+    #[cfg(target_os = "linux")]
+    tray_stop: Arc<Notify>,
+    #[cfg(target_os = "linux")]
+    tray_task: tokio::task::JoinHandle<()>,
+}
+
+async fn drain_and_shutdown_daemon(
+    #[cfg(unix)] endpoint: &str,
+    engine: &InProcessEngine,
+    lock: WriterLock,
+    tasks: ResidentTasks,
+) {
+    // Signal listener stop and drain in-flight RPCs up to IPC_DRAIN_GRACE (never abort mid-RPC, `D5-5`).
+    tasks.ipc_stop_tx.send_replace(true);
+    if tokio::time::timeout(IPC_DRAIN_GRACE + Duration::from_secs(1), tasks.ipc_task)
+        .await
+        .is_err()
+    {
+        tracing::warn!("IPC server drain exceeded grace window");
+    }
+
     #[cfg(target_os = "linux")]
     {
-        tray_stop.notify_one();
-        if tokio::time::timeout(Duration::from_secs(1), tray_task)
+        tasks.tray_stop.notify_one();
+        if tokio::time::timeout(Duration::from_secs(1), tasks.tray_task)
             .await
             .is_err()
         {
             tracing::warn!("Linux tray shutdown timed out");
         }
     }
-    ipc_task.abort();
-    idle_task.abort();
-    power_task.abort();
+    tasks.idle_task.abort();
+    tasks.power_task.abort();
     #[cfg(unix)]
-    remove_stale_socket(std::path::Path::new(&endpoint));
-    shutdown_and_unlock(&engine, lock).await;
-    ExitCode::SUCCESS
+    ipc_server::remove_stale_socket(std::path::Path::new(endpoint));
+    shutdown_and_unlock(engine, lock).await;
 }
 
 /// Checkpoints the engine, then releases the single-instance lock, logging (never hiding) a
@@ -481,16 +603,6 @@ async fn shutdown_and_unlock(engine: &InProcessEngine, lock: WriterLock) {
         tracing::warn!(key = err.key.as_key(), "engine shutdown checkpoint failed");
     }
     drop(lock);
-}
-
-/// Removes a leftover Unix socket path; a missing file is the normal case.
-#[cfg(unix)]
-fn remove_stale_socket(path: &std::path::Path) {
-    if let Err(err) = std::fs::remove_file(path)
-        && err.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!(error = %err, "stale IPC socket could not be removed");
-    }
 }
 
 fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
@@ -505,120 +617,6 @@ fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         Arc::new(bistre_core::power::NoopPowerGuardBackend)
-    }
-}
-
-async fn serve_local_ipc(
-    engine: Arc<InProcessEngine>,
-    endpoint: &str,
-    apps: Arc<AttachedApps>,
-) -> BistreResult<()> {
-    #[cfg(windows)]
-    {
-        use tokio::net::windows::named_pipe::ServerOptions;
-        let slots = Arc::new(tokio::sync::Semaphore::new(MAX_IPC_CONNECTIONS));
-        let mut backoff = AcceptBackoff::default();
-        // Every pipe instance is granted only to this user and SYSTEM, and remote
-        // (network) clients are refused.
-        let mut security = bistre_crypto::pipe_identity::OwnerOnlyPipeSecurity::new()?;
-        let mut options = ServerOptions::new();
-        options
-            .first_pipe_instance(true)
-            .reject_remote_clients(true);
-        let mut server = create_owner_only_pipe(&options, endpoint, &mut security)?;
-        options.first_pipe_instance(false);
-        loop {
-            if server.connect().await.is_err() {
-                backoff.wait().await;
-                server = create_owner_only_pipe_with_retry(
-                    &options,
-                    endpoint,
-                    &mut security,
-                    &mut backoff,
-                )
-                .await?;
-                continue;
-            }
-            backoff.reset();
-            // The next instance exists before this client is served, so the pipe never
-            // disappears while every slot is busy (a client would take that for no daemon).
-            let next =
-                create_owner_only_pipe_with_retry(&options, endpoint, &mut security, &mut backoff)
-                    .await?;
-            let connected = std::mem::replace(&mut server, next);
-            let Ok(slot) = Arc::clone(&slots).acquire_owned().await else {
-                return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
-            };
-            let eng = Arc::clone(&engine);
-            let apps = Arc::clone(&apps);
-            tokio::spawn(async move {
-                let _slot = slot;
-                serve_ipc_connection(eng.as_ref(), connected, &apps).await;
-            });
-        }
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        use tokio::net::UnixListener;
-        remove_stale_socket(std::path::Path::new(endpoint));
-        let listener = UnixListener::bind(endpoint)
-            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-        // Fail closed: a socket other local users could open must never serve RPCs.
-        std::fs::set_permissions(endpoint, std::fs::Permissions::from_mode(0o600))
-            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-        let expected_uid = bistre_crypto::pipe_identity::current_uid();
-        let slots = Arc::new(tokio::sync::Semaphore::new(MAX_IPC_CONNECTIONS));
-        let mut backoff = AcceptBackoff::default();
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                backoff.wait().await;
-                continue;
-            };
-            backoff.reset();
-            let peer_ok = stream
-                .peer_cred()
-                .is_ok_and(|cred| cred.uid() == expected_uid);
-            if !peer_ok {
-                tracing::warn!("rejected Unix IPC connection from unexpected UID");
-                continue;
-            }
-            let Ok(slot) = Arc::clone(&slots).acquire_owned().await else {
-                return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
-            };
-            let eng = Arc::clone(&engine);
-            let apps = Arc::clone(&apps);
-            tokio::spawn(async move {
-                let _slot = slot;
-                serve_ipc_connection(eng.as_ref(), stream, &apps).await;
-            });
-        }
-    }
-}
-
-/// Concurrent IPC connections; further clients wait for a slot. A run's reply holds its
-/// connection for the whole run, and each app holds one for its event stream.
-const MAX_IPC_CONNECTIONS: usize = 64;
-
-/// Exponential backoff (50 ms → 2 s) after failed accepts, so a persistent error cannot spin.
-#[derive(Debug, Default)]
-struct AcceptBackoff {
-    failures: u32,
-}
-
-impl AcceptBackoff {
-    async fn wait(&mut self) {
-        self.failures = self.failures.saturating_add(1);
-        let ms = 50_u64
-            .saturating_mul(1_u64 << self.failures.min(6))
-            .min(2_000);
-        tracing::warn!(failures = self.failures, "IPC accept failed; backing off");
-        tokio::time::sleep(Duration::from_millis(ms)).await;
-    }
-
-    fn reset(&mut self) {
-        self.failures = 0;
     }
 }
 
@@ -646,50 +644,6 @@ fn default_data_dir() -> BistreResult<PathBuf> {
         DiagnosticKey::InvalidInput,
         "daemon_data_dir_unresolved",
     ))
-}
-
-/// Creates one named-pipe instance with the owner-only security descriptor.
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "Audited: tokio's raw security-attributes constructor (R29, ADR-0003)."
-)]
-fn create_owner_only_pipe(
-    options: &tokio::net::windows::named_pipe::ServerOptions,
-    endpoint: &str,
-    security: &mut bistre_crypto::pipe_identity::OwnerOnlyPipeSecurity,
-) -> BistreResult<tokio::net::windows::named_pipe::NamedPipeServer> {
-    // SAFETY: `as_raw_attributes` returns a valid SECURITY_ATTRIBUTES pointer whose descriptor
-    // lives as long as `security`, which outlives this call; the kernel copies it.
-    unsafe { options.create_with_security_attributes_raw(endpoint, security.as_raw_attributes()) }
-        .map_err(|err| {
-            tracing::warn!(
-                raw_os_error = err.raw_os_error(),
-                error = %err,
-                "named pipe instance creation failed"
-            );
-            BistreError::new(DiagnosticKey::DaemonUnavailable)
-        })
-}
-
-/// Retries transient named-pipe instance creation failures with exponential backoff before
-/// surfacing `DaemonUnavailable`.
-#[cfg(windows)]
-async fn create_owner_only_pipe_with_retry(
-    options: &tokio::net::windows::named_pipe::ServerOptions,
-    endpoint: &str,
-    security: &mut bistre_crypto::pipe_identity::OwnerOnlyPipeSecurity,
-    backoff: &mut AcceptBackoff,
-) -> BistreResult<tokio::net::windows::named_pipe::NamedPipeServer> {
-    const MAX_PIPE_RETRIES: u32 = 5;
-    for attempt in 0..=MAX_PIPE_RETRIES {
-        match create_owner_only_pipe(options, endpoint, security) {
-            Ok(pipe) => return Ok(pipe),
-            Err(err) if attempt == MAX_PIPE_RETRIES => return Err(err),
-            Err(_) => backoff.wait().await,
-        }
-    }
-    Err(BistreError::new(DiagnosticKey::DaemonUnavailable))
 }
 
 #[cfg(test)]

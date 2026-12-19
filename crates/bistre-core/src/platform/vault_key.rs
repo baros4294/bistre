@@ -60,6 +60,62 @@ pub async fn resolve_vault_key(_data_dir: &Path) -> Option<VaultKey> {
     None
 }
 
+/// Canonical lookup path for Secret Service keyring attributes (`A-069`).
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn canonical_vault_dir_key(data_dir: &Path) -> String {
+    crate::ipc_client::canonical_data_dir(data_dir)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Deletes any stored Secret Service vault key for `data_dir` (both canonical and legacy raw paths)
+/// during data wipe (`A-026`, `A-069`).
+#[cfg(target_os = "linux")]
+pub(crate) async fn delete_vault_key(data_dir: &Path) {
+    let canonical = canonical_vault_dir_key(data_dir);
+    let raw = data_dir.to_string_lossy().into_owned();
+    let Ok(keyring) = oo7::Keyring::new().await else {
+        tracing::debug!("Secret Service unavailable while clearing vault key during wipe");
+        return;
+    };
+    if let Err(err) = keyring.unlock().await {
+        tracing::debug!(error = %err, "Secret Service locked while clearing vault key during wipe");
+        return;
+    }
+    for dir in [canonical.as_str(), raw.as_str()] {
+        let attrs = [
+            ("application", "bistre"),
+            ("purpose", "vault-key"),
+            ("data_dir", dir),
+        ];
+        if let Ok(items) = keyring.search_items(&attrs).await {
+            for item in items {
+                if let Err(err) = item.delete().await {
+                    tracing::warn!(error = %err, "failed to delete Secret Service vault key");
+                }
+            }
+        }
+    }
+}
+
+/// Removes the Linux Secret Service key from synchronous wipe paths (`A-026`, `A-069`).
+#[cfg(target_os = "linux")]
+pub(crate) fn delete_vault_key_blocking(data_dir: &Path) {
+    let dir = data_dir.to_path_buf();
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let _join = std::thread::spawn(move || handle.block_on(delete_vault_key(&dir))).join();
+    } else if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        rt.block_on(delete_vault_key(&dir));
+    }
+}
+
+/// No-op on platforms without Linux Secret Service keyring entries.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn delete_vault_key_blocking(_data_dir: &Path) {}
+
 #[cfg(target_os = "linux")]
 async fn secret_service_key(data_dir: &Path) -> bistre_protocol::BistreResult<VaultKey> {
     use bistre_protocol::{BistreError, DiagnosticKey};
@@ -67,11 +123,12 @@ async fn secret_service_key(data_dir: &Path) -> bistre_protocol::BistreResult<Va
     let fail = |detail: &'static str| {
         move |_| BistreError::with_detail(DiagnosticKey::CryptoVaultUnavailable, detail)
     };
-    let dir = data_dir.to_string_lossy().into_owned();
+    let canonical_dir = canonical_vault_dir_key(data_dir);
+    let raw_dir = data_dir.to_string_lossy().into_owned();
     let attributes = [
         ("application", "bistre"),
         ("purpose", "vault-key"),
-        ("data_dir", dir.as_str()),
+        ("data_dir", canonical_dir.as_str()),
     ];
     let keyring = oo7::Keyring::new()
         .await
@@ -84,6 +141,39 @@ async fn secret_service_key(data_dir: &Path) -> bistre_protocol::BistreResult<Va
         .search_items(&attributes)
         .await
         .map_err(fail("secret_service_search"))?;
+    // Legacy migration: fall back to uncanonicalized path if present and copy to canonical key (`A-069`).
+    if items.is_empty() && raw_dir != canonical_dir {
+        let legacy_attrs = [
+            ("application", "bistre"),
+            ("purpose", "vault-key"),
+            ("data_dir", raw_dir.as_str()),
+        ];
+        let legacy = keyring
+            .search_items(&legacy_attrs)
+            .await
+            .map_err(fail("secret_service_search"))?;
+        if let Some(old_item) = legacy.first() {
+            old_item
+                .unlock()
+                .await
+                .map_err(fail("secret_service_locked"))?;
+            let secret = old_item
+                .secret()
+                .await
+                .map_err(fail("secret_service_read"))?;
+            let key = VaultKey::from_slice(secret.as_bytes())?;
+            keyring
+                .create_item(
+                    "Bistre secret vault key",
+                    &attributes,
+                    oo7::Secret::blob(key.as_bytes()),
+                    true,
+                )
+                .await
+                .map_err(fail("secret_service_store"))?;
+            return Ok(key);
+        }
+    }
     if items.is_empty() {
         let key = VaultKey::generate()?;
         keyring
@@ -110,4 +200,21 @@ async fn secret_service_key(data_dir: &Path) -> bistre_protocol::BistreResult<Va
     item.unlock().await.map_err(fail("secret_service_locked"))?;
     let secret = item.secret().await.map_err(fail("secret_service_read"))?;
     VaultKey::from_slice(secret.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_vault_dir_key_normalizes_trailing_slashes_and_dot_segments()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let plain = canonical_vault_dir_key(dir.path());
+        let with_dot = canonical_vault_dir_key(&dir.path().join("."));
+        let with_sub_parent = canonical_vault_dir_key(&dir.path().join("sub").join(".."));
+        assert_eq!(plain, with_dot);
+        assert_eq!(plain, with_sub_parent);
+        Ok(())
+    }
 }

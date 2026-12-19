@@ -96,58 +96,50 @@ pub(crate) fn export_chats_zip(
 ) -> BistreResult<u32> {
     let json = crate::storage_files::export_all_threads_json(storage)?;
     let archive: Value = serde_json::from_str(&json).map_err(|_| invalid("export_json"))?;
-    let tmp = dest.with_extension(format!("tmp-{}", uuid::Uuid::now_v7()));
-    let written = (|| -> BistreResult<u32> {
-        let file = std::fs::File::create(&tmp).map_err(io_err("zip_create"))?;
-        let mut zip = zip::ZipWriter::new(file);
-        let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .large_file(true);
-        zip.start_file(CHATS_FILE, opts)
-            .map_err(|_| invalid("zip_write"))?;
-        zip.write_all(json.as_bytes())
-            .map_err(io_err("zip_write"))?;
-        let mut count = 0_u32;
-        for rel in archive_blobs(&archive) {
-            let att = bistre_protocol::StoredAttachment {
-                id: String::new(),
-                name: String::new(),
-                mime_type: String::new(),
-                blob_rel_path: rel.clone(),
-                size_bytes: 0,
-                blake3_hex: String::new(),
-            };
-            let Some(path) = crate::attachments::resolve_blob_path(data_dir, &att) else {
-                tracing::warn!("export: a file path outside attachments/ was left out");
+    let tmp = bistre_protocol::unique_sibling_tmp(dest);
+    let mut guard = bistre_protocol::TempFileGuard::new(tmp.clone());
+    let file = std::fs::File::create(&tmp).map_err(io_err("zip_create"))?;
+    bistre_protocol::restrict_file_permissions(&tmp).map_err(io_err("zip_perms"))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(true);
+    zip.start_file(CHATS_FILE, opts)
+        .map_err(|_| invalid("zip_write"))?;
+    zip.write_all(json.as_bytes())
+        .map_err(io_err("zip_write"))?;
+    let mut count = 0_u32;
+    for rel in archive_blobs(&archive) {
+        let att = bistre_protocol::StoredAttachment {
+            id: String::new(),
+            name: String::new(),
+            mime_type: String::new(),
+            blob_rel_path: rel.clone(),
+            size_bytes: 0,
+            blake3_hex: String::new(),
+        };
+        let Some(path) = crate::attachments::resolve_blob_path(data_dir, &att) else {
+            tracing::warn!("export: a file path outside attachments/ was left out");
+            continue;
+        };
+        let mut src = match std::fs::File::open(&path) {
+            Ok(f) => f,
+            Err(err) => {
+                tracing::warn!(error = %err, "export: a chat file is gone; left out");
                 continue;
-            };
-            let mut src = match std::fs::File::open(&path) {
-                Ok(f) => f,
-                Err(err) => {
-                    tracing::warn!(error = %err, "export: a chat file is gone; left out");
-                    continue;
-                }
-            };
-            zip.start_file(rel.replace('\\', "/"), opts)
-                .map_err(|_| invalid("zip_write"))?;
-            std::io::copy(&mut src, &mut zip).map_err(io_err("zip_write"))?;
-            count = count.saturating_add(1);
-        }
-        zip.finish().map_err(|_| invalid("zip_write"))?;
-        Ok(count)
-    })();
-    match written {
-        Ok(count) => {
-            std::fs::rename(&tmp, dest).map_err(io_err("zip_rename"))?;
-            Ok(count)
-        }
-        Err(err) => {
-            if let Err(clean) = std::fs::remove_file(&tmp) {
-                tracing::warn!(error = %clean, "partial zip not removed");
             }
-            Err(err)
-        }
+        };
+        zip.start_file(rel.replace('\\', "/"), opts)
+            .map_err(|_| invalid("zip_write"))?;
+        std::io::copy(&mut src, &mut zip).map_err(io_err("zip_write"))?;
+        count = count.saturating_add(1);
     }
+    let finished_file = zip.finish().map_err(|_| invalid("zip_write"))?;
+    finished_file.sync_all().map_err(io_err("zip_sync"))?;
+    drop(finished_file);
+    std::fs::rename(&tmp, dest).map_err(io_err("zip_rename"))?;
+    guard.disarm();
+    Ok(count)
 }
 
 /// Imports a zip from `export_chats_zip`: each file is checked against its content hash

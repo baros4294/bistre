@@ -169,7 +169,7 @@ async fn wallet_shield_enforces_daily_cap_and_unlimited_bypasses_and_ota_checks_
             .update_provider(
                 "openai".to_owned(),
                 ProviderPatch {
-                    default_model: Some("gpt-4.1".to_owned()),
+                    default_model: Some(test_support::TEST_CHAT_MODEL.to_owned()),
                     ..ProviderPatch::default()
                 }
             )
@@ -182,7 +182,7 @@ async fn wallet_shield_enforces_daily_cap_and_unlimited_bypasses_and_ota_checks_
 
     let mut settings = engine.load_settings().await?;
     settings.active_provider_id = "openai".to_owned();
-    settings.active_model_id = "gpt-4.1".to_owned();
+    settings.active_model_id = test_support::TEST_CHAT_MODEL.to_owned();
     settings.wallet_daily_ceiling_micros = Some(MoneyMicros::ZERO);
     assert!(engine.save_settings(settings.clone()).await.is_ok());
 

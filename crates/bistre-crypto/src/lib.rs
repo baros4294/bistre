@@ -140,7 +140,9 @@ impl LocalSecretVault {
     }
 
     fn with_protection(dir: &Path, protection: VaultProtection) -> BistreResult<Self> {
-        std::fs::create_dir_all(dir)
+        bistre_protocol::ensure_private_dir(dir)
+            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
+        pipe_identity::restrict_path_owner_only(dir)
             .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
         let filename = match protection {
             #[cfg(windows)]
@@ -308,11 +310,13 @@ impl LocalSecretVault {
     }
 }
 
-/// Atomically replaces `path` with `bytes`: owner-only (`0o600` on Unix) temp file with random
-/// 128-bit suffix (`create_new` + `O_NOFOLLOW`), `sync_all`, then rename over the target.
+/// Atomically replaces `path` with `bytes`: owner-only (`0o600` on Unix / owner-only DACL on
+/// Windows) temp file with random suffix (`create_new`), `sync_all`, drop-guard `.tmp` cleanup
+/// on rename failure (`A-143`), then rename over the target.
 pub(crate) fn write_atomic_restricted(path: &Path, bytes: &[u8]) -> BistreResult<()> {
     let vault_err = || BistreError::new(DiagnosticKey::CryptoVaultUnavailable);
-    bistre_protocol::atomic_write_bytes_private(path, bytes).map_err(|_| vault_err())
+    bistre_protocol::atomic_write_bytes_private(path, bytes).map_err(|_| vault_err())?;
+    pipe_identity::restrict_path_owner_only(path).map_err(|_| vault_err())
 }
 
 #[cfg(windows)]
@@ -553,29 +557,6 @@ wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJA
         });
         assert!(set_aside.is_ok_and(|found| found));
         second.put("provider:openai", b"sk-new")?;
-        Ok(())
-    }
-
-    #[test]
-    fn keyless_vault_reads_legacy_entries_but_never_writes_plaintext() -> TestResult {
-        let dir = tempdir()?;
-        let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(b"sk-legacy"));
-        assert!(
-            bistre_protocol::atomic_io::atomic_write_bytes(
-                &dir.path().join("bistre_vault.local.json"),
-                legacy.as_bytes()
-            )
-            .is_ok()
-        );
-        let vault = LocalSecretVault::with_protection(dir.path(), VaultProtection::Unavailable)?;
-        let got = vault.get("provider:openai")?;
-        assert_eq!(
-            got.as_deref().map(Vec::as_slice),
-            Some(b"sk-legacy".as_slice())
-        );
-        let refused = vault.put("provider:anthropic", b"sk-new");
-        assert!(refused.is_err_and(|e| e.detail_code.as_deref() == Some("no_vault_key")));
-        assert!(vault.delete("provider:openai").is_ok());
         Ok(())
     }
 }

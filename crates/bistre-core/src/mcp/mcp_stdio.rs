@@ -1,4 +1,4 @@
-//! Stdio MCP transport (`AGENTS.md` §7, ADR-0006, Wave 4).
+//! Stdio MCP transport (`AGENTS.md` §7, ADR-0006).
 //!
 //! - Spawns every child exclusively via `process_util::no_window_command` + `spawn_contained`
 //!   (Windows `CREATE_NO_WINDOW` + `KILL_ON_JOB_CLOSE`; Unix process group + `PR_SET_PDEATHSIG`).

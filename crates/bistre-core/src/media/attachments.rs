@@ -145,7 +145,7 @@ fn write_disk_remote_cache(data_dir: &Path, snapshot: &PersistedRemoteCache) {
     if let Ok(bytes) = encoded {
         let path = cache_file_path(data_dir);
         crate::off_worker::in_place(|| {
-            if let Err(err) = bistre_protocol::atomic_write_bytes(&path, &bytes) {
+            if let Err(err) = bistre_protocol::atomic_write_bytes_private(&path, &bytes) {
                 tracing::debug!(error = %err, "write remote cache failed");
             }
         });
@@ -599,11 +599,11 @@ pub fn store_attachment_bytes(
     let ext = safe_extension(&name);
     let rel_path = format!("attachments/{blake3_hex}.{ext}");
     let dest_dir = data_dir.join("attachments");
-    std::fs::create_dir_all(&dest_dir)
+    bistre_protocol::ensure_private_dir(&dest_dir)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "attachment_dir"))?;
     let dest_path = dest_dir.join(format!("{blake3_hex}.{ext}"));
     if std::fs::symlink_metadata(&dest_path).is_err()
-        && let Err(err) = bistre_protocol::atomic_write_bytes(&dest_path, bytes)
+        && let Err(err) = bistre_protocol::atomic_write_bytes_private(&dest_path, bytes)
     {
         tracing::debug!(error = %err, "atomic attachment write failed");
         return Err(BistreError::with_detail(

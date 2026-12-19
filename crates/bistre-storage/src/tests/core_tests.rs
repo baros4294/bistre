@@ -1,6 +1,6 @@
 //! Storage integration tests (split out of `lib.rs`).
 
-use crate::schema::{SCHEMA_V1_SQL, apply_sql_migration};
+use crate::schema::SCHEMA_V1_SQL;
 use crate::search::{SEARCH_ALL_SQL, SEARCH_IN_THREAD_SQL};
 use crate::*;
 use bistre_protocol::{SpendPurpose, TrustPreset};
@@ -124,10 +124,11 @@ fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestR
 
     // Create a genuine v1 database first to prove Expand-Contract migration safety.
     {
-        let mut conn = open_writer_connection(&db_path)?;
+        let conn = open_writer_connection(&db_path, true)?;
         {
-            assert!(configure_connection(&conn, true).is_ok());
-            assert!(apply_sql_migration(&mut conn, SCHEMA_V1_SQL, 1, "v0_to_v1").is_ok());
+            assert!(configure_sqlite_connection(&conn, ConnectionRole::ReadWrite).is_ok());
+            conn.execute_batch(SCHEMA_V1_SQL)?;
+            conn.pragma_update(None, "user_version", 1_u32)?;
             assert!(ensure_default_workspace(&conn).is_ok());
             assert!(
                 conn.execute(
@@ -212,7 +213,7 @@ fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestR
         "Local Ollama",
         ProviderDialect::CustomOpenAi,
         "http://127.0.0.1:11434/v1/",
-        "llama3.2",
+        "test-local-model:7b",
         "ollama",
         "",
     )?;
@@ -283,7 +284,7 @@ fn node_delete_export_and_daily_wallet_spend_work_atomically() -> TestResult {
             .record_wallet_entry_with_usage(
                 Some(thread.id),
                 "openai".to_owned(),
-                "gpt-4.1".to_owned(),
+                "test-chat-model".to_owned(),
                 MoneyMicros::from_micros(250_000),
                 100,
                 200,
@@ -773,7 +774,7 @@ fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestRes
     {
         let storage = StorageHandle::open(&db_path)?;
         drop(storage);
-        let conn = open_writer_connection(&db_path)?;
+        let conn = open_writer_connection(&db_path, false)?;
         conn.execute_batch(
             "DROP TABLE wallet_ledger;
              CREATE TABLE wallet_ledger (
@@ -853,28 +854,5 @@ fn assistant_emoji_icon_preserves_utf8_and_rejects_control_or_oversize() -> Test
         },
     );
     assert!(too_long.is_err());
-    Ok(())
-}
-
-#[test]
-fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
-    let dir = tempdir()?;
-    let db_path = dir.path().join("events.db");
-    let storage = StorageHandle::open(&db_path)?;
-    let ev = |ms| bistre_protocol::EngineEvent::DraftSaved {
-        thread_id: "t1".to_owned(),
-        updated_at_ms: ms,
-    };
-    let c1 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(1))?;
-    // Inject a corrupt JSON row directly between two valid rows.
-    open_writer_connection(&db_path)?.execute(
-        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES ('t1', '{bad json', 2)",
-        [],
-    )?;
-    let c3 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(3))?;
-    let page = storage.read_engine_events_after(0, 2)?;
-    assert_eq!(page.len(), 2);
-    assert_eq!(page.first().map(|e| e.cursor), Some(c1));
-    assert_eq!(page.get(1).map(|e| e.cursor), Some(c3));
     Ok(())
 }

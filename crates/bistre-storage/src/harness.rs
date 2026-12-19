@@ -14,14 +14,6 @@ use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
 
 const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
-/// Additive Expand-Contract Schema v6 DDL (readable by N-1 binaries).
-/// Schema v8 (additive): pinned-chat partial index and spill column for oversized step output.
-pub(crate) const SCHEMA_V8_EXPAND_SQL: &str = r"
-CREATE INDEX IF NOT EXISTS idx_threads_pinned_recent
-    ON threads (updated_at_ms DESC) WHERE is_pinned = 1;
-ALTER TABLE run_steps ADD COLUMN result_overflow BLOB;
-";
-
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
 /// small JSON preview so lists never load large tool results.
 pub const MAX_INLINE_STEP_OUTPUT_BYTES: usize = 64 * 1024;

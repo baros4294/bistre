@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
+use bistre_core::process_util::{no_window_command, spawn_contained};
 use bistre_protocol::ThreadMode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -55,5 +56,102 @@ async fn the_app_starts_the_daemon_uses_it_and_the_daemon_leaves_when_idle() -> 
         wait_for(false, &endpoint).await,
         "the daemon exits once no app is attached and nothing runs"
     );
+    Ok(())
+}
+
+/// Req #7 (`D5-5`): `bistre-daemon --stop` triggers authenticated graceful shutdown, draining
+/// in-flight RPCs and checkpointing/truncating SQLite WAL cleanly on Windows & Unix.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn daemon_stop_flag_drains_inflight_rpc_and_checkpoints_wal() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let endpoint = daemon_ipc_endpoint(dir.path());
+
+    // Start the daemon directly (non-active-scoped) so it stays resident until `--stop`.
+    let mut daemon_cmd = no_window_command(&exe);
+    daemon_cmd.arg("--data-dir").arg(dir.path());
+    let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
+    assert!(
+        wait_for(true, &endpoint).await,
+        "daemon did not start in time"
+    );
+
+    let desktop = open_desktop_engine(dir.path(), None).await?;
+    let (app, _) = desktop.into_parts();
+    let thread = app
+        .create_thread(
+            None,
+            "Before graceful stop".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    app.append_node(
+        thread.id.clone(),
+        None,
+        bistre_protocol::NodeRole::User,
+        "persisted_before_stop".to_owned(),
+        None,
+    )
+    .await?;
+
+    // Invoke `bistre-daemon --stop --data-dir <dir>` while an RPC runs concurrently.
+    let rpc_check = app.list_nodes(thread.id.clone());
+    let mut stop_cmd = no_window_command(&exe);
+    stop_cmd.arg("--stop").arg("--data-dir").arg(dir.path());
+    let (mut stop_child, _stop_guard) = spawn_contained(&mut stop_cmd)?;
+    let nodes = rpc_check.await?;
+    assert_eq!(nodes.len(), 1);
+    // Detach the client before daemon finishes exiting so client failover does not reopen the DB.
+    app.shutdown().await?;
+    drop(app);
+
+    let stop_status = stop_child.wait().await?;
+    assert!(stop_status.success(), "--stop must exit 0");
+
+    // Daemon child exits cleanly with code 0 within the grace window.
+    let exit_status = child.wait().await?;
+    assert!(
+        exit_status.success(),
+        "daemon must exit cleanly after --stop"
+    );
+
+    // WAL file must be truncated (absent or 0 bytes) and committed data intact on reopen.
+    let wal_path = dir.path().join("bistre.sqlite-wal");
+    let wal_len = std::fs::metadata(&wal_path).map_or(0, |m| m.len());
+    assert_eq!(wal_len, 0, "graceful shutdown must truncate -wal");
+
+    let reopened = bistre_core::InProcessEngine::open(dir.path(), None)?;
+    let reopened_nodes = reopened.list_nodes(thread.id).await?;
+    assert_eq!(
+        reopened_nodes.first().map(|n| n.content.as_str()),
+        Some("persisted_before_stop")
+    );
+    reopened.shutdown().await?;
+    Ok(())
+}
+
+/// Req #7 (`D5-5`, Unix): `SIGTERM` gracefully stops the resident daemon and truncates WAL.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unix_sigterm_gracefully_drains_and_checkpoints_wal() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let endpoint = daemon_ipc_endpoint(dir.path());
+    let mut daemon_cmd = no_window_command(&exe);
+    daemon_cmd.arg("--data-dir").arg(dir.path());
+    let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
+    assert!(wait_for(true, &endpoint).await);
+    let pid = child.id().ok_or("missing daemon pid")?.to_string();
+    let mut kill_cmd = no_window_command("kill");
+    kill_cmd.args(["-TERM", &pid]);
+    let (mut kill_child, _kill_guard) = spawn_contained(&mut kill_cmd)?;
+    let sent = kill_child.wait().await?;
+    assert!(sent.success());
+    let exit_status = child.wait().await?;
+    assert!(exit_status.success());
+    let wal_len = std::fs::metadata(dir.path().join("bistre.sqlite-wal")).map_or(0, |m| m.len());
+    assert_eq!(wal_len, 0);
     Ok(())
 }

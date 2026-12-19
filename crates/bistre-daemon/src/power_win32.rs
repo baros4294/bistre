@@ -9,12 +9,18 @@
 
 #![cfg(windows)]
 
-use bistre_protocol::lock_or_recover;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
 
 use bistre_core::power::{PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SystemPowerEvent};
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, SystemPowerEvent, lock_or_recover,
+};
+use tokio::sync::Notify;
+use windows_sys::Win32::Foundation::{
+    CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, WPARAM,
+};
 use windows_sys::Win32::System::Power::{
     DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, GetSystemPowerStatus, HPOWERNOTIFY, POWER_REQUEST_TYPE,
     PowerClearRequest, PowerCreateRequest, PowerRegisterSuspendResumeNotification,
@@ -26,7 +32,10 @@ use windows_sys::Win32::System::Threading::{
     POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DEVICE_NOTIFY_CALLBACK, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND,
+    CreateWindowExW, DEVICE_NOTIFY_CALLBACK, DefWindowProcW, DispatchMessageW, GWLP_USERDATA,
+    GWLP_WNDPROC, GetMessageW, GetWindowLongPtrW, MSG, PBT_APMRESUMEAUTOMATIC,
+    PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PostMessageW, PostQuitMessage, SetWindowLongPtrW,
+    TranslateMessage, WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_QUERYENDSESSION, WS_OVERLAPPED,
 };
 
 #[derive(Debug)]
@@ -277,4 +286,196 @@ unsafe extern "system" fn suspend_resume_callback(
         tracing::error!("power_win32 suspend_resume_callback panicked");
     }
     0
+}
+
+/// Creates one named-pipe instance with the owner-only security descriptor.
+#[expect(
+    unsafe_code,
+    reason = "Audited: tokio's raw security-attributes constructor (R29, ADR-0003)."
+)]
+pub(crate) fn create_owner_only_pipe(
+    options: &tokio::net::windows::named_pipe::ServerOptions,
+    endpoint: &str,
+    security: &mut bistre_crypto::pipe_identity::OwnerOnlyPipeSecurity,
+) -> BistreResult<tokio::net::windows::named_pipe::NamedPipeServer> {
+    // SAFETY: `as_raw_attributes` returns a valid SECURITY_ATTRIBUTES pointer whose descriptor
+    // lives as long as `security`, which outlives this call; the kernel copies it.
+    unsafe { options.create_with_security_attributes_raw(endpoint, security.as_raw_attributes()) }
+        .map_err(|err| {
+            tracing::warn!(
+                raw_os_error = err.raw_os_error(),
+                error = %err,
+                "named pipe instance creation failed"
+            );
+            BistreError::new(DiagnosticKey::DaemonUnavailable)
+        })
+}
+
+/// Hidden top-level Win32 window receiving `WM_QUERYENDSESSION` / `WM_ENDSESSION` broadcasts
+/// even when `bistre-daemon` runs detached/windowless (`A-081`).
+#[derive(Debug)]
+pub(crate) struct Win32SessionShutdownWatcher {
+    hwnd: Arc<AtomicIsize>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Win32SessionShutdownWatcher {
+    pub(crate) fn spawn(shutdown: Arc<Notify>) -> Option<Self> {
+        let hwnd = Arc::new(AtomicIsize::new(0));
+        let hwnd_bg = Arc::clone(&hwnd);
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<bool>(1);
+        let thread = match thread::Builder::new()
+            .name("bistre-win32-session".to_owned())
+            .spawn(move || run_hidden_window_loop(shutdown, &hwnd_bg, &ready_tx))
+        {
+            Ok(handle) => handle,
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to spawn win32 session watcher thread");
+                return None;
+            }
+        };
+        let started = ready_rx.recv().unwrap_or(false);
+        if !started {
+            if thread.join().is_err() {
+                tracing::debug!("win32 session watcher thread panicked during init");
+            }
+            return None;
+        }
+        Some(Self {
+            hwnd,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Win32SessionShutdownWatcher {
+    #[expect(
+        unsafe_code,
+        reason = "Audited Win32 PostMessageW(WM_CLOSE) to cleanly stop hidden shutdown window (A-081)."
+    )]
+    fn drop(&mut self) {
+        let raw = self.hwnd.swap(0, Ordering::AcqRel);
+        if raw != 0 {
+            // SAFETY: `raw` is a live HWND created by `run_hidden_window_loop` before exit.
+            unsafe {
+                if PostMessageW(raw as HWND, WM_CLOSE, 0, 0) == 0 {
+                    tracing::debug!("hidden shutdown window already closed");
+                }
+            }
+        }
+        if let Some(handle) = self.thread.take()
+            && handle.join().is_err()
+        {
+            tracing::debug!("win32 session watcher thread panicked on exit");
+        }
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "Audited hidden Win32 message loop for WM_QUERYENDSESSION/WM_ENDSESSION (A-081)."
+)]
+fn run_hidden_window_loop(
+    shutdown: Arc<Notify>,
+    hwnd_slot: &AtomicIsize,
+    ready_tx: &mpsc::SyncSender<bool>,
+) {
+    let class_name: Vec<u16> = "STATIC".encode_utf16().chain(core::iter::once(0)).collect();
+    let title: Vec<u16> = format!("BistreDaemonShutdown_{}", std::process::id())
+        .encode_utf16()
+        .chain(core::iter::once(0))
+        .collect();
+    // SAFETY: Creates a hidden top-level window (never `HWND_MESSAGE`, which skips WM_ENDSESSION).
+    let hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            title.as_ptr(),
+            WS_OVERLAPPED,
+            0,
+            0,
+            0,
+            0,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null(),
+        )
+    };
+    if hwnd.is_null() {
+        if ready_tx.send(false).is_err() {
+            tracing::debug!("session watcher caller dropped before hwnd creation failed");
+        }
+        return;
+    }
+    let ctx_raw = Box::into_raw(Box::new(shutdown));
+    let proc_ptr = session_wnd_proc as *const () as isize;
+    // SAFETY: `hwnd` is owned by this thread; `ctx_raw` stays live until after the message loop ends
+    // and `session_wnd_proc` matches the Win32 `WNDPROC` ABI.
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_raw as isize);
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc_ptr);
+    }
+    hwnd_slot.store(hwnd as isize, Ordering::Release);
+    if ready_tx.send(true).is_err() {
+        tracing::debug!("session watcher caller dropped before ready ack");
+    }
+
+    // SAFETY: Win32 `MSG` is a POD C struct valid when zero-initialized.
+    let mut msg: MSG = unsafe { core::mem::zeroed() };
+    // SAFETY: Standard Win32 message pump for this thread's hidden window.
+    while unsafe { GetMessageW(&raw mut msg, core::ptr::null_mut(), 0, 0) } > 0 {
+        // SAFETY: `msg` was just populated by `GetMessageW`.
+        unsafe {
+            TranslateMessage(&raw const msg);
+            DispatchMessageW(&raw const msg);
+        }
+    }
+    hwnd_slot.store(0, Ordering::Release);
+    // SAFETY: Message loop exited (`WM_DESTROY` completed); reclaim the heap context once.
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        drop(Box::from_raw(ctx_raw));
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "Extern Win32 WNDPROC handling WM_QUERYENDSESSION and WM_ENDSESSION (A-081)."
+)]
+unsafe extern "system" fn session_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_QUERYENDSESSION => 1,
+        WM_ENDSESSION => {
+            if wparam != 0 {
+                // SAFETY: `GWLP_USERDATA` stores the `Box<Arc<Notify>>` valid for the window's life.
+                let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Arc<Notify>;
+                if !ptr.is_null()
+                    && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        // SAFETY: `ptr` points to the live `Arc<Notify>` stored in `GWLP_USERDATA`.
+                        let notify = unsafe { &*ptr };
+                        notify.notify_waiters();
+                    }))
+                    .is_err()
+                {
+                    tracing::error!("session_wnd_proc panicked while signaling shutdown");
+                }
+                // SAFETY: Exits the watcher message loop after signaling graceful daemon shutdown.
+                unsafe { PostQuitMessage(0) };
+            }
+            0
+        }
+        WM_DESTROY => {
+            // SAFETY: Ends `GetMessageW` loop cleanly when `WM_CLOSE` destroys the window.
+            unsafe { PostQuitMessage(0) };
+            0
+        }
+        // SAFETY: Forward unhandled messages to default Win32 window procedure.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
 }

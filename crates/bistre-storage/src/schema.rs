@@ -1,174 +1,270 @@
 //! Connection configuration, Expand-Contract migrations, seeding, and schema DDL.
 
 use super::{
-    BistreError, BistreResult, CheckpointStats, Connection, DEFAULT_ASSISTANT_ID,
-    DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, DiagnosticKey, KV_OPENROUTER_SEEDED_KEY,
-    KV_PROVIDERS_SEEDED_KEY, OpenFlags, OptionalExtension, Path, PathBuf, ProviderDialect, harness,
-    map_sqlite_err, now_unix_ms, params, story,
+    BistreError, BistreResult, CURRENT_SCHEMA_VERSION, CheckpointStats, Connection,
+    DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, DiagnosticKey,
+    KV_OPENROUTER_SEEDED_KEY, KV_PROVIDERS_SEEDED_KEY, OptionalExtension, Path, ProviderDialect,
+    durability, harness, map_sqlite_err, now_unix_ms, params, story,
 };
 
-pub(crate) fn open_writer_connection(db_path: &Path) -> BistreResult<Connection> {
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
-        | OpenFlags::SQLITE_OPEN_CREATE
-        | OpenFlags::SQLITE_OPEN_NO_MUTEX
-        | OpenFlags::SQLITE_OPEN_URI;
-    Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)
-}
-
-pub(crate) fn configure_connection(conn: &Connection, is_writer: bool) -> BistreResult<()> {
-    conn.pragma_update(None, "busy_timeout", 5000_i64)
-        .map_err(map_sqlite_err)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(map_sqlite_err)?;
-    conn.pragma_update(None, "temp_store", "MEMORY")
-        .map_err(map_sqlite_err)?;
-    if is_writer {
-        conn.pragma_update(None, "journal_mode", "WAL")
-            .map_err(map_sqlite_err)?;
-        conn.pragma_update(None, "synchronous", "NORMAL")
-            .map_err(map_sqlite_err)?;
-        // Bounded WAL (Spec 11 §3): truncate to 8 MiB after checkpoints, checkpoint every 1000 pages.
-        conn.pragma_update(None, "journal_size_limit", 8_388_608_i64)
-            .map_err(map_sqlite_err)?;
-        conn.pragma_update(None, "wal_autocheckpoint", 1000_i64)
-            .map_err(map_sqlite_err)?;
-    } else {
-        conn.pragma_update(None, "query_only", "ON")
-            .map_err(map_sqlite_err)?;
-        // Cap per-reader page cache at 2 MiB; zero mmap (AGENTS.md §7).
-        conn.pragma_update(None, "cache_size", -2000_i64)
-            .map_err(map_sqlite_err)?;
-    }
-    Ok(())
-}
-
-fn run_step(
+/// Runs one migration step inside `BEGIN IMMEDIATE`, re-checking `user_version`, verifying DB
+/// integrity BEFORE bumping `user_version` and committing (`D3-01`, `D3-02`).
+fn run_tx_migration(
     conn: &mut Connection,
     db_path: &Path,
-    version: u32,
     target: u32,
-    apply: impl FnOnce(&mut Connection) -> BistreResult<()>,
+    code: &'static str,
+    apply: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<()>,
 ) -> BistreResult<()> {
-    if version >= target {
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(map_sqlite_err)?;
+    let current: u32 = tx
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(map_sqlite_err)?;
+    if current >= target {
         return Ok(());
     }
-    if target > 1 && version == target - 1 {
-        backup_before_migration(conn, db_path, version)?;
-    }
-    apply(conn)?;
-    verify_db_integrity(conn)
+    apply(&tx).map_err(|err| match durability::classify_storage_error(&err) {
+        durability::StorageErrorKind::StorageDiskFull
+        | durability::StorageErrorKind::StorageReadOnly
+        | durability::StorageErrorKind::StorageCorrupt => err,
+        _ => BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, code),
+    })?;
+    // Verify integrity BEFORE persisting the bumped `user_version` (`D3-02`).
+    durability::verify_db_integrity(&tx, db_path)?;
+    tx.pragma_update(None, "user_version", target)
+        .map_err(map_sqlite_err)?;
+    tx.commit().map_err(map_sqlite_err)
 }
 
-pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreResult<()> {
+fn apply_batch_step(
+    conn: &mut Connection,
+    db_path: &Path,
+    target: u32,
+    code: &'static str,
+    sql: &str,
+) -> BistreResult<()> {
+    run_tx_migration(conn, db_path, target, code, |tx| {
+        tx.execute_batch(sql).map_err(|err| {
+            tracing::error!(error = %err, migration = code, "sqlite migration failed");
+            map_sqlite_err(err)
+        })
+    })
+}
+
+/// Runs Expand-Contract migrations from the current `PRAGMA user_version` up to
+/// [`CURRENT_SCHEMA_VERSION`]. Returns `Ok(true)` if any migration ran, `Ok(false)` if already current.
+pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreResult<bool> {
+    let initial_v: u32 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(map_sqlite_err)?;
+    if initial_v > CURRENT_SCHEMA_VERSION {
+        return Err(durability::storage_downgrade_error(
+            initial_v,
+            CURRENT_SCHEMA_VERSION,
+        ));
+    }
+    if initial_v == CURRENT_SCHEMA_VERSION {
+        return Ok(false);
+    }
+
+    // Serialize pre-migration backup + migration steps via an advisory lock file (`D3-01`).
+    let _mig_lock = crate::backup::acquire_migration_lock(db_path)?;
     let v: u32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(map_sqlite_err)?;
+    if v > CURRENT_SCHEMA_VERSION {
+        return Err(durability::storage_downgrade_error(
+            v,
+            CURRENT_SCHEMA_VERSION,
+        ));
+    }
+    if v == CURRENT_SCHEMA_VERSION {
+        return Ok(false);
+    }
 
-    run_step(conn, db_path, v, 1, |c| {
-        apply_sql_migration(c, SCHEMA_V1_SQL, 1, "v0_to_v1")
-    })?;
-    run_step(conn, db_path, v, 2, apply_v2_expand_migration)?;
-    run_step(conn, db_path, v, 3, |c| {
-        apply_sql_migration(c, SCHEMA_V3_EXPAND_SQL, 3, "v2_to_v3")
-    })?;
-    run_step(conn, db_path, v, 4, |c| {
-        apply_sql_migration(c, SCHEMA_V4_CLEANUP_SQL, 4, "v3_to_v4")
-    })?;
-    run_step(conn, db_path, v, 5, apply_v5_expand_migration)?;
-    run_step(conn, db_path, v, 6, |c| {
-        apply_sql_migration(c, harness::SCHEMA_V6_EXPAND_SQL, 6, "v5_to_v6")
-    })?;
-    run_step(conn, db_path, v, 7, |c| {
-        apply_sql_migration(c, story::SCHEMA_V7_EXPAND_SQL, 7, "v6_to_v7")
-    })?;
-    run_step(conn, db_path, v, 8, |c| {
-        apply_sql_migration(c, harness::SCHEMA_V8_EXPAND_SQL, 8, "v7_to_v8")
-    })?;
-    run_step(conn, db_path, v, 9, |c| {
-        apply_sql_migration(c, SCHEMA_V9_PERF_INDEXES_SQL, 9, "v8_to_v9")
-    })?;
-    run_step(conn, db_path, v, 10, |c| {
-        apply_sql_migration(c, SCHEMA_V10_PRIVACY_AND_PARENT_SQL, 10, "v9_to_v10")
-    })?;
-    run_step(conn, db_path, v, 11, |c| {
-        apply_sql_migration(c, SCHEMA_V11_TRIGRAM_SQL, 11, "v10_to_v11")
-    })?;
-    run_step(conn, db_path, v, 12, apply_v12_project_instructions)?;
-    run_step(conn, db_path, v, 13, apply_v13_wallet_purpose_repair)?;
-    run_step(conn, db_path, v, 14, |c| {
-        apply_sql_migration(
-            c,
-            crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL,
-            14,
-            "v13_to_v14",
-        )
-    })?;
-    run_step(conn, db_path, v, 15, |c| {
-        apply_sql_migration(
-            c,
-            crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
-            15,
-            "v14_to_v15",
-        )
-    })?;
+    // Create pre-migration snapshot strictly OUTSIDE any SQLite transaction (`D3-01`).
+    crate::backup::backup_before_migration_unlocked(conn, db_path, v)?;
 
+    apply_migrations_v1_to_v8(conn, db_path, v)?;
+    apply_migrations_v9_to_v15(conn, db_path, v)?;
+
+    // Bound pre-migration backup retention after verified migration (`D3-04`, `A-121`).
+    crate::backup::prune_pre_migration_backups(db_path, 1);
+    Ok(true)
+}
+
+fn apply_migrations_v1_to_v8(conn: &mut Connection, db_path: &Path, v: u32) -> BistreResult<()> {
+    if v < 1 {
+        apply_batch_step(conn, db_path, 1, "v0_to_v1", SCHEMA_V1_SQL)?;
+    }
+    if v < 2 {
+        run_tx_migration(conn, db_path, 2, "v1_to_v2", apply_v2_expand_tx)?;
+    }
+    if v < 3 {
+        apply_batch_step(conn, db_path, 3, "v2_to_v3", SCHEMA_V3_EXPAND_SQL)?;
+    }
+    if v < 4 {
+        run_tx_migration(conn, db_path, 4, "v3_to_v4", apply_v4_cleanup_tx)?;
+    }
+    if v < 5 {
+        run_tx_migration(conn, db_path, 5, "v4_to_v5", apply_v5_expand_tx)?;
+    }
+    if v < 6 {
+        apply_batch_step(conn, db_path, 6, "v5_to_v6", harness::SCHEMA_V6_EXPAND_SQL)?;
+    }
+    if v < 7 {
+        apply_batch_step(conn, db_path, 7, "v6_to_v7", story::SCHEMA_V7_EXPAND_SQL)?;
+    }
+    if v < 8 {
+        run_tx_migration(conn, db_path, 8, "v7_to_v8", apply_v8_expand_tx)?;
+    }
     Ok(())
 }
 
-pub(crate) fn apply_sql_migration(
-    conn: &mut Connection,
-    sql: &str,
-    target_version: u32,
-    code: &str,
-) -> BistreResult<()> {
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(map_sqlite_err)?;
-    tx.execute_batch(sql).map_err(|err| {
-        tracing::error!(error = %err, migration = code, "sqlite migration failed");
-        BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, code)
-    })?;
-    tx.pragma_update(None, "user_version", target_version)
-        .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)
+fn apply_migrations_v9_to_v15(conn: &mut Connection, db_path: &Path, v: u32) -> BistreResult<()> {
+    if v < 9 {
+        apply_batch_step(conn, db_path, 9, "v8_to_v9", SCHEMA_V9_PERF_INDEXES_SQL)?;
+    }
+    if v < 10 {
+        apply_batch_step(
+            conn,
+            db_path,
+            10,
+            "v9_to_v10",
+            SCHEMA_V10_PRIVACY_AND_PARENT_SQL,
+        )?;
+    }
+    if v < 11 {
+        apply_batch_step(conn, db_path, 11, "v10_to_v11", SCHEMA_V11_TRIGRAM_SQL)?;
+    }
+    if v < 12 {
+        run_tx_migration(conn, db_path, 12, "v11_to_v12", apply_v12_project_tx)?;
+    }
+    if v < 13 {
+        run_tx_migration(conn, db_path, 13, "v12_to_v13", apply_v13_wallet_repair_tx)?;
+    }
+    if v < 14 {
+        apply_batch_step(
+            conn,
+            db_path,
+            14,
+            "v13_to_v14",
+            crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL,
+        )?;
+    }
+    if v < 15 {
+        apply_batch_step(
+            conn,
+            db_path,
+            15,
+            "v14_to_v15",
+            crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
+        )?;
+    }
+    Ok(())
 }
 
-pub(crate) fn apply_v2_expand_migration(conn: &mut Connection) -> BistreResult<()> {
-    let has_is_pinned = table_has_column(conn, "threads", "is_pinned")?;
-    let has_topic = table_has_column(conn, "threads", "topic")?;
-    let has_assistant = table_has_column(conn, "threads", "assistant_id")?;
-
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(map_sqlite_err)?;
-    if !has_is_pinned {
-        tx.execute(
-            "ALTER TABLE threads ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0",
-            [],
-        )
-        .map_err(map_sqlite_err)?;
-    }
-    if !has_topic {
-        tx.execute(
-            "ALTER TABLE threads ADD COLUMN topic TEXT NOT NULL DEFAULT 'general'",
-            [],
-        )
-        .map_err(map_sqlite_err)?;
-    }
-    if !has_assistant {
-        tx.execute(
-            "ALTER TABLE threads ADD COLUMN assistant_id TEXT NOT NULL DEFAULT 'bistre_archivist'",
-            [],
-        )
-        .map_err(map_sqlite_err)?;
-    }
+fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+    add_column_if_missing(
+        tx,
+        "threads",
+        "is_pinned",
+        "ALTER TABLE threads ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0",
+    )?;
+    add_column_if_missing(
+        tx,
+        "threads",
+        "topic",
+        "ALTER TABLE threads ADD COLUMN topic TEXT NOT NULL DEFAULT 'general'",
+    )?;
+    add_column_if_missing(
+        tx,
+        "threads",
+        "assistant_id",
+        "ALTER TABLE threads ADD COLUMN assistant_id TEXT NOT NULL DEFAULT 'bistre_archivist'",
+    )?;
     tx.execute_batch(SCHEMA_V2_EXPAND_SQL).map_err(|err| {
         tracing::error!(error = %err, "sqlite migration v1_to_v2 failed");
-        BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, "v1_to_v2")
-    })?;
-    tx.pragma_update(None, "user_version", 2_u32)
+        map_sqlite_err(err)
+    })
+}
+
+/// FK-safe, PK-collision-safe v3->v4 assistant consolidation (`D3-03`): ensures
+/// `default_assistant` exists first, reparents all child tables before deleting legacy builtins.
+fn apply_v4_cleanup_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+    let legacy_exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM assistants WHERE is_builtin = 1
+                AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist'))",
+            [],
+            |r| r.get(0),
+        )
         .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)
+    if legacy_exists {
+        let now = now_unix_ms();
+        tx.execute(
+            "INSERT OR IGNORE INTO assistants
+                 (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms)
+             VALUES (?1, 'Default', '', '', 'chat', 'DF', 1,
+                 COALESCE((SELECT created_at_ms FROM assistants WHERE id = 'bistre_archivist' LIMIT 1), ?2))",
+            params![DEFAULT_ASSISTANT_ID, now],
+        )
+        .map_err(map_sqlite_err)?;
+    }
+    tx.execute(
+        "UPDATE threads SET assistant_id = ?1
+         WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
+        [DEFAULT_ASSISTANT_ID],
+    )
+    .map_err(map_sqlite_err)?;
+    let has_cron_jobs: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cron_jobs')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(map_sqlite_err)?;
+    if has_cron_jobs {
+        tx.execute(
+            "UPDATE cron_jobs SET assistant_id = ?1
+             WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
+            [DEFAULT_ASSISTANT_ID],
+        )
+        .map_err(map_sqlite_err)?;
+    }
+    tx.execute(
+        "DELETE FROM assistants
+         WHERE is_builtin = 1
+           AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
+        [],
+    )
+    .map_err(map_sqlite_err)?;
+    tx.execute(
+        "UPDATE threads SET title = 'New chat'
+         WHERE title = 'First Folio'
+           AND NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.thread_id = threads.id)",
+        [],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
+/// Idempotent v7->v8 migration (`D3-03`): checks `pragma_table_info('run_steps')` before `ALTER TABLE`.
+fn apply_v8_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+    tx.execute(
+        "CREATE INDEX IF NOT EXISTS idx_threads_pinned_recent
+         ON threads (updated_at_ms DESC) WHERE is_pinned = 1",
+        [],
+    )
+    .map_err(map_sqlite_err)?;
+    add_column_if_missing(
+        tx,
+        "run_steps",
+        "result_overflow",
+        "ALTER TABLE run_steps ADD COLUMN result_overflow BLOB",
+    )
 }
 
 pub(crate) fn add_column_if_missing(
@@ -183,7 +279,7 @@ pub(crate) fn add_column_if_missing(
     Ok(())
 }
 
-pub(crate) fn apply_v5_expand_migration(conn: &mut Connection) -> BistreResult<()> {
+fn apply_v5_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
     let alters: [(&str, &str, &str); 17] = [
         (
             "providers",
@@ -272,47 +368,32 @@ pub(crate) fn apply_v5_expand_migration(conn: &mut Connection) -> BistreResult<(
         ),
     ];
 
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(map_sqlite_err)?;
     for (table, column, sql) in alters {
-        add_column_if_missing(&tx, table, column, sql)?;
+        add_column_if_missing(tx, table, column, sql)?;
     }
     tx.execute_batch(
         "UPDATE providers SET icon_slug = 'openai' WHERE dialect = 'openai' AND icon_slug = '';
          UPDATE providers SET icon_slug = 'gemini' WHERE dialect = 'google_gemini' AND icon_slug = '';
          UPDATE providers SET icon_slug = 'anthropic' WHERE dialect = 'anthropic' AND icon_slug = '';",
     )
-    .map_err(map_sqlite_err)?;
-    tx.pragma_update(None, "user_version", 5_u32)
-        .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)
+    .map_err(map_sqlite_err)
 }
 
 /// v11 -> v12 (additive, N-1 readable): a project's instructions live on its `workspaces`
 /// row; an older app ignores the column.
-fn apply_v12_project_instructions(conn: &mut Connection) -> BistreResult<()> {
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(map_sqlite_err)?;
+fn apply_v12_project_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
     add_column_if_missing(
-        &tx,
+        tx,
         "workspaces",
         "instructions",
         "ALTER TABLE workspaces ADD COLUMN instructions TEXT NOT NULL DEFAULT ''",
-    )?;
-    tx.pragma_update(None, "user_version", 12_u32)
-        .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)
+    )
 }
 
 /// v12 -> v13 (additive, N-1 readable): repairs databases upgraded past v5 before
-/// `wallet_ledger.purpose` was introduced in `apply_v5_expand_migration`, ensuring every
+/// `wallet_ledger.purpose` was introduced in `apply_v5_expand_tx`, ensuring every
 /// additive wallet and project column exists.
-fn apply_v13_wallet_purpose_repair(conn: &mut Connection) -> BistreResult<()> {
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(map_sqlite_err)?;
+fn apply_v13_wallet_repair_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
     for (table, column, sql) in [
         (
             "wallet_ledger",
@@ -335,11 +416,9 @@ fn apply_v13_wallet_purpose_repair(conn: &mut Connection) -> BistreResult<()> {
             "ALTER TABLE workspaces ADD COLUMN instructions TEXT NOT NULL DEFAULT ''",
         ),
     ] {
-        add_column_if_missing(&tx, table, column, sql)?;
+        add_column_if_missing(tx, table, column, sql)?;
     }
-    tx.pragma_update(None, "user_version", 13_u32)
-        .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)
+    Ok(())
 }
 
 pub(crate) fn table_has_column(conn: &Connection, table: &str, column: &str) -> BistreResult<bool> {
@@ -354,30 +433,6 @@ pub(crate) fn table_has_column(conn: &Connection, table: &str, column: &str) -> 
         }
     }
     Ok(false)
-}
-
-pub(crate) fn verify_db_integrity(conn: &Connection) -> BistreResult<()> {
-    let fk_violations: i64 = conn
-        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
-            r.get(0)
-        })
-        .map_err(map_sqlite_err)?;
-    if fk_violations != 0 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageMigrationFailed,
-            "foreign_key_check",
-        ));
-    }
-    let quick_check: String = conn
-        .pragma_query_value(None, "quick_check", |r| r.get(0))
-        .map_err(map_sqlite_err)?;
-    if !quick_check.eq_ignore_ascii_case("ok") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageMigrationFailed,
-            "quick_check",
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) fn ensure_default_workspace(conn: &Connection) -> BistreResult<()> {
@@ -488,77 +543,12 @@ fn seed_group_once(
     Ok(())
 }
 
+/// Runs `PRAGMA optimize` BEFORE `PRAGMA wal_checkpoint(TRUNCATE)` (`A-121`) so stats writes
+/// are folded into the final checkpoint rather than re-populating `-wal`.
 pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointStats> {
-    let stats = run_checkpoint_truncate(conn)?;
     conn.execute_batch("PRAGMA optimize;")
         .map_err(map_sqlite_err)?;
-    Ok(stats)
-}
-
-/// Runs `VACUUM INTO` into a unique sibling temp file, fsyncs it (write handle on Windows),
-/// and atomically renames it over `dest`, cleaning up the temp file on any error.
-pub(crate) fn vacuum_into_atomic(
-    conn: &Connection,
-    dest: &Path,
-    err_key: DiagnosticKey,
-) -> BistreResult<()> {
-    if let Some(parent) = dest.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|_| BistreError::with_detail(err_key, "backup_dir"))?;
-    }
-    let tmp = bistre_protocol::unique_sibling_tmp(dest);
-    let mut guard = bistre_protocol::TempFileGuard::new(tmp.clone());
-    let tmp_str = tmp
-        .to_str()
-        .ok_or_else(|| BistreError::with_detail(err_key, "backup_path"))?;
-    conn.execute("VACUUM INTO ?1", [tmp_str]).map_err(|err| {
-        tracing::error!(error = %err, "VACUUM INTO snapshot failed");
-        if err_key == DiagnosticKey::ExportFailed {
-            map_sqlite_err(err)
-        } else {
-            BistreError::with_detail(err_key, "backup_vacuum")
-        }
-    })?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&tmp)
-        .and_then(|f| f.sync_all())
-        .map_err(|_| BistreError::with_detail(err_key, "backup_sync"))?;
-    std::fs::rename(&tmp, dest).map_err(|_| BistreError::with_detail(err_key, "backup_rename"))?;
-    guard.disarm();
-    Ok(())
-}
-
-/// Before migrating an existing file from `from`, writes a consistent one-time
-/// `.pre-v{from+1}.bak` snapshot atomically via `VACUUM INTO` + `sync_all` + rename.
-/// Without a backup the migration does not run.
-fn backup_before_migration(conn: &Connection, db_path: &Path, from: u32) -> BistreResult<()> {
-    if std::fs::symlink_metadata(db_path).is_err() {
-        return Ok(());
-    }
-    let backup_path = PathBuf::from(format!("{}.pre-v{}.bak", db_path.display(), from + 1));
-    if std::fs::symlink_metadata(&backup_path).is_ok() {
-        return Ok(());
-    }
-    vacuum_into_atomic(conn, &backup_path, DiagnosticKey::StorageMigrationFailed).map_err(|_| {
-        BistreError::with_detail(
-            DiagnosticKey::StorageMigrationFailed,
-            format!("backup_v{from}"),
-        )
-    })
-}
-
-pub(crate) fn run_checkpoint_truncate(conn: &Connection) -> BistreResult<CheckpointStats> {
-    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
-        Ok(CheckpointStats {
-            busy: row.get(0)?,
-            log_frames: row.get(1)?,
-            checkpointed_frames: row.get(2)?,
-        })
-    })
-    .map_err(map_sqlite_err)
+    durability::checkpoint_truncate_checked(conn, 8)
 }
 
 pub(crate) const SCHEMA_V1_SQL: &str = r"
@@ -680,30 +670,6 @@ CREATE TABLE IF NOT EXISTS providers (
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL
 );
-";
-
-pub(crate) const SCHEMA_V4_CLEANUP_SQL: &str = r"
-DELETE FROM assistants
-WHERE is_builtin = 1
-  AND id IN ('bistre_craftsman', 'bistre_scribe', 'bistre_linguist');
-
-UPDATE assistants
-SET id = 'default_assistant',
-    name = 'Default',
-    role_subtitle = '',
-    system_prompt = '',
-    default_mode = 'chat',
-    badge_code = 'DF'
-WHERE id = 'bistre_archivist' AND is_builtin = 1;
-
-UPDATE threads
-SET assistant_id = 'default_assistant'
-WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist');
-
-UPDATE threads
-SET title = 'New chat'
-WHERE title = 'First Folio'
-  AND NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.thread_id = threads.id);
 ";
 
 /// Additive performance indexes (v8 -> v9, N-1 readable): eliminates temp B-tree sorts on

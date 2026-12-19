@@ -181,4 +181,57 @@ mod tests {
         assert!(VaultKey::from_slice(&[0_u8; 31]).is_err());
         Ok(())
     }
+
+    #[test]
+    fn failed_vault_rename_cleans_up_temp_file_and_acl_helper_succeeds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let blocking_dir = dir.path().join("blocked_vault.json");
+        std::fs::create_dir_all(&blocking_dir)?;
+        bistre_protocol::atomic_write_bytes(&blocking_dir.join("keep"), b"x")?;
+
+        let res = crate::write_atomic_restricted(&blocking_dir, b"{}");
+        assert!(res.is_err());
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "A-143: temp file must not be stranded"
+        );
+
+        let ok_file = dir.path().join("private.dat");
+        crate::write_atomic_restricted(&ok_file, b"ok")?;
+        crate::pipe_identity::restrict_path_owner_only(&ok_file)?;
+        assert_eq!(std::fs::read(&ok_file)?, b"ok");
+        Ok(())
+    }
+
+    #[test]
+    fn keyless_vault_reads_legacy_entries_but_never_writes_plaintext()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(b"sk-legacy"));
+        assert!(
+            bistre_protocol::atomic_io::atomic_write_bytes(
+                &dir.path().join("bistre_vault.local.json"),
+                legacy.as_bytes()
+            )
+            .is_ok()
+        );
+        let vault = crate::LocalSecretVault::with_protection(
+            dir.path(),
+            crate::VaultProtection::Unavailable,
+        )?;
+        let got = vault.get("provider:openai")?;
+        assert_eq!(
+            got.as_deref().map(Vec::as_slice),
+            Some(b"sk-legacy".as_slice())
+        );
+        let refused = vault.put("provider:anthropic", b"sk-new");
+        assert!(refused.is_err_and(|e| e.detail_code.as_deref() == Some("no_vault_key")));
+        assert!(vault.delete("provider:openai").is_ok());
+        Ok(())
+    }
 }

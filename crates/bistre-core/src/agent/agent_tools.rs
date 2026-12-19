@@ -1,5 +1,5 @@
 //! End-to-end agentic tool-calling loop, approval pausing, MCP schema deferral,
-//! and output blob spilling (Spec 04 & Spec 06, Wave 2).
+//! and output blob spilling (Spec 04 & Spec 06).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

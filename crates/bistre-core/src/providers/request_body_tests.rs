@@ -662,7 +662,7 @@ fn mid_chat_a_b_a_switch_modality_gate_tool_flatten_and_gemini_step_start() {
     let claude_ctx = crate::replay_policy::ReplayContext::new(
         ProviderDialect::Anthropic,
         "anth",
-        "claude-a",
+        crate::test_support::TEST_ANTHROPIC_MODEL,
         "sys",
         "",
         Some("t"),
@@ -671,7 +671,7 @@ fn mid_chat_a_b_a_switch_modality_gate_tool_flatten_and_gemini_step_start() {
         "origin": {
             "dialect": "anthropic",
             "provider_id": "anth",
-            "model_id": "claude-a",
+            "model_id": crate::test_support::TEST_ANTHROPIC_MODEL,
             "system_hash": claude_ctx.system_hash,
             "tools_hash": claude_ctx.tools_hash,
         },

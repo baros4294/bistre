@@ -890,7 +890,7 @@ impl InProcessEngine {
 /// `engine_rpc.rs` lists them all, so none can be missed: a missing one would call itself,
 /// which the `unconditional_recursion` lint rejects.
 macro_rules! in_process_methods {
-    ($($wait:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>> {
             InProcessEngine::$name(self, $($arg),*)
         })*

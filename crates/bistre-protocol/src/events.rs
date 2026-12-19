@@ -127,10 +127,16 @@ pub struct CursorEventRecord {
     pub created_at_ms: i64,
 }
 
+/// Current local IPC wire protocol version exchanged in every daemon RPC and event frame (`A-082`).
+/// Legacy daemons that omit this field deserialize as `0`, causing immediate fail-fast mismatch handling.
+pub const IPC_PROTOCOL_VERSION: u32 = 2;
+
 /// One call from `LocalIpcEngine` to `bistre-daemon`: an `EngineClient` method by name, with its
 /// arguments as a JSON array in parameter order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonRpcRequest {
+    #[serde(default)]
+    pub protocol_version: u32,
     pub request_id: u64,
     pub method: String,
     pub params: serde_json::Value,
@@ -139,16 +145,20 @@ pub struct DaemonRpcRequest {
 /// The daemon's answer to one [`DaemonRpcRequest`]: the method's value, or its error.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonRpcResponse {
+    #[serde(default)]
+    pub protocol_version: u32,
     pub request_id: u64,
     pub payload: serde_json::Value,
     pub error: Option<BistreError>,
 }
 
 /// One frame of the daemon's event stream. `cursor` is the durable event log position the app
-/// has seen through (a reconnect replays what was logged after it); `event` is `None` only in
-/// the first frame, which says where the live stream starts.
+/// has seen through (a reconnect replays what was logged after it); `event` is `None` for the
+/// initial stream-ready handshake and periodic liveness heartbeats.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonEventFrame {
+    #[serde(default)]
+    pub protocol_version: u32,
     pub cursor: u64,
     pub event: Option<EngineEvent>,
 }

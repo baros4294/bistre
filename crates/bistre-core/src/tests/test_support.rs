@@ -20,6 +20,14 @@ const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
 /// How long `finish` waits for scripted responses that were not requested yet.
 const FINISH_GRACE: Duration = Duration::from_secs(5);
 
+/// Timeless synthetic model fixture identifiers used across Rust tests (never dated commercial IDs).
+pub(crate) const TEST_CHAT_MODEL: &str = "test-chat-model";
+pub(crate) const TEST_REASONING_MODEL: &str = "test-reasoning-model";
+pub(crate) const TEST_GEMINI_MODEL: &str = "test-gemini-model";
+pub(crate) const TEST_GEMINI_MODEL_PATH: &str = "models/test-gemini-model";
+pub(crate) const TEST_LOCAL_MODEL: &str = "test-local-model:7b";
+pub(crate) const TEST_ANTHROPIC_MODEL: &str = "test-anthropic-model";
+
 /// One request as received by the mock provider.
 #[derive(Debug, Clone)]
 pub(crate) struct RecordedRequest {

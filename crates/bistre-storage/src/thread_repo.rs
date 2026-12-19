@@ -234,8 +234,11 @@ impl StorageHandle {
         })
     }
     /// Deletes a chat and everything derived from it: nodes (cascade), its event-log rows, and
-    /// its run journal with steps, in one transaction.
+    /// its run journal with steps, in one transaction, then forensically scrubs FTS5 shadow
+    /// tables, verifies `wal_checkpoint(TRUNCATE)` completes with `busy == 0` (`D4-05`), and
+    /// prunes `.pre-v*.bak` snapshots (`A-121`).
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
+        let db_path = self.db_path.clone();
         self.write_node_change(move |conn| {
             let tx = conn.transaction().map_err(map_sqlite_err)?;
             tx.execute(
@@ -263,8 +266,10 @@ impl StorageHandle {
                 [&thread_id],
             )
             .map_err(map_sqlite_err)?;
+            crate::durability::scrub_fts5_after_delete(&tx)?;
             tx.commit().map_err(map_sqlite_err)
-        })
+        })?;
+        self.write(move |conn| crate::durability::finalize_forensic_delete(conn, &db_path))
     }
 
     /// Lists threads ordered pinned first, then newest-updated first.
@@ -557,6 +562,7 @@ impl StorageHandle {
                 params![next_head, now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
+            crate::durability::scrub_fts5_after_delete(&tx)?;
             tx.commit().map_err(map_sqlite_err)
         })
     }
@@ -716,7 +722,7 @@ impl StorageHandle {
                     .map_err(map_sqlite_err)?;
                 }
             }
-            carry_kv(&tx, &carried, &source_id, &new_thread_id, rewrite)?;
+            crate::batch_import::carry_kv(&tx, &carried, &source_id, &new_thread_id, rewrite)?;
             tx.commit().map_err(map_sqlite_err)
         })?;
         self.get_thread(&thread_out)?
@@ -847,6 +853,7 @@ impl StorageHandle {
                 params![now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
+            crate::durability::scrub_fts5_after_delete(&tx)?;
             tx.commit().map_err(map_sqlite_err)
         })
     }
@@ -855,6 +862,7 @@ impl StorageHandle {
     /// with its title and settings.
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
+        let db_path = self.db_path.clone();
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -875,38 +883,11 @@ impl StorageHandle {
             .map_err(map_sqlite_err)?;
             tx.execute("DELETE FROM nodes WHERE thread_id = ?1", [&thread_id])
                 .map_err(map_sqlite_err)?;
+            crate::durability::scrub_fts5_after_delete(&tx)?;
             tx.commit().map_err(map_sqlite_err)
-        })
+        })?;
+        self.write(move |conn| crate::durability::finalize_forensic_delete(conn, &db_path))
     }
-}
-
-/// Copies each `<prefix><source_id>` value in `kv_meta` to `<prefix><new_id>`, passed through
-/// `rewrite` (old message ids to new ones).
-fn carry_kv(
-    tx: &rusqlite::Transaction<'_>,
-    prefixes: &[String],
-    source_id: &str,
-    new_id: &str,
-    rewrite: impl Fn(String) -> String,
-) -> BistreResult<()> {
-    for prefix in prefixes {
-        let value: Option<String> = tx
-            .query_row(
-                "SELECT value FROM kv_meta WHERE key = ?1",
-                [format!("{prefix}{source_id}")],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(map_sqlite_err)?;
-        if let Some(value) = value {
-            tx.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)",
-                params![format!("{prefix}{new_id}"), rewrite(value)],
-            )
-            .map_err(map_sqlite_err)?;
-        }
-    }
-    Ok(())
 }
 
 fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeRecord> {

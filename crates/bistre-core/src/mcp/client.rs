@@ -18,7 +18,7 @@ use crate::ssrf::PublicWebTransport;
 
 /// Hard cap on per-tool MCP output payloads (`256 KiB`, ADR-0006).
 pub const MAX_MCP_TOOL_RESULT_BYTES: usize = 256 * 1024;
-/// Primary MCP 2026 stateless protocol revision.
+/// Primary MCP 2026 stateless protocol revision (verified against published July 28, 2026 MCP spec).
 pub const MCP_PROTOCOL_2026: &str = "2026-07-28";
 /// Fallback legacy MCP protocol revision.
 pub const MCP_PROTOCOL_2025: &str = "2025-11-25";

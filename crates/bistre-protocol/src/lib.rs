@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 pub mod atomic_io;
 pub use atomic_io::{
-    TempFileGuard, atomic_write_bytes, atomic_write_bytes_private, unique_sibling_tmp,
+    TempFileGuard, atomic_write_bytes, atomic_write_bytes_private, ensure_private_dir,
+    restrict_file_permissions, unique_sibling_tmp,
 };
 pub mod dialect;
 pub use dialect::ProviderDialect;
@@ -25,7 +26,7 @@ pub use records::{
     SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics,
     WorkspaceCheckpointRecord,
 };
-pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, UnattendedPolicy};
+pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendPurpose};
 
 /// Exact fixed-point currency amount in micro-USD (`1 USD = 1_000_000` micros).
@@ -544,59 +545,11 @@ impl ReasoningEffort {
     }
 }
 
-/// Interactive provider service tier (`Auto` omits the field and leaves the provider default).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ServiceTier {
-    #[default]
-    Auto,
-    Standard,
-    Flex,
-    Priority,
-    Fast,
-}
-
-impl ServiceTier {
-    /// Stable persisted key.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Standard => "standard",
-            Self::Flex => "flex",
-            Self::Priority => "priority",
-            Self::Fast => "fast",
-        }
-    }
-
-    /// Lenient parse; unknown text defaults to `Auto`.
-    #[must_use]
-    pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "standard" | "default" | "standard_only" => Self::Standard,
-            "flex" => Self::Flex,
-            "priority" => Self::Priority,
-            "fast" => Self::Fast,
-            _ => Self::Auto,
-        }
-    }
-
-    /// Conservative cost multiplier in permille (`1000` = 1.0x) for Wallet Shield pre-flight
-    /// reservation headroom when an accelerated or discounted tier is explicitly requested.
-    #[must_use]
-    pub const fn cost_multiplier_permille(self) -> i64 {
-        match self {
-            Self::Flex => 500,
-            Self::Priority | Self::Fast => 2_000,
-            Self::Auto | Self::Standard => 1_000,
-        }
-    }
-}
-
 pub mod events;
 pub use events::{
     BackgroundTaskRecord, BackgroundTaskStatus, CursorEventRecord, DaemonEventFrame,
-    DaemonRpcRequest, DaemonRpcResponse, EngineEvent, GoalStatus, ToolApprovalDecision,
+    DaemonRpcRequest, DaemonRpcResponse, EngineEvent, GoalStatus, IPC_PROTOCOL_VERSION,
+    ToolApprovalDecision,
 };
 
 /// Locks `mutex`, recovering the inner value if a previous holder panicked (`clippy.toml` bans raw `Mutex::lock`).

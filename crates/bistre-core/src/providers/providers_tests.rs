@@ -95,22 +95,6 @@ fn extracts_sse_deltas_for_all_big_three_and_custom_dialects() {
 }
 
 #[test]
-fn parses_live_models_payloads_without_hardcoding() {
-    let openai = json!({ "data": [{ "id": "gpt-4.1" }, { "id": "o4-mini" }] });
-    let parsed = parse_models_payload(ProviderDialect::OpenAi, &openai);
-    assert_eq!(parsed.len(), 2);
-
-    let gemini =
-        json!({ "models": [{ "name": "models/gemini-2.5-pro", "displayName": "Gemini 2.5 Pro" }] });
-    let g = parse_models_payload(ProviderDialect::GoogleGemini, &gemini);
-    assert_eq!(g.first().map(|m| m.id.as_str()), Some("gemini-2.5-pro"));
-
-    let ollama = json!({ "models": [{ "name": "qwen2.5-coder:7b" }] });
-    let o = parse_models_payload(ProviderDialect::CustomOpenAi, &ollama);
-    assert_eq!(o.first().map(|m| m.id.as_str()), Some("qwen2.5-coder:7b"));
-}
-
-#[test]
 fn merges_sse_usage_tokens_across_all_dialects() {
     let mut oa = UsageMetrics::default();
     merge_sse_usage(

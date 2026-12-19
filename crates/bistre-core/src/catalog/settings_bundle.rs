@@ -11,7 +11,7 @@ use bistre_protocol::{
     AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
     MemoryEntryRecord, ProjectRecord, TrustPreset,
 };
-use bistre_storage::StorageHandle;
+use bistre_storage::{SettingsBundleTxInput, StorageHandle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -292,50 +292,92 @@ fn import_v2_bundle(
         }
     }
     scrub_settings_paths(&mut incoming);
-    let saved = storage.save_settings(incoming)?;
 
-    write_optional_json_kv(storage, "settings.ui_prefs", bundle.ui_prefs.as_ref())?;
-    write_optional_json_kv(
-        storage,
+    let mut kv_sets: Vec<(String, String)> = Vec::new();
+    let mut kv_deletes: Vec<String> = Vec::new();
+    push_optional_json_kv(&mut kv_sets, "settings.ui_prefs", bundle.ui_prefs.as_ref())?;
+    push_optional_json_kv(
+        &mut kv_sets,
         "settings.default_models",
         bundle.default_models.as_ref(),
     )?;
     if let Some(limit) = bundle.history_message_limit {
-        storage.set_kv_meta("settings.history_message_limit".to_owned(), limit)?;
+        kv_sets.push(("settings.history_message_limit".to_owned(), limit));
     }
-    write_optional_json_kv(
-        storage,
+    push_optional_json_kv(
+        &mut kv_sets,
         "settings.media_options",
         bundle.media_options.as_ref(),
     )?;
-    write_optional_json_kv(
-        storage,
+    push_optional_json_kv(
+        &mut kv_sets,
         "settings.prompt_presets",
         bundle.prompt_presets.as_ref(),
     )?;
+    collect_agent_kv(storage, bundle.agent, &mut kv_sets)?;
+    let assistants = collect_assistants_and_kv(bundle.assistants, &mut kv_sets, &mut kv_deletes)?;
+    let projects: Vec<ProjectRecord> = bundle
+        .projects
+        .into_iter()
+        .map(|mut p| {
+            p.folder_path.clear();
+            p
+        })
+        .collect();
 
-    import_agent_section(storage, bundle.agent)?;
-    import_assistants_section(storage, bundle.assistants)?;
-    import_workspace_and_library(
-        storage,
-        bundle.projects,
-        bundle.memories,
-        bundle.app_skills,
-        bundle.schedules,
-    )?;
+    // Commit every SQLite mutation in one atomic `BEGIN IMMEDIATE` transaction (`D3-05`).
+    let saved = storage.import_settings_bundle_atomic(SettingsBundleTxInput {
+        settings: incoming,
+        kv_sets,
+        kv_deletes,
+        assistants,
+        projects,
+        memories: bundle.memories,
+        cron_jobs: bundle.schedules,
+    })?;
+
+    if let Some(data_dir) = storage.db_path().parent() {
+        for skill in bundle.app_skills {
+            if skill.skill_md.len() <= MAX_SKILL_MD_BYTES && !skill.skill_md.trim().is_empty() {
+                let _installed = crate::skill_install::install_skill_markdown(
+                    data_dir,
+                    &skill.slug,
+                    &skill.skill_md,
+                )?;
+            }
+        }
+    }
 
     Ok(saved)
 }
 
-fn import_agent_section(storage: &StorageHandle, agent: ExportedAgentSettings) -> BistreResult<()> {
+fn push_optional_json_kv(
+    kv_sets: &mut Vec<(String, String)>,
+    key: &str,
+    value: Option<&Value>,
+) -> BistreResult<()> {
+    let Some(val) = value else {
+        return Ok(());
+    };
+    let encoded = serde_json::to_string(val)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "serialize_kv"))?;
+    kv_sets.push((key.to_owned(), encoded));
+    Ok(())
+}
+
+fn collect_agent_kv(
+    storage: &StorageHandle,
+    agent: ExportedAgentSettings,
+    kv_sets: &mut Vec<(String, String)>,
+) -> BistreResult<()> {
     if let Some(ep) = agent.web_search {
-        storage.set_kv_meta("agent.web_search".to_owned(), ep.trim().to_owned())?;
+        kv_sets.push(("agent.web_search".to_owned(), ep.trim().to_owned()));
     }
     if let Some(legacy) = agent.web_tools_enabled {
-        storage.set_kv_meta("agent.web_tools_enabled".to_owned(), legacy)?;
+        kv_sets.push(("agent.web_tools_enabled".to_owned(), legacy));
     }
-    write_optional_json_kv(
-        storage,
+    push_optional_json_kv(
+        kv_sets,
         "agent.tool_permissions",
         agent.tool_permissions.as_ref(),
     )?;
@@ -363,29 +405,31 @@ fn import_agent_section(storage: &StorageHandle, agent: ExportedAgentSettings) -
             .collect();
         let encoded = serde_json::to_string(&merged)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "serialize_mcp"))?;
-        storage.set_kv_meta("agent.mcp_servers".to_owned(), encoded)?;
+        kv_sets.push(("agent.mcp_servers".to_owned(), encoded));
     }
     Ok(())
 }
 
-fn import_assistants_section(
-    storage: &StorageHandle,
+fn collect_assistants_and_kv(
     assistants: Vec<ExportedAssistant>,
-) -> BistreResult<()> {
+    kv_sets: &mut Vec<(String, String)>,
+    kv_deletes: &mut Vec<String>,
+) -> BistreResult<Vec<AssistantRecord>> {
+    let mut records = Vec::with_capacity(assistants.len());
     for item in assistants {
-        let saved_asst = storage.upsert_assistant_record(item.record)?;
-        let greeting_key = format!("{GREETING_KEY_PREFIX}{}", saved_asst.id);
+        let id = item.record.id.trim().to_owned();
+        let greeting_key = format!("{GREETING_KEY_PREFIX}{id}");
         let clean_greeting = item.opening_message.trim().to_owned();
         if clean_greeting.is_empty() {
-            storage.delete_kv_meta(greeting_key)?;
+            kv_deletes.push(greeting_key);
         } else {
-            storage.set_kv_meta(greeting_key, clean_greeting)?;
+            kv_sets.push((greeting_key, clean_greeting));
         }
-        let tools_key = format!("{ASSISTANT_TOOLS_KV_PREFIX}{}", saved_asst.id);
+        let tools_key = format!("{ASSISTANT_TOOLS_KV_PREFIX}{id}");
         if let Some(mut ov) = item.tool_overrides {
             ov.workspace_root = None;
             if ov.is_empty() {
-                storage.delete_kv_meta(tools_key)?;
+                kv_deletes.push(tools_key);
             } else {
                 let encoded = serde_json::to_string(&ov).map_err(|_| {
                     BistreError::with_detail(
@@ -393,56 +437,12 @@ fn import_assistants_section(
                         "serialize_assistant_tools",
                     )
                 })?;
-                storage.set_kv_meta(tools_key, encoded)?;
+                kv_sets.push((tools_key, encoded));
             }
         }
+        records.push(item.record);
     }
-    Ok(())
-}
-
-fn import_workspace_and_library(
-    storage: &StorageHandle,
-    projects: Vec<ProjectRecord>,
-    memories: Vec<MemoryEntryRecord>,
-    app_skills: Vec<ExportedAppSkill>,
-    schedules: Vec<CronJobRecord>,
-) -> BistreResult<()> {
-    for mut proj in projects {
-        proj.folder_path.clear();
-        if !proj.name.trim().is_empty() {
-            let _saved_proj = storage.save_project(proj)?;
-        }
-    }
-    for mem in memories {
-        if !mem.key.trim().is_empty() {
-            let _saved_mem = storage.upsert_memory_entry(
-                Some(mem.id),
-                mem.scope,
-                mem.scope_id,
-                mem.key,
-                mem.content,
-                None,
-                mem.pinned,
-            )?;
-        }
-    }
-    if let Some(data_dir) = storage.db_path().parent() {
-        for skill in app_skills {
-            if skill.skill_md.len() <= MAX_SKILL_MD_BYTES && !skill.skill_md.trim().is_empty() {
-                let _installed = crate::skill_install::install_skill_markdown(
-                    data_dir,
-                    &skill.slug,
-                    &skill.skill_md,
-                )?;
-            }
-        }
-    }
-    for job in schedules {
-        if !job.name.trim().is_empty() {
-            let _saved_job = storage.upsert_cron_job(job)?;
-        }
-    }
-    Ok(())
+    Ok(records)
 }
 
 /// Resets all non-provider user settings and installed app skills back to defaults while
@@ -471,19 +471,6 @@ fn read_mcp_servers(storage: &StorageHandle) -> BistreResult<Vec<McpServerConfig
             Ok(Vec::new())
         }
     }
-}
-
-fn write_optional_json_kv(
-    storage: &StorageHandle,
-    key: &str,
-    value: Option<&Value>,
-) -> BistreResult<()> {
-    let Some(val) = value else {
-        return Ok(());
-    };
-    let encoded = serde_json::to_string(val)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "serialize_kv"))?;
-    storage.set_kv_meta(key.to_owned(), encoded)
 }
 
 fn scrub_settings_paths(settings: &mut AppSettings) {

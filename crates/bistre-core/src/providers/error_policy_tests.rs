@@ -310,7 +310,7 @@ fn effort_heals_cover_anthropic_and_gemini_interactions_fields() {
 #[test]
 fn anthropic_400_never_renames_max_tokens_and_transient_400_is_tagged() {
     let mut body = json!({
-        "model": "claude-test",
+        "model": crate::test_support::TEST_ANTHROPIC_MODEL,
         "max_tokens": 4096,
         "temperature": 0.7,
         "thinking": { "type": "adaptive" },
@@ -349,7 +349,7 @@ fn anthropic_400_never_renames_max_tokens_and_transient_400_is_tagged() {
 #[test]
 fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
     let mut anth = json!({
-        "model": "claude-test",
+        "model": crate::test_support::TEST_ANTHROPIC_MODEL,
         "max_tokens": 16384,
         "cache_control": { "type": "ephemeral" },
         "system": [{ "type": "text", "text": "sys", "cache_control": { "type": "ephemeral" } }],
@@ -431,4 +431,24 @@ fn gemini_fallback_policy_blocks_schema_and_effort_errors_and_allows_unsupported
         400,
         "Input is too long: maximum context length exceeded"
     ));
+}
+
+#[test]
+fn parses_live_models_payloads_without_hardcoding() {
+    use crate::test_support::{
+        TEST_CHAT_MODEL, TEST_GEMINI_MODEL, TEST_GEMINI_MODEL_PATH, TEST_LOCAL_MODEL,
+        TEST_REASONING_MODEL,
+    };
+    let openai = json!({ "data": [{ "id": TEST_CHAT_MODEL }, { "id": TEST_REASONING_MODEL }] });
+    let parsed = crate::providers::parse_models_payload(ProviderDialect::OpenAi, &openai);
+    assert_eq!(parsed.len(), 2);
+
+    let gemini =
+        json!({ "models": [{ "name": TEST_GEMINI_MODEL_PATH, "displayName": "Test Gemini" }] });
+    let g = crate::providers::parse_models_payload(ProviderDialect::GoogleGemini, &gemini);
+    assert_eq!(g.first().map(|m| m.id.as_str()), Some(TEST_GEMINI_MODEL));
+
+    let ollama = json!({ "models": [{ "name": TEST_LOCAL_MODEL }] });
+    let o = crate::providers::parse_models_payload(ProviderDialect::CustomOpenAi, &ollama);
+    assert_eq!(o.first().map(|m| m.id.as_str()), Some(TEST_LOCAL_MODEL));
 }

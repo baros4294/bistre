@@ -1,0 +1,364 @@
+//! SQLite WAL durability, role-aware PRAGMAs, downgrade/corruption fail-closed gates,
+//! idempotent migrations, and forensic WAL/FTS5 deletion tests (`D3-01..D3-05`, `D4-05`, `A-070`,
+//! `A-121`, `A-172`, `A-173`).
+
+use rusqlite::{Connection, OpenFlags};
+use tempfile::tempdir;
+
+use crate::durability::{
+    StorageErrorKind, checkpoint_truncate_checked, classify_storage_error, map_sqlite_err,
+    open_writer_connection,
+};
+use crate::schema::{SCHEMA_V1_SQL, SCHEMA_V2_EXPAND_SQL, SCHEMA_V3_EXPAND_SQL};
+use crate::{
+    CURRENT_SCHEMA_VERSION, ConnectionRole, DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID,
+    StorageHandle, configure_sqlite_connection,
+};
+use bistre_protocol::{DiagnosticKey, NodeRole, ThreadMode};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// Req #1: `user_version > CURRENT_SCHEMA_VERSION` fails closed with typed
+/// `StorageDowngradeUnsupported` (parameterized, never hardcoded).
+#[test]
+fn downgrade_user_version_fails_closed_with_typed_error() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("future.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    let future_version = CURRENT_SCHEMA_VERSION + 1;
+    let conn = open_writer_connection(&db_path, false)?;
+    conn.pragma_update(None, "user_version", future_version)?;
+    drop(conn);
+
+    let err = StorageHandle::open(&db_path)
+        .err()
+        .ok_or("expected downgrade rejection")?;
+    assert_eq!(
+        classify_storage_error(&err),
+        StorageErrorKind::StorageDowngradeUnsupported
+    );
+    Ok(())
+}
+
+/// Req #1: Corrupt DB (FK violation) is rejected BEFORE committing a bumped `user_version`.
+#[test]
+fn corrupt_db_rejected_before_committing_bumped_user_version() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("corrupt_fk.sqlite");
+    {
+        let conn = open_writer_connection(&db_path, true)?;
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        conn.execute_batch(SCHEMA_V1_SQL)?;
+        conn.pragma_update(None, "user_version", 1_u32)?;
+        // Insert a dangling node whose thread_id does not exist (FK violation).
+        conn.execute(
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
+             VALUES ('orphan', 'missing-thread', NULL, 'user', 'bad', 1)",
+            [],
+        )?;
+    }
+
+    let err = StorageHandle::open(&db_path)
+        .err()
+        .ok_or("expected integrity failure")?;
+    assert_eq!(
+        classify_storage_error(&err),
+        StorageErrorKind::StorageCorrupt
+    );
+
+    // `user_version` MUST remain 1 because integrity check failed before commit.
+    let check = open_writer_connection(&db_path, false)?;
+    let ver: u32 = check.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    assert_eq!(ver, 1);
+    Ok(())
+}
+
+/// Req #2: Pre-migration backup succeeds cleanly outside `BEGIN IMMEDIATE`, failed backup unlinks
+/// partial outputs, and `SQLITE_FULL` / `SQLITE_READONLY` / `SQLITE_CORRUPT` map to typed errors.
+#[test]
+fn pre_migration_backup_runs_outside_tx_and_typed_errors_and_cleanup() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("dir#hash").join("backup_hygiene.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        assert!(storage.bootstrap_integrity_verified());
+        storage.shutdown()?;
+    }
+    // Re-stamp v14 -> v15 to verify pre-migration VACUUM INTO succeeds outside BEGIN IMMEDIATE.
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+    }
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(storage.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+
+    // Trigger backup failure against a non-empty blocking directory; verify zero stranded `.tmp`.
+    let blocking = dir.path().join("blocked_backup.sqlite");
+    std::fs::create_dir_all(&blocking)?;
+    bistre_protocol::atomic_write_bytes(&blocking.join("keep"), b"x")?;
+    assert!(storage.backup_database(&blocking).is_err());
+    let leftovers: usize = std::fs::read_dir(dir.path())?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .count();
+    assert_eq!(leftovers, 0);
+
+    // Distinct typed error mappings (never swallowed into MigrationFailed or InternalError).
+    let full = map_sqlite_err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+        None,
+    ));
+    let ro = map_sqlite_err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY),
+        None,
+    ));
+    let corrupt = map_sqlite_err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+        None,
+    ));
+    assert_eq!(
+        classify_storage_error(&full),
+        StorageErrorKind::StorageDiskFull
+    );
+    assert_eq!(
+        classify_storage_error(&ro),
+        StorageErrorKind::StorageReadOnly
+    );
+    assert_eq!(
+        classify_storage_error(&corrupt),
+        StorageErrorKind::StorageCorrupt
+    );
+    Ok(())
+}
+
+/// Req #3: `v3->v4` handles PK collision + FK-linked child rows cleanly under `foreign_keys = ON`.
+#[test]
+fn v3_to_v4_migration_handles_pk_collision_and_fk_children() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("v3_fk.sqlite");
+    {
+        let conn = open_writer_connection(&db_path, true)?;
+        configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
+        conn.execute_batch(SCHEMA_V1_SQL)?;
+        conn.execute_batch(
+            "ALTER TABLE threads ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE threads ADD COLUMN topic TEXT NOT NULL DEFAULT 'general';
+             ALTER TABLE threads ADD COLUMN assistant_id TEXT NOT NULL DEFAULT 'bistre_archivist';",
+        )?;
+        conn.execute_batch(SCHEMA_V2_EXPAND_SQL)?;
+        conn.execute_batch(SCHEMA_V3_EXPAND_SQL)?;
+        // Seed BOTH `default_assistant` AND legacy builtins (PK collision trap) plus a thread referencing them.
+        conn.execute(
+            "INSERT INTO workspaces (id, name, root_path, created_at_ms) VALUES (?1, 'W', NULL, 1)",
+            [DEFAULT_WORKSPACE_ID],
+        )?;
+        conn.execute_batch(
+            "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms)
+             VALUES ('default_assistant', 'Default', '', '', 'chat', 'DF', 1, 1),
+                    ('bistre_archivist', 'Archivist', '', '', 'chat', 'AR', 1, 2),
+                    ('bistre_craftsman', 'Craftsman', '', '', 'chat', 'CR', 1, 3);
+             INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, created_at_ms, updated_at_ms)
+             VALUES ('t1', '00000000-0000-7000-8000-000000000001', 'First Folio', 'chat', 'general', 'bistre_archivist', 0, 1, 1),
+                    ('t2', '00000000-0000-7000-8000-000000000001', 'Kept', 'chat', 'general', 'bistre_craftsman', 0, 1, 1);",
+        )?;
+        conn.pragma_update(None, "user_version", 3_u32)?;
+    }
+
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(storage.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    let assistants = storage.list_assistants()?;
+    assert_eq!(assistants.len(), 1);
+    assert_eq!(
+        assistants.first().map(|a| a.id.as_str()),
+        Some(DEFAULT_ASSISTANT_ID)
+    );
+    let t1 = storage.get_thread("t1")?.ok_or("missing t1")?;
+    let t2 = storage.get_thread("t2")?.ok_or("missing t2")?;
+    assert_eq!(t1.assistant_id, DEFAULT_ASSISTANT_ID);
+    assert_eq!(t1.title, "New chat");
+    assert_eq!(t2.assistant_id, DEFAULT_ASSISTANT_ID);
+    Ok(())
+}
+
+/// Req #3: `v7->v8` is idempotent when `run_steps.result_overflow` already exists.
+#[test]
+fn v7_to_v8_migration_is_idempotent_with_existing_column() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("v7_idempotent.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    // Stamp back to v7 while keeping `run_steps.result_overflow` already present.
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.pragma_update(None, "user_version", 7_u32)?;
+    }
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(storage.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    Ok(())
+}
+
+/// Req #4: Role-aware PRAGMAs (`ReadWrite` vs `ReadOnly`) enforce durability without `SQLITE_READONLY`.
+#[test]
+fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("roles.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+
+    let rw = open_writer_connection(&db_path, false)?;
+    configure_sqlite_connection(&rw, ConnectionRole::ReadWrite)?;
+    let sync_mode: i64 = rw.pragma_query_value(None, "synchronous", |r| r.get(0))?;
+    let busy_ms: i64 = rw.pragma_query_value(None, "busy_timeout", |r| r.get(0))?;
+    let secure_del: i64 = rw.pragma_query_value(None, "secure_delete", |r| r.get(0))?;
+    let journal: String = rw.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+    assert_eq!(sync_mode, 2, "synchronous must be FULL (2)");
+    assert_eq!(busy_ms, 5000);
+    assert_eq!(secure_del, 1);
+    assert!(journal.eq_ignore_ascii_case("wal"));
+    drop(rw);
+
+    let ro = Connection::open_with_flags(
+        &db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    configure_sqlite_connection(&ro, ConnectionRole::ReadOnly)?;
+    let query_only: i64 = ro.pragma_query_value(None, "query_only", |r| r.get(0))?;
+    assert_eq!(query_only, 1);
+    let write_attempt = ro.execute("CREATE TABLE forbidden (x INTEGER)", []);
+    assert!(write_attempt.is_err());
+    if let Err(err) = write_attempt {
+        assert_eq!(
+            classify_storage_error(&map_sqlite_err(err)),
+            StorageErrorKind::StorageReadOnly
+        );
+    }
+    drop(ro);
+    storage.shutdown()?;
+    Ok(())
+}
+
+/// Req #4: `delete_thread` scrubs deleted plaintext from `-wal`, FTS5 shadow tables, and
+/// `.pre-v*.bak` backups, and detects `busy != 0` when a reader snapshot blocks WAL truncation.
+#[test]
+fn delete_thread_scrubs_wal_fts5_backups_and_detects_busy_checkpoint() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("forensic.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let canary = "FORENSIC_CANARY_XYZZY_94821";
+    let thread = storage.create_thread(None, "Secret", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        format!("Top secret {canary}"),
+        None,
+    )?;
+    assert_eq!(storage.search_nodes(canary, None, 10)?.len(), 1);
+
+    let bak = dir.path().join("forensic.sqlite.pre-v15.bak");
+    bistre_protocol::atomic_write_bytes(&bak, canary.as_bytes())?;
+
+    storage.delete_thread(thread.id)?;
+    assert!(
+        std::fs::symlink_metadata(&bak).is_err(),
+        "A-121: pre-migration bak must be pruned"
+    );
+
+    let wal_path = dir.path().join("forensic.sqlite-wal");
+    if let Ok(wal_bytes) = std::fs::read(&wal_path) {
+        assert!(
+            !wal_bytes
+                .windows(canary.len())
+                .any(|w| w == canary.as_bytes()),
+            "deleted plaintext must not survive in -wal"
+        );
+    }
+    let check_conn = open_writer_connection(&db_path, false)?;
+    for shadow in ["nodes_fts_data", "nodes_fts_tri_data"] {
+        let mut stmt = check_conn.prepare(&format!("SELECT block FROM {shadow}"))?;
+        let blocks = stmt
+            .query_map([], |r| r.get::<_, Vec<u8>>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert!(
+            !blocks
+                .iter()
+                .any(|b| b.windows(canary.len()).any(|w| w == canary.as_bytes())),
+            "deleted plaintext must not survive in FTS5 shadow table {shadow}"
+        );
+    }
+
+    // Hold an open read transaction snapshot so WAL truncate reports busy != 0 and fails explicitly.
+    let reader = Connection::open_with_flags(
+        &db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    configure_sqlite_connection(&reader, ConnectionRole::ReadOnly)?;
+    reader.execute_batch("BEGIN;")?;
+    let _cnt: i64 = reader.query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get(0))?;
+    let t2 = storage.create_thread(None, "Held", ThreadMode::Act, None, None)?;
+    storage.append_node(t2.id, None, NodeRole::User, "wal_frame".to_owned(), None)?;
+    let busy_res = checkpoint_truncate_checked(&check_conn, 1);
+    assert_eq!(
+        busy_res.as_ref().err().map(|e| e.key),
+        Some(DiagnosticKey::StorageBusy)
+    );
+    reader.execute_batch("COMMIT;")?;
+    drop(reader);
+    assert_eq!(checkpoint_truncate_checked(&check_conn, 2)?.busy, 0);
+    Ok(())
+}
+
+/// `A-070`: Single-thread JSON export strips volatile signatures and opaque server state.
+#[test]
+fn export_thread_json_sanitizes_volatile_provider_metadata() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("export.sqlite"))?;
+    let thread = storage.create_thread(None, "Export", ThreadMode::Act, None, None)?;
+    let meta = serde_json::json!({
+        "thinking_text": "portable_thought",
+        "signature": "opaque_sig_123",
+        "encrypted_content": "opaque_enc_456",
+        "tool_calls": [{ "call_id": "c1", "thought_signature": "call_sig_789" }]
+    })
+    .to_string();
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "Reply".to_owned(),
+        Some(meta),
+    )?;
+    let exported = storage.export_thread(&thread.id, "json")?;
+    assert!(exported.contains("portable_thought"));
+    assert!(!exported.contains("opaque_sig_123"));
+    assert!(!exported.contains("opaque_enc_456"));
+    assert!(!exported.contains("call_sig_789"));
+    Ok(())
+}
+
+#[test]
+fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("events.db");
+    let storage = StorageHandle::open(&db_path)?;
+    let ev = |ms| bistre_protocol::EngineEvent::DraftSaved {
+        thread_id: "t1".to_owned(),
+        updated_at_ms: ms,
+    };
+    let c1 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(1))?;
+    // Inject a corrupt JSON row directly between two valid rows.
+    open_writer_connection(&db_path, false)?.execute(
+        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES ('t1', '{bad json', 2)",
+        [],
+    )?;
+    let c3 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(3))?;
+    let page = storage.read_engine_events_after(0, 2)?;
+    assert_eq!(page.len(), 2);
+    assert_eq!(page.first().map(|e| e.cursor), Some(c1));
+    assert_eq!(page.get(1).map(|e| e.cursor), Some(c3));
+    Ok(())
+}

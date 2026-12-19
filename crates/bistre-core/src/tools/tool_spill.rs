@@ -49,14 +49,14 @@ pub(crate) async fn spill_off_worker(
     }
 }
 
-/// Writes `bytes` to `dir/filename` atomically: a unique temp file, `sync_all`, then rename,
-/// so a reader never sees a partial blob.
+/// Writes `bytes` to `dir/filename` atomically with private `0o600` permissions (`A-049`):
+/// unique temp file, `sync_all`, then rename, so a reader never sees a partial blob.
 pub(crate) fn write_blob_atomically(
     dir: &Path,
     filename: &str,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    bistre_protocol::atomic_write_bytes(&dir.join(filename), bytes)
+    bistre_protocol::atomic_write_bytes_private(&dir.join(filename), bytes)
 }
 
 /// Spills outputs larger than `TOOL_OUTPUT_SPILL_BYTES` (`32 KiB`) to `<data_dir>/tool_blobs/`

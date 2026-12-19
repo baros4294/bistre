@@ -60,7 +60,7 @@ fn replays_anthropic_thinking_signature_only_when_prefix_matches_and_drops_on_sw
     let origin = TurnOriginMeta {
         dialect: ProviderDialect::Anthropic,
         provider_id: "p1".to_owned(),
-        model_id: "claude-x".to_owned(),
+        model_id: crate::test_support::TEST_ANTHROPIC_MODEL.to_owned(),
         system_hash: blake3_short_hash("sys"),
         tools_hash: blake3_short_hash(""),
     };
@@ -107,7 +107,7 @@ fn replays_anthropic_thinking_signature_only_when_prefix_matches_and_drops_on_sw
     let same = ReplayContext::new(
         ProviderDialect::Anthropic,
         "p1",
-        "claude-x",
+        crate::test_support::TEST_ANTHROPIC_MODEL,
         "sys",
         "",
         Some("t1"),
@@ -122,7 +122,7 @@ fn replays_anthropic_thinking_signature_only_when_prefix_matches_and_drops_on_sw
     let changed_sys = ReplayContext::new(
         ProviderDialect::Anthropic,
         "p1",
-        "claude-x",
+        crate::test_support::TEST_ANTHROPIC_MODEL,
         "new-sys",
         "",
         Some("t1"),

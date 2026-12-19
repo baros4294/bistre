@@ -8,8 +8,11 @@
 //! - Expand-Contract additive migrations inside `BEGIN IMMEDIATE` + `PRAGMA foreign_key_check` + `PRAGMA quick_check`.
 //! - Explicit `SQLITE_FULL` translation to `DiagnosticKey::StorageDiskFull`.
 
+mod backup;
+mod batch_import;
 mod bg_tasks;
 mod catalog_repo;
+pub mod durability;
 pub mod harness;
 mod project_repo;
 mod schema;
@@ -21,15 +24,21 @@ mod thread_repo;
 pub mod wal_maintenance;
 mod wallet_repo;
 
+use backup::{cleanup_orphaned_logs, vacuum_into_atomic};
 use bistre_protocol::lock_or_recover;
 use catalog_repo::normalize_topic;
+use durability::{
+    StorageErrorKind, append_os_suffix, classify_storage_error, enable_fts5_secure_delete,
+    harden_sqlite_sidecars, map_sqlite_err, open_readonly_connection, open_writer_connection,
+    reopen_writer, verify_db_integrity,
+};
 use schema::{
-    configure_connection, ensure_default_assistant_if_empty, ensure_default_workspace,
-    open_writer_connection, run_migrations, run_reclaim_storage, seed_builtin_providers_once,
-    vacuum_into_atomic,
+    ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
+    run_reclaim_storage, seed_builtin_providers_once,
 };
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -37,11 +46,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bistre_protocol::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DiagnosticKey,
     DraftRecord, MoneyMicros, NodeRecord, NodeRole, ProjectRecord, ProviderDialect, ProviderPatch,
-    ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary,
+    ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary, ensure_private_dir,
 };
-use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use uuid::Uuid;
 
+pub use batch_import::{ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput};
+pub use durability::{
+    ConnectionRole, FULL_INTEGRITY_CHECK_MAX_BYTES, STORAGE_DETAIL_CORRUPT,
+    STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY, configure_sqlite_connection,
+    sanitize_portable_meta,
+};
 pub use harness::{AgentRunUpdate, CreateAgentRunParams};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
@@ -92,28 +107,38 @@ pub struct StorageHandle {
     db_path: PathBuf,
     writer_tx: mpsc::SyncSender<WriterMessage>,
     writer_thread: Mutex<Option<JoinHandle<()>>>,
+    /// Tracks whether the one-time bootstrap integrity check succeeded on this handle (`D3-02`).
+    integrity_verified: AtomicBool,
 }
 
 impl StorageHandle {
     /// Opens or creates the canonical SQLite WAL database at `db_path`,
-    /// applies tuned WAL PRAGMAs, and executes Expand-Contract migrations.
+    /// applies role-aware WAL PRAGMAs, executes Expand-Contract migrations, and runs a
+    /// one-time bootstrap integrity check.
     pub fn open(db_path: impl AsRef<Path>) -> BistreResult<Arc<Self>> {
         let db_path = db_path.as_ref().to_path_buf();
         if let Some(parent) = db_path.parent()
             && !parent.as_os_str().is_empty()
         {
-            std::fs::create_dir_all(parent).map_err(|_| {
+            ensure_private_dir(parent).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "create_storage_dir")
             })?;
         }
 
-        let mut writer_conn = open_writer_connection(&db_path)?;
-        configure_connection(&writer_conn, true)?;
-        run_migrations(&mut writer_conn, &db_path)?;
+        let mut writer_conn = open_writer_connection(&db_path, true)?;
+        configure_sqlite_connection(&writer_conn, ConnectionRole::ReadWrite)?;
+        let migrated = run_migrations(&mut writer_conn, &db_path)?;
+        // One-time bootstrap integrity check on current-version DBs (migrations verify inside tx).
+        if !migrated {
+            verify_db_integrity(&writer_conn, &db_path)?;
+        }
+        enable_fts5_secure_delete(&writer_conn)?;
         ensure_default_workspace(&writer_conn)?;
         ensure_default_assistant_if_empty(&writer_conn)?;
         seed_builtin_providers_once(&writer_conn)?;
         search::rebuild_stale_search_index(&mut writer_conn);
+        harden_sqlite_sidecars(&db_path);
+        cleanup_orphaned_logs(&writer_conn, &db_path);
 
         let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
         let handle = thread::Builder::new()
@@ -142,7 +167,14 @@ impl StorageHandle {
             db_path,
             writer_tx,
             writer_thread: Mutex::new(Some(handle)),
+            integrity_verified: AtomicBool::new(true),
         }))
+    }
+
+    /// Whether the one-time bootstrap integrity verification completed during `open`.
+    #[must_use]
+    pub fn bootstrap_integrity_verified(&self) -> bool {
+        self.integrity_verified.load(Ordering::Acquire)
     }
 
     /// Executes a synchronous write closure on the single-writer actor thread.
@@ -157,7 +189,7 @@ impl StorageHandle {
             let outcome = f(conn);
             if outcome
                 .as_ref()
-                .is_err_and(|e| e.key == DiagnosticKey::StorageIoError)
+                .is_err_and(|e| classify_storage_error(e) == StorageErrorKind::StorageIoError)
             {
                 reopen_writer(conn, &db_path);
             }
@@ -184,7 +216,7 @@ impl StorageHandle {
         let task: WriteTask = Box::new(move |conn| {
             let outcome = f(conn);
             if let Err(err) = outcome {
-                if err.key == DiagnosticKey::StorageIoError {
+                if classify_storage_error(&err) == StorageErrorKind::StorageIoError {
                     reopen_writer(conn, &db_path);
                 }
                 tracing::warn!(
@@ -205,12 +237,7 @@ impl StorageHandle {
 
     /// Opens a short-lived read-only connection; callers must drop it immediately after query.
     fn open_reader(&self) -> BistreResult<Connection> {
-        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_URI;
-        let conn = Connection::open_with_flags(&self.db_path, flags).map_err(map_sqlite_err)?;
-        configure_connection(&conn, false)?;
-        Ok(conn)
+        open_readonly_connection(&self.db_path)
     }
 
     /// Returns live WAL and count diagnostics.
@@ -244,8 +271,8 @@ impl StorageHandle {
     /// Computes total on-disk bytes consumed by the SQLite DB plus WAL/SHM sidecar files.
     pub fn storage_file_size_bytes(&self) -> u64 {
         let mut total = std::fs::metadata(&self.db_path).map_or(0, |m| m.len());
-        let wal = PathBuf::from(format!("{}-wal", self.db_path.display()));
-        let shm = PathBuf::from(format!("{}-shm", self.db_path.display()));
+        let wal = append_os_suffix(&self.db_path, "-wal");
+        let shm = append_os_suffix(&self.db_path, "-shm");
         total = total.saturating_add(std::fs::metadata(wal).map_or(0, |m| m.len()));
         total = total.saturating_add(std::fs::metadata(shm).map_or(0, |m| m.len()));
         total
@@ -368,13 +395,18 @@ impl StorageHandle {
         })
     }
 
-    /// Exports a conversation thread cleanly as Markdown or JSON.
+    /// Exports a conversation thread cleanly as Markdown or JSON, stripping volatile
+    /// provider-opaque keys (`A-070`).
     pub fn export_thread(&self, thread_id: &str, format: &str) -> BistreResult<String> {
         let thread = self
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let nodes = self.list_nodes(thread_id)?;
+        let mut nodes = self.list_nodes(thread_id)?;
         if format.eq_ignore_ascii_case("json") {
+            for node in &mut nodes {
+                node.provider_meta_json =
+                    sanitize_portable_meta(node.provider_meta_json.as_deref());
+            }
             let payload = serde_json::json!({
                 "thread": thread,
                 "nodes": nodes,
@@ -409,11 +441,10 @@ impl StorageHandle {
         // The snapshot comes from its own read-only connection (a consistent WAL read),
         // never the single writer, so runs keep saving while a large backup copies.
         // `query_only` stays off: it would refuse `VACUUM INTO`'s write to the new file.
+        // `SQLITE_OPEN_URI` is omitted so raw paths with `?` or `#` open safely (`A-173`).
         let conn = Connection::open_with_flags(
             &self.db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX
-                | OpenFlags::SQLITE_OPEN_URI,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(map_sqlite_err)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
@@ -512,55 +543,5 @@ fn now_unix_ms() -> i64 {
 fn join_writer(handle: JoinHandle<()>) {
     if handle.join().is_err() {
         tracing::error!("storage writer thread panicked");
-    }
-}
-
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Passed directly as Result::map_err callback."
-)]
-fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
-    if let rusqlite::Error::SqliteFailure(ffi_err, _) = &err {
-        return match ffi_err.code {
-            ErrorCode::DiskFull => BistreError::new(DiagnosticKey::StorageDiskFull),
-            ErrorCode::SystemIoFailure => BistreError::with_detail(
-                DiagnosticKey::StorageIoError,
-                format!("sqlite_{}", ffi_err.extended_code),
-            ),
-            // SQLITE_CORRUPT_VTAB: the FTS5 index (a virtual table), not the canonical data.
-            ErrorCode::DatabaseCorrupt if ffi_err.extended_code == 267 => {
-                BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt)
-            }
-            ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
-                BistreError::new(DiagnosticKey::StorageBusy)
-            }
-            _ => BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                format!("sqlite_{}", ffi_err.extended_code),
-            ),
-        };
-    }
-    BistreError::with_detail(DiagnosticKey::InternalError, "sqlite_error")
-}
-
-/// Replaces the writer connection after a disk I/O error so later writes
-/// reach the database again. The failed write itself is not retried (its commit state is
-/// unknown); if the reopen fails, the old handle stays and the next I/O error tries again.
-fn reopen_writer(conn: &mut Connection, db_path: &Path) {
-    match open_writer_connection(db_path).and_then(|fresh| {
-        configure_connection(&fresh, true)?;
-        Ok(fresh)
-    }) {
-        Ok(fresh) => {
-            *conn = fresh;
-            tracing::warn!(
-                key = DiagnosticKey::StorageIoError.as_key(),
-                "storage writer reopened after a disk I/O error"
-            );
-        }
-        Err(err) => tracing::error!(
-            key = err.key.as_key(),
-            "storage writer could not reopen after a disk I/O error"
-        ),
     }
 }

@@ -1,23 +1,34 @@
 //! The daemon's side of one IPC connection: answer one call from the RPC table, or stream
 //! events to an attached app (ADR-0003).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse, EngineEvent,
+    BistreError, BistreResult, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse,
+    DiagnosticKey, EngineEvent, IPC_PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::{Notify, broadcast, watch};
 
 use crate::EngineClient;
 use crate::engine_rpc::{SUBSCRIBE_EVENTS, dispatch_engine_rpc};
-use crate::ipc_client::{IPC_FRAME_TIMEOUT, read_ipc_frame, write_ipc_frame};
+use crate::ipc_client::{
+    DAEMON_SHUTDOWN, IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, read_ipc_frame, write_ipc_frame,
+};
 
-/// How many apps hold an event subscription. An app is attached exactly while its stream is
-/// open, so a closed window (or a crashed app) detaches without having to say so.
+fn now_epoch_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// How many apps hold an event subscription plus recent unary RPC activity (`A-147`).
+/// An app is attached while its stream is open, and unary RPCs refresh `last_activity_ms`
+/// while waking all waiters via `notify_waiters()`.
 #[derive(Debug, Default)]
 pub struct AttachedApps {
     count: AtomicUsize,
+    last_activity_ms: AtomicI64,
     changed: Notify,
 }
 
@@ -27,14 +38,28 @@ impl AttachedApps {
         self.count.load(Ordering::SeqCst) > 0
     }
 
-    /// Wakes when an app attaches or detaches.
+    /// Timestamp (Unix ms) of the latest attach, detach, or unary RPC activity (`A-147`).
+    pub fn last_activity_ms(&self) -> i64 {
+        self.last_activity_ms.load(Ordering::Acquire)
+    }
+
+    /// Records unary RPC activity and wakes all state-transition waiters (`A-147`).
+    pub fn touch_activity(&self) {
+        self.last_activity_ms
+            .store(now_epoch_ms(), Ordering::Release);
+        self.changed.notify_waiters();
+    }
+
+    /// Wakes when an app attaches, detaches, or sends RPC activity.
     pub fn changed(&self) -> &Notify {
         &self.changed
     }
 
     fn attach(&self) -> AttachGuard<'_> {
         self.count.fetch_add(1, Ordering::SeqCst);
-        self.changed.notify_one();
+        self.last_activity_ms
+            .store(now_epoch_ms(), Ordering::Release);
+        self.changed.notify_waiters();
         AttachGuard(self)
     }
 }
@@ -44,14 +69,31 @@ struct AttachGuard<'a>(&'a AttachedApps);
 impl Drop for AttachGuard<'_> {
     fn drop(&mut self) {
         self.0.count.fetch_sub(1, Ordering::SeqCst);
-        self.0.changed.notify_one();
+        self.0
+            .last_activity_ms
+            .store(now_epoch_ms(), Ordering::Release);
+        self.0.changed.notify_waiters();
     }
 }
 
-/// Serves one connection: reads one request, then answers it once or, for
-/// [`SUBSCRIBE_EVENTS`], streams events until the app leaves.
-pub async fn serve_ipc_connection<S>(engine: &dyn EngineClient, mut stream: S, apps: &AttachedApps)
+/// Serves one connection: reads one request, validates `protocol_version`, then answers it once
+/// or, for [`SUBSCRIBE_EVENTS`], streams events until the app leaves.
+pub async fn serve_ipc_connection<S>(engine: &dyn EngineClient, stream: S, apps: &AttachedApps)
 where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    serve_ipc_connection_with_shutdown(engine, stream, apps, None, None).await;
+}
+
+/// Same as [`serve_ipc_connection`], additionally wiring authenticated [`DAEMON_SHUTDOWN`] RPCs
+/// and graceful shutdown interruption for open event streams (`D5-5`, `A-082`).
+pub async fn serve_ipc_connection_with_shutdown<S>(
+    engine: &dyn EngineClient,
+    mut stream: S,
+    apps: &AttachedApps,
+    shutdown_trigger: Option<&Notify>,
+    shutdown_rx: Option<watch::Receiver<bool>>,
+) where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     let request = match read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await {
@@ -61,32 +103,115 @@ where
             return;
         }
     };
-    if request.method == SUBSCRIBE_EVENTS {
-        let ended = match serde_json::from_value::<(Option<u64>,)>(request.params) {
-            Ok((after,)) => stream_events(engine, stream, after, apps).await,
-            Err(_) => Err(BistreError::with_detail(
-                bistre_protocol::DiagnosticKey::InvalidInput,
-                "rpc_params",
-            )),
-        };
-        if let Err(err) = ended {
-            tracing::debug!(key = err.key.as_key(), "event stream ended");
-        }
+    let request_id = request.request_id;
+    // Allow authenticated `daemon_shutdown` even across minor protocol skew so upgrades stop old daemons cleanly.
+    if request.method == DAEMON_SHUTDOWN {
+        handle_shutdown_rpc(&mut stream, request_id, apps, shutdown_trigger).await;
         return;
     }
-    let request_id = request.request_id;
+    if request.protocol_version != IPC_PROTOCOL_VERSION {
+        reject_protocol_mismatch(&mut stream, &request).await;
+        return;
+    }
+    if request.method == SUBSCRIBE_EVENTS {
+        handle_subscribe_rpc(engine, stream, request.params, apps, shutdown_rx).await;
+        return;
+    }
+    // Passive liveness probes (`health`) must not reset the active-scoped idle timer; real app
+    // unary RPCs touch activity and wake all waiters (`A-147`).
+    if request.method != "health" {
+        apps.touch_activity();
+    }
     let response = match dispatch_engine_rpc(engine, &request.method, request.params).await {
         Ok(payload) => DaemonRpcResponse {
+            protocol_version: IPC_PROTOCOL_VERSION,
             request_id,
             payload,
             error: None,
         },
         Err(err) => error_response(request_id, err),
     };
-    if let Err(err) = write_ipc_frame(&mut stream, &response).await {
+    write_unary_response(&mut stream, request_id, response).await;
+}
+
+async fn handle_shutdown_rpc<S>(
+    stream: &mut S,
+    request_id: u64,
+    apps: &AttachedApps,
+    shutdown_trigger: Option<&Notify>,
+) where
+    S: AsyncWrite + Unpin + Send,
+{
+    apps.touch_activity();
+    if let Some(notify) = shutdown_trigger {
+        notify.notify_waiters();
+    }
+    let resp = DaemonRpcResponse {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id,
+        payload: serde_json::json!({ "shutting_down": true }),
+        error: None,
+    };
+    if let Err(err) = write_ipc_frame(stream, &resp).await {
+        tracing::debug!(
+            key = err.key.as_key(),
+            "shutdown RPC client disconnected early"
+        );
+    }
+}
+
+async fn reject_protocol_mismatch<S>(stream: &mut S, request: &DaemonRpcRequest)
+where
+    S: AsyncWrite + Unpin + Send,
+{
+    let mismatch = BistreError::with_detail(
+        DiagnosticKey::DaemonUnavailable,
+        format!(
+            "ipc_protocol_mismatch:client={};server={IPC_PROTOCOL_VERSION}",
+            request.protocol_version
+        ),
+    );
+    if request.method == SUBSCRIBE_EVENTS {
+        tracing::warn!(
+            key = mismatch.key.as_key(),
+            "rejected event stream with mismatched protocol version"
+        );
+        return;
+    }
+    if let Err(err) = write_ipc_frame(stream, &error_response(request.request_id, mismatch)).await {
+        tracing::debug!(key = err.key.as_key(), "mismatch response write failed");
+    }
+}
+
+async fn handle_subscribe_rpc<S>(
+    engine: &dyn EngineClient,
+    stream: S,
+    params: serde_json::Value,
+    apps: &AttachedApps,
+    shutdown_rx: Option<watch::Receiver<bool>>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let ended = match serde_json::from_value::<(Option<u64>,)>(params) {
+        Ok((after,)) => stream_events(engine, stream, after, apps, shutdown_rx).await,
+        Err(_) => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "rpc_params",
+        )),
+    };
+    if let Err(err) = ended {
+        tracing::debug!(key = err.key.as_key(), "event stream ended");
+    }
+}
+
+async fn write_unary_response<S>(stream: &mut S, request_id: u64, response: DaemonRpcResponse)
+where
+    S: AsyncWrite + Unpin + Send,
+{
+    if let Err(err) = write_ipc_frame(stream, &response).await {
         // A reply too large for one frame still gets an answer, so the app never waits it out.
         let answered = if err.detail_code.as_deref() == Some("ipc_frame_too_large") {
-            write_ipc_frame(&mut stream, &error_response(request_id, err)).await
+            write_ipc_frame(stream, &error_response(request_id, err)).await
         } else {
             Err(err)
         };
@@ -98,6 +223,7 @@ where
 
 fn error_response(request_id: u64, err: BistreError) -> DaemonRpcResponse {
     DaemonRpcResponse {
+        protocol_version: IPC_PROTOCOL_VERSION,
         request_id,
         payload: serde_json::Value::Null,
         error: Some(err),
@@ -135,6 +261,7 @@ async fn stream_events<S>(
     stream: S,
     after: Option<u64>,
     apps: &AttachedApps,
+    mut shutdown_rx: Option<watch::Receiver<bool>>,
 ) -> BistreResult<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
@@ -149,7 +276,24 @@ where
     };
     send(&mut writer, cursor, None).await?;
     let mut probe = [0_u8; 1];
+    let mut heartbeat = tokio::time::interval(IPC_HEARTBEAT_INTERVAL);
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // First tick completes immediately; consume it so heartbeats fire every `IPC_HEARTBEAT_INTERVAL`.
+    heartbeat.tick().await;
     loop {
+        let shutting_down = async {
+            match shutdown_rx.as_mut() {
+                Some(rx) => {
+                    if *rx.borrow() {
+                        return;
+                    }
+                    if rx.changed().await.is_err() {
+                        tracing::debug!("shutdown watch channel closed");
+                    }
+                }
+                None => std::future::pending::<()>().await,
+            }
+        };
         tokio::select! {
             recv = rx.recv() => match recv {
                 Ok(event) => {
@@ -164,6 +308,10 @@ where
                 }
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
+            _ = heartbeat.tick() => {
+                send(&mut writer, cursor, None).await?;
+            }
+            () = shutting_down => return Ok(()),
             // The app never writes after its request: any read result means it left.
             _ = reader.read(&mut probe) => return Ok(()),
         }
@@ -212,13 +360,12 @@ async fn send<W>(writer: &mut W, cursor: u64, event: Option<EngineEvent>) -> Bis
 where
     W: AsyncWrite + Unpin + Send,
 {
-    let frame = DaemonEventFrame { cursor, event };
+    let frame = DaemonEventFrame {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        cursor,
+        event,
+    };
     tokio::time::timeout(IPC_FRAME_TIMEOUT, write_ipc_frame(writer, &frame))
         .await
-        .map_err(|_| {
-            BistreError::with_detail(
-                bistre_protocol::DiagnosticKey::DaemonUnavailable,
-                "ipc_timeout",
-            )
-        })?
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
 }

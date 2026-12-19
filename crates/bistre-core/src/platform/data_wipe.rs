@@ -12,8 +12,8 @@ use crate::{BoxFuture, InProcessEngine};
 const WIPE_MARKER: &str = "erase-on-start";
 /// The single-writer lock this process holds while it erases (`daemon_launch`).
 const KEPT_LOCK: &str = "daemon.lock";
-/// Most entries one erase removes from the data folder's top level.
-const MAX_TOP_ENTRIES: usize = 10_000;
+/// Minimal staged remote-deletion queue preserved until drained (`A-026`).
+const REMOTE_DELETION_QUEUE: &str = "pending_remote_deletions.json";
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
@@ -22,21 +22,22 @@ fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     }
 }
 
-/// Erases the data folder when a request is pending. The marker is removed first, so a
-/// file that cannot be removed (logged) never makes every later start erase again. Returns
-/// whether an erase ran.
+/// Erases every file in the data folder when a request is pending (no silent entry cap), removes
+/// any Linux Secret Service keyring entry (`A-069`), and deletes the `erase-on-start` marker ONLY
+/// after verified completion (`A-026`). Returns whether an erase ran.
 pub(crate) fn run_pending(data_dir: &Path) -> BistreResult<bool> {
     let marker = data_dir.join(WIPE_MARKER);
-    match std::fs::remove_file(&marker) {
-        Ok(()) => {}
+    match std::fs::symlink_metadata(&marker) {
+        Ok(_) => {}
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(err) => return Err(io_err("erase_marker")(err)),
     }
     let entries = std::fs::read_dir(data_dir).map_err(io_err("erase_list"))?;
     let mut left = 0_usize;
-    for entry in entries.take(MAX_TOP_ENTRIES) {
+    for entry in entries {
         let entry = entry.map_err(io_err("erase_list"))?;
-        if entry.file_name() == KEPT_LOCK {
+        let name = entry.file_name();
+        if name == KEPT_LOCK || name == WIPE_MARKER || name == REMOTE_DELETION_QUEUE {
             continue;
         }
         let path = entry.path();
@@ -50,7 +51,23 @@ pub(crate) fn run_pending(data_dir: &Path) -> BistreResult<bool> {
             tracing::warn!(error = %err, "a data folder entry could not be erased");
         }
     }
-    tracing::info!(left, "data folder erased");
+    crate::vault_key::delete_vault_key_blocking(data_dir);
+    if left > 0 {
+        tracing::error!(
+            left,
+            "data erase incomplete; keeping erase-on-start marker for retry"
+        );
+        return Err(BistreError::with_detail(
+            DiagnosticKey::StorageIoError,
+            "erase_incomplete",
+        ));
+    }
+    match std::fs::remove_file(&marker) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(io_err("erase_marker")(err)),
+    }
+    tracing::info!("data folder erased cleanly");
     Ok(true)
 }
 
