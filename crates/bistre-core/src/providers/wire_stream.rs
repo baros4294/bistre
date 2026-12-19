@@ -77,9 +77,9 @@ pub(crate) struct StreamOutcome {
 }
 
 #[derive(Debug, Default)]
-struct AnthropicBlockAcc {
-    kind: String,
-    text: String,
+pub(super) struct AnthropicBlockAcc {
+    pub(super) kind: String,
+    pub(super) text: String,
     signature: String,
     redacted_data: String,
     tool_id: String,
@@ -110,7 +110,7 @@ pub(crate) struct StreamState {
     pub(crate) visible_chunks: u32,
     pub(crate) thinking_started: Option<std::time::Instant>,
     pub(crate) terminal: crate::finish::StreamTerminal,
-    anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
+    pub(super) anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
     openai_calls_by_item: BTreeMap<String, OpenAiToolAcc>,
     chat_calls_by_index: BTreeMap<usize, OpenAiToolAcc>,
     pub(crate) gemini_calls_by_key: BTreeMap<String, OpenAiToolAcc>,
@@ -195,7 +195,7 @@ impl StreamState {
         self.mark_output_chunk_at(std::time::Instant::now(), Some(text), true);
     }
 
-    fn mark_thinking_token(&mut self, text: &str) {
+    pub(super) fn mark_thinking_token(&mut self, text: &str) {
         self.mark_output_chunk_at(std::time::Instant::now(), Some(text), false);
     }
 
@@ -246,7 +246,10 @@ impl StreamState {
             self.terminal.mark_hard();
             return;
         }
-        // Each frame is parsed once; every reader below works on this value.
+        if self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking) {
+            return;
+        }
+        // Each structural/terminal frame is parsed once; every reader below works on this value.
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
             return;
         };
@@ -277,13 +280,7 @@ impl StreamState {
         if let Some(thought) = crate::wire_parse::thinking_delta_of_frame(dialect, &val)
             && !thought.is_empty()
         {
-            self.mark_thinking_token(&thought);
-            let start = *self
-                .thinking_started
-                .get_or_insert_with(std::time::Instant::now);
-            self.out.thinking_duration_ms = i64::try_from(start.elapsed().as_millis()).unwrap_or(0);
-            self.out.thinking_text.push_str(&thought);
-            on_thinking(&thought);
+            self.emit_thinking_delta(&thought, on_thinking);
         }
         // A spoken reply's transcript is its text.
         let spoken = self.media.absorb(dialect, &val);
@@ -291,12 +288,7 @@ impl StreamState {
             .into_iter()
             .flatten()
         {
-            let clean = self.text_norm.push(&delta);
-            if !clean.is_empty() {
-                self.mark_visible_token(&clean);
-                self.out.full_text.push_str(&clean);
-                on_delta(&clean);
-            }
+            self.emit_visible_delta(&delta, on_delta);
         }
     }
 

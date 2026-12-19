@@ -17,9 +17,8 @@ use bistre_protocol::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::ipc_client::{
-    IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, open_daemon_stream, write_ipc_frame,
-};
+use crate::ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT};
+use crate::ipc_pool::{IpcMuxPool, MuxCallError};
 use crate::ipc_relaunch::{
     DaemonHandshake, FollowConfig, RelaunchCoordinator, follow_events, probe_handshake,
     subscribe_events,
@@ -436,6 +435,7 @@ pub struct LocalIpcEngine {
     data_dir: Option<std::path::PathBuf>,
     relaunch: Option<DaemonRelauncher>,
     coordinator: Arc<RelaunchCoordinator>,
+    pool: IpcMuxPool,
     next_request_id: AtomicU64,
     events_tx: broadcast::Sender<EngineEvent>,
     follower: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -489,6 +489,7 @@ impl LocalIpcEngine {
             data_dir: data_dir.clone(),
             relaunch: relaunch.clone(),
             coordinator: Arc::clone(&coordinator),
+            pool: IpcMuxPool::new(endpoint.clone()),
             next_request_id: AtomicU64::new(1),
             events_tx: events_tx.clone(),
             follower: std::sync::Mutex::new(None),
@@ -546,50 +547,20 @@ impl LocalIpcEngine {
             method: method.to_owned(),
             params: to_payload(params).map_err(RpcCallError::Remote)?,
         };
-        let mut stream = match open_daemon_stream(&self.endpoint).await {
-            Ok(stream) => stream,
-            Err(first_err) if first_err.key == DiagnosticKey::DaemonUnavailable => {
-                // Single-flight daemon spawn + readiness poll + shared crash-loop budget (`D5-6`, `A-083`).
-                match self
-                    .coordinator
-                    .ensure_daemon_ready(
-                        &self.endpoint,
-                        self.data_dir.as_deref(),
-                        self.relaunch.as_ref(),
-                    )
-                    .await
-                {
-                    Ok(true) => open_daemon_stream(&self.endpoint)
-                        .await
-                        .map_err(RpcCallError::NotSent)?,
-                    Ok(false) => return Err(RpcCallError::NotSent(first_err)),
-                    Err(err) => return Err(RpcCallError::NotSent(err)),
-                }
-            }
-            Err(err) => return Err(RpcCallError::NotSent(err)),
-        };
-        write_ipc_frame(&mut stream, &request)
+        let response = self
+            .pool
+            .call(
+                request,
+                wait.limit(),
+                &self.coordinator,
+                self.data_dir.as_deref(),
+                self.relaunch.as_ref(),
+            )
             .await
-            .map_err(RpcCallError::Transport)?;
-        let response: bistre_protocol::DaemonRpcResponse =
-            crate::ipc_client::read_ipc_frame_within(&mut stream, wait.limit())
-                .await
-                .map_err(RpcCallError::Transport)?;
-        if response.protocol_version != IPC_PROTOCOL_VERSION {
-            return Err(RpcCallError::Transport(BistreError::with_detail(
-                DiagnosticKey::DaemonUnavailable,
-                format!(
-                    "ipc_protocol_mismatch:client={IPC_PROTOCOL_VERSION};server={}",
-                    response.protocol_version
-                ),
-            )));
-        }
-        if response.request_id != request_id {
-            return Err(RpcCallError::Transport(BistreError::with_detail(
-                DiagnosticKey::DaemonUnavailable,
-                "ipc_reply_mismatch",
-            )));
-        }
+            .map_err(|err| match err {
+                MuxCallError::NotSent(e) => RpcCallError::NotSent(e),
+                MuxCallError::Transport(e) => RpcCallError::Transport(e),
+            })?;
         if let Some(err) = response.error {
             return Err(RpcCallError::Remote(err));
         }
@@ -602,6 +573,7 @@ impl LocalIpcEngine {
     }
 
     fn stop_following(&self) {
+        self.pool.close_now();
         if let Some(task) = lock_or_recover(&self.follower, "ipc_follower").take() {
             task.abort();
         }

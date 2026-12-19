@@ -10,6 +10,7 @@ pub(crate) mod provider_prefs;
 pub(crate) mod raw_exchange;
 pub(crate) mod request_body;
 pub(crate) mod sse;
+pub(crate) mod wire_fast;
 pub(crate) mod wire_parse;
 pub(crate) mod wire_stream;
 pub(crate) mod wire_stream_gemini;

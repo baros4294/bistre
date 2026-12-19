@@ -8,6 +8,7 @@
 //! - Serves deterministic per-`data_dir` local IPC over Windows Named Pipe or Linux Unix Domain Socket
 //!   with lossless `resume_after_cursor` event replay.
 
+mod housekeeping;
 mod ipc_server;
 #[cfg(target_os = "linux")]
 mod power_linux;
@@ -22,7 +23,7 @@ mod tray_linux;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use bistre_core::InProcessEngine;
@@ -31,9 +32,10 @@ use bistre_core::daemon_serve::AttachedApps;
 use bistre_core::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
 use bistre_core::power::PowerGuardBackend;
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRole, SystemPowerEvent, ThreadMode,
+    BistreError, BistreResult, DiagnosticKey, NodeRole, SystemPowerEvent, ThreadMode,
     ensure_private_dir,
 };
+use housekeeping::spawn_idle_and_cron_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
 use tokio::sync::{Notify, watch};
 
@@ -117,193 +119,6 @@ fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()
     Ok(())
 }
 
-/// Longest the daemon sleeps before re-reading cron schedules (the app process may edit them).
-const MAX_SCHEDULE_SLEEP: Duration = Duration::from_secs(300);
-/// How long an active-scoped daemon waits, with the window closed and no work, before exiting.
-const IDLE_EXIT_GRACE: Duration = Duration::from_secs(10);
-
-fn unix_now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}
-
-/// Shortest housekeeping sleep: a due job that could not be advanced never makes the loop spin.
-const MIN_SCHEDULE_SLEEP: Duration = Duration::from_secs(1);
-
-/// Why the housekeeping loop woke up.
-enum Wake {
-    Deadline,
-    Event,
-    Closed,
-}
-
-/// How long the housekeeping sleeps: until the next cron deadline, within
-/// [`MIN_SCHEDULE_SLEEP`]..=[`MAX_SCHEDULE_SLEEP`] (and [`IDLE_EXIT_GRACE`] when idle).
-fn housekeeping_wait(until_cron: Duration, idle: bool) -> Duration {
-    let cap = if idle {
-        MAX_SCHEDULE_SLEEP.min(IDLE_EXIT_GRACE)
-    } else {
-        MAX_SCHEDULE_SLEEP
-    };
-    until_cron.clamp(MIN_SCHEDULE_SLEEP, cap)
-}
-
-/// Events that change whether work is running (and so the idle exit); deltas do not.
-const fn wakes_housekeeping(event: &EngineEvent) -> bool {
-    matches!(
-        event,
-        EngineEvent::RunStarted { .. }
-            | EngineEvent::RunFinished { .. }
-            | EngineEvent::RunStateChanged { .. }
-    )
-}
-
-/// Earliest `next_run_ms` among enabled cron jobs.
-fn next_cron_due_ms(engine: &InProcessEngine) -> Option<i64> {
-    match engine.storage().list_cron_jobs() {
-        Ok(jobs) => jobs
-            .iter()
-            .filter(|j| j.enabled)
-            .map(|j| j.next_run_ms)
-            .min(),
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "reading cron schedules failed");
-            None
-        }
-    }
-}
-
-/// Whether an active-scoped daemon has nothing to stay for: no app is attached, no Linux tray icon
-/// is active, and either no work is live or the user turned off "keep running while a run is
-/// active". Unreadable settings keep it running (the default), so a broken file never ends a run.
-fn is_idle(
-    engine: &InProcessEngine,
-    apps: &AttachedApps,
-    active_scoped: bool,
-    tray_active: bool,
-) -> bool {
-    if !active_scoped || apps.any() || tray_active {
-        return false;
-    }
-    if engine.active_work_count() == 0 {
-        return true;
-    }
-    match engine.storage().load_settings() {
-        Ok(settings) => !settings.daemon_keep_alive_when_active,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "settings unreadable; keeping work alive"
-            );
-            false
-        }
-    }
-}
-
-async fn run_due_cron_jobs(engine: &InProcessEngine, now_ms: i64) {
-    match bistre_core::cron::poll_due_cron_jobs(&engine.storage(), now_ms) {
-        Ok(due) if !due.is_empty() => {
-            tracing::info!(count = due.len(), "daemon triggered scheduled cron jobs");
-            for job in due {
-                let (last_run_id, last_status) = match engine.start_scheduled_run(job.clone()).await
-                {
-                    Ok(thread_id) => (Some(thread_id), "started".to_owned()),
-                    Err(err) => {
-                        tracing::warn!(key = err.key.as_key(), "scheduled run did not start");
-                        (job.last_run_id.clone(), err.key.as_key().to_owned())
-                    }
-                };
-                if let Err(err) =
-                    engine
-                        .storage()
-                        .update_cron_job_run_state(job.id, last_run_id, last_status)
-                {
-                    tracing::warn!(key = err.key.as_key(), "saving the job's last run failed");
-                }
-            }
-        }
-        Ok(_) => {}
-        Err(err) => tracing::warn!(key = err.key.as_key(), "cron poll failed"),
-    }
-}
-
-/// Event-driven housekeeping: fires due cron jobs and exits an idle active-scoped daemon.
-/// Sleeps until the next cron deadline (at most [`MAX_SCHEDULE_SLEEP`]) and wakes early on
-/// engine events or an app attaching or leaving; it never polls on a short timer.
-fn spawn_idle_and_cron_task(
-    engine: Arc<InProcessEngine>,
-    shutdown: Arc<Notify>,
-    apps: Arc<AttachedApps>,
-    active_scoped: bool,
-    tray_active: Arc<AtomicBool>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut events = engine.subscribe_events();
-        let tray_changed = engine.tray_config_changed();
-        loop {
-            let now_ms = unix_now_ms();
-            run_due_cron_jobs(&engine, now_ms).await;
-            let until_cron = next_cron_due_ms(&engine).map_or(MAX_SCHEDULE_SLEEP, |due| {
-                Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
-            });
-            let idle = is_idle(
-                &engine,
-                &apps,
-                active_scoped,
-                tray_active.load(Ordering::Relaxed),
-            );
-            let deadline = tokio::time::Instant::now() + housekeeping_wait(until_cron, idle);
-            let woke = wait_housekeeping_wake(deadline, &mut events, &apps, &tray_changed).await;
-            match woke {
-                Wake::Closed => break,
-                Wake::Deadline => {
-                    if idle
-                        && is_idle(
-                            &engine,
-                            &apps,
-                            active_scoped,
-                            tray_active.load(Ordering::Relaxed),
-                        )
-                    {
-                        tracing::info!(
-                            "active-scoped daemon idle after window close; shutting down cleanly"
-                        );
-                        shutdown.notify_waiters();
-                        break;
-                    }
-                }
-                Wake::Event if engine.update_handed_over() && !apps.any() => {
-                    tracing::info!("update handed over and the app left; shutting down");
-                    shutdown.notify_waiters();
-                    break;
-                }
-                Wake::Event => {}
-            }
-        }
-    })
-}
-
-async fn wait_housekeeping_wake(
-    deadline: tokio::time::Instant,
-    events: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
-    apps: &AttachedApps,
-    tray_changed: &Notify,
-) -> Wake {
-    loop {
-        tokio::select! {
-            () = tokio::time::sleep_until(deadline) => return Wake::Deadline,
-            recv = events.recv() => match recv {
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => return Wake::Closed,
-                Ok(ev) if !wakes_housekeeping(&ev) => {}
-                _ => return Wake::Event,
-            },
-            () = apps.changed().notified() => return Wake::Event,
-            () = tray_changed.notified() => return Wake::Event,
-        }
-    }
-}
-
 async fn run_health_check_and_exit(engine: &InProcessEngine) -> ExitCode {
     match engine.health().await {
         Ok(snap) => {
@@ -331,8 +146,16 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHand
         loop {
             match power_rx.recv().await {
                 Ok(evt) => {
-                    if let Err(err) = engine.reconcile_power_event(evt) {
-                        tracing::warn!(key = err.key.as_key(), "power event handling failed");
+                    let eng = Arc::clone(&engine);
+                    match tokio::task::spawn_blocking(move || eng.reconcile_power_event(evt)).await
+                    {
+                        Ok(Ok(_reconciled)) => {}
+                        Ok(Err(err)) => {
+                            tracing::warn!(key = err.key.as_key(), "power event handling failed");
+                        }
+                        Err(err) => {
+                            tracing::warn!(error = %err, "power event blocking task failed");
+                        }
                     }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
@@ -452,7 +275,16 @@ async fn main() -> ExitCode {
     };
 
     if cli.seed_synthetic > 0 {
-        let seeded = seed_synthetic_chats(&engine, cli.seed_synthetic);
+        let eng = Arc::clone(&engine);
+        let count = cli.seed_synthetic;
+        let seeded =
+            match tokio::task::spawn_blocking(move || seed_synthetic_chats(&eng, count)).await {
+                Ok(res) => res,
+                Err(_) => Err(BistreError::with_detail(
+                    DiagnosticKey::InternalError,
+                    "seed_task_join",
+                )),
+            };
         shutdown_and_unlock(&engine, lock).await;
         return match seeded {
             Ok(()) => ExitCode::SUCCESS,
@@ -475,11 +307,18 @@ async fn run_resident_daemon(
     lock: WriterLock,
     engine: Arc<InProcessEngine>,
 ) -> ExitCode {
-    if let Err(err) = engine.reconcile_power_event(SystemPowerEvent::DidResume) {
-        tracing::warn!(
+    let eng = Arc::clone(&engine);
+    match tokio::task::spawn_blocking(move || {
+        eng.reconcile_power_event(SystemPowerEvent::DidResume)
+    })
+    .await
+    {
+        Ok(Ok(_reconciled)) => {}
+        Ok(Err(err)) => tracing::warn!(
             key = err.key.as_key(),
             "startup resume reconciliation failed"
-        );
+        ),
+        Err(err) => tracing::warn!(error = %err, "startup resume reconciliation task failed"),
     }
     let shutdown_notify = Arc::new(Notify::new());
     #[cfg(windows)]
@@ -648,10 +487,13 @@ fn default_data_dir() -> BistreResult<PathBuf> {
 
 #[cfg(test)]
 mod housekeeping_tests {
+    use super::housekeeping::{
+        IDLE_EXIT_GRACE, MAX_SCHEDULE_SLEEP, MIN_SCHEDULE_SLEEP, housekeeping_wait, is_idle,
+        unix_now_ms, wakes_housekeeping,
+    };
     use super::*;
+    use bistre_protocol::EngineEvent;
 
-    /// The housekeeping never spins (a due job that cannot advance still waits a
-    /// second) and sleeps at most until the next deadline cap.
     #[test]
     fn housekeeping_waits_within_its_bounds() {
         let hr = Duration::from_secs(3600);
@@ -663,8 +505,6 @@ mod housekeeping_tests {
         );
     }
 
-    /// With the window closed, live work keeps the daemon running only while "keep running
-    /// while a run is active" is on; a daemon that is not active-scoped never idles out.
     #[test]
     fn keep_alive_off_lets_a_closed_window_end_live_work() -> Result<(), Box<dyn std::error::Error>>
     {

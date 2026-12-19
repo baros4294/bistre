@@ -179,8 +179,18 @@ pub(crate) fn spawn_linux_tray_task(
         let mut handle: Option<ksni::Handle<BistreTray>> = None;
 
         loop {
-            let want = tray_enabled_in_storage(&engine);
-            let labels = tray_labels_in_storage(&engine);
+            let eng = Arc::clone(&engine);
+            let (want, labels) = match tokio::task::spawn_blocking(move || {
+                (tray_enabled_in_storage(&eng), tray_labels_in_storage(&eng))
+            })
+            .await
+            {
+                Ok(pair) => pair,
+                Err(err) => {
+                    tracing::warn!(error = %err, "tray config blocking read failed");
+                    (false, TrayLabels::default())
+                }
+            };
             reconcile_tray(
                 want,
                 labels,

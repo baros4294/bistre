@@ -7,14 +7,16 @@ Bistre owns the master conversation graph locally in `<data_dir>/bistre.sqlite`.
 
 ## 2. Concurrency & WAL Configuration
 - Single-Writer Actor: Exactly one dedicated thread (`bistre-sqlite-writer`) holds the `READ_WRITE` SQLite connection behind a bounded `SyncSender` (`cap=256`). Write transactions are strictly short and never span `.await` or network I/O, eliminating write-write `SQLITE_BUSY`.
-- Short-Lived Readers: Read queries open read-only connections and immediately drop statements after mapping rows so long-lived snapshots never starve WAL checkpoints.
+- Bounded Read Pool & WAL Quiesce: A persistent read-only connection pool (`read_pool.rs`, 2 to 4 warm `SQLITE_OPEN_READ_ONLY` connections configured via `ConnectionRole::ReadOnly` with 64-entry `prepare_cached` caches) serves all read queries; `quiesce_read_pool()` drains idle handles and waits for active checkouts to finish before `PRAGMA wal_checkpoint(TRUNCATE)` on forensic delete, reclaim, and shutdown so truncation finishes with `busy == 0`.
 - Required PRAGMAs:
   - `PRAGMA journal_mode = WAL;` (writer)
-  - `PRAGMA synchronous = NORMAL;` (writer)
+  - `PRAGMA synchronous = FULL;` (writer)
   - `PRAGMA busy_timeout = 5000;`
   - `PRAGMA foreign_keys = ON;`
   - `PRAGMA journal_size_limit = 8388608;` (8 MiB cap, Spec 11 §3)
   - `PRAGMA wal_autocheckpoint = 1000;` (writer)
+  - `PRAGMA secure_delete = ON;` (writer)
+  - `PRAGMA query_only = ON; PRAGMA cache_size = -2000;` (pooled readers)
   - `PRAGMA temp_store = MEMORY;`
 - Checkpointing & Reclaim: Clean shutdown runs `reclaim_storage()` = `PRAGMA wal_checkpoint(TRUNCATE)` + `PRAGMA optimize` and logs `(busy, log_frames, checkpointed_frames)`.
 
@@ -76,3 +78,8 @@ Bistre owns the master conversation graph locally in `<data_dir>/bistre.sqlite`.
 ## 9. Schema v13 Repair Migration and Atomic Backups (`apply_v13_wallet_purpose_repair`)
 - Pre-migration backups (`backup_before_migration`) write through `VACUUM INTO` to a sibling temp file, call `sync_all`, and atomically rename into `<db>.pre-vN.bak`, avoiding partial WAL checkpoints.
 - v12 -> v13 runs `add_column_if_missing` for `wallet_ledger.purpose` (`TEXT NOT NULL DEFAULT 'chat'`) and earlier additive columns so databases upgraded past v5 before `wallet_ledger.purpose` existed gain the column cleanly while remaining `N-1` readable. Test: `v13_migration_repairs_missing_wallet_purpose_column`.
+
+## 10. Schema v16, Atomicity Hardening & Portable Exports (`schema_v16.rs`, `thread_queries.rs`, `harness_recovery.rs`)
+- Idempotent `v15 -> v16` migration (`CURRENT_SCHEMA_VERSION = 16`): adds 5 covering indexes (`idx_wallet_ledger_thread_cost(thread_id, cost_micros)`, `idx_wallet_ledger_created_cost(created_at_ms DESC, cost_micros)`, `idx_agent_runs_updated(updated_at_ms DESC)`, `idx_bg_tasks_started(started_at_ms DESC)`, `idx_memory_entries_pinned_updated(pinned DESC, updated_at_ms DESC)`), rebuilds `agent_run_chunks` as a standard rowid-backed table preserving existing rows, and guards FTS5 `UPDATE` triggers (`nodes_au`, `nodes_tri_au`) with `WHEN OLD.content IS NOT NEW.content`. Downgrade attempts (`user_version > CURRENT_SCHEMA_VERSION`) fail closed with `storage_downgrade_unsupported`.
+- Atomicity & Recovery: All write transactions use `BEGIN IMMEDIATE`; `delete_thread` clears per-thread `kv_meta` rows via indexed PK lookups instead of a full-table scan; `delete_node` cascades node attachments; `fork_thread` precomputes rewritten node/attachment IDs outside `BEGIN IMMEDIATE` and batch-inserts; `list_agent_runs` hydrates `agent_run_chunks` in batches; `release_all_wallet_reservations` reconciles committed assistant spend before dropping stale reservations; `recover_interrupted_runs_atomic` marks unfinished runs, stuck `NonIdempotent` and `ReplaySafe` tool steps, and orphaned `"started"` cron jobs inside one transaction.
+- Lightweight Queries & Portable Export Boundaries: `list_checkpoints_metadata` + `get_checkpoint_blob`, `list_unread_done_summary`, and `list_thread_summary` / `list_pinned_nodes` / `list_tree_outline` / `list_nodes_window_around` avoid loading full threads or blobs; `ChatArchiveBundle` (`format_version = 2`) exports threads, DAG nodes, and sanitized portable metadata (explicitly rejecting `format_version == 0 || > 2`) while omitting local runtime tables (`agent_runs`, `run_steps`, `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`, `engine_events_log`, `wallet_ledger`, `ota_state`, `nodes_fts*`); `clean_unused_storage_files` collects live references from `attachments`, `nodes`, `steering_queue`, and `background_tasks` inside a single read snapshot and paginates GC across all directories.

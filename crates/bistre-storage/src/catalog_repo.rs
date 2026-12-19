@@ -1,5 +1,7 @@
 //! Provider and assistant catalog repository (`impl StorageHandle`).
 
+use rusqlite::TransactionBehavior;
+
 use super::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
     DEFAULT_TOPIC, DEFAULT_WORKSPACE_ID, DiagnosticKey, KV_APP_SETTINGS_KEY, OptionalExtension,
@@ -112,7 +114,10 @@ impl StorageHandle {
     ) -> BistreResult<ProviderProfile> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            let existing = conn
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            let existing = tx
                 .query_row(
                     "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin,
                             use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms
@@ -124,74 +129,28 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
-            let next_name = match patch.name {
-                Some(raw) => {
-                    let t = raw.trim().to_owned();
-                    if t.is_empty() {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::InvalidInput,
-                            "empty_provider_name",
-                        ));
-                    }
-                    t
-                }
-                None => existing.name,
-            };
-            let next_url = match patch.base_url {
-                Some(raw) => normalize_base_url(&raw)?,
-                None => existing.base_url,
-            };
-            let next_model = patch
-                .default_model
-                .map_or(existing.default_model, |m| m.trim().to_owned());
-            let next_hint = patch.key_hint.unwrap_or(existing.key_hint);
-            let next_enabled = patch.is_enabled.unwrap_or(existing.is_enabled);
-            let next_cache = patch
-                .use_server_state_cache
-                .unwrap_or(existing.use_server_state_cache);
-            let next_icon_slug = patch
-                .icon_slug
-                .map_or(existing.icon_slug, |s| s.trim().to_lowercase());
-            let next_custom_icon = patch
-                .custom_icon_path
-                .map_or(existing.custom_icon_path, |s| s.trim().to_owned());
-
-            conn.execute(
+            let updated = apply_provider_patch(existing, patch, now)?;
+            tx.execute(
                 "UPDATE providers
                  SET name = ?1, base_url = ?2, default_model = ?3, key_hint = ?4, is_enabled = ?5,
                      use_server_state_cache = ?6, icon_slug = ?7, custom_icon_path = ?8, updated_at_ms = ?9
                  WHERE id = ?10",
                 params![
-                    next_name,
-                    next_url,
-                    next_model,
-                    next_hint,
-                    i64::from(next_enabled),
-                    i64::from(next_cache),
-                    next_icon_slug,
-                    next_custom_icon,
+                    updated.name,
+                    updated.base_url,
+                    updated.default_model,
+                    updated.key_hint,
+                    i64::from(updated.is_enabled),
+                    i64::from(updated.use_server_state_cache),
+                    updated.icon_slug,
+                    updated.custom_icon_path,
                     now,
                     provider_id
                 ],
             )
             .map_err(map_sqlite_err)?;
-
-            Ok(ProviderProfile {
-                id: existing.id,
-                name: next_name,
-                dialect: existing.dialect,
-                base_url: next_url,
-                default_model: next_model,
-                key_hint: next_hint,
-                has_api_key: existing.has_api_key,
-                is_enabled: next_enabled,
-                is_builtin: existing.is_builtin,
-                use_server_state_cache: next_cache,
-                icon_slug: next_icon_slug,
-                custom_icon_path: next_custom_icon,
-                created_at_ms: existing.created_at_ms,
-                updated_at_ms: now,
-            })
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(updated)
         })
     }
 
@@ -293,7 +252,10 @@ impl StorageHandle {
         patch: AssistantPatch,
     ) -> BistreResult<AssistantRecord> {
         self.write(move |conn| {
-            let existing = conn
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            let existing = tx
                 .query_row(
                     "SELECT id, name, role_subtitle, system_prompt, default_mode, badge_code,
                             icon_slug, default_provider_id, default_model_id,
@@ -307,99 +269,41 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
-            let next_name = match patch.name {
-                Some(raw) => {
-                    let t = raw.trim().to_owned();
-                    if t.is_empty() {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::InvalidInput,
-                            "empty_assistant_name",
-                        ));
-                    }
-                    t
-                }
-                None => existing.name,
-            };
-            let next_subtitle = patch
-                .role_subtitle
-                .map_or(existing.role_subtitle, |s| s.trim().to_owned());
-            let next_prompt = patch
-                .system_prompt
-                .map_or(existing.system_prompt, |p| p.trim().to_owned());
-            let next_mode = patch.default_mode.unwrap_or(existing.default_mode);
-            let next_badge = match patch.badge_code {
-                Some(raw) => normalize_badge(&raw, &next_name),
-                None => existing.badge_code,
-            };
-            let next_icon = match patch.icon_slug {
-                Some(raw) => normalize_assistant_icon(&raw)?,
-                None => existing.icon_slug,
-            };
-            let next_provider = patch
-                .default_provider_id
-                .map_or(existing.default_provider_id, |s| s.trim().to_owned());
-            let next_model = patch
-                .default_model_id
-                .map_or(existing.default_model_id, |s| s.trim().to_owned());
-            let next_temp = patch
-                .temperature_milli
-                .unwrap_or(existing.temperature_milli)
-                .map(|v| v.clamp(0, 2000));
-            let next_max_tokens = patch
-                .max_output_tokens
-                .unwrap_or(existing.max_output_tokens)
-                .map(|v| v.clamp(1, 1_000_000));
-            let next_top_p = patch
-                .top_p_milli
-                .unwrap_or(existing.top_p_milli)
-                .map(|v| v.clamp(0, 1000));
-
-            conn.execute(
+            let updated = apply_assistant_patch(existing, patch)?;
+            tx.execute(
                 "UPDATE assistants
                  SET name = ?1, role_subtitle = ?2, system_prompt = ?3, default_mode = ?4, badge_code = ?5,
                      icon_slug = ?6, default_provider_id = ?7, default_model_id = ?8,
                      temperature_milli = ?9, max_output_tokens = ?10, top_p_milli = ?11
                  WHERE id = ?12",
                 params![
-                    next_name,
-                    next_subtitle,
-                    next_prompt,
-                    next_mode.as_str(),
-                    next_badge,
-                    next_icon,
-                    next_provider,
-                    next_model,
-                    next_temp.map(i64::from),
-                    next_max_tokens.map(i64::from),
-                    next_top_p.map(i64::from),
+                    updated.name,
+                    updated.role_subtitle,
+                    updated.system_prompt,
+                    updated.default_mode.as_str(),
+                    updated.badge_code,
+                    updated.icon_slug,
+                    updated.default_provider_id,
+                    updated.default_model_id,
+                    updated.temperature_milli.map(i64::from),
+                    updated.max_output_tokens.map(i64::from),
+                    updated.top_p_milli.map(i64::from),
                     assistant_id
                 ],
             )
             .map_err(map_sqlite_err)?;
-
-            Ok(AssistantRecord {
-                id: assistant_id,
-                name: next_name,
-                role_subtitle: next_subtitle,
-                system_prompt: next_prompt,
-                default_mode: next_mode,
-                badge_code: next_badge,
-                icon_slug: next_icon,
-                default_provider_id: next_provider,
-                default_model_id: next_model,
-                temperature_milli: next_temp,
-                max_output_tokens: next_max_tokens,
-                top_p_milli: next_top_p,
-                is_builtin: existing.is_builtin,
-                created_at_ms: existing.created_at_ms,
-            })
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(updated)
         })
     }
 
     /// Deletes an assistant while keeping at least one remaining assistant and repointing any threads.
     pub fn delete_assistant(&self, assistant_id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            let total: i64 = conn
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            let total: i64 = tx
                 .query_row("SELECT COUNT(*) FROM assistants", [], |r| r.get(0))
                 .map_err(map_sqlite_err)?;
             if total <= 1 {
@@ -409,7 +313,7 @@ impl StorageHandle {
                 ));
             }
 
-            let fallback_id: Option<String> = conn
+            let fallback_id: Option<String> = tx
                 .query_row(
                     "SELECT id FROM assistants WHERE id != ?1 ORDER BY is_builtin DESC, created_at_ms ASC LIMIT 1",
                     [&assistant_id],
@@ -424,9 +328,6 @@ impl StorageHandle {
                 ));
             };
 
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
             tx.execute(
                 "UPDATE threads SET assistant_id = ?1 WHERE assistant_id = ?2",
                 params![fallback_id, assistant_id],
@@ -543,7 +444,7 @@ impl StorageHandle {
                 "user.avatar_path",
             ];
             let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
             for key in EXACT_KEYS {
                 tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
@@ -697,4 +598,101 @@ pub(crate) fn normalize_assistant_icon(raw: &str) -> BistreResult<String> {
         return Ok(format!("emoji:{emoji}"));
     }
     Ok(trimmed.to_lowercase())
+}
+
+fn trim_non_empty(raw: &str, detail: &'static str) -> BistreResult<String> {
+    let trimmed = raw.trim();
+    (!trimmed.is_empty())
+        .then(|| trimmed.to_owned())
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, detail))
+}
+
+fn apply_provider_patch(
+    existing: ProviderProfile,
+    patch: ProviderPatch,
+    now: i64,
+) -> BistreResult<ProviderProfile> {
+    let name = match patch.name.as_deref() {
+        Some(raw) => trim_non_empty(raw, "empty_provider_name")?,
+        None => existing.name,
+    };
+    let base_url = match patch.base_url {
+        Some(raw) => normalize_base_url(&raw)?,
+        None => existing.base_url,
+    };
+    Ok(ProviderProfile {
+        id: existing.id,
+        name,
+        dialect: existing.dialect,
+        base_url,
+        default_model: patch
+            .default_model
+            .map_or(existing.default_model, |m| m.trim().to_owned()),
+        key_hint: patch.key_hint.unwrap_or(existing.key_hint),
+        has_api_key: existing.has_api_key,
+        is_enabled: patch.is_enabled.unwrap_or(existing.is_enabled),
+        is_builtin: existing.is_builtin,
+        use_server_state_cache: patch
+            .use_server_state_cache
+            .unwrap_or(existing.use_server_state_cache),
+        icon_slug: patch
+            .icon_slug
+            .map_or(existing.icon_slug, |s| s.trim().to_lowercase()),
+        custom_icon_path: patch
+            .custom_icon_path
+            .map_or(existing.custom_icon_path, |s| s.trim().to_owned()),
+        created_at_ms: existing.created_at_ms,
+        updated_at_ms: now,
+    })
+}
+
+fn apply_assistant_patch(
+    existing: AssistantRecord,
+    patch: AssistantPatch,
+) -> BistreResult<AssistantRecord> {
+    let name = match patch.name.as_deref() {
+        Some(raw) => trim_non_empty(raw, "empty_assistant_name")?,
+        None => existing.name,
+    };
+    let badge_code = match patch.badge_code {
+        Some(raw) => normalize_badge(&raw, &name),
+        None => existing.badge_code,
+    };
+    let icon_slug = match patch.icon_slug {
+        Some(raw) => normalize_assistant_icon(&raw)?,
+        None => existing.icon_slug,
+    };
+    Ok(AssistantRecord {
+        id: existing.id,
+        name,
+        role_subtitle: patch
+            .role_subtitle
+            .map_or(existing.role_subtitle, |s| s.trim().to_owned()),
+        system_prompt: patch
+            .system_prompt
+            .map_or(existing.system_prompt, |p| p.trim().to_owned()),
+        default_mode: patch.default_mode.unwrap_or(existing.default_mode),
+        badge_code,
+        icon_slug,
+        default_provider_id: patch
+            .default_provider_id
+            .map_or(existing.default_provider_id, |s| s.trim().to_owned()),
+        default_model_id: patch
+            .default_model_id
+            .map_or(existing.default_model_id, |s| s.trim().to_owned()),
+        temperature_milli: patch
+            .temperature_milli
+            .unwrap_or(existing.temperature_milli)
+            .map(|v| v.clamp(0, 2000)),
+        max_output_tokens: patch
+            .max_output_tokens
+            .unwrap_or(existing.max_output_tokens)
+            .map(|v| v.clamp(1, 1_000_000)),
+        top_p_milli: patch
+            .top_p_milli
+            .unwrap_or(existing.top_p_milli)
+            .map(|v| v.clamp(0, 1000)),
+        is_builtin: existing.is_builtin,
+        created_at_ms: existing.created_at_ms,
+    })
 }

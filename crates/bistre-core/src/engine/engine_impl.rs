@@ -3,6 +3,7 @@
 use crate::engine_runs::utc_day_start_unix_ms;
 use crate::events::emit;
 use crate::off_worker::off_worker;
+use crate::providers::fetch_models_with_auth;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord, BistreError,
     BistreResult, BoxFuture, CORE_VERSION, CronJobRecord, CursorEventRecord, DiagnosticKey,
@@ -227,7 +228,7 @@ impl InProcessEngine {
             let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
             let profile = adv.speaking(&self.hydrate_provider(raw));
             let keys = self.load_key_ring(&provider_id)?;
-            providers::fetch_models_with_auth(&self.http, &profile, &keys, adv.auth_mode).await
+            fetch_models_with_auth(self.http_client()?, &profile, &keys, adv.auth_mode).await
         })
     }
 
@@ -750,7 +751,7 @@ impl InProcessEngine {
                 .filter(|u| !u.is_empty())
                 .unwrap_or(settings.ota_feed_url);
             let (summary, verified) = ota::check_for_updates_on_channel(
-                &self.ota_http,
+                self.ota_http_client()?,
                 &feed_url,
                 CORE_VERSION,
                 &settings.ota_channel,

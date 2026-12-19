@@ -8,20 +8,76 @@
 
 use bistre_protocol::lock_or_recover;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bistre_core::power::{PowerGuardBackend, PowerLeasePolicy};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
+/// Minimum interval between background `/sys/class/power_supply` AC probes (`5 s`).
+const AC_PROBE_TTL_MS: i64 = 5_000;
+
+fn now_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
 /// Pure-safe Linux `systemd-logind` sleep & idle inhibitor.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct LinuxPowerGuard {
     holder: Mutex<Option<Child>>,
+    ac_power: Arc<AtomicBool>,
+    last_probe_ms: Arc<AtomicI64>,
+    probing: Arc<AtomicBool>,
+}
+
+impl Default for LinuxPowerGuard {
+    fn default() -> Self {
+        Self {
+            holder: Mutex::new(None),
+            ac_power: Arc::new(AtomicBool::new(true)),
+            last_probe_ms: Arc::new(AtomicI64::new(0)),
+            probing: Arc::new(AtomicBool::new(false)),
+        }
+    }
 }
 
 impl LinuxPowerGuard {
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self::default())
+        let guard = Arc::new(Self::default());
+        guard.trigger_ac_probe();
+        guard
+    }
+
+    fn trigger_ac_probe(&self) {
+        let now = now_unix_ms();
+        let last = self.last_probe_ms.load(Ordering::Acquire);
+        if now.saturating_sub(last) < AC_PROBE_TTL_MS {
+            return;
+        }
+        if self
+            .probing
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let ac = Arc::clone(&self.ac_power);
+        let stamp = Arc::clone(&self.last_probe_ms);
+        let probing = Arc::clone(&self.probing);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || {
+                ac.store(probe_sysfs_ac_power(), Ordering::Release);
+                stamp.store(now_unix_ms(), Ordering::Release);
+                probing.store(false, Ordering::Release);
+            });
+        } else {
+            ac.store(probe_sysfs_ac_power(), Ordering::Release);
+            stamp.store(now_unix_ms(), Ordering::Release);
+            probing.store(false, Ordering::Release);
+        }
     }
 }
 
@@ -73,7 +129,7 @@ impl PowerGuardBackend for LinuxPowerGuard {
             guard.replace(child)
         };
         if let Some(prev) = displaced {
-            reap_inhibitor(prev);
+            reap_inhibitor_off_worker(prev);
         }
         Ok(true)
     }
@@ -81,25 +137,38 @@ impl PowerGuardBackend for LinuxPowerGuard {
     fn release(&self) {
         let taken = lock_or_recover(&self.holder, "holder").take();
         if let Some(child) = taken {
-            reap_inhibitor(child);
+            reap_inhibitor_off_worker(child);
         }
     }
 
     fn is_on_ac_power(&self) -> bool {
-        let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
-            return true;
-        };
-        // sysfs attributes are optional per supply: an unreadable `type` is simply not mains, and
-        // an unreadable `online` on a mains supply means "not known to be on AC" (battery rules).
-        for entry in entries.flatten() {
-            let is_mains = std::fs::read_to_string(entry.path().join("type"))
-                .is_ok_and(|kind| kind.trim().eq_ignore_ascii_case("Mains"));
-            if is_mains {
-                return std::fs::read_to_string(entry.path().join("online"))
-                    .is_ok_and(|online| online.trim() == "1");
-            }
+        self.trigger_ac_probe();
+        self.ac_power.load(Ordering::Acquire)
+    }
+}
+
+fn probe_sysfs_ac_power() -> bool {
+    let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
+        return true;
+    };
+    // sysfs attributes are optional per supply: an unreadable `type` is simply not mains, and
+    // an unreadable `online` on a mains supply means "not known to be on AC" (battery rules).
+    for entry in entries.flatten() {
+        let is_mains = std::fs::read_to_string(entry.path().join("type"))
+            .is_ok_and(|kind| kind.trim().eq_ignore_ascii_case("Mains"));
+        if is_mains {
+            return std::fs::read_to_string(entry.path().join("online"))
+                .is_ok_and(|online| online.trim() == "1");
         }
-        true
+    }
+    true
+}
+
+fn reap_inhibitor_off_worker(child: Child) {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn_blocking(move || reap_inhibitor(child));
+    } else {
+        reap_inhibitor(child);
     }
 }
 

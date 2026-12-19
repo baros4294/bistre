@@ -10,7 +10,9 @@ use bistre_protocol::{
 };
 
 use crate::events::{emit, note_write};
-use crate::{InProcessEngine, attachments, providers, storage_files, voice, wallet};
+use crate::media_fallback::transcribe_ephemeral_wav;
+use crate::voice::synthesize_speech;
+use crate::{InProcessEngine, attachments, providers, storage_files, wallet};
 
 /// `unpriced_allowed` key for "Allow once" on read aloud and live voice, which are not chat runs.
 pub(crate) const MEDIA_ALLOWANCE: &str = "media";
@@ -303,9 +305,8 @@ impl InProcessEngine {
         let voice_name = voice_name
             .filter(|v| !v.trim().is_empty())
             .or(catalog_voice.as_deref());
-        let audio =
-            voice::synthesize_speech(&self.http, &profile, &keys, model_id, text, voice_name)
-                .await?;
+        let http = self.http_client()?;
+        let audio = synthesize_speech(http, &profile, &keys, model_id, text, voice_name).await?;
         if let Some((reservation, input_tokens, estimate)) = reservation {
             // Speech endpoints return no usage: settle the reserved input estimate.
             reservation.settle(estimate, input_tokens, 0, "estimated".to_owned())?;
@@ -571,7 +572,7 @@ impl InProcessEngine {
         self.enforce_wallet_shield(&settings, &chosen)?;
         let keys = self.load_key_ring(&chosen.id)?;
         let key = keys.primary().unwrap_or("");
-        crate::media_fallback::transcribe_ephemeral_wav(&self.http, &chosen, key, &wav_bytes)
+        transcribe_ephemeral_wav(self.http_client()?, &chosen, key, &wav_bytes)
             .await
             .ok_or_else(|| {
                 BistreError::with_detail(

@@ -1,8 +1,15 @@
 //! Complete non-provider settings export, import, and reset (v2 bundle + legacy v1 compatibility).
 //!
-//! Exports every portable user setting outside provider setup (providers, server URLs, API keys,
-//! and provider advanced configs stay covered by provider share codes; vault secrets, local paths,
-//! and chat history are never exported).
+//! Portable export scope (`A-175`):
+//! - Included: `AppSettings`, UI display prefs, default models, history limit, media options,
+//!   assistants (greetings + tool overrides), prompt presets, projects, agent tool/MCP config,
+//!   memories, app skills, and scheduled cron jobs.
+//! - Intentionally excluded: provider credentials/URLs/advanced configs (covered by provider share
+//!   codes), OS vault secrets, local workspace paths, and transient runtime tables (`agent_runs`,
+//!   `run_steps`, `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
+//!   `engine_events_log`, `wallet_ledger`, `ota_state`).
+//! - Unsupported future bundle versions (`version > BUNDLE_VERSION`) fail closed with
+//!   `import_unsupported_version`.
 
 use std::collections::HashMap;
 use std::path::Path;

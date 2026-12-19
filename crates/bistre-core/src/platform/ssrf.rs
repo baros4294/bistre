@@ -12,7 +12,7 @@
 //!   back to the provider client.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -31,12 +31,16 @@ pub(crate) struct PublicFetch {
     pub truncated: bool,
 }
 
-/// Hardened transport for model-directed web traffic.
+#[derive(Debug, Default)]
+struct LazyPublicClients {
+    client: OnceLock<Result<reqwest::Client, BistreError>>,
+    stream_client: OnceLock<Result<reqwest::Client, BistreError>>,
+}
+
+/// Hardened transport for model-directed web traffic (lazy-initialized on first use).
 #[derive(Debug, Clone)]
 pub(crate) struct PublicWebTransport {
-    client: Result<reqwest::Client, BistreError>,
-    /// The same rules without a read timeout, for streams that may stay silent (MCP listen).
-    stream_client: Result<reqwest::Client, BistreError>,
+    clients: Arc<LazyPublicClients>,
 }
 
 impl Default for PublicWebTransport {
@@ -50,21 +54,34 @@ fn blocked(detail: &str) -> BistreError {
 }
 
 impl PublicWebTransport {
-    /// Builds the hardened client; on failure the transport is permanently fail-closed.
+    /// Creates a lazy-initialized hardened transport; clients build on first request and stay fail-closed on failure.
     pub(crate) fn new() -> Self {
-        let client = crate::http_clients::public_web_client(Arc::new(PublicOnlyDnsResolver))
-            .map_err(|_| blocked("public_transport_init_failed"));
-        let stream_client =
-            crate::http_clients::public_stream_client(Arc::new(PublicOnlyDnsResolver))
-                .map_err(|_| blocked("public_transport_init_failed"));
         Self {
-            client,
-            stream_client,
+            clients: Arc::new(LazyPublicClients::default()),
         }
     }
 
+    fn lazy_init(
+        slot: &OnceLock<Result<reqwest::Client, BistreError>>,
+        build: fn(Arc<dyn Resolve>) -> Result<reqwest::Client, reqwest::Error>,
+    ) -> BistreResult<&reqwest::Client> {
+        slot.get_or_init(|| {
+            build(Arc::new(PublicOnlyDnsResolver))
+                .map_err(|_| blocked("public_transport_init_failed"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+    }
+
     fn client(&self) -> BistreResult<&reqwest::Client> {
-        self.client.as_ref().map_err(Clone::clone)
+        Self::lazy_init(&self.clients.client, crate::http_clients::public_web_client)
+    }
+
+    fn stream_client(&self) -> BistreResult<&reqwest::Client> {
+        Self::lazy_init(
+            &self.clients.stream_client,
+            crate::http_clients::public_stream_client,
+        )
     }
 
     /// `GET` with manual redirect validation and a streamed `max_bytes` body cap.
@@ -165,7 +182,7 @@ impl PublicWebTransport {
         body: &serde_json::Value,
         max_open: std::time::Duration,
     ) -> BistreResult<reqwest::Response> {
-        let client = self.stream_client.as_ref().map_err(Clone::clone)?;
+        let client = self.stream_client()?;
         let target = validate_public_url(url)?;
         let resp = client
             .post(target)

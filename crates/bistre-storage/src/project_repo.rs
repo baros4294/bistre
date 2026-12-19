@@ -60,8 +60,12 @@ impl StorageHandle {
             project.created_at_ms = now_unix_ms();
         }
         self.write(move |conn| {
-            let folder = (!project.folder_path.trim().is_empty()).then(|| project.folder_path.clone());
-            conn.execute(
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            let folder =
+                (!project.folder_path.trim().is_empty()).then(|| project.folder_path.clone());
+            tx.execute(
                 "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(id) DO UPDATE SET name = excluded.name,
@@ -75,12 +79,15 @@ impl StorageHandle {
                 ],
             )
             .map_err(map_sqlite_err)?;
-            conn.query_row(
-                "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces WHERE id = ?1",
-                params![project.id],
-                read_project,
-            )
-            .map_err(map_sqlite_err)
+            let saved = tx
+                .query_row(
+                    "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces WHERE id = ?1",
+                    params![project.id],
+                    read_project,
+                )
+                .map_err(map_sqlite_err)?;
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(saved)
         })
     }
 
@@ -93,7 +100,9 @@ impl StorageHandle {
             ));
         }
         self.write(move |conn| {
-            let tx = conn.transaction().map_err(map_sqlite_err)?;
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
             tx.execute(
                 "UPDATE threads SET workspace_id = ?1 WHERE workspace_id = ?2",
                 params![DEFAULT_WORKSPACE_ID, project_id],
@@ -113,7 +122,10 @@ impl StorageHandle {
     ) -> BistreResult<()> {
         let target = project_id.unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned());
         self.write(move |conn| {
-            let known: bool = conn
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            let known: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
                     params![target],
@@ -123,7 +135,7 @@ impl StorageHandle {
             if !known {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            let changed = conn
+            let changed = tx
                 .execute(
                     "UPDATE threads SET workspace_id = ?1 WHERE id = ?2",
                     params![target, thread_id],
@@ -132,7 +144,7 @@ impl StorageHandle {
             if changed == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            Ok(())
+            tx.commit().map_err(map_sqlite_err)
         })
     }
 }

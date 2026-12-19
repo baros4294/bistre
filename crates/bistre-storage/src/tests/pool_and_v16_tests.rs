@@ -1,0 +1,466 @@
+//! Tests for the bounded SQLite read pool, `v15 -> v16` migration, `A-018`/`A-076`/`A-123`/`A-174`
+//! fixes, lazy checkpoint metadata, batched unread summary, and atomic crash recovery.
+
+use bistre_protocol::{
+    CronJobRecord, NodeRole, RunStatus, RunStepKind, SpendPurpose, ThreadMode, ToolRiskTier,
+    UnattendedPolicy,
+};
+use rusqlite::{Connection, params};
+use tempfile::tempdir;
+
+use crate::durability::{StorageErrorKind, classify_storage_error, open_writer_connection};
+use crate::wal_maintenance::{ChunkKind, StagedChunkWrite};
+use crate::*;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// Bounded read pool pre-warms 2 readers, caps at 4, reuses statements, and quiesces cleanly
+/// so `delete_thread` WAL truncation succeeds (`busy == 0`) with warm pooled readers.
+#[test]
+fn read_pool_bounds_reuses_and_quiesces_for_wal_truncation() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("pool.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(storage.read_pool.counts(), (2, 0));
+
+    let r1 = storage.open_reader()?;
+    let r2 = storage.open_reader()?;
+    let r3 = storage.open_reader()?;
+    let r4 = storage.open_reader()?;
+    assert_eq!(storage.read_pool.counts(), (0, 4));
+    drop((r1, r2, r3, r4));
+    assert_eq!(storage.read_pool.counts(), (4, 0));
+
+    let thread = storage.create_thread(None, "Secret", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "CANARY_POOLED_WAL_TEXT".to_owned(),
+        None,
+    )?;
+    // Warm cached statements on pooled readers before forensic delete.
+    assert_eq!(storage.list_nodes(&thread.id)?.len(), 1);
+    assert_eq!(storage.get_kv_meta("missing")?, None);
+
+    storage.delete_thread(thread.id)?;
+    assert_eq!(storage.read_pool.counts(), (0, 0));
+    let stats = storage.reclaim_storage()?;
+    assert_eq!(stats.busy, 0);
+    Ok(())
+}
+
+/// Explicit `v15 -> v16` fixture migration test: verifies all 5 covering indexes (including
+/// `A-018` `wallet_ledger(thread_id, cost_micros)`), rowid-backed `agent_run_chunks` preserving
+/// existing rows, guarded FTS5 `UPDATE` triggers, idempotency, and `v17` downgrade rejection.
+#[test]
+fn v15_to_v16_migration_indexes_chunks_triggers_and_v17_downgrade() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("v15_fixture.sqlite");
+    let (thread_id, run_id) = {
+        let storage = StorageHandle::open(&db_path)?;
+        let thread = storage.create_thread(None, "Migrate", ThreadMode::Act, None, None)?;
+        let run = storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: UnattendedPolicy::default(),
+            worktree_path: None,
+        })?;
+        storage.append_agent_run_chunks(vec![StagedChunkWrite {
+            run_id: run.id.clone(),
+            kind: ChunkKind::Text,
+            seq: 1,
+            payload: "preserved-chunk-v15".to_owned(),
+        }])?;
+        storage.shutdown()?;
+        (thread.id, run.id)
+    };
+
+    // Simulate a genuine v15 database (drop v16 indexes, stamp user_version = 15).
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS idx_wallet_ledger_thread_cost;
+             DROP INDEX IF EXISTS idx_wallet_ledger_created_cost;
+             DROP INDEX IF EXISTS idx_agent_runs_updated;
+             DROP INDEX IF EXISTS idx_bg_tasks_started;
+             DROP INDEX IF EXISTS idx_memory_entries_pinned_updated;
+             PRAGMA user_version = 15;",
+        )?;
+    }
+
+    let upgraded = StorageHandle::open(&db_path)?;
+    assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    let loaded_run = upgraded.get_agent_run(&run_id)?.ok_or("missing run")?;
+    assert_eq!(loaded_run.partial_text_buffer, "preserved-chunk-v15");
+
+    let reader = upgraded.open_reader()?;
+    for idx in [
+        "idx_wallet_ledger_thread_cost",
+        "idx_wallet_ledger_created_cost",
+        "idx_agent_runs_updated",
+        "idx_bg_tasks_started",
+        "idx_memory_entries_pinned_updated",
+    ] {
+        let exists: bool = reader.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+            [idx],
+            |r| r.get(0),
+        )?;
+        assert!(exists, "missing v16 index {idx}");
+    }
+    let chunks_ddl: String = reader.query_row(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_chunks'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert!(!chunks_ddl.to_ascii_uppercase().contains("WITHOUT"));
+    let au_ddl: String = reader.query_row(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'nodes_au'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert!(au_ddl.contains("WHEN OLD.content IS NOT NEW.content"));
+    drop(reader);
+    assert!(upgraded.get_thread(&thread_id)?.is_some());
+    upgraded.shutdown()?;
+
+    // Verify v17 downgrade is rejected fail-closed.
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION + 1)?;
+    }
+    let err = StorageHandle::open(&db_path)
+        .err()
+        .ok_or("expected v17 downgrade rejection")?;
+    assert_eq!(
+        classify_storage_error(&err),
+        StorageErrorKind::StorageDowngradeUnsupported
+    );
+    Ok(())
+}
+
+/// `A-123`: `delete_node` removes node attachments, `fork_thread` rebinds attachment IDs inside
+/// metadata, `list_agent_runs` hydrates `agent_run_chunks`, and crash wallet sweep reconciles
+/// committed assistant spend instead of zeroing it.
+#[test]
+fn atomicity_fixes_attachments_fork_chunks_and_wallet_reconciliation() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("atomicity.sqlite"))?;
+    let thread = storage.create_thread(None, "Atomicity", ThreadMode::Act, None, None)?;
+    let u1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hi".to_owned(),
+        None,
+    )?;
+    let att = storage.save_attachment(
+        thread.id.clone(),
+        Some(u1.id.clone()),
+        "file".to_owned(),
+        "doc.txt".to_owned(),
+        "text/plain".to_owned(),
+        12,
+        "sha".to_owned(),
+        "attachments/doc.txt".to_owned(),
+        String::new(),
+    )?;
+    let a1 = storage.append_node(
+        thread.id.clone(),
+        Some(u1.id.clone()),
+        NodeRole::Assistant,
+        "reply".to_owned(),
+        Some(
+            serde_json::json!({
+                "request_id": "req-crash-1",
+                "provider_id": "p1",
+                "cost_micros": 750,
+                "input_tokens": 100,
+                "output_tokens": 50,
+                "attachments": [{ "id": att.id }]
+            })
+            .to_string(),
+        ),
+    )?;
+
+    // Fork rebinds both node IDs and attachment IDs inside provider_meta_json.
+    let forked = storage.fork_thread(&thread.id, &a1.id, &[])?;
+    let forked_atts = storage.list_attachments(&forked.id)?;
+    let forked_nodes = storage.list_nodes(&forked.id)?;
+    let new_att_id = &forked_atts.first().ok_or("missing forked attachment")?.id;
+    let forked_meta = forked_nodes
+        .get(1)
+        .and_then(|n| n.provider_meta_json.as_deref())
+        .unwrap_or("");
+    assert_ne!(new_att_id, &att.id);
+    assert!(forked_meta.contains(new_att_id) && !forked_meta.contains(&att.id));
+
+    // delete_node cascades attachments for that node.
+    storage.delete_node(thread.id.clone(), u1.id)?;
+    assert_eq!(storage.list_attachments(&thread.id)?, Vec::new());
+
+    // list_agent_runs hydrates agent_run_chunks consistently with get_agent_run.
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+    storage.append_agent_run_chunks(vec![StagedChunkWrite {
+        run_id: run.id.clone(),
+        kind: ChunkKind::Text,
+        seq: 0,
+        payload: "streamed-tail".to_owned(),
+    }])?;
+    let listed = storage.list_agent_runs(Some(&thread.id), true, 10)?;
+    assert_eq!(
+        listed.first().map(|r| r.partial_text_buffer.as_str()),
+        Some("streamed-tail")
+    );
+
+    // Crash wallet recovery reconciles committed assistant node spend instead of zeroing it.
+    let _res_id = storage.reserve_wallet_spend_with_chat_cap(
+        Some(thread.id.clone()),
+        "p1".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(1_200),
+        None,
+        0,
+        None,
+        SpendPurpose::Chat,
+    )?;
+    assert_eq!(storage.release_all_wallet_reservations()?, 1);
+    assert_eq!(
+        storage.thread_spend_micros(&thread.id)?,
+        MoneyMicros::from_micros(750)
+    );
+    Ok(())
+}
+
+/// `A-174`: `scan_snippet` aligns snippets cleanly when `to_lowercase()` expands characters
+/// (e.g. Turkish `U+0130` `'İ'` -> `"i\u{0307}"`).
+#[test]
+fn scan_snippet_handles_unicode_casefold_expansion_without_drift() {
+    let prefix = "\u{0130}".repeat(60);
+    let text = format!("{prefix}TARGET_WORD_XYZ{}", "z".repeat(60));
+    let snippet = search::scan_snippet(&text, "target_word_xyz");
+    assert!(
+        snippet.contains("TARGET_WORD_XYZ"),
+        "snippet drifted past target: {snippet}"
+    );
+    assert!(snippet.chars().count() <= 100);
+}
+
+/// Verifies `A-076` lightweight summary, pinned, tree-outline, and window-jump queries.
+#[test]
+fn a076_summary_pinned_tree_and_window_around() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("queries.sqlite"))?;
+    let thread = storage.create_thread(None, "Inspect", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    let mut ids = Vec::new();
+    for i in 0..8 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = storage.append_node(thread.id.clone(), parent, role, format!("turn-{i}"), None)?;
+        parent = Some(n.id.clone());
+        ids.push(n.id);
+    }
+    let pin_id = ids.get(3).cloned().ok_or("missing node 3")?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", thread.id),
+        serde_json::to_string(&vec![pin_id.clone()])?,
+    )?;
+    storage.record_wallet_entry_with_usage(
+        Some(thread.id.clone()),
+        "p".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(420),
+        80,
+        40,
+        "settled".to_owned(),
+        SpendPurpose::Chat,
+    )?;
+
+    let summary = storage.list_thread_summary(&thread.id)?;
+    assert_eq!(
+        (
+            summary.total_nodes,
+            summary.user_turns,
+            summary.assistant_turns
+        ),
+        (8, 4, 4)
+    );
+    assert_eq!(
+        (
+            summary.pinned_count,
+            summary.settled_cost_micros.as_micros()
+        ),
+        (1, 420)
+    );
+    let pinned = storage.list_pinned_nodes(&thread.id)?;
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(pinned.first().map(|n| n.id.as_str()), Some(pin_id.as_str()));
+    assert_eq!(storage.list_tree_outline(&thread.id)?.len(), 8);
+    let around = storage.list_nodes_window_around(&thread.id, &pin_id, 2, 2)?;
+    let contents: Vec<&str> = around.iter().map(|n| n.content.as_str()).collect();
+    assert_eq!(contents, ["turn-1", "turn-2", "turn-3", "turn-4", "turn-5"]);
+    Ok(())
+}
+
+/// Verifies lazy checkpoint metadata/blob split, batched unread-done summary, and indexed `kv_meta` delete.
+#[test]
+fn lazy_checkpoints_unread_summary_and_kv_index_plan() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("lazy.sqlite"))?;
+    let thread = storage.create_thread(None, "Lazy", ThreadMode::Act, None, None)?;
+    let node = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hi".to_owned(),
+        None,
+    )?;
+
+    let cp = storage.save_workspace_checkpoint(
+        thread.id.clone(),
+        None,
+        Some(node.id),
+        "src/lib.rs".to_owned(),
+        "before".to_owned(),
+        "after".to_owned(),
+        vec![0xAB; 4096],
+    )?;
+    let metas = storage.list_checkpoints_metadata(&thread.id, 10)?;
+    assert_eq!(metas.first().map(|m| m.pre_image_bytes), Some(4096));
+    assert_eq!(
+        storage.get_checkpoint_blob(&cp.id)?.map(|b| b.len()),
+        Some(4096)
+    );
+
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+    storage.update_agent_run(
+        run.id,
+        AgentRunUpdate {
+            status: Some(RunStatus::Completed),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    let unread = storage.list_unread_done_summary()?;
+    assert_eq!(unread.len(), 1);
+    assert_eq!(
+        unread.first().map(|u| u.thread_id.as_str()),
+        Some(thread.id.as_str())
+    );
+
+    let reader = storage.open_reader()?;
+    let plan: String = reader.query_row(
+        "EXPLAIN QUERY PLAN DELETE FROM kv_meta WHERE key = ?1",
+        ["thread_todos:t1"],
+        |r| r.get(3),
+    )?;
+    assert!(
+        plan.contains("SEARCH kv_meta"),
+        "expected indexed search: {plan}"
+    );
+    Ok(())
+}
+
+/// Batched `recover_interrupted_runs_atomic` marks active runs failed, interrupts BOTH
+/// `NonIdempotent` and `ReplaySafe` stuck tool steps, and recovers orphaned `"started"` cron jobs.
+#[test]
+fn atomic_recovery_handles_replay_safe_steps_and_orphaned_cron_jobs() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("recovery.sqlite"))?;
+    let thread = storage.create_thread(None, "Crash", ThreadMode::Act, None, None)?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id,
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+    storage.record_run_step(
+        run.id.clone(),
+        0,
+        RunStepKind::ToolCall,
+        "read".to_owned(),
+        ToolRiskTier::Tier0ReadOnly,
+        "k-read".to_owned(),
+        "running".to_owned(),
+        "{}".to_owned(),
+        String::new(),
+        0,
+        None,
+    )?;
+    storage.record_run_step(
+        run.id.clone(),
+        1,
+        RunStepKind::ToolCall,
+        "shell".to_owned(),
+        ToolRiskTier::Tier2ExternalSideEffect,
+        "k-shell".to_owned(),
+        "running".to_owned(),
+        "{}".to_owned(),
+        String::new(),
+        0,
+        None,
+    )?;
+    let job = storage.upsert_cron_job(CronJobRecord {
+        id: String::new(),
+        name: "nightly".to_owned(),
+        workspace_id: DEFAULT_WORKSPACE_ID.to_owned(),
+        assistant_id: DEFAULT_ASSISTANT_ID.to_owned(),
+        schedule_expr: "every 1h".to_owned(),
+        prompt: "check".to_owned(),
+        mode: ThreadMode::Act,
+        unattended_policy: UnattendedPolicy::default(),
+        use_worktree: false,
+        enabled: true,
+        next_run_ms: 1000,
+        last_run_id: Some("t-old".to_owned()),
+        last_status: "started".to_owned(),
+    })?;
+
+    let batch = storage.recover_interrupted_runs_atomic(&["read", "grep", "glob"])?;
+    assert_eq!(batch.recovered_runs.len(), 1);
+    assert_eq!(batch.interrupted_non_idempotent_steps, 1);
+    assert_eq!(batch.interrupted_replay_safe_steps, 1);
+    assert_eq!(batch.recovered_cron_jobs, 1);
+
+    let steps = storage.list_run_steps(&run.id)?;
+    assert!(steps.iter().all(|s| s.status == "interrupted"));
+    let jobs = storage.list_cron_jobs()?;
+    let recovered_job = jobs.iter().find(|j| j.id == job.id).ok_or("missing job")?;
+    assert_eq!(recovered_job.last_status, "interrupted");
+
+    // Verify direct Connection::open still sees v16 cleanly after batched recovery.
+    let conn = Connection::open(storage.db_path())?;
+    let active_left: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM agent_runs WHERE status = 'running'",
+        params![],
+        |r| r.get(0),
+    )?;
+    assert_eq!(active_left, 0);
+    Ok(())
+}

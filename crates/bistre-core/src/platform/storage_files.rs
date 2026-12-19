@@ -6,7 +6,6 @@
 //! - Imported settings pass through fail-closed sanitization (never smuggling workspace/shell/MCP
 //!   or UNC paths from untrusted exports).
 
-use std::collections::HashSet;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -18,11 +17,13 @@ use bistre_storage::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::attachments::parse_node_attachments;
+pub(crate) use super::storage_gc::clean_unused_storage_files;
 use crate::net::is_windows_unc_path;
 
 /// Maximum files listed in the Storage File Manager to keep UI snappy.
 const MAX_LISTED_FILES: usize = 512;
+/// Highest supported `ChatArchiveBundle.format_version` (`A-175`).
+const SUPPORTED_CHAT_ARCHIVE_MAX_VERSION: u32 = 2;
 /// Maximum JSON size accepted when importing chats or settings (`32 MiB`).
 pub(crate) const MAX_IMPORT_JSON_BYTES: usize = 32 * 1024 * 1024;
 /// Maximum threads accepted in a single JSON chat import (explicitly enforced; never silently truncated).
@@ -34,7 +35,7 @@ const MAX_EXPORT_THREADS: usize = 2_000;
 /// Maximum messages per thread emitted by a single JSON chat export.
 const MAX_EXPORT_NODES_PER_THREAD: usize = 10_000;
 
-fn is_protected_file(rel_path: &str) -> bool {
+pub(super) fn is_protected_file(rel_path: &str) -> bool {
     let lower = rel_path.to_ascii_lowercase();
     let file_name = Path::new(&lower)
         .file_name()
@@ -54,7 +55,7 @@ fn is_protected_file(rel_path: &str) -> bool {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
 }
 
-fn categorize_rel_path(rel_path: &str) -> &'static str {
+pub(super) fn categorize_rel_path(rel_path: &str) -> &'static str {
     let lower = rel_path.to_ascii_lowercase();
     let file_name = Path::new(&lower)
         .file_name()
@@ -196,7 +197,7 @@ pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResu
 
 /// An update slot (`ota_staging/<version>/`) is stale only once that version is no
 /// longer newer than the running one; a staged, newer update is kept for install.
-fn is_stale_update(rel_path: &str) -> bool {
+pub(super) fn is_stale_update(rel_path: &str) -> bool {
     let mut parts = rel_path.split('/');
     match (parts.next(), parts.next(), parts.next()) {
         (Some("ota_staging"), Some(version), Some(_)) => {
@@ -206,44 +207,13 @@ fn is_stale_update(rel_path: &str) -> bool {
     }
 }
 
-/// Removes unreferenced attachment blobs and stale temporary/staged files, returning bytes freed.
-pub(crate) fn clean_unused_storage_files(
-    data_dir: &Path,
-    storage: &StorageHandle,
-) -> BistreResult<u64> {
-    let mut referenced_attachments: HashSet<String> = HashSet::new();
-    let threads = storage.list_threads(None)?;
-    for thread in threads {
-        let nodes = storage.list_nodes(&thread.id)?;
-        for node in nodes {
-            for att in parse_node_attachments(node.provider_meta_json.as_deref()) {
-                referenced_attachments.insert(att.blob_rel_path.replace('\\', "/"));
-            }
-        }
-    }
-
-    let mut freed = 0_u64;
-    let files = list_storage_files(data_dir);
-    for entry in files {
-        if !entry.deletable {
-            continue;
-        }
-        let is_orphan_attachment =
-            entry.category == "attachments" && !referenced_attachments.contains(&entry.rel_path);
-        let is_temp = Path::new(&entry.rel_path).extension().is_some_and(|ext| {
-            ext.eq_ignore_ascii_case("tmp") || ext.eq_ignore_ascii_case("partial")
-        }) || entry.rel_path.contains("/.tmp-");
-        if is_orphan_attachment || is_temp || is_stale_update(&entry.rel_path) {
-            let full = data_dir.join(&entry.rel_path);
-            if std::fs::remove_file(&full).is_ok() {
-                freed = freed.saturating_add(entry.size_bytes);
-            }
-        }
-    }
-    storage.reclaim_storage()?;
-    Ok(freed)
-}
-
+/// Portable JSON chat archive (v2).
+///
+/// Included: thread title, mode, topic, pin state, full DAG `nodes` (`id`, `parent_id`, `role`,
+/// `content`, and sanitized portable `provider_meta_json` with attachment references).
+/// Intentionally excluded local/ephemeral tables (schemas v6..v16): `agent_runs`, `run_steps`,
+/// `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
+/// `engine_events_log`, `wallet_ledger`, `ota_state`, `nodes_fts*`, and opaque provider signatures.
 #[derive(Debug, Serialize, Deserialize)]
 struct ChatArchiveBundle {
     format_version: u32,
@@ -311,7 +281,7 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
     let bundle = ChatArchiveBundle {
-        format_version: 2,
+        format_version: SUPPORTED_CHAT_ARCHIVE_MAX_VERSION,
         exported_at_ms: now_ms,
         threads: exported,
     };
@@ -320,7 +290,8 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
 }
 
 /// Imports threads from either a `ChatArchiveBundle` JSON (all chats) or a single-thread export JSON
-/// inside one atomic SQLite transaction with explicit cap enforcement and attachment confinement (`D3-05`).
+/// inside one atomic SQLite transaction with explicit cap enforcement, version checking (`A-175`),
+/// and attachment confinement (`D3-05`).
 pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreResult<u32> {
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
         return Err(BistreError::with_detail(
@@ -328,17 +299,24 @@ pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> Bi
             "import_too_large",
         ));
     }
-    let bundles: Vec<ExportedThreadBundle> =
-        if let Ok(multi) = serde_json::from_str::<ChatArchiveBundle>(raw_json) {
-            multi.threads
-        } else if let Ok(single) = serde_json::from_str::<ExportedThreadBundle>(raw_json) {
-            vec![single]
-        } else {
+    let bundles: Vec<ExportedThreadBundle> = if let Ok(multi) =
+        serde_json::from_str::<ChatArchiveBundle>(raw_json)
+    {
+        if multi.format_version == 0 || multi.format_version > SUPPORTED_CHAT_ARCHIVE_MAX_VERSION {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
-                "import_threads_invalid_json",
+                format!("import_unsupported_version:v{}", multi.format_version),
             ));
-        };
+        }
+        multi.threads
+    } else if let Ok(single) = serde_json::from_str::<ExportedThreadBundle>(raw_json) {
+        vec![single]
+    } else {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_threads_invalid_json",
+        ));
+    };
 
     if bundles.len() > MAX_IMPORT_THREADS {
         return Err(BistreError::with_detail(

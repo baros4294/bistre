@@ -86,15 +86,16 @@ impl StorageHandle {
     /// Loads one background task by id.
     pub fn get_background_task(&self, task_id: &str) -> BistreResult<Option<BackgroundTaskRecord>> {
         let conn = self.open_reader()?;
-        conn.query_row(
-            "SELECT id, thread_id, run_id, label, command, status, is_daemon,
-                    exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
-             FROM background_tasks WHERE id = ?1",
-            params![task_id],
-            map_row,
-        )
-        .optional()
-        .map_err(map_sqlite_err)
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT id, thread_id, run_id, label, command, status, is_daemon,
+                        exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
+                 FROM background_tasks WHERE id = ?1",
+            )
+            .map_err(map_sqlite_err)?;
+        stmt.query_row(params![task_id], map_row)
+            .optional()
+            .map_err(map_sqlite_err)
     }
 
     /// Lists background tasks (newest first), optionally scoped to one thread.
@@ -108,7 +109,7 @@ impl StorageHandle {
         let mut out = Vec::new();
         if let Some(tid) = thread_id {
             let mut stmt = conn
-                .prepare(
+                .prepare_cached(
                     "SELECT id, thread_id, run_id, label, command, status, is_daemon,
                             exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
                      FROM background_tasks

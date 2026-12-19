@@ -7,4 +7,5 @@ pub mod net;
 pub mod process_util;
 pub(crate) mod ssrf;
 pub(crate) mod storage_files;
+pub(crate) mod storage_gc;
 pub mod vault_key;

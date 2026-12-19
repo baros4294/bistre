@@ -5,6 +5,7 @@ pub(crate) mod engine_extras;
 pub(crate) mod engine_grounding;
 pub(crate) mod engine_impl;
 pub(crate) mod engine_impl_agent;
+pub(crate) mod engine_queries;
 pub(crate) mod engine_rpc;
 pub(crate) mod engine_runs;
 mod engine_runs_outcome;

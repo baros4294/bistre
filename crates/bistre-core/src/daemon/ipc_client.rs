@@ -24,6 +24,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub const MAX_IPC_FRAME_BYTES: usize = 64 * 1024 * 1024;
 /// Authenticated local IPC method requesting clean graceful daemon shutdown (`D5-5`).
 pub const DAEMON_SHUTDOWN: &str = "daemon_shutdown";
+/// Opt-in handshake method switching an IPC stream into persistent multiplexed unary mode.
+pub const IPC_MUX_OPEN: &str = "ipc_mux_open";
 /// Periodic heartbeat frame interval emitted by the daemon event stream (`A-080`).
 pub const IPC_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 /// Maximum silence tolerated on an open daemon event stream before detecting a half-open socket (`A-080`).
@@ -322,7 +324,7 @@ async fn read_frame_len<R: AsyncRead + Unpin>(reader: &mut R) -> BistreResult<us
     Ok(len)
 }
 
-async fn read_frame_body<R, T>(reader: &mut R, len: usize) -> BistreResult<T>
+pub(crate) async fn read_frame_body<R, T>(reader: &mut R, len: usize) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,
     T: DeserializeOwned,

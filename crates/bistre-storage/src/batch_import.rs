@@ -6,7 +6,7 @@ use bistre_protocol::{
     AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
     MemoryEntryRecord, MoneyMicros, NodeRole, ProjectRecord, ThreadMode,
 };
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
 use crate::catalog_repo::normalize_topic;
@@ -361,35 +361,6 @@ fn apply_cron_jobs(tx: &Transaction<'_>, jobs: &[CronJobRecord]) -> BistreResult
             ],
         )
         .map_err(map_sqlite_err)?;
-    }
-    Ok(())
-}
-
-/// Copies each `<prefix><source_id>` value in `kv_meta` to `<prefix><new_id>`, passed through
-/// `rewrite` (old message ids to new ones).
-pub(crate) fn carry_kv(
-    tx: &Transaction<'_>,
-    prefixes: &[String],
-    source_id: &str,
-    new_id: &str,
-    rewrite: impl Fn(String) -> String,
-) -> BistreResult<()> {
-    for prefix in prefixes {
-        let value: Option<String> = tx
-            .query_row(
-                "SELECT value FROM kv_meta WHERE key = ?1",
-                [format!("{prefix}{source_id}")],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(map_sqlite_err)?;
-        if let Some(value) = value {
-            tx.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)",
-                params![format!("{prefix}{new_id}"), rewrite(value)],
-            )
-            .map_err(map_sqlite_err)?;
-        }
     }
     Ok(())
 }

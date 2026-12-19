@@ -1,14 +1,26 @@
 //! Recovery of runs a restart left unfinished, and per-tool replay safety (Spec 04, ADR-0003,
 //! ADR-0013).
 
-use bistre_protocol::{BistreResult, DiagnosticKey, EngineEvent, RunStatus};
+use bistre_protocol::{BistreResult, EngineEvent};
 use bistre_storage::StorageHandle;
-use bistre_storage::harness::AgentRunUpdate;
 use tokio::sync::broadcast;
 
-use crate::events::emit_logged;
+use crate::events::emit;
+
+/// Canonical read-only observation tools safe to re-run without duplicating side effects.
+const REPLAY_SAFE_TOOLS: [&str; 8] = [
+    "read",
+    "grep",
+    "glob",
+    "diff",
+    "skill_load",
+    "mcp_schema",
+    "history_search",
+    "history_open",
+];
 
 /// Whether a tool call is safe to re-run automatically if the host crashed mid-call.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolReplaySafety {
     /// Pure or read-only observation (`read`, `grep`, `glob`, `diff`, `skill_load`,
@@ -20,12 +32,13 @@ pub(crate) enum ToolReplaySafety {
 }
 
 /// Classifies whether `tool_name` may be safely replayed after an unexpected process crash.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
-    match tool_name {
-        "read" | "grep" | "glob" | "diff" | "skill_load" | "mcp_schema" | "history_search"
-        | "history_open" => ToolReplaySafety::ReplaySafe,
-        _ => ToolReplaySafety::NonIdempotent,
+    if REPLAY_SAFE_TOOLS.contains(&tool_name) {
+        ToolReplaySafety::ReplaySafe
+    } else {
+        ToolReplaySafety::NonIdempotent
     }
 }
 
@@ -36,71 +49,39 @@ pub(crate) struct RecoveryReport {
     pub interrupted_run_ids: Vec<String>,
     /// Non-idempotent tool steps that were in flight, marked `interrupted` so they never re-run.
     pub interrupted_tool_steps: u32,
+    /// Replay-safe tool steps that were in flight, marked `interrupted` so none stay `running`.
+    pub interrupted_replay_safe_steps: u32,
+    /// Orphaned `"started"` cron jobs transitioned to `"interrupted"`.
+    pub recovered_cron_jobs: u32,
 }
 
-/// Unfinished runs scanned per page (pages repeat until none are left, at most 64 pages).
-const RECOVERY_PAGE: u32 = 128;
-const MAX_RECOVERY_PAGES: usize = 64;
-
-/// Scans SQLite at engine open for runs a restart (crash, kill, closed daemon) left unfinished.
-/// No process runs them any more, and a run never continues on its own, since that would send
-/// a paid request without the user. So every in-flight non-idempotent tool step is marked
-/// `interrupted` (never replayed) and every unfinished run fails with `diag.run.interrupted`;
-/// the chat offers Try again.
+/// Atomically recovers every unfinished run, in-flight tool step (`NonIdempotent` and
+/// `ReplaySafe`), and orphaned `"started"` cron job inside ONE SQLite transaction.
+/// Unfinished runs fail with `diag.run.interrupted`; their logged events are committed in the
+/// same transaction and broadcast to live subscribers afterwards.
 pub(crate) fn recover_interrupted_runs(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) -> BistreResult<RecoveryReport> {
-    let mut report = RecoveryReport::default();
-    for _ in 0..MAX_RECOVERY_PAGES {
-        let unfinished = storage.list_agent_runs(None, true, RECOVERY_PAGE)?;
-        let full = unfinished.len() >= RECOVERY_PAGE as usize;
-        for run in unfinished {
-            for step in storage.list_run_steps(&run.id)? {
-                if step.kind == bistre_protocol::RunStepKind::ToolCall
-                    && step.status == "running"
-                    && !step.tool_name.is_empty()
-                    && classify_tool_replay_safety(&step.tool_name)
-                        == ToolReplaySafety::NonIdempotent
-                {
-                    let detail = serde_json::json!({
-                        "interrupted_by_restart": true,
-                        "replay_policy": "non_idempotent_not_replayed",
-                        "tool": step.tool_name,
-                    })
-                    .to_string();
-                    storage.complete_run_step(step.id, "interrupted".to_owned(), detail, 0)?;
-                    report.interrupted_tool_steps = report.interrupted_tool_steps.saturating_add(1);
-                }
-            }
-            let interrupted = storage.update_agent_run(
-                run.id.clone(),
-                AgentRunUpdate {
-                    status: Some(RunStatus::Failed),
-                    error_key: Some(Some(DiagnosticKey::RunInterrupted.as_key().to_owned())),
-                    ..AgentRunUpdate::default()
-                },
-            )?;
-            emit_logged(
-                storage,
-                events_tx,
-                Some(run.thread_id),
-                EngineEvent::RunStateChanged { run: interrupted },
-            );
-            report.interrupted_run_ids.push(run.id);
-        }
-        if !full {
-            break;
-        }
+    let batch = storage.recover_interrupted_runs_atomic(&REPLAY_SAFE_TOOLS)?;
+    let mut interrupted_run_ids = Vec::with_capacity(batch.recovered_runs.len());
+    for run in batch.recovered_runs {
+        interrupted_run_ids.push(run.id.clone());
+        emit(events_tx, EngineEvent::RunStateChanged { run });
     }
-    Ok(report)
+    Ok(RecoveryReport {
+        interrupted_run_ids,
+        interrupted_tool_steps: batch.interrupted_non_idempotent_steps,
+        interrupted_replay_safe_steps: batch.interrupted_replay_safe_steps,
+        recovered_cron_jobs: batch.recovered_cron_jobs,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bistre_protocol::{NodeRole, ThreadMode, UnattendedPolicy};
-    use bistre_storage::harness::CreateAgentRunParams;
+    use bistre_protocol::{NodeRole, RunStatus, ThreadMode, UnattendedPolicy};
+    use bistre_storage::harness::{AgentRunUpdate, CreateAgentRunParams};
 
     fn make_run(
         storage: &StorageHandle,
@@ -120,34 +101,18 @@ mod tests {
 
     #[test]
     fn classify_tool_replay_safety_distinguishes_reads_from_side_effects() {
-        assert_eq!(
-            classify_tool_replay_safety("read"),
-            ToolReplaySafety::ReplaySafe
-        );
-        assert_eq!(
-            classify_tool_replay_safety("grep"),
-            ToolReplaySafety::ReplaySafe
-        );
-        assert_eq!(
-            classify_tool_replay_safety("glob"),
-            ToolReplaySafety::ReplaySafe
-        );
-        assert_eq!(
-            classify_tool_replay_safety("shell"),
-            ToolReplaySafety::NonIdempotent
-        );
-        assert_eq!(
-            classify_tool_replay_safety("edit"),
-            ToolReplaySafety::NonIdempotent
-        );
-        assert_eq!(
-            classify_tool_replay_safety("computer_use"),
-            ToolReplaySafety::NonIdempotent
-        );
-        assert_eq!(
-            classify_tool_replay_safety("mcp__srv__deploy"),
-            ToolReplaySafety::NonIdempotent
-        );
+        for safe in ["read", "grep", "glob"] {
+            assert_eq!(
+                classify_tool_replay_safety(safe),
+                ToolReplaySafety::ReplaySafe
+            );
+        }
+        for side_effect in ["shell", "edit", "computer_use", "mcp__srv__deploy"] {
+            assert_eq!(
+                classify_tool_replay_safety(side_effect),
+                ToolReplaySafety::NonIdempotent
+            );
+        }
     }
 
     /// After a restart nothing is left running: every unfinished run (waiting for approval,

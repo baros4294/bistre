@@ -9,7 +9,7 @@ use super::{
 
 /// Runs one migration step inside `BEGIN IMMEDIATE`, re-checking `user_version`, verifying DB
 /// integrity BEFORE bumping `user_version` and committing (`D3-01`, `D3-02`).
-fn run_tx_migration(
+pub(crate) fn run_tx_migration(
     conn: &mut Connection,
     db_path: &Path,
     target: u32,
@@ -88,7 +88,7 @@ pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreRes
     crate::backup::backup_before_migration_unlocked(conn, db_path, v)?;
 
     apply_migrations_v1_to_v8(conn, db_path, v)?;
-    apply_migrations_v9_to_v15(conn, db_path, v)?;
+    apply_migrations_v9_to_v16(conn, db_path, v)?;
 
     // Bound pre-migration backup retention after verified migration (`D3-04`, `A-121`).
     crate::backup::prune_pre_migration_backups(db_path, 1);
@@ -123,7 +123,7 @@ fn apply_migrations_v1_to_v8(conn: &mut Connection, db_path: &Path, v: u32) -> B
     Ok(())
 }
 
-fn apply_migrations_v9_to_v15(conn: &mut Connection, db_path: &Path, v: u32) -> BistreResult<()> {
+fn apply_migrations_v9_to_v16(conn: &mut Connection, db_path: &Path, v: u32) -> BistreResult<()> {
     if v < 9 {
         apply_batch_step(conn, db_path, 9, "v8_to_v9", SCHEMA_V9_PERF_INDEXES_SQL)?;
     }
@@ -163,7 +163,7 @@ fn apply_migrations_v9_to_v15(conn: &mut Connection, db_path: &Path, v: u32) -> 
             crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
         )?;
     }
-    Ok(())
+    crate::schema_v16::apply_if_needed(conn, db_path, v)
 }
 
 fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
@@ -710,7 +710,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN
     INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content);
 END;
-CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes BEGIN
+CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN
     INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content);
     INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content);
 END;
@@ -720,7 +720,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN
     INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content);
 END;
-CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes BEGIN
+CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN
     INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content);
     INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content);
 END;

@@ -403,7 +403,7 @@ impl InProcessEngine {
         };
         let cancel = AtomicBool::new(false);
         let stream_fut = providers::stream_completion_with_options(
-            &self.http,
+            self.http_client()?,
             &provider,
             &keys,
             &model,

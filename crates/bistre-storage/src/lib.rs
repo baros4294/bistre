@@ -2,9 +2,8 @@
 //!
 //! Architecture invariants:
 //! - Dedicated single-writer actor thread behind a bounded `SyncSender` (zero write-write `SQLITE_BUSY`).
-//! - Short-lived read-only connections, opened per read and dropped at once, so readers never starve
-//!   WAL checkpoints. Opening one is a small fraction of a typical read, so there is no pool
-//!   (measured in Spec 11).
+//! - Bounded persistent read-only connection pool (2..=4 readers) with `prepare_cached` and an
+//!   explicit quiesce hook so `wal_checkpoint(TRUNCATE)` never stalls with `busy = 1`.
 //! - Expand-Contract additive migrations inside `BEGIN IMMEDIATE` + `PRAGMA foreign_key_check` + `PRAGMA quick_check`.
 //! - Explicit `SQLITE_FULL` translation to `DiagnosticKey::StorageDiskFull`.
 
@@ -13,13 +12,18 @@ mod batch_import;
 mod bg_tasks;
 mod catalog_repo;
 pub mod durability;
+mod fork_plan;
 pub mod harness;
+mod harness_recovery;
 mod project_repo;
+mod read_pool;
 mod schema;
+mod schema_v16;
 mod search;
 mod story;
 #[cfg(test)]
 mod tests;
+mod thread_queries;
 mod thread_repo;
 pub mod wal_maintenance;
 mod wallet_repo;
@@ -29,16 +33,17 @@ use bistre_protocol::lock_or_recover;
 use catalog_repo::normalize_topic;
 use durability::{
     StorageErrorKind, append_os_suffix, classify_storage_error, enable_fts5_secure_delete,
-    harden_sqlite_sidecars, map_sqlite_err, open_readonly_connection, open_writer_connection,
-    reopen_writer, verify_db_integrity,
+    harden_sqlite_sidecars, map_sqlite_err, open_writer_connection, reopen_writer,
+    verify_db_integrity,
 };
+use read_pool::{PooledReader, ReadPool};
 use schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
     run_reclaim_storage, seed_builtin_providers_once,
 };
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -58,9 +63,14 @@ pub use durability::{
     sanitize_portable_meta,
 };
 pub use harness::{AgentRunUpdate, CreateAgentRunParams};
+pub use harness_recovery::InterruptedRecoveryBatch;
+pub use read_pool::ReadPoolQuiesceGuard;
+pub use thread_queries::{
+    CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
+};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 15;
+pub const CURRENT_SCHEMA_VERSION: u32 = 16;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
@@ -107,6 +117,11 @@ pub struct StorageHandle {
     db_path: PathBuf,
     writer_tx: mpsc::SyncSender<WriterMessage>,
     writer_thread: Mutex<Option<JoinHandle<()>>>,
+    read_pool: ReadPool,
+    /// Monotonic latest `engine_events_log.cursor` maintained in memory for O(1) lookups.
+    latest_cursor: Arc<AtomicU64>,
+    /// Bounded full-event ring buffer for lossless reconnect replay (`A-034`).
+    event_ring: Arc<harness_recovery::EventReplayRing>,
     /// Tracks whether the one-time bootstrap integrity check succeeded on this handle (`D3-02`).
     integrity_verified: AtomicBool,
 }
@@ -137,8 +152,10 @@ impl StorageHandle {
         ensure_default_assistant_if_empty(&writer_conn)?;
         seed_builtin_providers_once(&writer_conn)?;
         search::rebuild_stale_search_index(&mut writer_conn);
+        let seed_cursor = harness_recovery::seed_latest_cursor(&writer_conn)?;
         harden_sqlite_sidecars(&db_path);
         cleanup_orphaned_logs(&writer_conn, &db_path);
+        let read_pool = ReadPool::new(db_path.clone())?;
 
         let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
         let handle = thread::Builder::new()
@@ -167,6 +184,9 @@ impl StorageHandle {
             db_path,
             writer_tx,
             writer_thread: Mutex::new(Some(handle)),
+            read_pool,
+            latest_cursor: Arc::new(AtomicU64::new(seed_cursor)),
+            event_ring: Arc::new(harness_recovery::EventReplayRing::default()),
             integrity_verified: AtomicBool::new(true),
         }))
     }
@@ -235,9 +255,20 @@ impl StorageHandle {
         }
     }
 
-    /// Opens a short-lived read-only connection; callers must drop it immediately after query.
-    fn open_reader(&self) -> BistreResult<Connection> {
-        open_readonly_connection(&self.db_path)
+    /// Borrows a warm read-only connection from the bounded pool; callers drop it promptly.
+    fn open_reader(&self) -> BistreResult<PooledReader> {
+        self.read_pool.checkout()
+    }
+
+    /// Drains idle pooled readers and blocks new checkouts until the guard drops so WAL
+    /// truncation (`wal_checkpoint(TRUNCATE)`) never gets pinned by cached statements.
+    pub fn quiesce_read_pool(&self) -> ReadPoolQuiesceGuard {
+        self.read_pool.quiesce()
+    }
+
+    /// Drops idle pooled readers immediately without blocking subsequent reads.
+    pub fn drain_read_pool(&self) {
+        self.read_pool.drain_idle();
     }
 
     /// Returns live WAL and count diagnostics.
@@ -300,17 +331,18 @@ impl StorageHandle {
     /// Loads the persisted unsent draft for `thread_id`, if present.
     pub fn load_draft(&self, thread_id: &str) -> BistreResult<Option<DraftRecord>> {
         let conn = self.open_reader()?;
-        conn.query_row(
-            "SELECT thread_id, text, updated_at_ms FROM drafts WHERE thread_id = ?1",
-            [thread_id],
-            |row| {
-                Ok(DraftRecord {
-                    thread_id: row.get(0)?,
-                    text: row.get(1)?,
-                    updated_at_ms: row.get(2)?,
-                })
-            },
-        )
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT thread_id, text, updated_at_ms FROM drafts WHERE thread_id = ?1",
+            )
+            .map_err(map_sqlite_err)?;
+        stmt.query_row([thread_id], |row| {
+            Ok(DraftRecord {
+                thread_id: row.get(0)?,
+                text: row.get(1)?,
+                updated_at_ms: row.get(2)?,
+            })
+        })
         .optional()
         .map_err(map_sqlite_err)
     }
@@ -318,12 +350,11 @@ impl StorageHandle {
     /// Loads persisted application settings from `kv_meta`, returning defaults when absent.
     pub fn load_settings(&self) -> BistreResult<AppSettings> {
         let conn = self.open_reader()?;
-        let raw: Option<String> = conn
-            .query_row(
-                "SELECT value FROM kv_meta WHERE key = ?1",
-                [KV_APP_SETTINGS_KEY],
-                |row| row.get(0),
-            )
+        let mut stmt = conn
+            .prepare_cached("SELECT value FROM kv_meta WHERE key = ?1")
+            .map_err(map_sqlite_err)?;
+        let raw: Option<String> = stmt
+            .query_row([KV_APP_SETTINGS_KEY], |row| row.get(0))
             .optional()
             .map_err(map_sqlite_err)?;
         match raw {
@@ -363,11 +394,12 @@ impl StorageHandle {
     /// Reads an arbitrary JSON/text metadata value from `kv_meta`.
     pub fn get_kv_meta(&self, key: &str) -> BistreResult<Option<String>> {
         let conn = self.open_reader()?;
-        conn.query_row("SELECT value FROM kv_meta WHERE key = ?1", [key], |row| {
-            row.get(0)
-        })
-        .optional()
-        .map_err(map_sqlite_err)
+        let mut stmt = conn
+            .prepare_cached("SELECT value FROM kv_meta WHERE key = ?1")
+            .map_err(map_sqlite_err)?;
+        stmt.query_row([key], |row| row.get(0))
+            .optional()
+            .map_err(map_sqlite_err)
     }
 
     /// Writes an arbitrary JSON/text metadata value into `kv_meta`.
@@ -454,11 +486,13 @@ impl StorageHandle {
 
     /// `reclaim_storage()`: `wal_checkpoint(TRUNCATE)` + `PRAGMA optimize` (also run at shutdown).
     pub fn reclaim_storage(&self) -> BistreResult<CheckpointStats> {
+        let _quiesce = self.read_pool.quiesce();
         self.write(|conn| run_reclaim_storage(conn))
     }
 
-    /// Cleanly drains the single-writer actor and truncates the WAL file.
+    /// Cleanly drains pooled readers and the single-writer actor, then truncates the WAL file.
     pub fn shutdown(&self) -> BistreResult<CheckpointStats> {
+        let _quiesce = self.read_pool.quiesce();
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         if self
             .writer_tx
@@ -480,6 +514,8 @@ impl StorageHandle {
 
 impl Drop for StorageHandle {
     fn drop(&mut self) {
+        self.event_ring.clear();
+        self.read_pool.drain_idle();
         let mut guard = lock_or_recover(&self.writer_thread, "writer_thread");
         if let Some(handle) = guard.take() {
             let (reply_tx, _reply_rx) = mpsc::sync_channel(1);

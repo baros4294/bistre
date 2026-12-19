@@ -1,7 +1,10 @@
 //! The daemon's side of one IPC connection: answer one call from the RPC table, or stream
 //! events to an attached app (ADR-0003).
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::task::Poll;
 
 use bistre_protocol::{
     BistreError, BistreResult, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse,
@@ -13,8 +16,13 @@ use tokio::sync::{Notify, broadcast, watch};
 use crate::EngineClient;
 use crate::engine_rpc::{SUBSCRIBE_EVENTS, dispatch_engine_rpc};
 use crate::ipc_client::{
-    DAEMON_SHUTDOWN, IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, read_ipc_frame, write_ipc_frame,
+    DAEMON_SHUTDOWN, IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, IPC_MUX_OPEN, read_ipc_frame,
+    write_ipc_frame,
 };
+use crate::ipc_pool::PersistentFrameReader;
+
+/// Maximum concurrent multiplexed unary RPCs accepted on one persistent IPC connection.
+const MAX_INFLIGHT_PER_CONN: usize = 16;
 
 fn now_epoch_ms() -> i64 {
     std::time::SystemTime::now()
@@ -117,21 +125,134 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
         handle_subscribe_rpc(engine, stream, request.params, apps, shutdown_rx).await;
         return;
     }
+    if request.method == IPC_MUX_OPEN {
+        let ack = DaemonRpcResponse {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            payload: serde_json::Value::Bool(true),
+            error: None,
+        };
+        if write_ipc_frame(&mut stream, &ack).await.is_ok() {
+            serve_multiplexed_unary(engine, stream, apps, shutdown_trigger, shutdown_rx).await;
+        }
+        return;
+    }
+    // Single-shot unary RPC path (100% backward-compatible with legacy callers).
+    let (resp_id, response) = spawn_unary_future(engine, request, apps).await;
+    write_unary_response(&mut stream, resp_id, response).await;
+}
+
+type InflightRpc<'a> = Pin<Box<dyn Future<Output = (u64, DaemonRpcResponse)> + Send + 'a>>;
+
+fn spawn_unary_future<'a>(
+    engine: &'a dyn EngineClient,
+    request: DaemonRpcRequest,
+    apps: &'a AttachedApps,
+) -> InflightRpc<'a> {
     // Passive liveness probes (`health`) must not reset the active-scoped idle timer; real app
     // unary RPCs touch activity and wake all waiters (`A-147`).
     if request.method != "health" {
         apps.touch_activity();
     }
-    let response = match dispatch_engine_rpc(engine, &request.method, request.params).await {
-        Ok(payload) => DaemonRpcResponse {
-            protocol_version: IPC_PROTOCOL_VERSION,
-            request_id,
-            payload,
-            error: None,
-        },
-        Err(err) => error_response(request_id, err),
-    };
-    write_unary_response(&mut stream, request_id, response).await;
+    let request_id = request.request_id;
+    Box::pin(async move {
+        let response = match dispatch_engine_rpc(engine, &request.method, request.params).await {
+            Ok(payload) => DaemonRpcResponse {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id,
+                payload,
+                error: None,
+            },
+            Err(err) => error_response(request_id, err),
+        };
+        (request_id, response)
+    })
+}
+
+async fn poll_next_completed(inflight: &mut Vec<InflightRpc<'_>>) -> (u64, DaemonRpcResponse) {
+    std::future::poll_fn(|cx| {
+        for idx in 0..inflight.len() {
+            if let Some(fut) = inflight.get_mut(idx)
+                && let Poll::Ready(done) = fut.as_mut().poll(cx)
+            {
+                drop(inflight.swap_remove(idx));
+                return Poll::Ready(done);
+            }
+        }
+        Poll::Pending
+    })
+    .await
+}
+
+async fn wait_shutdown_signal(shutdown_rx: &mut Option<watch::Receiver<bool>>) {
+    match shutdown_rx.as_mut() {
+        Some(rx) => {
+            if *rx.borrow() {
+                return;
+            }
+            if rx.changed().await.is_err() {
+                tracing::debug!("shutdown watch channel closed");
+            }
+        }
+        None => std::future::pending::<()>().await,
+    }
+}
+
+/// Serves multiplexed unary RPC frames over an opted-in persistent connection using a
+/// cancel-safe frame reader until EOF, shutdown while idle, or a protocol error.
+async fn serve_multiplexed_unary<S>(
+    engine: &dyn EngineClient,
+    stream: S,
+    apps: &AttachedApps,
+    shutdown_trigger: Option<&Notify>,
+    mut shutdown_rx: Option<watch::Receiver<bool>>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let (mut reader, mut writer) = tokio::io::split(stream);
+    let mut frame_reader = PersistentFrameReader::default();
+    let mut inflight: Vec<InflightRpc<'_>> = Vec::with_capacity(MAX_INFLIGHT_PER_CONN);
+    let mut reader_eof = false;
+
+    loop {
+        if inflight.is_empty() && reader_eof {
+            break;
+        }
+        let can_read = !reader_eof && inflight.len() < MAX_INFLIGHT_PER_CONN;
+        tokio::select! {
+            done = poll_next_completed(&mut inflight), if !inflight.is_empty() => {
+                let (request_id, response) = done;
+                write_unary_response(&mut writer, request_id, response).await;
+            }
+            next = frame_reader.read_next::<_, DaemonRpcRequest>(&mut reader), if can_read => {
+                match next {
+                    Ok(Some(req)) => {
+                        if req.method == DAEMON_SHUTDOWN {
+                            handle_shutdown_rpc(&mut writer, req.request_id, apps, shutdown_trigger).await;
+                            reader_eof = true;
+                        } else if req.protocol_version != IPC_PROTOCOL_VERSION {
+                            reject_protocol_mismatch(&mut writer, &req).await;
+                            reader_eof = true;
+                        } else if req.method == SUBSCRIBE_EVENTS {
+                            let err = BistreError::with_detail(DiagnosticKey::InvalidInput, "subscribe_on_unary_conn");
+                            write_unary_response(&mut writer, req.request_id, error_response(req.request_id, err)).await;
+                            reader_eof = true;
+                        } else {
+                            inflight.push(spawn_unary_future(engine, req, apps));
+                        }
+                    }
+                    Ok(None) => reader_eof = true,
+                    Err(err) => {
+                        tracing::debug!(key = err.key.as_key(), "persistent IPC read ended");
+                        reader_eof = true;
+                    }
+                }
+            }
+            () = wait_shutdown_signal(&mut shutdown_rx), if inflight.is_empty() => {
+                break;
+            }
+        }
+    }
 }
 
 async fn handle_shutdown_rpc<S>(
@@ -297,7 +418,7 @@ where
         tokio::select! {
             recv = rx.recv() => match recv {
                 Ok(event) => {
-                    if !is_streamed_only(&event) && rx.is_empty() {
+                    if !is_streamed_only(&event) {
                         cursor = cursor.max(engine.latest_event_cursor().await?);
                     }
                     send(&mut writer, cursor, Some(event)).await?;

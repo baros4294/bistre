@@ -13,15 +13,9 @@
 //! fields it needs from the node metadata).
 
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-static RE_MARKDOWN_LINK: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    crate::compile_static_regex!(r"\[([^\]]+)\]\((https?://[^\s\)]+)\)", "grounding")
-});
 
 /// At most this many sources are kept per reply.
 pub(crate) const MAX_SOURCES_PER_TURN: usize = 64;
@@ -61,7 +55,7 @@ impl GroundingSource {
             .map(|t| bounded(t, MAX_CITED_CHARS))
             .filter(|t| !t.is_empty());
         Some(Self {
-            url: parsed.to_string(),
+            url: parsed.into(),
             title,
             cited_text,
         })
@@ -79,11 +73,17 @@ impl GroundingSource {
 }
 
 fn bounded(text: &str, max_chars: usize) -> String {
-    let clean: String = text
+    let trimmed = text.trim();
+    if trimmed.len() <= max_chars && trimmed.bytes().all(|b| (0x20..0x7F).contains(&b)) {
+        return trimmed.to_owned();
+    }
+    trimmed
         .chars()
         .filter(|c| !c.is_control() || *c == ' ')
-        .collect();
-    clean.trim().chars().take(max_chars).collect()
+        .take(max_chars)
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
 /// Collects sources from streamed frames of any dialect: deduplicated by URL (a later entry
@@ -238,24 +238,17 @@ pub(crate) fn extract_sources_from_tool_call(
     out
 }
 
-/// Extracts markdown `[label](https://...)` links from a reply when web tools ran.
+/// Extracts markdown `[label](https://...)` links from a reply using the linear-time
+/// `CommonMark` link scanner (zero regexes, fenced/inline code aware).
 pub(crate) fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
-    let Some(re) = RE_MARKDOWN_LINK.as_ref() else {
-        return Vec::new();
-    };
     let mut out = Vec::new();
-    for cap in re.captures_iter(reply_text) {
-        if out.len() >= MAX_SOURCES_PER_TURN {
-            break;
-        }
-        let title = cap.get(1).map_or("", |m| m.as_str());
-        let url = cap.get(2).map_or("", |m| m.as_str());
-        if title.chars().count() <= 200
-            && let Some(src) = GroundingSource::parse(url, title, None)
+    crate::context::markdown_links::for_each_markdown_link(reply_text, |label, url| {
+        if out.len() < MAX_SOURCES_PER_TURN
+            && let Some(src) = GroundingSource::parse(url, label, None)
         {
             out.push(src);
         }
-    }
+    });
     out
 }
 

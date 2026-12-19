@@ -109,6 +109,7 @@ pub(crate) fn export_chats_zip(
     zip.write_all(json.as_bytes())
         .map_err(io_err("zip_write"))?;
     let mut count = 0_u32;
+    let mut copy_buf = vec![0_u8; 64 * 1024];
     for rel in archive_blobs(&archive) {
         let att = bistre_protocol::StoredAttachment {
             id: String::new(),
@@ -122,17 +123,9 @@ pub(crate) fn export_chats_zip(
             tracing::warn!("export: a file path outside attachments/ was left out");
             continue;
         };
-        let mut src = match std::fs::File::open(&path) {
-            Ok(f) => f,
-            Err(err) => {
-                tracing::warn!(error = %err, "export: a chat file is gone; left out");
-                continue;
-            }
-        };
-        zip.start_file(rel.replace('\\', "/"), opts)
-            .map_err(|_| invalid("zip_write"))?;
-        std::io::copy(&mut src, &mut zip).map_err(io_err("zip_write"))?;
-        count = count.saturating_add(1);
+        if stream_bounded_attachment_to_zip(&path, &rel, opts, &mut copy_buf, &mut zip)? {
+            count = count.saturating_add(1);
+        }
     }
     let finished_file = zip.finish().map_err(|_| invalid("zip_write"))?;
     finished_file.sync_all().map_err(io_err("zip_sync"))?;
@@ -140,6 +133,40 @@ pub(crate) fn export_chats_zip(
     std::fs::rename(&tmp, dest).map_err(io_err("zip_rename"))?;
     guard.disarm();
     Ok(count)
+}
+
+/// Streams one regular non-symlink attachment into `zip` using a fixed 64 KiB buffer and a
+/// strict `Read::take` cap tied to the validated file size (`A-124`).
+fn stream_bounded_attachment_to_zip(
+    path: &Path,
+    rel: &str,
+    opts: zip::write::SimpleFileOptions,
+    buf: &mut [u8],
+    zip: &mut zip::ZipWriter<std::fs::File>,
+) -> BistreResult<bool> {
+    let (src, expected) =
+        match crate::platform::storage_gc::open_regular_bounded_file(path, MAX_ATTACHMENT_BYTES) {
+            Ok(pair) => pair,
+            Err(err) => {
+                tracing::warn!(
+                    detail = err.detail_code.as_deref().unwrap_or(""),
+                    "export: attachment skipped"
+                );
+                return Ok(false);
+            }
+        };
+    zip.start_file(rel.replace('\\', "/"), opts)
+        .map_err(|_| invalid("zip_write"))?;
+    let mut limited = src.take(expected);
+    loop {
+        let n = limited.read(buf).map_err(io_err("zip_read"))?;
+        if n == 0 {
+            break;
+        }
+        zip.write_all(buf.get(..n).unwrap_or(&[]))
+            .map_err(io_err("zip_write"))?;
+    }
+    Ok(true)
 }
 
 /// Imports a zip from `export_chats_zip`: each file is checked against its content hash
@@ -150,11 +177,11 @@ pub(crate) fn import_chats_zip(
     src: &Path,
 ) -> BistreResult<u32> {
     const MAX_CHATS_JSON_BYTES: u64 = 32 * 1024 * 1024;
-    let len = std::fs::metadata(src).map_err(io_err("zip_open"))?.len();
-    if len > MAX_CHATS_ZIP_BYTES {
+    let file = std::fs::File::open(src).map_err(io_err("zip_open"))?;
+    let meta = file.metadata().map_err(io_err("zip_open"))?;
+    if !meta.is_file() || meta.len() > MAX_CHATS_ZIP_BYTES {
         return Err(invalid("import_too_large"));
     }
-    let file = std::fs::File::open(src).map_err(io_err("zip_open"))?;
     let mut zip = zip::ZipArchive::new(file).map_err(|_| invalid("zip_unreadable"))?;
     if zip.len() > MAX_CHATS_ZIP_ENTRIES {
         return Err(invalid("import_too_large"));

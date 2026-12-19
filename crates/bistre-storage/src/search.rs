@@ -129,7 +129,7 @@ fn search_nodes_by_scan(
     }
     let pattern = format!("%{escaped}%");
     let mut stmt = conn
-        .prepare(
+        .prepare_cached(
             "SELECT id, thread_id, role, content, created_at_ms FROM nodes
              WHERE content LIKE ?1 ESCAPE '\\' AND (?2 IS NULL OR thread_id = ?2)
              ORDER BY rowid DESC LIMIT ?3",
@@ -152,20 +152,35 @@ fn search_nodes_by_scan(
     rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
-/// About 80 characters around the first case-insensitive match, char-boundary safe.
-fn scan_snippet(content: &str, needle_lower: &str) -> String {
-    let lower = content.to_lowercase();
-    let at = lower.find(needle_lower).unwrap_or(0);
-    let at_chars = lower
-        .get(..at.min(lower.len()))
-        .map_or(0, |prefix| prefix.chars().count());
-    let start_char = at_chars.saturating_sub(40);
-    let end_char = at_chars
-        .saturating_add(needle_lower.chars().count())
-        .saturating_add(40);
-    if start_char >= end_char {
+/// About 80 characters around the first case-insensitive match, char-boundary safe and
+/// immune to Unicode case-fold expansions (e.g. `U+0130` `'İ'` -> `"i\u{0307}"`) (`A-174`).
+pub(crate) fn scan_snippet(content: &str, needle_lower: &str) -> String {
+    if content.is_empty() {
         return String::new();
     }
+    let mut lowered = String::with_capacity(content.len());
+    let mut orig_char_for_lower_byte: Vec<usize> = Vec::with_capacity(content.len());
+    for (orig_char_idx, ch) in content.chars().enumerate() {
+        for low_ch in ch.to_lowercase() {
+            lowered.push(low_ch);
+            orig_char_for_lower_byte.resize(lowered.len(), orig_char_idx);
+        }
+    }
+    let (match_start_char, match_end_char) = if needle_lower.is_empty() {
+        (0, 0)
+    } else if let Some(at_byte) = lowered.find(needle_lower) {
+        let start = orig_char_for_lower_byte.get(at_byte).copied().unwrap_or(0);
+        let end_byte = at_byte.saturating_add(needle_lower.len());
+        let end = end_byte
+            .checked_sub(1)
+            .and_then(|last| orig_char_for_lower_byte.get(last).copied())
+            .map_or(start, |idx| idx.saturating_add(1));
+        (start, end)
+    } else {
+        (0, 0)
+    };
+    let start_char = match_start_char.saturating_sub(40);
+    let end_char = match_end_char.saturating_add(40);
     content
         .chars()
         .skip(start_char)
@@ -192,13 +207,13 @@ fn run_fts_search(
         })
     };
     if let Some(tid) = thread_id {
-        let mut stmt = conn.prepare(in_thread_sql).map_err(map_sqlite_err)?;
+        let mut stmt = conn.prepare_cached(in_thread_sql).map_err(map_sqlite_err)?;
         let rows = stmt
             .query_map(params![query, tid, limit], map_row)
             .map_err(map_sqlite_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
     } else {
-        let mut stmt = conn.prepare(all_sql).map_err(map_sqlite_err)?;
+        let mut stmt = conn.prepare_cached(all_sql).map_err(map_sqlite_err)?;
         let rows = stmt
             .query_map(params![query, limit], map_row)
             .map_err(map_sqlite_err)?;
@@ -225,15 +240,17 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) {
             return;
         }
     }
-    let rebuilt = conn.transaction().and_then(|tx| {
-        tx.execute_batch(schema::SEARCH_TRIGGERS_SQL)?;
-        tx.execute_batch(
-            "INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');
-             INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild');
-             DELETE FROM kv_meta WHERE key = 'search.fts_stale';",
-        )?;
-        tx.commit()
-    });
+    let rebuilt = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .and_then(|tx| {
+            tx.execute_batch(schema::SEARCH_TRIGGERS_SQL)?;
+            tx.execute_batch(
+                "INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');
+                 INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild');
+                 DELETE FROM kv_meta WHERE key = 'search.fts_stale';",
+            )?;
+            tx.commit()
+        });
     match rebuilt {
         Ok(()) => tracing::info!("search index rebuilt"),
         Err(err) => tracing::error!(

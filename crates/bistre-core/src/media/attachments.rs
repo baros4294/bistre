@@ -556,24 +556,8 @@ pub fn ingest_attachment(
         ));
     }
     let src_path = Path::new(local);
-    let meta = std::fs::metadata(src_path).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageNotFound, "attachment_missing")
-    })?;
-    if !meta.is_file() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "attachment_not_file",
-        ));
-    }
-    if meta.len() > MAX_ATTACHMENT_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "attachment_too_large",
-        ));
-    }
-
-    let bytes = std::fs::read(src_path)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "attachment_read"))?;
+    let bytes =
+        crate::platform::storage_gc::read_file_bounded_once(src_path, MAX_ATTACHMENT_BYTES)?;
     let name = if input.name.trim().is_empty() {
         src_path
             .file_name()
@@ -632,27 +616,22 @@ pub fn resolve_blob_path(data_dir: &Path, att: &StoredAttachment) -> Option<Path
     Some(data_dir.join("attachments").join(rest))
 }
 
-/// Reads bounded attachment bytes from `<data_dir>/attachments/`.
+/// Reads bounded attachment bytes from `<data_dir>/attachments/` via a single descriptor (`A-124`).
 pub fn read_attachment_bytes(
     data_dir: &Path,
     att: &StoredAttachment,
     max_bytes: usize,
 ) -> Option<Vec<u8>> {
     let path = resolve_blob_path(data_dir, att)?;
-    let read = std::fs::metadata(&path).and_then(|meta| {
-        if meta.len() > u64::try_from(max_bytes).unwrap_or(u64::MAX) {
-            return Ok(None);
-        }
-        std::fs::read(&path).map(Some)
-    });
-    match read {
-        Ok(bytes) => bytes,
+    let limit = u64::try_from(max_bytes).unwrap_or(u64::MAX);
+    match crate::platform::storage_gc::read_file_bounded_once(&path, limit) {
+        Ok(bytes) => Some(bytes),
+        Err(err) if err.detail_code.as_deref() == Some("attachment_too_large") => None,
         Err(err) => {
-            // The message goes without this file; the log says which and why.
             tracing::warn!(
                 key = DiagnosticKey::StorageIoError.as_key(),
                 attachment = %att.id,
-                %err,
+                detail = err.detail_code.as_deref().unwrap_or(""),
                 "attachment file unreadable"
             );
             None

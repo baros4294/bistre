@@ -7,12 +7,14 @@ use bistre_protocol::{
     RunStepRecord, SteeringMessage, ThreadMode, ToolRiskTier, UnattendedPolicy,
     WorkspaceCheckpointRecord,
 };
-use rusqlite::{OptionalExtension, params};
+use std::sync::atomic::Ordering;
+
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use uuid::Uuid;
 
 use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
 
-const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
+pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
 /// small JSON preview so lists never load large tool results.
@@ -314,7 +316,10 @@ impl StorageHandle {
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            let existing = conn
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            let existing = tx
                 .query_row(
                     "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
                             unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
@@ -328,91 +333,46 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
-            let next_status = patch.status.unwrap_or(existing.status);
-            let next_step = patch.step_index.unwrap_or(existing.step_index);
-            let next_retry = patch.retry_after_ms.unwrap_or(existing.retry_after_ms);
             let clear_chunks = patch.partial_text_buffer.as_deref() == Some("");
-            let next_partial_text = patch
-                .partial_text_buffer
-                .unwrap_or(existing.partial_text_buffer);
-            let next_partial_thinking = patch
-                .partial_thinking_buffer
-                .unwrap_or(existing.partial_thinking_buffer);
-            let next_cost = patch.cost_micros.unwrap_or(existing.cost_micros);
-            let next_error = patch.error_key.unwrap_or(existing.error_key);
-            let next_worktree = patch.worktree_path.unwrap_or(existing.worktree_path);
-
-            conn.execute(
-                "UPDATE agent_runs
-                 SET status = ?1, step_index = ?2, retry_after_ms = ?3,
-                     last_heartbeat_ms = ?4, partial_text_buffer = ?5,
-                     partial_thinking_buffer = ?6, cost_micros = ?7,
-                     error_key = ?8, worktree_path = ?9, updated_at_ms = ?4
-                 WHERE id = ?10",
-                params![
-                    next_status.as_str(),
-                    i64::from(next_step),
-                    next_retry,
-                    now,
-                    next_partial_text,
-                    next_partial_thinking,
-                    next_cost.as_micros(),
-                    next_error,
-                    next_worktree,
-                    run_id
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-            if clear_chunks {
-                conn.execute("DELETE FROM agent_run_chunks WHERE run_id = ?1", [&run_id])
-                    .map_err(map_sqlite_err)?;
-            }
-
-            Ok(AgentRunRecord {
-                id: existing.id,
-                thread_id: existing.thread_id,
-                parent_run_id: existing.parent_run_id,
-                root_node_id: existing.root_node_id,
-                mode: existing.mode,
-                status: next_status,
-                step_index: next_step,
-                max_steps: existing.max_steps,
-                unattended_policy: existing.unattended_policy,
-                worktree_path: next_worktree,
-                retry_after_ms: next_retry,
-                last_heartbeat_ms: now,
-                partial_text_buffer: next_partial_text,
-                partial_thinking_buffer: next_partial_thinking,
-                cost_micros: next_cost,
-                error_key: next_error,
-                created_at_ms: existing.created_at_ms,
-                updated_at_ms: now,
-            })
+            let touch_buffers =
+                patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
+            let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
+            crate::harness_recovery::write_agent_run_update(
+                &tx,
+                &updated,
+                touch_buffers,
+                clear_chunks,
+            )?;
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(updated)
         })
     }
 
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        let mut run = conn
-            .query_row(
+        let mut stmt = conn
+            .prepare_cached(
                 "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
                         unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
                         partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
                         created_at_ms, updated_at_ms
                  FROM agent_runs WHERE id = ?1",
-                [run_id],
-                map_agent_run_row,
             )
+            .map_err(map_sqlite_err)?;
+        let mut run = stmt
+            .query_row([run_id], map_agent_run_row)
             .optional()
             .map_err(map_sqlite_err)?;
+        drop(stmt);
         if let Some(ref mut rec) = run {
             hydrate_run_chunks(&conn, rec)?;
         }
         Ok(run)
     }
 
-    /// Lists recent durable agent runs (optionally filtered to active/recoverable statuses).
+    /// Lists recent durable agent runs (optionally filtered to active/recoverable statuses),
+    /// consistently hydrating any streamed `agent_run_chunks` (`A-123`).
     pub fn list_agent_runs(
         &self,
         thread_id: Option<&str>,
@@ -459,18 +419,23 @@ impl StorageHandle {
                  ORDER BY updated_at_ms DESC LIMIT ?1"
             }
         };
-        let mut stmt = conn.prepare(sql).map_err(map_sqlite_err)?;
-        if let Some(tid) = thread_id {
+        let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
+        let mut runs = if let Some(tid) = thread_id {
             let rows = stmt
                 .query_map(params![tid, capped], map_agent_run_row)
                 .map_err(map_sqlite_err)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(map_sqlite_err)?
         } else {
             let rows = stmt
                 .query_map(params![capped], map_agent_run_row)
                 .map_err(map_sqlite_err)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
-        }
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(map_sqlite_err)?
+        };
+        drop(stmt);
+        crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
+        Ok(runs)
     }
 
     /// Marks all `running` or `backoff_wait` runs as `sleep_paused` prior to OS suspend/timeout.
@@ -667,8 +632,11 @@ impl StorageHandle {
     /// Atomically pops all pending steering messages for a thread and marks them `injected`.
     pub fn drain_pending_steering(&self, thread_id: String) -> BistreResult<Vec<SteeringMessage>> {
         self.write(move |conn| {
-            let mut stmt = conn
-                .prepare(
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            let mut stmt = tx
+                .prepare_cached(
                     "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms
                      FROM steering_queue
                      WHERE thread_id = ?1 AND status = 'pending'
@@ -682,7 +650,7 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?;
             drop(stmt);
             if !items.is_empty() {
-                conn.execute(
+                tx.execute(
                     "UPDATE steering_queue SET status = 'injected'
                      WHERE thread_id = ?1 AND status = 'pending'",
                     [&thread_id],
@@ -692,6 +660,7 @@ impl StorageHandle {
                     "injected".clone_into(&mut item.status);
                 }
             }
+            tx.commit().map_err(map_sqlite_err)?;
             Ok(items)
         })
     }
@@ -714,28 +683,44 @@ impl StorageHandle {
         thread_id: Option<String>,
         event: &EngineEvent,
     ) -> BistreResult<u64> {
-        // The log keeps ids and states only; bodies stay in their own tables.
+        // The disk log keeps ids and states only; full frames live only in the bounded RAM ring (`A-034`).
         let event_json = serde_json::to_string(&event.without_content()).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize")
         })?;
+        let full_event = event.clone();
+        let ring_thread = thread_id.clone();
         let now = now_unix_ms();
+        let latest_cursor = std::sync::Arc::clone(&self.latest_cursor);
+        let event_ring = std::sync::Arc::clone(&self.event_ring);
         self.write(move |conn| {
-            conn.execute(
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(map_sqlite_err)?;
+            tx.execute(
                 "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms)
                  VALUES (?1, ?2, ?3)",
                 params![thread_id, event_json, now],
             )
             .map_err(map_sqlite_err)?;
-            let cursor = conn.last_insert_rowid();
+            let cursor = tx.last_insert_rowid();
             if cursor > MAX_RETAINED_EVENT_LOG_ROWS && cursor % 128 == 0 {
                 let prune_before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
-                conn.execute(
+                tx.execute(
                     "DELETE FROM engine_events_log WHERE cursor <= ?1",
                     [prune_before],
                 )
                 .map_err(map_sqlite_err)?;
             }
-            Ok(u64::try_from(cursor).unwrap_or(0))
+            tx.commit().map_err(map_sqlite_err)?;
+            let cursor_u64 = u64::try_from(cursor).unwrap_or(0);
+            latest_cursor.fetch_max(cursor_u64, Ordering::Release);
+            event_ring.push(CursorEventRecord {
+                cursor: cursor_u64,
+                thread_id: ring_thread,
+                event: full_event,
+                created_at_ms: now,
+            });
+            Ok(cursor_u64)
         })
     }
 
@@ -751,7 +736,7 @@ impl StorageHandle {
         let batch_size = i64::try_from(capped).unwrap_or(500);
         let mut scan_after = i64::try_from(after_cursor).unwrap_or(i64::MAX);
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT cursor, thread_id, event_json, created_at_ms
                  FROM engine_events_log
                  WHERE cursor > ?1
@@ -806,22 +791,13 @@ impl StorageHandle {
         Ok(out)
     }
 
-    /// Returns the latest persisted event cursor (`0` if empty).
+    /// Returns the latest persisted event cursor (`0` if empty) in O(1) via `AtomicU64`.
     pub fn latest_event_cursor(&self) -> BistreResult<u64> {
-        let conn = self.open_reader()?;
-        let max_cursor: Option<i64> = conn
-            .query_row("SELECT MAX(cursor) FROM engine_events_log", [], |r| {
-                r.get(0)
-            })
-            .map_err(map_sqlite_err)?;
-        Ok(match max_cursor.map(u64::try_from) {
-            Some(Ok(v)) => v,
-            Some(Err(_)) | None => 0,
-        })
+        Ok(self.latest_cursor.load(Ordering::Acquire))
     }
 }
 
-fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentRunRecord> {
+pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentRunRecord> {
     let mode_raw: String = row.get(4)?;
     let status_raw: String = row.get(5)?;
     let step_idx: i64 = row.get(6)?;
@@ -951,7 +927,9 @@ fn write_staged_chunks(
     batch: &[crate::wal_maintenance::StagedChunkWrite],
     now: i64,
 ) -> BistreResult<()> {
-    let tx = conn.transaction().map_err(map_sqlite_err)?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(map_sqlite_err)?;
     {
         let mut insert_chunk = tx
             .prepare_cached(

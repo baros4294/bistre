@@ -37,7 +37,7 @@
     "apps/bistre_app/test/support": 4391,
     "crates/bistre-core": 63000,
     "crates/bistre-daemon": 2200,
-    "crates/bistre-storage": 7800
+    "crates/bistre-storage": 9450
   },
   "splinter_file_allowlist": [
     "apps/bistre_app/lib/design/controls/bistre_haptics.dart",

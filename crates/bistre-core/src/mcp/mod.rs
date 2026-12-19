@@ -1,4 +1,5 @@
 mod client;
+mod http_transport;
 pub(crate) mod mcp_era;
 pub(crate) mod mcp_listen;
 pub(crate) mod mcp_refresh;

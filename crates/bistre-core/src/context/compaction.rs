@@ -13,14 +13,16 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, Node
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
+use crate::tokenizer::{count_node_tokens, count_tokens};
+
 /// Exact offline BPE token count (`o200k_base` default) for compaction and prompt budgets.
 pub(crate) fn estimate_tokens_for_text(text: &str) -> u64 {
-    crate::tokenizer::count_tokens(text)
+    count_tokens(text)
 }
 
 /// Exact offline BPE token count (`o200k_base` universal tokenizer).
 pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
-    crate::tokenizer::count_tokens(text)
+    count_tokens(text)
 }
 
 /// Counts total context tokens across system prompt and active branch history using the
@@ -30,11 +32,9 @@ pub(crate) fn estimate_branch_tokens_for_model(
     history: &[NodeRecord],
     _model_id: Option<&str>,
 ) -> u64 {
-    let mut total = crate::tokenizer::count_tokens(system_prompt);
+    let mut total = count_tokens(system_prompt);
     for node in history {
-        total = total.saturating_add(crate::tokenizer::count_tokens(&node.content));
-        total = total.saturating_add(replayed_meta_tokens(node));
-        total = total.saturating_add(6); // role/frame overhead
+        total = total.saturating_add(count_node_tokens(node, replayed_meta_tokens));
     }
     total
 }
@@ -44,7 +44,7 @@ pub(crate) fn estimate_branch_tokens_for_model(
 /// too). Over-counting an opaque payload only makes compaction start a little early.
 fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
     let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
-    let count = crate::tokenizer::count_tokens;
+    let count = count_tokens;
     let mut total = 0_u64;
     for call in &meta.tool_calls {
         total = total

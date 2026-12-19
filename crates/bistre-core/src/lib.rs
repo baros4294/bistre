@@ -43,7 +43,7 @@ pub(crate) use context::{
     continuation, grounding, harness_prompt, history_limit, history_recall, long_decode,
     reasoning_details, tokenizer, tps_metrics, turn_context, wire_history, wire_history_gemini,
 };
-pub(crate) use daemon::{ipc_relaunch, off_worker};
+pub(crate) use daemon::{ipc_pool, ipc_relaunch, off_worker};
 pub(crate) use engine::{
     chat_extras, durability, engine_client, engine_extras, engine_grounding, engine_rpc,
     engine_runs, events, run_commit, wallet,
@@ -83,10 +83,13 @@ pub(crate) use tools::{
 pub use bistre_crypto::VaultKey;
 use bistre_protocol::lock_or_recover;
 pub use context_breakdown::ContextBreakdown;
+pub use engine::engine_queries::{
+    CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
+};
 pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
 pub use engine_rpc::dispatch_engine_rpc;
-use engine_runs::{StreamServices, execute_durable_stream_loop, utc_day_start_unix_ms};
+use engine_runs::{execute_durable_stream_loop, utc_day_start_unix_ms};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -129,9 +132,9 @@ pub struct InProcessEngine {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
     vault: Arc<LocalSecretVault>,
-    http: reqwest::Client,
+    http: std::sync::OnceLock<BistreResult<reqwest::Client>>,
     /// Update feeds and artifacts (`http_clients::ota_client`); never carries credentials.
-    ota_http: reqwest::Client,
+    ota_http: std::sync::OnceLock<BistreResult<reqwest::Client>>,
     /// Hardened transport for every model-directed fetch (never the provider client).
     web: ssrf::PublicWebTransport,
     /// Loopback-or-public MCP HTTP transport (redirects refused, per-call timeout).
@@ -206,12 +209,7 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
     ) -> BistreResult<Arc<Self>> {
-        Self::open_with_http(
-            data_dir,
-            power_backend,
-            vault_key,
-            providers::build_http_client()?,
-        )
+        Self::open_with_http(data_dir, power_backend, vault_key, None)
     }
 
     /// Opens the engine over a test provider client (`http_clients::provider_client_resolving`).
@@ -224,7 +222,7 @@ impl InProcessEngine {
             data_dir,
             Arc::new(NoopPowerGuardBackend),
             Some(VaultKey::generate()?),
-            http,
+            Some(http),
         )?;
         // Tests are hermetic: never fetch live price lists from the internet.
         let mut settings = engine.storage.load_settings()?;
@@ -237,58 +235,15 @@ impl InProcessEngine {
         data_dir: impl AsRef<Path>,
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
-        http: reqwest::Client,
+        preseeded_http: Option<reqwest::Client>,
     ) -> BistreResult<Arc<Self>> {
         let dir = data_dir.as_ref().to_path_buf();
         data_wipe::run_pending(&dir)?;
-        let db_path = dir.join("bistre.sqlite");
-        let storage = StorageHandle::open(db_path)?;
-        // No run exists yet, so any outstanding reservation is from a crash; release it.
-        storage.release_all_wallet_reservations()?;
-        // A video job a crash cut off is still billed: book its cost.
-        if let Err(err) = media_jobs::book_cut_off(&storage, turn_context::utc_now_unix_ms()) {
-            tracing::warn!(key = err.key.as_key(), "cut-off video jobs not booked");
-        }
+        let storage = StorageHandle::open(dir.join("bistre.sqlite"))?;
         let vault = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
         let power = PowerCoordinator::new(power_backend);
-        // Unreadable settings must not block opening (the user can fix them in Settings); keep
-        // the default power policy and skip the automatic price refresh.
-        let settings = match storage.load_settings() {
-            Ok(settings) => Some(settings),
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "settings unreadable at engine start"
-                );
-                None
-            }
-        };
-        if let Some(settings) = &settings {
-            power.update_policy(PowerLeasePolicy {
-                keep_awake_while_running: settings.keep_awake_while_running,
-                windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
-            });
-        }
-        // An update that installed (or was handed over) leaves files that will never run.
-        if let Err(err) = ota_install::clear_finished_updates(&dir, CORE_VERSION) {
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or(""),
-                "finished update files not cleared"
-            );
-        }
         let web = ssrf::PublicWebTransport::new();
-        let pricing = Arc::new(registry::PricingRegistry::with_cache(
-            dir.join("pricing_cache.json"),
-        ));
-        // Only trigger automatic pricing network sync at startup when at least one provider
-        // actually has a key configured; unconfigured cold starts stay 0-network / low-RAM.
-        let has_configured_provider = storage
-            .list_providers()
-            .is_ok_and(|list| list.iter().any(|p| p.has_api_key));
-        if has_configured_provider && settings.as_ref().is_some_and(|s| s.pricing_auto_refresh) {
-            pricing.ensure_fresh(&web);
-        }
+        let pricing = engine::engine_queries::run_boot_housekeeping(&dir, &storage, &power, &web)?;
         let (events_tx, _) = broadcast::channel(EVENT_BUS_CAPACITY);
         if let Err(err) = durability::recover_interrupted_runs(&storage, &events_tx) {
             tracing::warn!(
@@ -301,14 +256,21 @@ impl InProcessEngine {
             Arc::clone(&storage),
             events_tx.clone(),
         ));
+        let http_lock = std::sync::OnceLock::new();
+        if let Some(client) = preseeded_http
+            && http_lock.set(Ok(client)).is_err()
+        {
+            tracing::debug!("preseeded HTTP client lock already populated");
+        }
+        let mcp_http = mcp::McpHttpTransport::with_public(web.clone());
         Ok(Arc::new(Self {
             data_dir: dir,
             storage,
             vault,
-            http,
-            ota_http: http_clients::ota_client()?,
+            http: http_lock,
+            ota_http: std::sync::OnceLock::new(),
             web,
-            mcp_http: mcp::McpHttpTransport::new(),
+            mcp_http,
             pricing,
             reasoning_unsupported: Arc::new(Mutex::new(std::collections::HashSet::new())),
             wakers: Arc::new(Mutex::new(HashMap::new())),
@@ -669,29 +631,6 @@ impl InProcessEngine {
         }
     }
 
-    /// The shared services one run's task needs, bound to that run's `wake` signal.
-    fn stream_services(&self, wake: &Arc<Notify>) -> StreamServices {
-        StreamServices {
-            http: self.http.clone(),
-            web: self.web.clone(),
-            mcp_http: self.mcp_http.clone(),
-            vault: Arc::clone(&self.vault),
-            pricing: Arc::clone(&self.pricing),
-            wake: Arc::clone(wake),
-            data_dir: self.data_dir.clone(),
-            reasoning_unsupported: Arc::clone(&self.reasoning_unsupported),
-            provider_backoff: Arc::clone(&self.provider_backoff),
-            read_ledger: Arc::clone(&self.read_ledger),
-            broker: Arc::clone(&self.broker),
-            pending_approvals: Arc::clone(&self.pending_approvals),
-            thread_auto_approvals: Arc::clone(&self.thread_auto_approvals),
-            power: Arc::clone(&self.power),
-            unpriced_allowed: Arc::clone(&self.unpriced_allowed),
-            host_actions: Arc::clone(&self.host_actions),
-            bg_tasks: Arc::clone(&self.bg_tasks),
-        }
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Explicit immutable launch context passed into spawned Tokio streaming task."
@@ -766,7 +705,7 @@ impl InProcessEngine {
             }
         }
         let wakers = Arc::clone(&self.wakers);
-        let services = self.stream_services(&wake);
+        let services = self.stream_services(&wake)?;
         let storage = Arc::clone(&self.storage);
         let power = Arc::clone(&self.power);
         let events_tx = self.events_tx.clone();
@@ -879,7 +818,7 @@ impl InProcessEngine {
             let events_tx = self.events_tx.clone();
             let version = verified.latest_version().to_owned();
             ota::stage_update_artifact_with_progress(
-                &self.ota_http,
+                self.ota_http_client()?,
                 &self.data_dir,
                 &verified,
                 CORE_VERSION,

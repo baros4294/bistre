@@ -141,7 +141,7 @@ impl InProcessEngine {
         after_cursor: u64,
         limit: u32,
     ) -> BoxFuture<'_, BistreResult<Vec<CursorEventRecord>>> {
-        Box::pin(async move { self.storage.read_engine_events_after(after_cursor, limit) })
+        Box::pin(async move { self.storage.replay_live_events_after(after_cursor, limit) })
     }
 
     pub fn latest_event_cursor(&self) -> BoxFuture<'_, BistreResult<u64>> {

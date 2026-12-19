@@ -37,11 +37,12 @@ fn unique_endpoint(dir: &Path) -> String {
     format!("{}/h-{id}.sock", dir.display())
 }
 
-/// Spawns a test IPC server backed by `engine`.
-fn spawn_test_server(
+/// Spawns a test IPC server backed by `engine`, optionally counting accepted connections.
+pub(super) fn spawn_counting_test_server(
     engine: Arc<InProcessEngine>,
     endpoint: &str,
     apps: Arc<AttachedApps>,
+    accepted: Option<Arc<AtomicUsize>>,
 ) -> BistreResult<JoinHandle<()>> {
     let ep = endpoint.to_owned();
     #[cfg(windows)]
@@ -58,6 +59,9 @@ fn spawn_test_server(
             loop {
                 if server.connect().await.is_err() {
                     return;
+                }
+                if let Some(counter) = &accepted {
+                    counter.fetch_add(1, Ordering::Relaxed);
                 }
                 let Ok(next) = opts.create(&ep) else {
                     return;
@@ -78,6 +82,9 @@ fn spawn_test_server(
         Ok(tokio::spawn(async move {
             let mut conns = tokio::task::JoinSet::new();
             while let Ok((stream, _)) = listener.accept().await {
+                if let Some(counter) = &accepted {
+                    counter.fetch_add(1, Ordering::Relaxed);
+                }
                 let eng = Arc::clone(&engine);
                 let apps = Arc::clone(&apps);
                 conns.spawn(async move {
@@ -86,6 +93,14 @@ fn spawn_test_server(
             }
         }))
     }
+}
+
+fn spawn_test_server(
+    engine: Arc<InProcessEngine>,
+    endpoint: &str,
+    apps: Arc<AttachedApps>,
+) -> BistreResult<JoinHandle<()>> {
+    spawn_counting_test_server(engine, endpoint, apps, None)
 }
 
 /// Spawns a server that handles `subscribe_events` normally, but drops the transport mid-flight

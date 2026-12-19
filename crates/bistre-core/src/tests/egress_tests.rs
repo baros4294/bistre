@@ -546,7 +546,7 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
     assert_eq!(run.max_steps, max_steps);
     let mut rx = engine.subscribe_events();
     let wake = std::sync::Arc::new(tokio::sync::Notify::new());
-    let services = engine.stream_services(&wake);
+    let services = engine.stream_services(&wake)?;
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let keys = crate::credentials::KeyRing::from_vault_text("k");
     let (_final_node, cancelled) = crate::engine_runs::execute_durable_stream_loop(

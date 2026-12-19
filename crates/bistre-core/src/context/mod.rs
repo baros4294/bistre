@@ -9,6 +9,8 @@ pub(crate) mod harness_prompt;
 pub(crate) mod history_limit;
 pub(crate) mod history_recall;
 pub(crate) mod long_decode;
+pub(crate) mod markdown_links;
+mod markdown_links_url;
 pub(crate) mod reasoning_details;
 pub mod replay_policy;
 pub(crate) mod tokenizer;

@@ -64,7 +64,7 @@ impl StorageHandle {
     ) -> BistreResult<Vec<WorkspaceCheckpointRecord>> {
         let conn = self.open_reader()?;
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
                  FROM workspace_checkpoints WHERE thread_id = ?1
                  ORDER BY created_at_ms DESC",
@@ -82,14 +82,15 @@ impl StorageHandle {
         checkpoint_id: &str,
     ) -> BistreResult<Option<WorkspaceCheckpointRecord>> {
         let conn = self.open_reader()?;
-        conn.query_row(
-            "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-             FROM workspace_checkpoints WHERE id = ?1",
-            [checkpoint_id],
-            map_checkpoint_row,
-        )
-        .optional()
-        .map_err(map_sqlite_err)
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
+                 FROM workspace_checkpoints WHERE id = ?1",
+            )
+            .map_err(map_sqlite_err)?;
+        stmt.query_row([checkpoint_id], map_checkpoint_row)
+            .optional()
+            .map_err(map_sqlite_err)
     }
 
     /// Persists multimodal attachment metadata linked to a thread/node.
@@ -153,7 +154,7 @@ impl StorageHandle {
     pub fn list_attachments(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRecord>> {
         let conn = self.open_reader()?;
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
                  FROM attachments WHERE thread_id = ?1
                  ORDER BY created_at_ms ASC",
@@ -227,7 +228,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         if let Some(sc) = scope {
             let mut stmt = conn
-                .prepare(
+                .prepare_cached(
                     "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
                      FROM memory_entries WHERE scope = ?1
                      ORDER BY pinned DESC, updated_at_ms DESC",
@@ -239,7 +240,7 @@ impl StorageHandle {
             rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
         } else {
             let mut stmt = conn
-                .prepare(
+                .prepare_cached(
                     "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
                      FROM memory_entries
                      ORDER BY pinned DESC, updated_at_ms DESC",
@@ -326,7 +327,7 @@ impl StorageHandle {
     pub fn list_cron_jobs(&self) -> BistreResult<Vec<CronJobRecord>> {
         let conn = self.open_reader()?;
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT id, name, workspace_id, assistant_id, schedule_expr, prompt, mode,
                         unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
                  FROM cron_jobs ORDER BY enabled DESC, next_run_ms ASC",
@@ -350,12 +351,11 @@ impl StorageHandle {
     /// Counts currently enabled scheduled cron jobs (used by active-scoped daemon lifecycle).
     pub fn count_enabled_cron_jobs(&self) -> BistreResult<u32> {
         let conn = self.open_reader()?;
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0",
-                [],
-                |row| row.get(0),
-            )
+        let mut stmt = conn
+            .prepare_cached("SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0")
+            .map_err(map_sqlite_err)?;
+        let count: i64 = stmt
+            .query_row([], |row| row.get(0))
             .map_err(map_sqlite_err)?;
         Ok(u32::try_from(count).unwrap_or(0))
     }
