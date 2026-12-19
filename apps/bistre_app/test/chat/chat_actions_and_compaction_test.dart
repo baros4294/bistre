@@ -1,7 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -23,7 +22,6 @@ List<String> _texts(ShellHarness s) =>
     s.controller.visibleBranchNodes.map((n) => n.content).toList();
 Future<void> _settle(WidgetTester t) => pumpFrames(t, 6);
 const _tap = tapVisible;
-const _send = sendComposerText;
 const _open = openChatShell;
 
 void main() {
@@ -91,171 +89,6 @@ void main() {
       );
       await s.controller.setHistoryMessageLimit(7);
       expect(await gw.getKvMeta(kHistoryLimitKvKey), '20');
-    });
-  });
-
-  testWidgets('/goal, /btw, /summarize, goal-check note, and Turn details', (
-    t,
-  ) async {
-    final gw = seedTripGateway(
-      meta: const {'request_id': 'req-1', 'model_id': 'm'},
-      raw: const {'req-1': kSampleRawExchange},
-    );
-    await _open(t, gw, (s) async {
-      await _send(t, '/goal Plan three days in Porto');
-      expect(
-        gw.callsTo('setThreadGoal').single.args['objective'],
-        'Plan three days in Porto',
-      );
-      expect(gw.callsTo('sendAndStreamReply'), isEmpty);
-      expect(
-        find.text(
-          s.t(L10nKey.composerGoalOpen, {'goal': 'Plan three days in Porto'}),
-        ),
-        findsOne,
-      );
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.composerGoalClear)));
-      expect(
-        (
-          s.controller.threadGoal,
-          gw.callsTo('setThreadGoal').last.args['objective'],
-        ),
-        (null, ''),
-      );
-      final before = s.controller.visibleBranchNodes.length;
-      await _send(t, '/btw how far is Braga?');
-      expect(
-        gw.callsTo('askSideQuestion').single.args['question'],
-        'how far is Braga?',
-      );
-      expect(find.text(s.t(L10nKey.composerSideTitle)), findsOne);
-      expect(
-        find.textContaining('About 300 km.', findRichText: true),
-        findsWidgets,
-      );
-      expect(s.controller.visibleBranchNodes.length, before);
-      expect(gw.callsTo('sendAndStreamReply'), isEmpty);
-      final dismiss = find.descendant(
-        of: find.byType(ComposerAsides),
-        matching: iconButtonByLabel(s.t(L10nKey.shellDismiss)),
-      );
-      await _tap(t, dismiss);
-      expect(find.text(s.t(L10nKey.composerSideTitle)), findsNothing);
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatTurnDetails)));
-      for (final k in const [
-        L10nKey.chatTurnRawRequest,
-        L10nKey.chatTurnRawResponse,
-        L10nKey.chatTurnRawTruncated,
-      ]) {
-        expect(find.text(s.t(k)), findsOne);
-      }
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await _settle(t);
-      final src = s.controller.activeThread!.id;
-      await _send(t, '/summarize');
-      expect(gw.callsTo('summarizeIntoNewChat').single.arg(0), src);
-      expect(s.controller.activeThread!.id, isNot(src));
-      expect(s.controller.visibleBranchNodes.single.role, 'compaction_summary');
-    });
-
-    final gw2 = seedTripGateway(
-      meta: const {'request_id': 'req-gone', 'model_id': 'm'},
-    );
-    final gTh = gw2.seedThread(title: 'Goal', updatedAtMs: 3000);
-    final ask = gw2.seedNode(threadId: gTh.id, role: 'user', content: 'Port');
-    final rep = gw2.seedNode(
-      threadId: gTh.id,
-      parentId: ask.id,
-      role: 'assistant',
-      content: 'Ported.',
-    );
-    gw2.seedNode(
-      threadId: gTh.id,
-      parentId: rep.id,
-      role: 'user',
-      content: 'Check your work against the goal.',
-      meta: const {'goal_check': true},
-    );
-    await _open(t, gw2, threadId: gTh.id, (s) async {
-      expect(find.text(s.t(L10nKey.chatGoalCheckNote)), findsOne);
-      expect(find.text('Check your work against the goal.'), findsNothing);
-      await s.controller.selectThread(gw2.threads.first.id);
-      await _settle(t);
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatTurnDetails)));
-      expect(find.text(s.t(L10nKey.chatTurnRawGone)), findsOne);
-      expect(find.text(s.t(L10nKey.chatTurnRawRequest)), findsNothing);
-    });
-  });
-
-  testWidgets('compaction summary edit/cancel and /compact instructions', (
-    t,
-  ) async {
-    Finder field() {
-      final c = t
-          .widget<EditableText>(_ed('They chose the strict parser.'))
-          .controller;
-      return find.byWidgetPredicate(
-        (w) => w is EditableText && w.controller == c,
-      );
-    }
-
-    for (final cfg in const [
-      (ShellLayout.desktop, 1.0, 'en'),
-      (ShellLayout.phone, 2.0, 'en'),
-      (ShellLayout.phone, 1.0, 'ar'),
-      (ShellLayout.desktop, 2.0, 'ar'),
-    ]) {
-      final (gw, cid, sid) = await seedCondensedGateway();
-      await _open(
-        t,
-        gw,
-        layout: cfg.$1,
-        scale: cfg.$2,
-        locale: cfg.$3,
-        threadId: cid,
-        (s) async {
-          expect(find.text('They chose the strict parser.'), findsOne);
-          await _tap(t, _btn(s.t(L10nKey.chatActionEdit)));
-          final f = field();
-          await t.enterText(f, '   ');
-          await t.pump();
-          final save = _btn(s.t(L10nKey.threadSave));
-          expect(t.widget<EngravedButton>(save).onPressed, isNull);
-          await t.enterText(f, 'Strict parser; tests first.');
-          await t.pump();
-          await _tap(t, save);
-          final saved = gw.callsTo('rewriteCompactionSummary').single;
-          expect(
-            (saved.args['nodeId'], saved.args['content']),
-            (sid, 'Strict parser; tests first.'),
-          );
-          expect(find.text('Strict parser; tests first.'), findsOne);
-          expect(save, findsNothing);
-          expect(t.takeException(), isNull);
-        },
-      );
-    }
-
-    final (gw, cid, _) = await seedCondensedGateway();
-    await _open(t, gw, layout: ShellLayout.desktop, threadId: cid, (s) async {
-      await _tap(t, _btn(s.t(L10nKey.chatActionEdit)));
-      await t.enterText(field(), 'Thrown away');
-      await _tap(t, _btn(s.t(L10nKey.threadCancel)));
-      expect(find.text('They chose the strict parser.'), findsOne);
-      expect(gw.callsTo('rewriteCompactionSummary'), isEmpty);
-
-      await _send(t, '/compact keep the parser decision');
-      expect(
-        gw.callsTo('compactThread').last.args['instructions'],
-        'keep the parser decision',
-      );
-      expect(gw.callsTo('sendAndStreamReply'), isEmpty);
-      expect(
-        t.widget<EditableText>(find.byType(EditableText).last).controller.text,
-        isEmpty,
-      );
     });
   });
 

@@ -46,7 +46,7 @@ pub(crate) async fn stop_running_daemon(data_dir: &Path) -> ExitCode {
 
 /// Removes a leftover Unix socket path ONLY if it is a socket (`S_ISSOCK`, `A-033`).
 #[cfg(unix)]
-pub(crate) fn remove_stale_socket(path: &std::path::Path) {
+pub(crate) fn remove_stale_socket(path: &Path) {
     if let Err(err) = bistre_core::ipc_client::remove_unix_socket_if_socket(path) {
         tracing::warn!(
             key = err.key.as_key(),
@@ -193,7 +193,7 @@ async fn serve_unix_domain_socket(
     bistre_core::ipc_client::prepare_unix_socket_dir(endpoint)?;
     let listener = UnixListener::bind(endpoint)
         .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-    bistre_protocol::restrict_file_permissions(std::path::Path::new(endpoint))
+    bistre_protocol::restrict_file_permissions(Path::new(endpoint))
         .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
     let expected_uid = bistre_crypto::pipe_identity::current_uid();
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_IPC_CONNECTIONS));

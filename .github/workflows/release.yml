@@ -100,6 +100,10 @@ jobs:
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
+      - name: Ensure unzip shim on Windows runners
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash .github/scripts/ensure-windows-unzip.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}

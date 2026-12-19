@@ -197,7 +197,12 @@ fn replace_appimage(installer: &Path) -> BistreResult<()> {
     use std::os::unix::fs::PermissionsExt as _;
     let target = std::env::var_os("APPIMAGE")
         .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_file())
+        .filter(|p| {
+            p.is_absolute()
+                && std::fs::File::open(p)
+                    .and_then(|f| f.metadata())
+                    .is_ok_and(|m| m.is_file())
+        })
         .ok_or_else(|| BistreError::new(DiagnosticKey::OtaManagedExternally))?;
     let mut next = target.clone().into_os_string();
     next.push(".new");

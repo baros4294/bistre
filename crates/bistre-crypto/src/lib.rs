@@ -7,6 +7,7 @@
 //! - API keys remain locked to the execution node's `SecretVault`.
 
 pub mod containment;
+#[cfg(not(target_os = "android"))]
 mod daemon_env;
 pub mod pipe_identity;
 pub mod sealed;

@@ -117,6 +117,50 @@ pub(crate) fn delete_vault_key_blocking(data_dir: &Path) {
 pub(crate) fn delete_vault_key_blocking(_data_dir: &Path) {}
 
 #[cfg(target_os = "linux")]
+async fn migrate_legacy_secret_service_key(
+    keyring: &oo7::Keyring,
+    raw_dir: &str,
+    canonical_attrs: &[(&str, &str); 3],
+) -> bistre_protocol::BistreResult<Option<VaultKey>> {
+    use bistre_protocol::{BistreError, DiagnosticKey};
+
+    let fail = |detail: &'static str| {
+        move |_| BistreError::with_detail(DiagnosticKey::CryptoVaultUnavailable, detail)
+    };
+    let legacy_attrs = [
+        ("application", "bistre"),
+        ("purpose", "vault-key"),
+        ("data_dir", raw_dir),
+    ];
+    let legacy = keyring
+        .search_items(&legacy_attrs)
+        .await
+        .map_err(fail("secret_service_search"))?;
+    let Some(old_item) = legacy.first() else {
+        return Ok(None);
+    };
+    old_item
+        .unlock()
+        .await
+        .map_err(fail("secret_service_locked"))?;
+    let secret = old_item
+        .secret()
+        .await
+        .map_err(fail("secret_service_read"))?;
+    let key = VaultKey::from_slice(secret.as_bytes())?;
+    keyring
+        .create_item(
+            "Bistre secret vault key",
+            canonical_attrs,
+            oo7::Secret::blob(key.as_bytes()),
+            true,
+        )
+        .await
+        .map_err(fail("secret_service_store"))?;
+    Ok(Some(key))
+}
+
+#[cfg(target_os = "linux")]
 async fn secret_service_key(data_dir: &Path) -> bistre_protocol::BistreResult<VaultKey> {
     use bistre_protocol::{BistreError, DiagnosticKey};
 
@@ -142,37 +186,12 @@ async fn secret_service_key(data_dir: &Path) -> bistre_protocol::BistreResult<Va
         .await
         .map_err(fail("secret_service_search"))?;
     // Legacy migration: fall back to uncanonicalized path if present and copy to canonical key (`A-069`).
-    if items.is_empty() && raw_dir != canonical_dir {
-        let legacy_attrs = [
-            ("application", "bistre"),
-            ("purpose", "vault-key"),
-            ("data_dir", raw_dir.as_str()),
-        ];
-        let legacy = keyring
-            .search_items(&legacy_attrs)
-            .await
-            .map_err(fail("secret_service_search"))?;
-        if let Some(old_item) = legacy.first() {
-            old_item
-                .unlock()
-                .await
-                .map_err(fail("secret_service_locked"))?;
-            let secret = old_item
-                .secret()
-                .await
-                .map_err(fail("secret_service_read"))?;
-            let key = VaultKey::from_slice(secret.as_bytes())?;
-            keyring
-                .create_item(
-                    "Bistre secret vault key",
-                    &attributes,
-                    oo7::Secret::blob(key.as_bytes()),
-                    true,
-                )
-                .await
-                .map_err(fail("secret_service_store"))?;
-            return Ok(key);
-        }
+    if items.is_empty()
+        && raw_dir != canonical_dir
+        && let Some(key) =
+            migrate_legacy_secret_service_key(&keyring, &raw_dir, &attributes).await?
+    {
+        return Ok(key);
     }
     if items.is_empty() {
         let key = VaultKey::generate()?;

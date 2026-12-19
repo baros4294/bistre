@@ -192,6 +192,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Ensure unzip shim on Windows runners
+        if: runner.os == 'Windows' && needs.plan.outputs.ffi_roundtrip == 'true'
+        shell: bash
+        run: bash .github/scripts/ensure-windows-unzip.sh
       - if: runner.os == 'Linux' || needs.plan.outputs.ffi_roundtrip == 'true'
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
@@ -322,7 +326,7 @@ jobs:
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           report_json="$(mktemp)"
           trap 'rm -f .dart_tool/bistre_hook_mode.json "$report_json"' EXIT
-          flutter test --exclude-tags ffi --exclude-tags gallery --reporter json > "$report_json"
+          flutter test --concurrency=2 --exclude-tags ffi --exclude-tags gallery --reporter json > "$report_json"
           python3 - "$report_json" <<'PY'
           import json, sys
           suites, start_ms, test_suite, suite_end = {}, {}, {}, {}
@@ -390,6 +394,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Ensure unzip shim on Windows runners
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash .github/scripts/ensure-windows-unzip.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
