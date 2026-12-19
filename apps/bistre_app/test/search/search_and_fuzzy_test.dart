@@ -1,0 +1,428 @@
+import 'dart:io';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/layout/fuzzy_search.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/chat_fixtures.dart';
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+EngineProviderModel _m(String id, String name) =>
+    EngineProviderModel(id: id, displayName: name);
+
+Future<void> _tap(WidgetTester t, Finder f) async {
+  await t.tap(f);
+  await t.pumpAndSettle();
+}
+
+Future<void> _type(WidgetTester t, Finder f, String text) async {
+  await t.enterText(f, text);
+  await t.pumpAndSettle();
+}
+
+Future<ShellHarness> _pumpShell(
+  WidgetTester tester, {
+  RecordingStubGateway? gateway,
+  bool settle = false,
+}) async {
+  final shell = await ShellHarness.pump(
+    tester,
+    gateway: gateway,
+    settle: settle,
+  );
+  addTearDown(shell.dispose);
+  return shell;
+}
+
+Future<(TextEditingController, List<String>)> _pumpModelPicker(
+  WidgetTester tester, {
+  bool prefetch = false,
+}) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+    ..on<List<EngineProviderModel>>(
+      'fetchProviderModels',
+      (_) => [
+        _m('gpt-4.1', 'GPT-4.1'),
+        _m('gpt-4.1-mini', 'GPT-4.1 mini'),
+        _m('o4-mini', 'o4-mini'),
+      ],
+    );
+  final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  final text = TextEditingController();
+  final focus = FocusNode();
+  addTearDown(() async {
+    text.dispose();
+    focus.dispose();
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+  await ctrl.bootstrap('memory');
+  if (prefetch) await ctrl.fetchModelsForProvider('openai');
+  final picked = <String>[];
+  await pumpFresh(
+    tester,
+    Align(
+      alignment: AlignmentDirectional.topCenter,
+      child: SizedBox(
+        width: 360,
+        child: ModelPickerField(
+          controller: ctrl,
+          providerId: 'openai',
+          textController: text,
+          focusNode: focus,
+          placeholder: 'Model',
+          onSelectedModel: picked.add,
+        ),
+      ),
+    ),
+    settle: true,
+  );
+  return (text, picked);
+}
+
+void main() {
+  group('fuzzy search index & picker', () {
+    test('ranks Vietnamese unaccented, Arabic folded, path acronyms, reordered, prefix, and subsequence hits', () {
+      const path = 'apps/bistre_app/lib/features/chat/markdown_folio_view.dart';
+      final index = FuzzySearchIndex<String>(const [
+        'Cài đặt',
+        'Đóng cửa sổ',
+        'الإعدادات',
+        'Settings',
+        'Dark Theme',
+        path,
+      ], fieldsOf: (s) => [s]);
+      for (final (q, want) in const [
+        ('cai dat', 'Cài đặt'),
+        ('dong', 'Đóng cửa sổ'),
+        ('الاعدادات', 'الإعدادات'),
+        ('اعدادات', 'الإعدادات'),
+        ('إعدادات', 'الإعدادات'),
+        ('set', 'Settings'),
+        ('mfv', path),
+        ('theme dark', 'Dark Theme'),
+      ]) {
+        expect(index.search(q).first, want);
+      }
+      expect(index.search('sxt'), isEmpty);
+      expect(
+        (fuzzyMatchScore('', 'Anthropic'), fuzzyMatchScore('xyz', 'Anthropic')),
+        (0, null),
+      );
+      List<String> rank(List<String> xs, String q) =>
+          fuzzyFilter<String>(xs, q, (s) => [s]);
+      expect(
+        rank(const ['OpenRouter', 'OpenAI', 'Anthropic', 'DeepSeek'], 'oai'),
+        const ['OpenAI'],
+      );
+      expect(
+        rank(const ['My Anthropic Proxy', 'Anthropic'], 'anth').first,
+        'Anthropic',
+      );
+    });
+
+    test('400-model cached index search runs <= 0.5 ms p95 per keystroke', () {
+      final index = FuzzySearchIndex<String>(<String>[
+        for (var i = 0; i < 400; i++)
+          'vendor_${i % 12}/model-series-${i % 25}-v${i % 5}-${i.toString().padLeft(3, '0')}',
+      ], fieldsOf: (m) => <String>[m, m.split('/').first]);
+      final queries =
+          'v|ve|ven|model-series-12|ms12|vendor_3 v2|series 042|zzz_no_hit'
+              .split('|');
+      for (var w = 0; w < 20; w++) {
+        for (final q in queries) {
+          index.search(q);
+        }
+      }
+      final samplesUs = <int>[];
+      final sw = Stopwatch();
+      for (var iter = 0; iter < 50; iter++) {
+        for (final q in queries) {
+          sw
+            ..reset()
+            ..start();
+          final hits = index.search(q);
+          sw.stop();
+          samplesUs.add(sw.elapsedMicroseconds);
+          if (q == 'model-series-12') expect(hits, isNotEmpty);
+        }
+      }
+      final p95Us = (samplesUs..sort())[(samplesUs.length * 0.95).floor()];
+      expect(p95Us, lessThanOrEqualTo(500));
+    });
+
+    testWidgets('VerticalFuzzyPicker filters across desktop, phone 200%, RTL', (
+      tester,
+    ) async {
+      const searchKey = ValueKey<String>('test_fuzzy_search');
+      final l10n = loadShellCatalogs();
+      for (final (sz, sc, loc) in const [
+        (Size(1280, 820), 1.0, 'en'),
+        (Size(360, 740), 2.0, 'en'),
+        (Size(360, 740), 2.0, 'ar'),
+      ]) {
+        l10n.setLocale(loc);
+        String? picked;
+        await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: sz.width - 32,
+              child: VerticalFuzzyPicker<LabIconEntry>(
+                searchFieldKey: searchKey,
+                items: LabIconCatalog.all,
+                searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchIcons),
+                labelOf: (e) => e.displayName,
+                searchFieldsOf: (e) => [e.displayName, e.slug],
+                isSelected: (e) => e.slug == picked,
+                onSelected: (e) => picked = e.slug,
+              ),
+            ),
+          ),
+          size: sz,
+          textScale: sc,
+          locale: loc,
+          settle: true,
+        );
+        await _type(tester, find.byKey(searchKey), 'anth');
+        await _tap(tester, find.text('Anthropic'));
+        expect(picked, 'anthropic');
+        expect(tester.takeException(), isNull);
+      }
+    });
+  });
+
+  group('mentions, message reveal, and search surfaces', () {
+    testWidgets('the @ menu reads the workspace once, off the keystroke path', (
+      tester,
+    ) async {
+      final shell = await _pumpShell(tester);
+      final dir = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('bistre_mention_'),
+      );
+      if (dir == null) throw StateError('no temp dir');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      await tester.runAsync(() async {
+        await File('${dir.path}${Platform.pathSeparator}notes.md')
+            .writeAsString('x');
+        await shell.controller.setWorkspaceRootPath(dir.path);
+      });
+      expect(shell.controller.workspaceEntryLoads, 0);
+      final input = find.byType(EditableText).last;
+      for (final text in const ['@', '@n', '@no', '@not']) {
+        await tester.enterText(input, text);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      expect(shell.controller.workspaceEntryLoads, 1);
+      expect(find.text('notes.md'), findsOneWidget);
+      await tester.enterText(input, '');
+      await pumpFrames(tester);
+    });
+
+    testWidgets('a search hit or pinned reply opens at that exact message', (
+      tester,
+    ) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final chat = await seedConversation(
+        gw,
+        title: 'Long',
+        messages: 14,
+        body: (i) => 'marker-$i\n\n${'Line of text. ' * 40}',
+      );
+      final ids = gw.nodesOf(chat.id).map((n) => n.id).toList();
+      final shell = await _pumpShell(tester, gateway: gw);
+      await pumpFrames(tester, 4);
+      expect(find.textContaining('marker-2'), findsNothing);
+      await shell.controller.revealNode(chat.id, ids[2]);
+      await pumpFrames(tester, 8);
+      final target = find.textContaining('marker-2');
+      expect(target, findsOneWidget);
+      final view = tester.getRect(find.byType(CustomScrollView).last);
+      expect(view.overlaps(tester.getRect(target.first)), isTrue);
+    });
+
+    test("settings search covers every page's own labels", () {
+      const cases = {
+        'settings.default_models.global_heading': SettingsTab.providers,
+        'automations.title': SettingsTab.agent,
+        'skills.title': SettingsTab.agent,
+        'shortcuts.reset_defaults': SettingsTab.appearance,
+        'settings.language.heading': SettingsTab.appearance,
+        'settings.desktop.system_tray': SettingsTab.appearance,
+        'settings.prefs.show_model_name': SettingsTab.appearance,
+        'settings.provider.advanced_page_title': SettingsTab.providers,
+        'settings.model.context_limit': SettingsTab.providers,
+      };
+      for (final e in cases.entries) {
+        expect(
+          (settingsSearchPrefixes[e.value] ?? const []).any(e.key.startsWith),
+          isTrue,
+          reason: e.key,
+        );
+      }
+    });
+
+    testWidgets(
+      'settings search names matched setting and chat filter echoes query',
+      (tester) async {
+        final shell = await _pumpShell(tester, settle: true);
+        shell.controller.setSidebarFilter('zebra');
+        await tester.pumpAndSettle();
+        expect(find.text('zebra'), findsOneWidget);
+        shell.controller.openSettings();
+        await tester.pumpAndSettle();
+        final search = find.ancestor(
+          of: find.text(shell.t(L10nKey.settingsSearchPlaceholder)),
+          matching: find.byType(QuillInput),
+        );
+        await _type(
+          tester,
+          find.descendant(of: search, matching: find.byType(EditableText)),
+          'your name',
+        );
+        expect(find.text(shell.t(L10nKey.settingsProfileName)), findsWidgets);
+      },
+    );
+  });
+
+  group('model picker & combobox', () {
+    test(
+      'every model a provider lists can be picked, not only the first 60',
+      () {
+        final models = <EngineProviderModel>[
+          for (var i = 0; i < 150; i++) _m('model-$i', 'Model $i'),
+        ];
+        final all = modelPickerMatches(models, const <String>{}, '');
+        expect(all.length, 150);
+        expect(all.last.id, 'model-149');
+        final filtered = modelPickerMatches(models, const <String>{
+          'model-14',
+        }, 'model-14');
+        expect(filtered.map((m) => m.id), isNot(contains('model-14')));
+        expect(filtered.length, 10, reason: 'model-140 .. model-149');
+      },
+    );
+
+    testWidgets(
+      'ModelPickerField lists on focus, filters, picks via arrows+Enter, keeps custom Enter, closes on Esc, and clicks without blur',
+      (tester) async {
+        final input = find.byType(EditableText);
+        final (text, picked) = await _pumpModelPicker(tester);
+        expect(input, findsOneWidget);
+        await _tap(tester, input);
+        expect(find.text('gpt-4.1-mini'), findsOneWidget);
+        await _type(tester, input, 'mini');
+        expect(find.text('gpt-4.1'), findsNothing);
+        expect(find.text('o4-mini'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(picked, <String>['o4-mini']);
+        expect(text.text, 'o4-mini');
+        expect(find.text('gpt-4.1-mini'), findsNothing);
+
+        final (customText, customPicked) = await _pumpModelPicker(tester);
+        await _tap(tester, input);
+        await _type(tester, input, 'my-local-model');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(customPicked, <String>['my-local-model']);
+        expect(customText.text, 'my-local-model');
+
+        final (_, escPicked) = await _pumpModelPicker(tester);
+        await _tap(tester, input);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('gpt-4.1-mini'), findsNothing);
+        expect(escPicked, isEmpty);
+
+        final (clickText, clickPicked) = await _pumpModelPicker(
+          tester,
+          prefetch: true,
+        );
+        await _tap(tester, input);
+        await _tap(tester, find.text('o4-mini'));
+        expect(clickPicked, <String>['o4-mini']);
+        expect(clickText.text, 'o4-mini');
+      },
+    );
+
+    testWidgets(
+      'header model picker marks exceptions, filters providers and families, and overrides only the open chat',
+      (tester) async {
+        final gw = seedHeaderPickerGateway();
+        final shell = await _pumpShell(tester, gateway: gw, settle: true);
+        final ctrl = shell.controller;
+        expect(ctrl.activeThread!.modelIdOverride ?? '', isEmpty);
+        await ctrl.fetchModelsForProvider('openai');
+        await ctrl.fetchModelsForProvider('extra_local');
+        await tester.pumpAndSettle();
+
+        await _tap(tester, find.textContaining('OpenAI').first);
+        expect(find.text('gpt-4.1'), findsWidgets);
+        expect(find.text('Google Gemini'), findsNothing);
+        expect(
+          find.textContaining(shell.t(L10nKey.chatModelAllFamilies)),
+          findsOneWidget,
+        );
+        await _tap(
+          tester,
+          find.byKey(const ValueKey<String>('model_picker_provider_filter')),
+        );
+        expect(find.text('Google Gemini'), findsOneWidget);
+        expect(
+          find.text(shell.t(L10nKey.chatModelAllProviders)),
+          findsOneWidget,
+        );
+        final localOption = find.text('Local Ollama');
+        await tester.ensureVisible(localOption);
+        await tester.pumpAndSettle();
+        await _tap(tester, localOption);
+        expect(find.text('deepseek-ai/deepseek-r1'), findsOneWidget);
+        await _tap(tester, find.text('deepseek-ai/deepseek-r1'));
+        expect(
+          (
+            ctrl.activeProvider?.id,
+            ctrl.activeModelId,
+            ctrl.activeThread!.providerIdOverride,
+            ctrl.activeThread!.modelIdOverride,
+            ctrl.settings.activeProviderId,
+          ),
+          (
+            'extra_local',
+            'deepseek-ai/deepseek-r1',
+            'extra_local',
+            'deepseek-ai/deepseek-r1',
+            'openai',
+          ),
+        );
+        await ctrl.setActiveProviderAndModel(
+          'openai',
+          'picked-model',
+          forOpenChat: true,
+        );
+        await tester.pump();
+        expect(
+          (
+            ctrl.activeThread!.providerIdOverride,
+            ctrl.activeThread!.modelIdOverride,
+          ),
+          ('openai', 'picked-model'),
+        );
+      },
+    );
+  });
+}

@@ -1,3 +1,9 @@
 tags:
   ffi:
   gallery:
+    skip: Gallery captures run only via `-P gallery` or `--tags gallery --run-skipped`.
+
+presets:
+  gallery:
+    include_tags: gallery
+    run_skipped: true

@@ -1,0 +1,437 @@
+import 'dart:io';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/motion/disclosure_reveal.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/design_fixtures.dart';
+import '../support/shell_harness.dart';
+
+void main() {
+  group('Theme palettes, WCAG contrast, and localization helpers', () {
+    test(
+      '#8A8A8A custom canvas resolves light mode via WCAG luminance midpoint',
+      () {
+        final theme = BistreThemeData.resolve(
+          isDark: true,
+          customTheme: const BistreCustomThemeOverrides(bgCanvas: '#8A8A8A'),
+        );
+        expect(theme.isDark, isFalse);
+        expect(
+          BistreContrast.relativeLuminance(theme.bgCanvas.toARGB32()),
+          greaterThanOrEqualTo(0.179),
+        );
+      },
+    );
+
+    test('all 9 precomputed presets satisfy WCAG 2.1 AA >= 4.5:1 on all 4 surfaces', () {
+      for (final preset in BistreThemePreset.presets) {
+        final t = BistreThemeData.resolve(
+          isDark: preset.theme.isDark,
+          themeId: preset.id,
+          accentPreset: 'preset',
+        );
+        for (final s in themeFourSurfaces(t)) {
+          for (final ink in themeWcagInks(t)) {
+            expect(
+              contrastOf(ink, s),
+              greaterThanOrEqualTo(4.5),
+              reason: '${preset.id} WCAG 2.1 AA',
+            );
+          }
+        }
+        expect(
+          contrastOf(t.onAccentWax, t.accentWax),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
+    });
+
+    test('Warm Sepia, Warm Dark, accent presets, and custom hex accents satisfy WCAG AA/AAA', () {
+      for (final isDark in const [false, true]) {
+        for (final preset in BistreAccentOption.presets) {
+          final t = BistreThemeData.resolve(
+            isDark: isDark,
+            accentPreset: preset.id,
+          );
+          expect(
+            contrastOf(t.onAccentWax, t.accentWax),
+            greaterThanOrEqualTo(4.5),
+          );
+          for (final bg in [t.bgCanvas, t.bgSurface, t.bgElevated]) {
+            for (final (ink, minRatio) in themeAaAaaSpecs(t)) {
+              expect(contrastOf(ink, bg), greaterThanOrEqualTo(minRatio));
+            }
+          }
+        }
+      }
+      for (final hex in const ['#3B82F6', '#D97706', '#EC4899', '#10B981']) {
+        final t = BistreThemeData.resolve(
+          isDark: false,
+          accentPreset: 'custom',
+          customAccentHex: hex,
+        );
+        expect(contrastOf(t.accentWax, t.bgCanvas), greaterThanOrEqualTo(4.5));
+        expect(
+          contrastOf(t.accentBrass, t.bgCanvas),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(t.accentBrass, isNot(t.accentWax));
+      }
+    });
+
+    test('default Warm Sepia, dark_slate, highContrast, custom overrides, syntax palettes, and equality', () {
+      const defaults = EngineSettings();
+      expect((defaults.accentPreset, defaults.theme), ('brass', 'system'));
+      final light = BistreThemeData.resolve(isDark: false);
+      final dark = BistreThemeData.resolve(isDark: true);
+      expect(light.accentWax, isNot(const Color(0xFFA83625)));
+      expect(dark.accentWax, isNot(const Color(0xFFE06350)));
+      expect(
+        contrastOf(light.accentWax, light.bgCanvas),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrastOf(dark.accentWax, dark.bgCanvas),
+        greaterThanOrEqualTo(4.5),
+      );
+
+      final slate = BistreThemeData.resolve(
+        isDark: true,
+        themeId: 'dark_slate',
+      );
+      expect(
+        (slate.effectiveSyntaxThemeId, slate.codeCardSurface.toARGB32()),
+        ('slate_dark', 0xFF151619),
+      );
+
+      final hc = BistreThemeData.resolve(isDark: true, highContrast: true);
+      expect(hc.reducedEffects, isTrue);
+      expect(hc.borderHairline.a, greaterThanOrEqualTo(0.65));
+      expect(contrastOf(hc.inkMuted, hc.bgElevated), greaterThanOrEqualTo(7.0));
+
+      const overrides = BistreCustomThemeOverrides(
+        bgCanvas: '#101418',
+        bgSurface: '#181E24',
+        inkPrimary: '#F0F4F8',
+        accentWax: '#3B82F6',
+        autoContrast: false,
+      );
+      final custom = BistreThemeData.resolve(
+        isDark: false,
+        customTheme: overrides,
+      );
+      expect(
+        (
+          custom.isDark,
+          BistreHsv.colorToHex(custom.bgCanvas),
+          BistreHsv.colorToHex(custom.bgSurface),
+          BistreHsv.colorToHex(custom.accentWax),
+        ),
+        (true, '#101418', '#181E24', '#3B82F6'),
+      );
+      expect(
+        BistreCustomThemeOverrides.fromJson(overrides.toJson()),
+        overrides,
+      );
+
+      final eqA = BistreThemeData.resolve(
+        isDark: false,
+        themeId: 'warm_sepia',
+        syntaxThemeId: 'warm_sepia',
+      );
+      final eqB = BistreThemeData.resolve(
+        isDark: false,
+        themeId: 'warm_sepia',
+        syntaxThemeId: 'github_dark',
+      );
+      expect(eqA == eqB, isFalse);
+
+      const ids = [
+        'sepia_warm',
+        'github_light',
+        'espresso_amber',
+        'slate_dark',
+      ];
+      final bgCount = ids
+          .map((id) => BistreSyntaxPalette.forId(id, isDark: false).background)
+          .toSet()
+          .length;
+      final kwCount = ids
+          .map((id) => BistreSyntaxPalette.forId(id, isDark: false).keyword)
+          .toSet()
+          .length;
+      expect((bgCount, kwCount), (4, 4));
+    });
+
+    test(
+      'ICU plurals, bidi meta joins, and AssistantPresetIcon catalog work',
+      () {
+        final l10n = loadShellCatalogs();
+        expect(
+          (
+            l10n.t(L10nKey.shellSearchResults, const {'count': 0}),
+            l10n.t(L10nKey.shellSearchResults, const {'count': 1}),
+            l10n.joinMeta(const ['Inter', '', '15px']),
+          ),
+          (
+            'No matching messages',
+            '1 matching message',
+            '\u2068Inter\u2069 · \u206815px\u2069',
+          ),
+        );
+        l10n.setLocale('ar');
+        expect(
+          l10n.t(L10nKey.shellSearchResults, const {'count': 2}),
+          'رسالتان مطابقتان',
+        );
+
+        expect(AssistantPresetIcon.values.length, 12);
+        for (final preset in AssistantPresetIcon.values) {
+          expect(
+            File(preset.assetPath).existsSync(),
+            isTrue,
+            reason: preset.assetPath,
+          );
+          expect(AssistantPresetIcon.fromStored(preset.storedSlug), preset);
+        }
+        expect(File(BistreUiIcon.user.assetPath).existsSync(), isTrue);
+      },
+    );
+  });
+
+  group('Icons, color picker, and icon scaling', () {
+    testWidgets(
+      'AssistantIcon renders emoji slug, EngravedIcon clears cache, and icons cap at 1.5x',
+      (tester) async {
+        const owl = '\u{1F989}';
+        await pumpThemed(
+          tester,
+          const AssistantIcon(iconSlug: 'emoji:$owl', size: 20),
+        );
+        expect(find.text(owl), findsOneWidget);
+
+        EngravedIcon.clearRasterCache();
+        await pumpOverlayEngravedIcon(
+          tester,
+          BistreUiIcon.send,
+          BistreThemeData.warmSepia.inkPrimary,
+        );
+        await pumpOverlayEngravedIcon(
+          tester,
+          BistreUiIcon.stop,
+          BistreThemeData.warmSepia.statusErr,
+        );
+        expect(
+          tester.widget<EngravedIcon>(find.byType(EngravedIcon)).assetPath,
+          BistreUiIcon.stop.assetPath,
+        );
+        expect(tester.takeException(), isNull);
+
+        final scale = await readWithMediaQuery(
+          tester,
+          const MediaQueryData(textScaler: TextScaler.linear(3)),
+          iconScaleOf,
+        );
+        expect(scale, kMaxIconScale);
+      },
+    );
+
+    testWidgets(
+      'BistreColorPicker updates hex via pointer drag and keyboard arrows',
+      (tester) async {
+        final emitted = <String>[];
+        final l10n = await pumpColorPicker(tester, emitted.add);
+        final svPad = find.bySemanticsLabel(
+          l10n.t(L10nKey.settingsAppearanceColorSv),
+        );
+        await tester.tapAt(tester.getTopRight(svPad) - const Offset(10, -10));
+        await tester.pump();
+        expect(emitted, isNotEmpty);
+
+        final countBefore = emitted.length;
+        final hueBar = find.bySemanticsLabel(
+          l10n.t(L10nKey.settingsAppearanceColorHue),
+        );
+        final focus = tester.widget<FocusableActionDetector>(
+          find
+              .descendant(
+                of: hueBar,
+                matching: find.byType(FocusableActionDetector),
+              )
+              .first,
+        );
+        expect(focus.shortcuts, isNotEmpty);
+        await tester.tapAt(tester.getCenter(hueBar));
+        await tester.pump();
+        expect(emitted.length, greaterThan(countBefore));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group(
+    'Motion rules, press springs, disclosures, and smooth wheel scroll',
+    () {
+      testWidgets(
+        'BistreMotion.overlayDuration, RTL FolioFadeSlide, and FolioStreamingCursor honor reduceMotion',
+        (tester) async {
+          final (defDur, ovDur) = await readWithMediaQuery(
+            tester,
+            const MediaQueryData(),
+            (c) => (
+              BistreMotion.overlayDuration(c),
+              BistreMotion.overlayDuration(c, reduceMotionOverride: true),
+            ),
+          );
+          final redDur = await readWithMediaQuery(
+            tester,
+            const MediaQueryData(reduceMotion: true),
+            BistreMotion.overlayDuration,
+          );
+          final disDur = await readWithMediaQuery(
+            tester,
+            const MediaQueryData(disableAnimations: true),
+            BistreMotion.overlayDuration,
+          );
+          expect(
+            (defDur, ovDur, redDur, disDur),
+            (
+              BistreMotion.arriving,
+              Duration.zero,
+              Duration.zero,
+              Duration.zero,
+            ),
+          );
+
+          expect(
+            await measureFadeSlideDeltaX(tester, TextDirection.ltr),
+            greaterThan(0),
+          );
+          expect(
+            await measureFadeSlideDeltaX(tester, TextDirection.rtl),
+            lessThan(0),
+          );
+
+          await tester.pumpWidget(motionHost(const FolioStreamingCursor()));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.binding.hasScheduledFrame, isTrue);
+          await tester.pumpWidget(
+            motionHost(const FolioStreamingCursor(reduceMotionOverride: true)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.binding.hasScheduledFrame, isFalse);
+        },
+      );
+
+      testWidgets(
+        'buttons spring on press and disclosures grow on a spring, snapping under reduced motion',
+        (tester) async {
+          await tester.pumpWidget(
+            motionHost(
+              Center(
+                child: EngravedButton(label: 'Send', onPressed: () {}),
+              ),
+            ),
+          );
+          final g1 = await tester.startGesture(
+            tester.getCenter(find.byType(EngravedButton)),
+          );
+          await tester.pumpAndSettle();
+          expect(pressFeedbackScale(tester), closeTo(0.96, 0.001));
+          await g1.up();
+          await tester.pumpAndSettle();
+          expect(pressFeedbackScale(tester), closeTo(1.0, 0.001));
+
+          await tester.pumpWidget(
+            motionHost(
+              Center(
+                child: EngravedButton(label: 'Send', onPressed: () {}),
+              ),
+              disableAnimations: true,
+            ),
+          );
+          final g2 = await tester.startGesture(
+            tester.getCenter(find.byType(EngravedButton)),
+          );
+          await tester.pump();
+          expect(pressFeedbackScale(tester), 1.0);
+          await g2.up();
+
+          double height() =>
+              tester.getSize(find.byType(DisclosureReveal)).height;
+          await pumpDisclosureReveal(tester, open: false, reduce: false);
+          expect(find.byKey(const Key('body')), findsNothing);
+          await pumpDisclosureReveal(tester, open: true, reduce: false);
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(height(), greaterThan(0));
+          expect(height(), lessThan(200));
+          await tester.pumpAndSettle();
+          expect(height(), 200);
+          await pumpDisclosureReveal(tester, open: false, reduce: true);
+          await tester.pump();
+          expect(find.byKey(const Key('body')), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'BistreScrollBehavior advances on first vsync, preserves momentum, keeps trackpad 1:1, and snaps reduced motion',
+        (tester) async {
+          final sc = ScrollController();
+          addTearDown(sc.dispose);
+          var scrollEnds = 0;
+          final mouse = TestPointer(1, PointerDeviceKind.mouse);
+
+          await pumpSmoothScrollList(
+            tester,
+            controller: sc,
+            reduceMotion: false,
+            onScrollEnd: () => scrollEnds++,
+          );
+          expect(sc.offset, 0.0);
+          await sendWheelScroll(tester, mouse, 120);
+          expect(sc.offset, 0.0);
+          await tester.pump();
+          expect(sc.offset, greaterThan(0));
+          await tester.pump(const Duration(milliseconds: 32));
+          expect(sc.offset, lessThan(120));
+          final endsMidFlight = scrollEnds;
+          await tester.pumpAndSettle();
+          expect(sc.offset, closeTo(120, 1.0));
+          expect(scrollEnds - endsMidFlight, 1);
+
+          // Consecutive notches extend momentum across ticks.
+          await sendWheelScroll(tester, mouse, 120);
+          await tester.pump(const Duration(milliseconds: 16));
+          await sendWheelScroll(tester, mouse, 120);
+          await tester.pumpAndSettle();
+          expect(sc.offset, closeTo(360, 1.0));
+
+          // Small/trackpad delta stays 1:1.
+          await sendWheelScroll(tester, mouse, 8);
+          await tester.pump();
+          expect(sc.offset, closeTo(368, 1.0));
+
+          // Reduced motion jumps immediately.
+          await pumpSmoothScrollList(
+            tester,
+            controller: sc,
+            reduceMotion: true,
+            onScrollEnd: () => scrollEnds++,
+          );
+          await sendWheelScroll(tester, mouse, 120);
+          await tester.pump();
+          expect(sc.offset, closeTo(488, 1.0));
+        },
+      );
+    },
+  );
+}

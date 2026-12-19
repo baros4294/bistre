@@ -1,0 +1,435 @@
+import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
+import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_streaming.dart';
+import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
+
+/// Streaming Markdown regressions (Spec 08 "Code Fences"): line chunking, shell reuse,
+/// parse cache bounds, incremental AST parity, tail stabilization, and 120 Hz pacing.
+void main() {
+  late BistreLocalizationController l10n;
+  late CodeWrapOverrides overrides;
+
+  setUp(() {
+    l10n = loadShellCatalogs();
+    overrides = CodeWrapOverrides();
+  });
+  tearDown(() => overrides.dispose());
+
+  Widget host(
+    String markdown, {
+    BistreThemeData theme = BistreThemeData.warmSepia,
+    bool foldCodeBlocks = false,
+    ValueChanged<String>? onCopyCode,
+    void Function(String, String)? onSaveCode,
+  }) => BistreLocalizations(
+    controller: l10n,
+    child: Directionality(
+      textDirection: l10n.textDirection,
+      child: BistreTheme(
+        data: theme,
+        child: CodeWrapScope(
+          wrapByDefault: false,
+          overrides: overrides,
+          child: SingleChildScrollView(
+            child: MarkdownFolioView(
+              markdown: markdown,
+              foldCodeBlocks: foldCodeBlocks,
+              onCopyCode: onCopyCode ?? (_) {},
+              onSaveCode: onSaveCode,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Finder hScroll() => find.byWidgetPredicate(
+    (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+  );
+  Finder codeParagraphs() =>
+      find.descendant(of: hScroll(), matching: find.byType(RichText));
+  Finder btn(L10nKey key) => find.byWidgetPredicate(
+    (w) => w is BistreIconButton && w.semanticsLabel == l10n.t(key),
+  );
+  String codeOf(String body) => '```rust\n$body';
+  String codeHeader(String lang, int count) => l10n.t(
+    L10nKey.chatCodeHeader,
+    <String, Object?>{'language': lang, 'count': count},
+  );
+
+  group('streaming code fences & cached card shell', () {
+    testWidgets('long fences render as exact line chunks', (tester) async {
+      final code = List<String>.generate(
+        100,
+        (i) => 'let v$i = $i;',
+      ).join('\n');
+      await tester.pumpWidget(host('${codeOf(code)}\n```\n'));
+      final chunks = tester.widgetList<RichText>(codeParagraphs()).toList();
+      expect(chunks, hasLength((100 / kCodeChunkLines).ceil()));
+      expect(chunks.map((c) => c.text.toPlainText()).join('\n'), code);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('finished chunks are reused while the fence streams', (
+      tester,
+    ) async {
+      final buf = StringBuffer();
+      for (var i = 0; i < kCodeChunkLines + 4; i++) {
+        buf.write('let v$i = $i;\n');
+      }
+      await tester.pumpWidget(host(codeOf(buf.toString())));
+      final firstBefore = tester.widgetList<RichText>(codeParagraphs()).first;
+      final paragraphBefore = tester.renderObject(codeParagraphs().first);
+
+      buf.write('let grown = 1;\n');
+      await tester.pumpWidget(host(codeOf(buf.toString())));
+      final firstAfter = tester.widgetList<RichText>(codeParagraphs()).first;
+      expect(identical(firstBefore, firstAfter), isTrue);
+      expect(
+        identical(paragraphBefore, tester.renderObject(codeParagraphs().first)),
+        isTrue,
+      );
+      expect(
+        tester.widgetList<RichText>(codeParagraphs()).last.text.toPlainText(),
+        contains('let grown = 1;'),
+      );
+    });
+
+    testWidgets('a closing fence ends the streaming fast path', (tester) async {
+      var md = codeOf('fn a() {}\n');
+      await tester.pumpWidget(host(md));
+      await tester.pumpWidget(host(md = '$md``'));
+      await tester.pumpWidget(host(md = '$md`\nAfter the fence.'));
+      expect(find.text('After the fence.', findRichText: true), findsOneWidget);
+      final code = tester
+          .widgetList<RichText>(codeParagraphs())
+          .map((c) => c.text.toPlainText())
+          .join('\n');
+      expect(code, 'fn a() {}');
+    });
+
+    testWidgets(
+      'cached code card shell preserves header controls across streaming deltas',
+      (tester) async {
+        final buf = StringBuffer();
+        for (var i = 0; i < 10; i++) {
+          buf.write('let line_$i = compute_value($i);\n');
+        }
+        await tester.pumpWidget(
+          host(codeOf(buf.toString()), onSaveCode: (_, _) {}),
+        );
+
+        final menuBefore = tester.widget<ContextMenuRegion>(
+          find.byType(ContextMenuRegion),
+        );
+        final buttonsBefore = tester
+            .widgetList<BistreIconButton>(find.byType(BistreIconButton))
+            .toList();
+        expect(buttonsBefore, hasLength(4));
+        expect(find.text(codeHeader('rust', 10)), findsOneWidget);
+
+        for (var i = 10; i < 15; i++) {
+          buf.write('let line_$i = compute_value($i);\n');
+        }
+        await tester.pumpWidget(
+          host(codeOf(buf.toString()), onSaveCode: (_, _) {}),
+        );
+
+        final menuAfter = tester.widget<ContextMenuRegion>(
+          find.byType(ContextMenuRegion),
+        );
+        final buttonsAfter = tester
+            .widgetList<BistreIconButton>(find.byType(BistreIconButton))
+            .toList();
+        expect(
+          identical(menuBefore, menuAfter),
+          isTrue,
+          reason: 'streaming deltas must reuse the cached code card shell',
+        );
+        expect(buttonsAfter, hasLength(buttonsBefore.length));
+        for (var i = 0; i < buttonsBefore.length; i++) {
+          expect(
+            identical(buttonsBefore[i], buttonsAfter[i]),
+            isTrue,
+            reason: 'header action button $i must stay cached across deltas',
+          );
+        }
+        expect(find.text(codeHeader('rust', 15)), findsOneWidget);
+        expect(
+          tester.widgetList<RichText>(codeParagraphs()).last.text.toPlainText(),
+          contains('let line_14 = compute_value(14);'),
+        );
+      },
+    );
+
+    testWidgets(
+      'cached code card shell updates on wrap, fold, copy, save, SVG preview, theme, and locale changes',
+      (tester) async {
+        String? copiedCode;
+        String? savedCode;
+        String? savedLang;
+
+        Future<void> pumpCard(
+          String md, {
+          BistreThemeData theme = BistreThemeData.warmSepia,
+          bool fold = false,
+          bool save = true,
+        }) => tester.pumpWidget(
+          host(
+            md,
+            theme: theme,
+            foldCodeBlocks: fold,
+            onCopyCode: (code) => copiedCode = code,
+            onSaveCode: save
+                ? (code, lang) {
+                    savedCode = code;
+                    savedLang = lang;
+                  }
+                : null,
+          ),
+        );
+
+        var body =
+            'fn alpha() -> i32 { 1 }\nfn beta() -> i32 { 2 }\nfn gamma() -> i32 { 3 }\n';
+        await pumpCard(codeOf(body));
+
+        expect(hScroll(), findsOneWidget);
+        await tester.tap(btn(L10nKey.chatCodeWrap));
+        await tester.pump();
+        expect(hScroll(), findsNothing);
+        expect(
+          tester.widget<BistreIconButton>(btn(L10nKey.chatCodeNoWrap)).active,
+          isTrue,
+        );
+        final wrapped = tester
+            .widgetList<RichText>(
+              find.descendant(
+                of: find.byType(ContextMenuRegion),
+                matching: find.byType(RichText),
+              ),
+            )
+            .firstWhere((r) => r.text.toPlainText().contains('fn alpha()'));
+        expect(wrapped.softWrap, isTrue);
+
+        await tester.tap(btn(L10nKey.chatCodeFold));
+        await tester.pumpAndSettle();
+        expect(btn(L10nKey.chatCodeUnfold), findsOneWidget);
+        expect(
+          find.textContaining('fn alpha()', findRichText: true),
+          findsNothing,
+        );
+        await tester.tap(btn(L10nKey.chatCodeUnfold));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('fn alpha()', findRichText: true),
+          findsOneWidget,
+        );
+
+        await pumpCard(codeOf(body), fold: true);
+        await tester.pumpAndSettle();
+        expect(btn(L10nKey.chatCodeUnfold), findsOneWidget);
+        await pumpCard(codeOf(body));
+        await tester.pumpAndSettle();
+
+        body = '${body}fn delta() -> i32 { 4 }\n';
+        await pumpCard(codeOf(body));
+        await tester.tap(btn(L10nKey.chatCodeCopy));
+        await tester.pump();
+        expect(copiedCode, contains('fn delta()'));
+        expect(btn(L10nKey.chatActionCopied), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 1500));
+        expect(btn(L10nKey.chatCodeCopy), findsOneWidget);
+
+        await tester.tap(btn(L10nKey.chatCodeSave));
+        await tester.pump();
+        expect(savedCode, contains('fn delta()'));
+        expect(savedLang, 'rust');
+
+        await pumpCard(codeOf(body), save: false);
+        expect(btn(L10nKey.chatCodeSave), findsNothing);
+
+        await pumpCard(codeOf(body), theme: BistreThemeData.warmDark);
+        final cardDec =
+            tester
+                    .widgetList<DecoratedBox>(
+                      find.descendant(
+                        of: find.byType(ContextMenuRegion),
+                        matching: find.byType(DecoratedBox),
+                      ),
+                    )
+                    .first
+                    .decoration
+                as BoxDecoration;
+        expect(cardDec.color, BistreThemeData.warmDark.codeCardSurface);
+        expect(
+          (cardDec.border as Border?)?.top.color,
+          BistreThemeData.warmDark.borderHairline,
+        );
+
+        l10n.setLocale('ar');
+        await pumpCard(codeOf(body), theme: BistreThemeData.warmDark);
+        expect(btn(L10nKey.chatCodeCopy), findsOneWidget);
+        expect(btn(L10nKey.chatCodeFold), findsOneWidget);
+        expect(btn(L10nKey.chatCodeNoWrap), findsOneWidget);
+        expect(
+          tester.widget<InkText>(find.byType(InkText)).data,
+          codeHeader('rust', 4),
+        );
+        l10n.setLocale('en');
+
+        var svg =
+            '<svg viewBox="0 0 100 100"><circle cx="20" cy="20" r="10" fill="#8B5014"/>';
+        await pumpCard('```svg\n$svg');
+        await tester.tap(find.text(l10n.t(L10nKey.chatSvgPreview)));
+        await tester.pump();
+        expect(find.text(l10n.t(L10nKey.chatSvgSource)), findsOneWidget);
+        SafeSvgPreviewPainter svgPainter() =>
+            tester
+                    .widget<CustomPaint>(
+                      find.byWidgetPredicate(
+                        (w) =>
+                            w is CustomPaint &&
+                            w.painter is SafeSvgPreviewPainter,
+                      ),
+                    )
+                    .painter!
+                as SafeSvgPreviewPainter;
+
+        expect(svgPainter().svgSource, contains('<circle'));
+        svg = '$svg<rect x="40" y="40" width="20" height="20"/></svg>';
+        await pumpCard('```svg\n$svg');
+        expect(svgPainter().svgSource, contains('<rect'));
+
+        await tester.tap(find.text(l10n.t(L10nKey.chatSvgSource)));
+        await tester.pump();
+        expect(find.text(l10n.t(L10nKey.chatSvgPreview)), findsOneWidget);
+        expect(
+          find.textContaining('<rect', findRichText: true),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('parse cache, incremental AST, and 120 Hz scheduler', () {
+    test('a streaming reply leaves one cached copy, not one per frame', () {
+      MarkdownFolioView.debugClearParseCache();
+      final paragraph = 'A sentence that keeps the reply going. ' * 20;
+      final buf = StringBuffer();
+      for (var i = 0; i < 300; i++) {
+        buf.write('$paragraph\n\n');
+        MarkdownFolioView.debugParse(buf.toString());
+      }
+      expect(MarkdownFolioView.debugParseCacheEntries, lessThanOrEqualTo(2));
+      expect(
+        MarkdownFolioView.debugParseCacheChars,
+        lessThanOrEqualTo(MarkdownFolioView.parseCacheMaxChars),
+      );
+    });
+
+    test(
+      'the parse cache stays within its size even for many large messages',
+      () {
+        MarkdownFolioView.debugClearParseCache();
+        for (var i = 0; i < 400; i++) {
+          MarkdownFolioView.debugParse('message $i\n\n${'x' * 40000}');
+        }
+        expect(
+          MarkdownFolioView.debugParseCacheChars,
+          lessThanOrEqualTo(MarkdownFolioView.parseCacheMaxChars),
+        );
+      },
+    );
+
+    test(
+      'incremental streaming AST matches one-shot full parse across archetypes',
+      () {
+        const traces = <String>[
+          '# Title\n\nIntro paragraph with **bold** and `code`.\n\n```rust\nfn main() {\n    println!("hi");\n}\n```\n\nDone.',
+          'List:\n\n- [x] first item\n- [ ] second item\n- third item\n- fourth item\n- fifth item',
+          'Table:\n\n| Name | Score |\n| --- | ---: |\n| Alpha | 10 |\n| Beta | 20 |\n| Gamma | 30 |',
+          '> First quote paragraph.\n>\n> Second quote paragraph.\n>\n> Third quote paragraph.',
+          'Check [docs][ref] and math:\n\n\$\$E = mc^2\$\$\n\n[ref]: https://example.com "Docs"',
+          '<details><summary>Open me</summary>\n\nHidden **body** paragraph.\n\n</details>',
+        ];
+        for (final full in traces) {
+          MarkdownFolioView.debugClearParseCache();
+          ParsedMarkdownDoc? lastDoc;
+          for (var end = 7; end < full.length; end += 11) {
+            lastDoc = MarkdownFolioView.debugParse(full.substring(0, end));
+          }
+          lastDoc = MarkdownFolioView.debugParse(full);
+          final oneShot = parseMarkdownBlocksWithBoundary(full);
+          expect(
+            mdBlockListStructEqual(lastDoc.blocks, oneShot.blocks),
+            isTrue,
+            reason: 'Streaming AST mismatch for:\n$full',
+          );
+        }
+      },
+    );
+
+    test('stabilizeTrailingBlocks constructs open MdMathBlock with latex and preserves MdTable.rawMarkdown', () {
+      final mathStable = stabilizeTrailingBlocks(const <MdBlock>[
+        MdParagraph(text: r'$$ E = mc^2'),
+      ]);
+      expect(mathStable.single, isA<MdMathBlock>());
+      final mathBlock = mathStable.single as MdMathBlock;
+      expect(mathBlock.latex, 'E = mc^2');
+      expect(mathBlock.open, isTrue);
+
+      MarkdownFolioView.debugClearParseCache();
+      const tblFull =
+          'Intro\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |';
+      final step1 = MarkdownFolioView.debugParse(
+        'Intro\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |',
+      );
+      final step2 = MarkdownFolioView.debugParse(tblFull);
+      expect(identical(step1.blocks.first, step2.blocks.first), isTrue);
+      final tbl = step2.blocks.last as MdTable;
+      expect(
+        tbl.rawMarkdown,
+        '| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |',
+      );
+      expect(
+        identical((step1.blocks.last as MdTable).rows.first, tbl.rows.first),
+        isTrue,
+      );
+    });
+
+    test('stabilizeStreamingTail guards currency and closes dangling inline syntax', () {
+      expect(
+        stabilizeStreamingTail(r'Cost is $12.50 today'),
+        r'Cost is $12.50 today',
+      );
+      expect(stabilizeStreamingTail('Hello **world'), 'Hello **world**');
+      expect(stabilizeStreamingTail('Inline `code'), 'Inline `code`');
+      expect(stabilizeStreamingTail('See [Bistre](https://ex'), 'See Bistre');
+    });
+
+    test('StreamingFrameScheduler enforces 120 Hz pacing, UTF-16 safety, and final flush', () {
+      final sched = StreamingFrameScheduler();
+      expect(sched.onArrival(0, 100), isNull);
+      final first = sched.onVsync(8.33);
+      expect(first, isNotNull);
+      expect(sched.onVsync(10.0), isNull);
+      expect(sched.onVsync(16.67), greaterThan(first!));
+      expect(sched.onArrival(20.0, 120, isFinal: true), 120);
+      expect(sched.hasBacklog, isFalse);
+      expect(StreamingFrameScheduler.safeUtf16SliceEnd('Hi \u{1F600}!', 4), 5);
+    });
+  });
+}

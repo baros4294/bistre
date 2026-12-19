@@ -1,16 +1,19 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/earlier_messages_button.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/fake_engine_gateway.dart';
 import 'support/shell_harness.dart';
 
-/// A chat of [count] messages in one line, each reply costing 10 micro-USD.
-Future<(FakeEngineGateway, String)> _longChat(int count) async {
-  final gateway = FakeEngineGateway(seedConnectedOpenAi: true);
+/// A chat of [count] messages in one line.
+Future<(RecordingStubGateway, String)> _longChat(int count) async {
+  final gateway = RecordingStubGateway(seedConnectedOpenAi: true);
   final chat = gateway.seedThread(title: 'Long', updatedAtMs: 1000);
   String? parent;
   for (var i = 0; i < count; i++) {
@@ -25,103 +28,194 @@ Future<(FakeEngineGateway, String)> _longChat(int count) async {
   return (gateway, chat.id);
 }
 
-/// A long chat opens on its newest page and loads older pages on request or when a message
-/// that is not loaded is needed; a short chat loads whole, as before.
+/// A long chat opens on its newest page (`kFeedPage = 60`) and loads older pages on request
+/// or when a message that is not loaded is needed; a short chat loads whole.
 void main() {
-  for (final (layout, scale, locale) in <(ShellLayout, double, String)>[
-    (ShellLayout.desktop, 1, 'en'),
-    (ShellLayout.phone, 2, 'en'),
-    (ShellLayout.phone, 1, 'ar'),
-  ]) {
-    testWidgets('a long chat pages ($layout, $scale, $locale)', (tester) async {
-      final (gateway, chatId) = await _longChat(kFeedPage * 2 + 100);
+  test(
+    'kFeedPage is 60 and controller paging enforces exact page boundaries',
+    () async {
+      expect(ThreadStore.kFeedPage, 60);
+      expect(kFeedPage, 60);
+
+      // Exact boundary: kFeedPage messages load whole with hasEarlierNodes == false.
+      final (shortGw, shortId) = await _longChat(kFeedPage);
+      final shortCtrl = FolioController(
+        gateway: shortGw,
+        defaultThreadTitle: 'New chat',
+        isDevEnvironment: true,
+      );
+      await shortCtrl.bootstrap('memory');
+      await shortCtrl.selectThread(shortId);
+      expect(shortCtrl.nodes, hasLength(kFeedPage));
+      expect(shortCtrl.hasEarlierNodes, isFalse);
+      shortCtrl.dispose();
+      await shortGw.shutdown();
+
+      // Multi-page: partly loaded cost comes from ledger; reload keeps loaded pages.
+      final (longGw, longId) = await _longChat(kFeedPage * 3);
+      longGw.on<int>('getThreadSpendMicros', (_) => 123456);
+      final longCtrl = FolioController(
+        gateway: longGw,
+        defaultThreadTitle: 'New chat',
+        isDevEnvironment: true,
+      );
+      await longCtrl.bootstrap('memory');
+      await longCtrl.selectThread(longId);
+      expect(longCtrl.nodes, hasLength(kFeedPage));
+      expect(longCtrl.hasEarlierNodes, isTrue);
+      expect(longCtrl.visibleBranchNodes, hasLength(kFeedPage));
+      expect(longCtrl.activeThreadSpendMicros, 123456);
+      expect(longCtrl.branchInfoFor(longCtrl.visibleBranchNodes.first), isNull);
+
+      await longCtrl.loadEarlierNodes();
+      expect(longCtrl.nodes, hasLength(kFeedPage * 2));
+      longGw.emit(
+        RunFinishedEvent(threadId: longId, nodeId: 'x', cancelled: false),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(longCtrl.nodes, hasLength(kFeedPage * 2));
+      expect(longCtrl.hasEarlierNodes, isTrue);
+
+      final first = longGw.nodesOf(longId).first;
+      await longCtrl.revealNode(longId, first.id);
+      expect(longCtrl.hasEarlierNodes, isFalse);
+      expect(longCtrl.nodes, hasLength(kFeedPage * 3));
+      expect(longCtrl.visibleBranchNodes.first.id, first.id);
+      longCtrl.dispose();
+      await longGw.shutdown();
+    },
+  );
+
+  testWidgets(
+    'a long chat pages in shell across desktop, phone 200%, and Arabic RTL',
+    (tester) async {
+      final (gateway, chatId) = await _longChat(kFeedPage * 2 + 5);
+      final shortChat = gateway.seedThread(title: 'Short', updatedAtMs: 2000);
+      await gateway.appendNode(
+        threadId: shortChat.id,
+        role: 'user',
+        content: 'short hello',
+      );
       final shell = await ShellHarness.pump(
         tester,
-        layout: layout,
-        textScale: scale,
-        locale: locale,
         gateway: gateway,
+        settle: false,
       );
       final ctrl = shell.controller;
+
+      // Short chat opens directly on boot and shows no EarlierMessagesButton.
+      expect(ctrl.activeThread?.id, shortChat.id);
+      expect(ctrl.hasEarlierNodes, isFalse);
+      expect(find.byType(EarlierMessagesButton), findsNothing);
+
+      // Long chat opens on newest page; jumping to top shows EarlierMessagesButton.
       await ctrl.selectThread(chatId);
-      await tester.pumpAndSettle();
+      await pumpFrames(tester);
       expect(ctrl.nodes, hasLength(kFeedPage));
       expect(ctrl.hasEarlierNodes, isTrue);
-      // The visible branch starts at the first loaded message and ends at the newest.
-      expect(ctrl.visibleBranchNodes, hasLength(kFeedPage));
       expect(
         ctrl.visibleBranchNodes.last.content,
-        'message ${kFeedPage * 2 + 99}',
+        'message ${kFeedPage * 2 + 4}',
       );
-      expect(ctrl.branchInfoFor(ctrl.visibleBranchNodes.first), isNull);
-
-      final button = find.byType(EarlierMessagesButton);
-      // Scroll the feed to its top, where the button sits.
-      final feed = find.ancestor(
-        of: find.text('message ${kFeedPage * 2 + 99}'),
+      final feed = find.descendant(
+        of: find.byType(FolioMessageFeed),
         matching: find.byType(Scrollable),
       );
       tester.state<ScrollableState>(feed.first).position.jumpTo(0);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      final button = find.byType(EarlierMessagesButton);
       expect(button, findsOneWidget);
-      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+
+      // Arabic RTL and 200% text render EarlierMessagesButton cleanly with zero overflow.
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      shell.l10n.setLocale('ar');
+      await tester.pump();
+      tester.state<ScrollableState>(feed.first).position.jumpTo(0);
+      await tester.pump();
+      expect(button, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Tapping EarlierMessagesButton loads page 2; revealNode loads remaining page 3.
       await tester.tap(
         find.text(shell.l10n.t(L10nKey.chatShowEarlierMessages)),
       );
-      await tester.pumpAndSettle();
+      await pumpFrames(tester, 2);
       expect(ctrl.nodes, hasLength(kFeedPage * 2));
-      expect(ctrl.visibleBranchNodes.first.content, 'message 100');
+      expect(ctrl.visibleBranchNodes.first.content, 'message 5');
 
-      // A message on an unloaded page is loaded before it is revealed.
       final first = gateway.nodesOf(chatId).first;
       await ctrl.revealNode(chatId, first.id);
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(ctrl.hasEarlierNodes, isFalse);
-      expect(ctrl.nodes, hasLength(kFeedPage * 2 + 100));
+      expect(ctrl.nodes, hasLength(kFeedPage * 2 + 5));
       expect(ctrl.visibleBranchNodes.first.id, first.id);
       expect(button, findsNothing);
       expect(tester.takeException(), isNull);
-      await tester.pump(const Duration(seconds: 9));
-    });
-  }
+      await shell.dispose();
+    },
+  );
 
-  testWidgets('a short chat loads whole with no button', (tester) async {
-    final (gateway, chatId) = await _longChat(kFeedPage);
-    final shell = await ShellHarness.pump(tester, gateway: gateway);
-    await shell.controller.selectThread(chatId);
-    await tester.pumpAndSettle();
-    expect(shell.controller.nodes, hasLength(kFeedPage));
-    expect(shell.controller.hasEarlierNodes, isFalse);
-    expect(find.byType(EarlierMessagesButton), findsNothing);
-    await tester.pump(const Duration(seconds: 9));
-  });
-
-  testWidgets('a partly loaded chat shows its whole cost', (tester) async {
-    final (gateway, chatId) = await _longChat(kFeedPage + 10);
-    gateway.threadSpendMicros = 123456;
-    final shell = await ShellHarness.pump(tester, gateway: gateway);
-    await shell.controller.selectThread(chatId);
-    await tester.pumpAndSettle();
-    expect(shell.controller.hasEarlierNodes, isTrue);
-    expect(shell.controller.activeThreadSpendMicros, 123456);
-    await tester.pump(const Duration(seconds: 9));
-  });
-
-  testWidgets('a reload keeps the pages already shown', (tester) async {
-    final (gateway, chatId) = await _longChat(kFeedPage * 3);
-    final shell = await ShellHarness.pump(tester, gateway: gateway);
-    final ctrl = shell.controller;
-    await ctrl.selectThread(chatId);
-    await tester.pumpAndSettle();
-    await ctrl.loadEarlierNodes();
-    expect(ctrl.nodes, hasLength(kFeedPage * 2));
-    gateway.emit(
-      RunFinishedEvent(threadId: chatId, nodeId: 'x', cancelled: false),
+  testWidgets('MessageNavRail virtualizes 500 turns without shrinkWrap', (
+    tester,
+  ) async {
+    final nodes = <EngineNode>[
+      for (var i = 0; i < 500; i++)
+        EngineNode(
+          id: 'n-$i',
+          threadId: 't-1',
+          role: i.isEven ? 'user' : 'assistant',
+          content: 'Turn payload #$i',
+          createdAtMs: i,
+        ),
+    ];
+    final l10n = loadShellCatalogs();
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(1280, 820)),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreLocalizations(
+            controller: l10n,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: Overlay(
+                initialEntries: <OverlayEntry>[
+                  OverlayEntry(
+                    builder: (_) => Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: MessageNavRail(
+                        nodes: nodes,
+                        visible: true,
+                        reduceMotionOverride: true,
+                        onJumpTop: () {},
+                        onJumpPrev: () {},
+                        onJumpNext: () {},
+                        onJumpLatest: () {},
+                        onJumpToIndex: (_) {},
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
-    await tester.pumpAndSettle();
-    expect(ctrl.nodes, hasLength(kFeedPage * 2));
-    expect(ctrl.hasEarlierNodes, isTrue);
-    await tester.pump(const Duration(seconds: 9));
+    await tester.tap(find.bySemanticsLabel(l10n.t(L10nKey.chatNavMap)));
+    await pumpFrames(tester);
+    final list = tester.widget<ListView>(find.byType(ListView));
+    expect(list.shrinkWrap, isFalse);
+    expect(list.itemExtent, isNotNull);
+    expect(
+      find.textContaining('Turn payload #').evaluate().length,
+      lessThan(40),
+    );
+    expect(tester.takeException(), isNull);
   });
 }

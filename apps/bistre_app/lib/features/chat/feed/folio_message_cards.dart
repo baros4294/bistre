@@ -351,7 +351,7 @@ class StreamingPassageCard extends StatelessWidget {
           onDeny: onDenyTool,
           onStop: onStopTool,
           onRewindCheckpoint: onRewindCheckpoint,
-          onOpenLink: (url) => unawaited(controller.openWebLink(url)),
+          onOpenLink: controller.openLink,
           onOpenAttachment: controller.openSentAttachment,
           attachmentPathResolver: controller.sentAttachmentPath,
         ),

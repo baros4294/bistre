@@ -20,6 +20,9 @@ class ThreadStore extends ChangeNotifier {
   static const Duration searchDebounce = Duration(milliseconds: 150);
   static const int kMaxOpenTabs = 8;
 
+  /// How many messages a chat opens with; longer chats load older pages on request.
+  static const int kFeedPage = 60;
+
   String defaultThreadTitle;
   final Set<String> defaultTitles;
 

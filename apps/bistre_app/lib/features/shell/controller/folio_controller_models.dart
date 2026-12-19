@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../platform/power_guard_host.dart';
+import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
 
@@ -62,7 +63,7 @@ class BranchSlotInfo {
 }
 
 /// How many messages a chat opens with; longer chats load older pages on request.
-const int kFeedPage = 400;
+const int kFeedPage = ThreadStore.kFeedPage;
 
 /// The `kv_meta` key prefix of an assistant's opening message (core `GREETING_KEY_PREFIX`).
 const String kGreetingKvPrefix = 'assistant_greeting:';

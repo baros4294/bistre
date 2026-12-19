@@ -43,6 +43,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   final BistreEngineGateway gateway;
+  EngineSessionGateway get sessionGateway => gateway;
+  EngineThreadGateway get threadGateway => gateway;
+  EngineCatalogGateway get catalogGateway => gateway;
+  EngineMediaGateway get mediaGateway => gateway;
+  EnginePrefsGateway get prefsGateway => gateway;
   final DateTime Function() clock;
   final void Function(String locale)? onLocaleSynced;
   final bool isDevEnvironment;
@@ -327,6 +332,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   });
   void dismissToast();
   void openSettings([SettingsTab? tab]);
+  Future<void> openWebLink(String url);
+  void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
   Future<void> updateSettings(EngineSettings next, {bool quiet = false});
   Future<void> persistCurrentWindowBounds();

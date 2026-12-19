@@ -1,0 +1,450 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
+import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
+import 'package:bistre_app/features/settings/providers/usage_by_purpose_section.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/chat_fixtures.dart';
+import '../support/gallery_harness.dart';
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+Future<(ShellHarness, EngineNode)> _chatWithSources(WidgetTester tester) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  final chat = await seedConversation(
+    gw,
+    title: 'Weather',
+    body: (i) => i == 0 ? 'Will it rain?' : 'Yes, from noon.',
+  );
+  final reply = gw.nodesOf(chat.id).last;
+  gw.on<List<EngineGroundingSource>>(
+    'listThreadGrounding',
+    (c) => c.arg(0) == chat.id
+        ? [
+            EngineGroundingSource(
+              nodeId: reply.id,
+              url: 'https://weather.example/today',
+              title: 'Hourly forecast',
+              citedText: 'Rain from 12:00',
+            ),
+          ]
+        : const [],
+  );
+  return (await ShellHarness.pump(tester, gateway: gw), reply);
+}
+
+List<String> _mockBrowser(WidgetTester tester, {required bool opens}) {
+  final links = <String>[];
+  mockHostChannel(tester, (call) {
+    if (call.method != 'openWebLink') throw MissingPluginException();
+    links.add((call.arguments as Map<Object?, Object?>)['url']! as String);
+    return opens;
+  });
+  return links;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('NodeUsageMeta, contextPercent, and webLink parse and bound safely', () {
+    expect(
+      NodeUsageMeta.tryParse(
+        '{"model_id":"m","input_tokens":10,"output_tokens":5,"cost_micros":0,"cost_known":false}',
+      )?.costKnown,
+      isFalse,
+    );
+    expect(NodeUsageMeta.tryParse('{"cost_micros":12}')?.costKnown, isTrue);
+    final d = NodeUsageMeta.tryParse(
+      '{"provider_id":"p1","model_id":"m1","input_tokens":500,"output_tokens":120,'
+      '"cached_input_tokens":300,"cache_creation_input_tokens":50,'
+      '"reasoning_tokens":80,"first_token_ms":420,"elapsed_ms":2000,"cost_micros":1500}',
+    )!;
+    expect(
+      [
+        d.cachedInputTokens,
+        d.cacheCreationInputTokens,
+        d.reasoningTokens,
+        d.firstTokenMs,
+      ],
+      [300, 50, 80, 420],
+    );
+    expect(d.tokensPerSecond, closeTo(60.0, 0.1));
+    double tps(Map<String, Object?> m) =>
+        NodeUsageMeta.tryParse(jsonEncode(m))!.tokensPerSecond!;
+    expect(
+      tps({
+        'input_tokens': 200,
+        'output_tokens': 45,
+        'first_token_ms': 30000,
+        'elapsed_ms': 31500,
+        'decode_ms': 1500,
+        'decode_tokens': 45,
+        'generated_output_tokens': 45,
+        'output_chunks': 20,
+      }),
+      closeTo(44 / 1.5, 0.01),
+    );
+    expect(
+      tps({
+        'output_tokens': 450,
+        'first_token_ms': 30000,
+        'elapsed_ms': 31500,
+        'decode_ms': 0,
+        'decode_tokens': 450,
+        'generated_output_tokens': 450,
+        'output_chunks': 1,
+      }),
+      closeTo(450 / 31.5, 0.01),
+    );
+    expect(
+      tps({'output_tokens': 100, 'elapsed_ms': 2000}),
+      closeTo(50.0, 0.01),
+    );
+
+    for (final (u, lim, want) in const [
+      (398, 1000, '40'),
+      (500, 1000, '50'),
+      (3, 1000, '<1'),
+      (0, 1000, '0'),
+      (999, 1000, '99'),
+      (1000, 1000, '100'),
+    ]) {
+      expect(contextPercent(u, lim), want);
+    }
+
+    expect(
+      BistreDesktopHost.webLink(' HTTPS://Weather.example/a?b=1 '),
+      'https://weather.example/a?b=1',
+    );
+    for (final bad in const [
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      'ftp://weather.example',
+      'https://user:pass@weather.example',
+      'weather.example',
+      '',
+    ]) {
+      expect(BistreDesktopHost.webLink(bad), isNull, reason: bad);
+    }
+  });
+
+  testWidgets('CostUnavailableButton and UsageDetailsPill popovers work', (
+    tester,
+  ) async {
+    final l10n = await pumpFresh(
+      tester,
+      const Center(
+        child: CostUnavailableButton(
+          usage: NodeUsageMeta(
+            modelId: 'unpriced-model',
+            inputTokens: 412,
+            outputTokens: 198,
+            costKnown: false,
+          ),
+        ),
+      ),
+    );
+    expect(find.text(l10n.t(L10nKey.chatCostUnavailableBody)), findsNothing);
+    await tester.tap(find.byType(CostUnavailableButton));
+    await pumpFrames(tester);
+    expect(find.text(l10n.t(L10nKey.chatCostUnavailableTitle)), findsOneWidget);
+    expect(find.text(l10n.t(L10nKey.chatCostUnavailableBody)), findsOneWidget);
+    expect(find.textContaining('unpriced-model'), findsOneWidget);
+
+    final summary = TurnUsageSummary.aggregate(const [
+      NodeUsageMeta(inputTokens: 400, outputTokens: 80, costMicros: 1500),
+      kSampleLastReqUsage,
+    ]);
+    await pumpFresh(
+      tester,
+      Center(
+        child: UsageDetailsPill(
+          usage: kSampleLastReqUsage,
+          turnUsage: summary,
+          summaryText: '↑ 500 ↓ 120',
+          reduceMotionOverride: true,
+        ),
+      ),
+    );
+    await tester.tap(find.text('↑ 500 ↓ 120'));
+    await pumpFrames(tester);
+    for (final text in const [
+      'Last request',
+      'Whole turn (2)',
+      'First response',
+      'First word',
+      'Estimated locally',
+    ]) {
+      expect(find.text(text), findsOneWidget);
+    }
+    await tester.tap(find.text('Whole turn (2)'));
+    await pumpFrames(tester);
+    expect(find.text('~900'), findsOneWidget);
+
+    final l2 = await pumpFresh(
+      tester,
+      const Center(
+        child: UsageDetailsPill(
+          usage: NodeUsageMeta(
+            providerName: 'OpenAI',
+            modelId: 'model-x',
+            inputTokens: 1234,
+            outputTokens: 200,
+            costMicros: 25000,
+            elapsedMs: 2500,
+          ),
+          summaryText: 'model-x',
+          reduceMotionOverride: true,
+        ),
+      ),
+    );
+    await tester.tap(find.byType(UsageDetailsPill));
+    await pumpFrames(tester);
+    for (final text in [
+      '1234',
+      '200',
+      l2.t(L10nKey.chatUsageInputTokens),
+      l2.t(L10nKey.chatUsageOutputTokens),
+      l2.t(L10nKey.chatUsageDurationLabel),
+      '2.5s',
+      l2.t(L10nKey.chatUsageSpeedLabel),
+      '80.0 tok/s',
+    ]) {
+      expect(find.text(text), findsOneWidget);
+    }
+  });
+
+  testWidgets('ContextGaugeRing shows cost, files, MCP drill-down, Esc fade', (
+    tester,
+  ) async {
+    final l10n = await pumpFresh(
+      tester,
+      const Align(
+        alignment: AlignmentDirectional.bottomCenter,
+        child: ContextGaugeRing(
+          usage: EngineContextBreakdown(
+            categories: [
+              EngineContextCategory(kind: 'system_prompt', tokens: 120),
+              EngineContextCategory(kind: 'messages', tokens: 480, count: 4),
+            ],
+            totalSent: 600,
+          ),
+          limitTokens: 128000,
+          sessionSpendMicros: 50000,
+          uploadedFilesCount: 2,
+        ),
+      ),
+    );
+    await tester.tap(find.byType(ContextGaugeRing));
+    await pumpFrames(tester);
+    expect(
+      find.textContaining(
+        l10n.t(L10nKey.chatContextSessionCost, {'cost': r'$0.05'}),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(l10n.t(L10nKey.chatContextFiles, {'count': 2})),
+      findsOneWidget,
+    );
+
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<EngineContextBreakdown>(
+        'contextBreakdown',
+        (_) => kSampleContextBreakdown,
+      );
+    await seedConversation(gw, title: 'Busy', messages: 1);
+    await withShell(tester, gw: gw, (shell) async {
+      await tester.tap(find.byType(ContextGaugeRing));
+      await tester.pumpAndSettle();
+      for (final txt in [
+        shell.t(L10nKey.chatContextPercentUsed, {'percent': '50'}),
+        shell.t(L10nKey.chatContextPercent, {'percent': '40'}),
+        shell.t(L10nKey.chatContextCatReserve),
+        shell.t(L10nKey.chatContextNotSent),
+        shell.t(L10nKey.chatContextCatFree),
+      ]) {
+        expect(find.text(txt), findsOneWidget);
+      }
+      await tester.tap(
+        find.text(shell.t(L10nKey.chatContextCatMcpTools, {'count': 6})),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsOneWidget);
+      expect(
+        find.text(shell.t(L10nKey.chatContextToolOnDemand, {'name': 'stat'})),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsNothing);
+      expect(find.text(shell.t(L10nKey.chatContextNotSent)), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.text(shell.t(L10nKey.chatContextTitle)), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text(shell.t(L10nKey.chatContextTitle)), findsNothing);
+    });
+  });
+
+  test(
+    'conversation gauge tracks core estimate across thread switches',
+    () async {
+      final (ctrl, gw, _) = await bootGalleryController();
+      await pumpEventQueue();
+      final tid = ctrl.activeThread!.id;
+      final expected = await gw.contextBreakdown(
+        tid,
+        ctrl.visibleBranchNodes.last.id,
+      );
+      expect(expected.totalSent, greaterThan(0));
+      expect(ctrl.contextBreakdown.value, expected);
+
+      final other = ctrl.threads.firstWhere((t) => t.id != tid).id;
+      await ctrl.selectThread(other);
+      await pumpEventQueue();
+      final leaf = ctrl.visibleBranchNodes.lastOrNull?.id;
+      expect(
+        ctrl.contextBreakdown.value,
+        leaf == null
+            ? EngineContextBreakdown.empty
+            : await gw.contextBreakdown(other, leaf),
+      );
+      ctrl.dispose();
+      await gw.shutdown();
+    },
+  );
+
+  testWidgets('usage by purpose lists active slots across layouts/RTL', (
+    tester,
+  ) async {
+    for (final (layout, scale, locale) in const [
+      (ShellLayout.desktop, 1.0, 'en'),
+      (ShellLayout.phone, 2.0, 'en'),
+      (ShellLayout.phone, 1.0, 'ar'),
+    ]) {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EnginePurposeUsage>>(
+          'getWalletUsageByPurpose',
+          (_) => kSamplePurposeUsage,
+        );
+      await withShell(
+        tester,
+        layout: layout,
+        scale: scale,
+        locale: locale,
+        gw: gw,
+        (s) async {
+          await s.controller.updateSettings(
+            s.controller.settings.copyWith(locale: locale),
+            quiet: true,
+          );
+          s.controller.openSettings();
+          await tester.pumpAndSettle();
+          if (layout == ShellLayout.phone) {
+            await tester.tap(find.text(s.t(L10nKey.settingsTabProviders)));
+            await tester.pumpAndSettle();
+          }
+          final sec = find.byType(UsageByPurposeSection);
+          await scrollSettingsTo(tester, sec);
+          expect(tester.takeException(), isNull);
+          for (final k in const [
+            L10nKey.settingsDefaultModelsUsageHeading,
+            L10nKey.settingsDefaultModelsUsageChat,
+            L10nKey.settingsDefaultModelsUsageTitle,
+          ]) {
+            expect(
+              find.descendant(of: sec, matching: find.text(s.t(k))),
+              findsOneWidget,
+            );
+          }
+          expect(
+            find.descendant(
+              of: sec,
+              matching: find.text(s.t(L10nKey.settingsDefaultModelsUsageVoice)),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: sec,
+              matching: find.textContaining(r'$0.84', findRichText: true),
+            ),
+            findsOneWidget,
+          );
+        },
+      );
+    }
+  });
+
+  testWidgets('empty usage hides; Studio and Turn details show grounding', (
+    tester,
+  ) async {
+    await withShell(tester, (s) async {
+      s.controller.openSettings();
+      await tester.pumpAndSettle();
+      expect(
+        find.text(s.t(L10nKey.settingsDefaultModelsUsageHeading)),
+        findsNothing,
+      );
+    });
+    final (s, reply) = await _chatWithSources(tester);
+    s.controller.toggleStudioPane();
+    await tester.pumpAndSettle();
+    for (final txt in const [
+      'Hourly forecast',
+      'weather.example',
+      'Rain from 12:00',
+    ]) {
+      expect(find.text(txt), findsOneWidget);
+    }
+    expect(find.text(s.t(L10nKey.studioSourcesEmpty)), findsNothing);
+    if (Platform.isWindows) {
+      final links = _mockBrowser(tester, opens: true);
+      await tester.tap(find.bySemanticsLabel(s.t(L10nKey.chatSourceOpen)));
+      await tester.pumpAndSettle();
+      expect(links, ['https://weather.example/today']);
+      expect(find.text(s.t(L10nKey.chatSourceOpenFailed)), findsNothing);
+    }
+    s.controller.openTurnDetails(reply);
+    await tester.pumpAndSettle();
+    expect(find.text('Hourly forecast'), findsWidgets);
+    if (Platform.isWindows) {
+      _mockBrowser(tester, opens: false);
+      await tester.tap(find.bySemanticsLabel(s.t(L10nKey.chatSourceOpen)).last);
+      await tester.pumpAndSettle();
+      expect(find.text(s.t(L10nKey.chatSourceOpenFailed)), findsOneWidget);
+    }
+    s.gateway.emit(
+      const DiagnosticRaisedEvent(
+        key: 'diag.provider.request_healed',
+        detailCode: 'heal_drop_reasoning',
+      ),
+    );
+    await tester.pump();
+    var opened = '';
+    await pumpFresh(
+      tester,
+      buildHealAndSourcesColumn(s.controller, (u) => opened = u),
+      withOverlay: false,
+      settle: true,
+    );
+    expect(find.text(s.t(L10nKey.noticeHealDropReasoning)), findsOneWidget);
+    await tester.tap(find.text('1 Source'));
+    await tester.pumpAndSettle();
+    expect(find.text('Protocol Spec'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(s.t(L10nKey.chatSourceOpen)));
+    await tester.pump();
+    expect(opened, 'https://example.org/spec');
+    await s.dispose();
+  });
+}

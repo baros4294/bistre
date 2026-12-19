@@ -189,6 +189,8 @@ class _PassageItemState extends State<PassageItem>
     updateKeepAlive();
   }
 
+  static void _noopLink(String _) {}
+
   void _startEdit() {
     _editCtrl.text = widget.node.content;
     _setEditing(true);
@@ -206,9 +208,7 @@ class _PassageItemState extends State<PassageItem>
     setState(() => _saving = true);
     try {
       final ok = await cb(_editCtrl.text);
-      if (ok && mounted) {
-        _setEditing(false);
-      }
+      if (ok && mounted) _setEditing(false);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -358,7 +358,7 @@ class _PassageItemState extends State<PassageItem>
                 InlineSourcesDrawer(
                   sources: widget.sources,
                   reduceMotionOverride: widget.reduceMotionOverride,
-                  onOpenLink: (url) => widget.onOpenLink?.call(url),
+                  onOpenLink: widget.onOpenLink ?? _noopLink,
                   onCopyLink: widget.onCopyCode,
                 ),
             ],

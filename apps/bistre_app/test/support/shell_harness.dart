@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -7,9 +8,11 @@ import 'package:bistre_app/main.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fake_engine_gateway.dart';
+import 'recording_stub_gateway.dart';
 
-/// The layouts every UI behaviour is checked at (AGENTS section 2).
+export 'recording_stub_gateway.dart';
+
+/// The layouts every UI behaviour is checked at.
 enum ShellLayout {
   /// Phone, below the 720 dp breakpoint.
   phone(Size(390, 844)),
@@ -22,12 +25,12 @@ enum ShellLayout {
   final Size size;
 }
 
-/// A running app shell over a [FakeEngineGateway], driven by real key, pointer and IME events.
+/// A running app shell over a [RecordingStubGateway], driven by real key, pointer and IME events.
 class ShellHarness {
   ShellHarness._(this.tester, this.gateway, this.controller, this.l10n);
 
   final WidgetTester tester;
-  final FakeEngineGateway gateway;
+  final RecordingStubGateway gateway;
   final FolioController controller;
   final BistreLocalizationController l10n;
 
@@ -37,8 +40,9 @@ class ShellHarness {
     ShellLayout layout = ShellLayout.desktop,
     double textScale = 1.0,
     String locale = 'en',
-    FakeEngineGateway? gateway,
+    RecordingStubGateway? gateway,
     DateTime Function()? clock,
+    bool settle = true,
   }) async {
     tester.view.physicalSize = layout.size;
     tester.view.devicePixelRatio = 1.0;
@@ -48,7 +52,7 @@ class ShellHarness {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
     final l10n = loadShellCatalogs();
-    final gw = gateway ?? FakeEngineGateway(seedConnectedOpenAi: true);
+    final gw = gateway ?? RecordingStubGateway(seedConnectedOpenAi: true);
     final controller = FolioController(
       gateway: gw,
       defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
@@ -57,12 +61,16 @@ class ShellHarness {
       clock: clock ?? DateTime.now,
     );
     await controller.bootstrap('memory');
-    // Bootstrap syncs the saved locale; the requested one is applied after it.
     l10n.setLocale(locale);
     await tester.pumpWidget(
       BistreApp(l10nController: l10n, folioController: controller),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle(const Duration(milliseconds: 250));
+    } else {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
     return ShellHarness._(tester, gw, controller, l10n);
   }
 
@@ -71,12 +79,75 @@ class ShellHarness {
     L10nKey key, [
     Map<String, Object?> args = const <String, Object?>{},
   ]) => l10n.t(key, args);
+
+  /// Cancels controller timers (toasts, debounces, undo deletes) cleanly without 9s fake waits.
+  Future<void> dispose() async {
+    controller.dispose();
+    await gateway.shutdown();
+  }
+}
+
+/// Pumps [child] inside themed `MediaQuery` + `Directionality` + `BistreLocalizations` + `Overlay`.
+Future<BistreLocalizationController> pumpThemed(
+  WidgetTester tester,
+  Widget child, {
+  Size size = const Size(1280, 820),
+  double textScale = 1.0,
+  String locale = 'en',
+  BistreThemeData theme = BistreThemeData.warmSepia,
+  EdgeInsets padding = EdgeInsets.zero,
+  EdgeInsets viewInsets = EdgeInsets.zero,
+  bool withOverlay = true,
+  bool settle = false,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  final l10n = loadShellCatalogs()..setLocale(locale);
+  final body = withOverlay
+      ? Overlay(
+          initialEntries: <OverlayEntry>[OverlayEntry(builder: (_) => child)],
+        )
+      : child;
+  await tester.pumpWidget(
+    MediaQuery(
+      data: MediaQueryData(
+        size: size,
+        textScaler: TextScaler.linear(textScale),
+        padding: padding,
+        viewInsets: viewInsets,
+      ),
+      child: Directionality(
+        textDirection: locale == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+        child: BistreLocalizations(
+          controller: l10n,
+          child: BistreTheme(data: theme, child: body),
+        ),
+      ),
+    ),
+  );
+  if (settle) {
+    await tester.pumpAndSettle(const Duration(milliseconds: 250));
+  } else {
+    await tester.pump();
+  }
+  return l10n;
+}
+
+/// Deterministic frame pump helper avoiding unbounded `pumpAndSettle()` loops.
+Future<void> pumpFrames(WidgetTester tester, [int count = 3]) async {
+  for (var i = 0; i < count; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
 }
 
 Map<String, BistreLocaleCatalog>? _cachedShellCatalogs;
 
-/// The en, vi and ar catalogs cached once per test isolate (reads minified `assets/l10n/`
-/// when present, falling back to `l10n/catalog/`).
+/// The en, vi and ar catalogs cached once per test isolate (reads minified
+/// `assets/l10n/$code.bistre-l10n.json`, falling back to `l10n/catalog/`).
 BistreLocalizationController loadShellCatalogs() {
   final cached = _cachedShellCatalogs;
   if (cached != null) {
@@ -94,7 +165,7 @@ BistreLocalizationController loadShellCatalogs() {
   for (final code in const <String>['en', 'vi', 'ar']) {
     final minFile = minifiedRoot == null
         ? null
-        : File('${minifiedRoot.path}/$code.json');
+        : File('${minifiedRoot.path}/$code.bistre-l10n.json');
     final file = minFile != null && minFile.existsSync()
         ? minFile
         : File('${fallbackRoot.path}/$code.bistre-l10n.json');
@@ -114,7 +185,7 @@ Future<void> scrollSettingsTo(
   WidgetTester tester,
   Finder finder, {
   Finder? scrollable,
-  double delta = 260,
+  double delta = 520,
 }) async {
   final targetScrollable = scrollable ?? _findVerticalPageScrollable();
   if (finder.evaluate().isEmpty) {
@@ -123,19 +194,19 @@ Future<void> scrollSettingsTo(
         finder,
         delta,
         scrollable: targetScrollable,
-        maxScrolls: 45,
+        maxScrolls: 30,
       );
     } on StateError {
       await tester.scrollUntilVisible(
         finder,
         -delta,
         scrollable: targetScrollable,
-        maxScrolls: 45,
+        maxScrolls: 30,
       );
     }
   }
   await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
+  await tester.pumpAndSettle(const Duration(milliseconds: 250));
 }
 
 Finder _findVerticalPageScrollable() {

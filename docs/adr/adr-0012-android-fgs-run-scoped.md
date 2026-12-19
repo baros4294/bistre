@@ -20,7 +20,7 @@
 - Termux Bridge requests `com.termux.permission.RUN_COMMAND` at runtime via `ActivityCompat.requestPermissions`, detects silent OS denial (e.g., install-order mismatch when Bistre was installed before Termux) or missing permission declaration, and opens a guided in-app setup modal with App Info, in-place APK reinstall note, copyable `allow-external-apps = true` setup command, and Open Termux.
 - While every live run waits for an approval, the service keeps running but holds no wake or Wi-Fi lock.
 - `START_NOT_STICKY`: after the process is killed the system does not bring back a service with no run behind it (it was `START_REDELIVER_INTENT`); the app starts it again when a run starts.
-- Test: `apps/bistre_app/test/android_service_plan_test.dart`. Device check on Android `[UNVERIFIED until run on a device]`.
+- Test: `apps/bistre_app/test/gateway/recording_stub_gateway_test.dart`. Device check on Android `[UNVERIFIED until run on a device]`.
 
 ## Rejected Alternatives
 - Always-on Android foreground service: Drains battery and triggers OS ANR kills when idle.

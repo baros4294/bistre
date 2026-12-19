@@ -1,0 +1,440 @@
+/// Deterministic gallery fixture gateway over [RecordingStubGateway].
+library;
+
+import 'dart:convert';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+
+import 'gallery_harness.dart' show kRichReply, kWalPatternReply, kWriteReply;
+import 'recording_stub_gateway.dart';
+
+/// Fixed timestamp used by gallery scenes for reproducible relative dates.
+DateTime galleryClock() => DateTime(2026, 3, 14, 10, 30);
+
+/// Seeded [RecordingStubGateway] preserving the committed Linux gallery baselines.
+class GalleryGateway extends RecordingStubGateway {
+  GalleryGateway({required bool connected, bool seedConversation = true}) {
+    final nowMs = galleryClock().millisecondsSinceEpoch;
+    providers
+      ..clear()
+      ..addAll(_seedProviders(connected));
+    assistants
+      ..clear()
+      ..addAll(_seedAssistants(connected));
+    settings = connected
+        ? const EngineSettings(
+            theme: 'day',
+            activeProviderId: 'openai',
+            activeModelId: 'gpt-4.1',
+            otaFeedUrl: 'https://releases.bistre.dev/stable/manifest.json',
+          )
+        : const EngineSettings(theme: 'day');
+    if (connected && seedConversation) _seedConversation(nowMs);
+    _registerOverrides();
+  }
+
+  final List<EngineProject> projects = <EngineProject>[];
+  final Map<String, List<EngineGroundingSource>> grounding =
+      <String, List<EngineGroundingSource>>{};
+  EngineWorkspaceHooksStatus? workspaceHooks;
+  int failInitTimes = 0;
+  final List<String> deletedThreadIds = <String>[];
+  final Map<String, Duration> listNodesDelays = <String, Duration>{};
+
+  void addSeedProvider(EngineProvider p) => providers.add(p);
+  void addSeedThread(EngineThread t) => threads.insert(0, t);
+  void addSeedNode(EngineNode n) => nodes.add(n);
+
+  void seedProject() {
+    projects.add(
+      const EngineProject(
+        id: 'p-novel',
+        name: 'Harbor novel',
+        folderPath: '/books/harbor-novel',
+        instructions: 'Keep the narration in past tense. Lyra never learns the ring\'s origin before chapter 9.',
+      ),
+    );
+    for (final id in const ['t-write', 't-3']) {
+      final at = threads.indexWhere((t) => t.id == id);
+      if (at >= 0) threads[at] = threads[at].withWorkspace('p-novel');
+    }
+    workspaceHooks = const EngineWorkspaceHooksStatus(
+      hooks: [
+        EngineWorkspaceHook(
+          event: 'post_tool_use',
+          command: 'dart format manuscript/',
+          toolFilter: 'edit',
+        ),
+      ],
+      digest: 'gallery',
+      approved: false,
+    );
+  }
+
+  void _registerOverrides() {
+    on<EngineHealth>('init', (_) {
+      if (failInitTimes > 0) {
+        failInitTimes--;
+        throw StateError('diag.storage.unavailable');
+      }
+      return EngineHealth(
+        coreVersion: '0.1.0',
+        schemaVersion: 5,
+        walModeActive: true,
+        threadCount: threads.length,
+        nodeCount: nodes.length,
+        activeRuns: 0,
+        statusKey: 'diag.ok',
+      );
+    });
+    on<void>('deleteThread', (c) => deletedThreadIds.add(c.arg(0)! as String));
+    on<List<EngineNode>>('listNodes', (c) async {
+      final id = c.arg(0)! as String;
+      if (listNodesDelays[id] case final d?) await Future<void>.delayed(d);
+      return nodesOf(id);
+    });
+    on<List<EngineProject>>('listProjects', (_) => List.unmodifiable(projects));
+    on<List<EngineGroundingSource>>(
+      'listThreadGrounding',
+      (c) => grounding[c.arg(0)! as String] ?? const [],
+    );
+    on<EngineWorkspaceHooksStatus?>(
+      'workspaceHooksStatus',
+      (_) => workspaceHooks,
+    );
+    on<List<EngineProviderModel>>(
+      'fetchProviderModels',
+      (_) => const [
+        EngineProviderModel(id: 'gpt-4.1', displayName: 'GPT-4.1'),
+        EngineProviderModel(id: 'gpt-4.1-mini', displayName: 'GPT-4.1 mini'),
+        EngineProviderModel(id: 'o4-mini', displayName: 'o4-mini'),
+      ],
+    );
+    on<List<String>>('getProviderApiKeys', (_) => const []);
+    on<EngineModelCatalogInfo?>('lookupModelCatalogInfo', (_) => null);
+    on<int>('getWalletDailySpendMicros', (_) => 1420000);
+    on<EngineStorageStats>(
+      'getStorageStats',
+      (_) => EngineStorageStats(
+        dataDir: r'c:\baros4294\bistre\.bistre-dev',
+        dbSizeBytes: 348160,
+        coreVersion: '0.1.0',
+        schemaVersion: 6,
+        walModeActive: true,
+        threadCount: threads.length,
+        nodeCount: 7,
+        activeRuns: 1,
+      ),
+    );
+    on<List<EngineAgentRun>>('listAgentRuns', (_) => _kRuns);
+    on<EnginePowerGuardStatus>('powerGuardStatus', (_) => _kPowerGuard);
+    on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => _kMemories);
+    on<List<EngineSkillIndex>>('discoverWorkspaceSkills', (_) => _kSkills);
+    on<List<EngineCronJob>>('listCronJobs', (_) => _kCron);
+    on<List<EnginePurposeUsage>>(
+      'getWalletUsageByPurpose',
+      (_) => _kPurposeUsage,
+    );
+  }
+
+  void _seedConversation(int nowMs) {
+    threads.addAll(<EngineThread>[
+      EngineThread(
+        id: 't-1',
+        workspaceId: 'ws',
+        title: 'Refactor SQLite WAL actor',
+        mode: 'chat',
+        assistantId: 'custom_rust',
+        isPinned: true,
+        temperatureMilli: 400,
+        maxOutputTokens: 4096,
+        createdAtMs: nowMs - 600000,
+        updatedAtMs: nowMs - 60000,
+      ),
+      EngineThread(
+        id: 't-2',
+        workspaceId: 'ws',
+        title: 'Q4 product roadmap notes',
+        mode: 'chat',
+        createdAtMs: nowMs - 90000000,
+        updatedAtMs: nowMs - 86400000,
+      ),
+      EngineThread(
+        id: 't-3',
+        workspaceId: 'ws',
+        title: 'Vietnamese & Arabic UI review',
+        mode: 'chat',
+        createdAtMs: nowMs - 400000000,
+        updatedAtMs: nowMs - 345600000,
+      ),
+      EngineThread(
+        id: 't-rich',
+        workspaceId: 'ws',
+        title: 'Architecture & Benchmark Report',
+        mode: 'code',
+        createdAtMs: nowMs - 450000000,
+        updatedAtMs: nowMs - 400000000,
+      ),
+      EngineThread(
+        id: 't-write',
+        workspaceId: 'ws',
+        title: 'The Sunken Library',
+        mode: 'write',
+        createdAtMs: nowMs - 500000000,
+        updatedAtMs: nowMs - 450000000,
+      ),
+    ]);
+    nodes.addAll(<EngineNode>[
+      EngineNode(
+        id: 'n-1',
+        threadId: 't-1',
+        role: 'user',
+        content: 'How should we keep SQLite WAL checkpoints fast without blocking UI reads?',
+        createdAtMs: nowMs - 500000,
+      ),
+      EngineNode(
+        id: 'n-2a',
+        threadId: 't-1',
+        parentId: 'n-1',
+        role: 'assistant',
+        content: 'Keep one dedicated writer thread behind a bounded channel and open short-lived read connections.',
+        createdAtMs: nowMs - 400000,
+        providerMetaJson: _meta('gpt-4.1', 'OpenAI', 'openai', 312, 96, 1420),
+      ),
+      EngineNode(
+        id: 'n-2b',
+        threadId: 't-1',
+        parentId: 'n-1',
+        role: 'assistant',
+        content: kWalPatternReply,
+        createdAtMs: nowMs - 300000,
+        providerMetaJson: _meta(
+          'gemini-2.5-pro',
+          'Google Gemini',
+          'gemini',
+          418,
+          246,
+          3180,
+          thinking: 'Checking WAL reader starvation edge cases:\n1. Dedicated single-writer thread avoids write-write SQLITE_BUSY.\n2. Dropping short-lived reader handles unblocks wal_checkpoint(TRUNCATE).',
+          thinkingMs: 2400,
+        ),
+      ),
+      EngineNode(
+        id: 'n-rich-1',
+        threadId: 't-rich',
+        role: 'user',
+        content: 'Summarize Bistre layer footprints with an equation and architecture flow.',
+        createdAtMs: nowMs - 440000000,
+      ),
+      EngineNode(
+        id: 'n-rich-2',
+        threadId: 't-rich',
+        parentId: 'n-rich-1',
+        role: 'assistant',
+        content: kRichReply,
+        createdAtMs: nowMs - 430000000,
+        providerMetaJson: _meta('gpt-4.1', 'OpenAI', 'openai', 510, 312, 2480),
+      ),
+      EngineNode(
+        id: 'n-write-1',
+        threadId: 't-write',
+        role: 'user',
+        content: '*Avery sets the salt-crusted brass case beside the lantern.* "Rowan left this at the third bollard. Does the inner ring match Lock 7?"',
+        createdAtMs: nowMs - 490000000,
+      ),
+      EngineNode(
+        id: 'n-write-2',
+        threadId: 't-write',
+        parentId: 'n-write-1',
+        role: 'assistant',
+        content: kWriteReply,
+        createdAtMs: nowMs - 480000000,
+        providerMetaJson: _meta(
+          'claude-sonnet-4',
+          'Anthropic',
+          'claude',
+          690,
+          190,
+          3900,
+        ),
+      ),
+    ]);
+  }
+}
+
+String _meta(
+  String m,
+  String p,
+  String icon,
+  int i,
+  int o,
+  int c, {
+  String? thinking,
+  int? thinkingMs,
+}) => jsonEncode({
+  'model_id': m,
+  'provider_name': p,
+  'icon_slug': icon,
+  'input_tokens': i,
+  'output_tokens': o,
+  'cost_micros': c,
+  'thinking_text': ?thinking,
+  'thinking_duration_ms': ?thinkingMs,
+});
+
+List<EngineProvider> _seedProviders(bool c) => <EngineProvider>[
+  EngineProvider(
+    id: 'openai',
+    name: 'OpenAI',
+    dialect: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: c ? 'gpt-4.1' : '',
+    keyHint: c ? '••••8a4f' : '',
+    hasApiKey: c,
+    isEnabled: true,
+    isBuiltin: true,
+    useServerStateCache: false,
+    iconSlug: 'openai',
+    createdAtMs: 1,
+    updatedAtMs: 1,
+  ),
+  EngineProvider(
+    id: 'google_gemini',
+    name: 'Google Gemini',
+    dialect: 'gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    defaultModel: c ? 'gemini-2.5-pro' : '',
+    keyHint: c ? '••••9c2d' : '',
+    hasApiKey: c,
+    isEnabled: true,
+    isBuiltin: true,
+    useServerStateCache: false,
+    iconSlug: 'gemini',
+    createdAtMs: 2,
+    updatedAtMs: 2,
+  ),
+  const EngineProvider(
+    id: 'anthropic',
+    name: 'Anthropic',
+    dialect: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-4-5',
+    keyHint: '',
+    hasApiKey: false,
+    isEnabled: true,
+    isBuiltin: true,
+    useServerStateCache: false,
+    iconSlug: 'claude',
+    createdAtMs: 3,
+    updatedAtMs: 3,
+  ),
+  if (c)
+    const EngineProvider(
+      id: 'deepseek',
+      name: 'DeepSeek',
+      dialect: 'custom_openai',
+      baseUrl: 'https://api.deepseek.com/v1',
+      defaultModel: 'deepseek-reasoner',
+      keyHint: '••••ds01',
+      hasApiKey: true,
+      isEnabled: true,
+      isBuiltin: false,
+      useServerStateCache: false,
+      iconSlug: 'deepseek',
+      createdAtMs: 4,
+      updatedAtMs: 4,
+    ),
+];
+
+List<EngineAssistant> _seedAssistants(bool c) => <EngineAssistant>[
+  const EngineAssistant(
+    id: 'default_assistant',
+    name: 'Default',
+    roleSubtitle: 'General local-first assistant',
+    systemPrompt: '',
+    defaultMode: 'chat',
+    badgeCode: 'DF',
+    isBuiltin: true,
+    createdAtMs: 1,
+  ),
+  if (c)
+    const EngineAssistant(
+      id: 'custom_rust',
+      name: 'Rust Architect',
+      roleSubtitle: 'Systems architecture & perf review',
+      systemPrompt: 'Review Rust and Dart changes with strict soundness and zero-allocation discipline.',
+      defaultMode: 'chat',
+      badgeCode: 'RA',
+      iconSlug: 'claude',
+      defaultProviderId: 'openai',
+      defaultModelId: 'gpt-4.1',
+      temperatureMilli: 300,
+      maxOutputTokens: 4096,
+      isBuiltin: false,
+      createdAtMs: 2,
+    ),
+];
+
+const _kRuns = [
+  EngineAgentRun(
+    id: 'run-1',
+    threadId: 't-code',
+    mode: 'code',
+    status: 'running',
+    stepIndex: 3,
+    maxSteps: 24,
+    unattendedPolicy: 'pause_and_notify',
+    lastHeartbeatMs: 1700000000000,
+    costMicros: 14200,
+    createdAtMs: 1700000000000,
+    updatedAtMs: 1700000005000,
+  ),
+];
+const _kPowerGuard = EnginePowerGuardStatus(
+  keepAwakeActive: true,
+  daemonConnected: true,
+  sleepPreventedReason: 'Active agent run',
+  activeRunCount: 1,
+);
+const _kMemories = [
+  EngineMemoryEntry(
+    id: 'mem-1',
+    scope: 'global',
+    scopeId: 'default',
+    key: 'style',
+    content: 'Prefer concise Rust solutions with zero unwrap calls.',
+    pinned: true,
+  ),
+];
+const _kSkills = [
+  EngineSkillIndex(
+    name: 'fullstack-architect',
+    description: 'Layer boundaries, UI craft, and engineering gates.',
+    path: '.agents/skills/fullstack-architect/SKILL.md',
+  ),
+];
+const _kCron = [
+  EngineCronJob(
+    id: 'cron-1',
+    name: 'Morning codebase digest',
+    scheduleExpr: '0 9 * * *',
+    prompt: 'Summarize overnight commits and open issues.',
+  ),
+];
+const _kPurposeUsage = [
+  EnginePurposeUsage(
+    purpose: EngineSpendPurpose.chat,
+    requests: 214,
+    costMicros: 18420000,
+  ),
+  EnginePurposeUsage(
+    purpose: EngineSpendPurpose.title,
+    requests: 31,
+    costMicros: 12000,
+  ),
+  EnginePurposeUsage(
+    purpose: EngineSpendPurpose.translation,
+    requests: 1,
+    costMicros: 3000,
+  ),
+];

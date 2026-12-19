@@ -1,0 +1,450 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/layout/formatters.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
+import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/chat_fixtures.dart';
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+void main() {
+  testWidgets(
+    'read aloud uses speech model or system voice, strips Markdown, checks Live Voice host',
+    (tester) async {
+      final spoken = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method == 'speakTextAloud') {
+          spoken.add((call.arguments as Map)['text'] as String);
+          return false;
+        }
+        return call.method == 'stopAudioPlayback' ? true : null;
+      });
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        final p = ctrl.providers.first;
+        await ctrl.setActiveProviderAndModel(p.id, 'gpt-4o-mini-tts');
+        expect(
+          (ctrl.activeModelId, ctrl.readAloudModel),
+          ('gpt-4o-mini-tts', null),
+        );
+        expect(
+          iconButtonByLabel(shell.t(L10nKey.composerLiveVoicePill)),
+          Platform.isWindows ? findsWidgets : findsNothing,
+        );
+        await ctrl.speakAssistantMessage('n1', '**Bold** and `code` reply');
+        if (Platform.isWindows || Platform.isAndroid)
+          expect(spoken, ['Bold and code reply']);
+        expect(ctrl.toast.value?.key, L10nKey.toastReadAloudUnavailable);
+        ctrl.openSettings();
+        await tester.pumpAndSettle();
+        final sys = shell.t(L10nKey.settingsDefaultModelsSystemVoice);
+        final drop = find.byKey(
+          const ValueKey<String>('default_models_speech_provider_dropdown'),
+        );
+        await scrollSettingsTo(tester, drop);
+        expect(
+          find.descendant(of: drop, matching: find.text(sys)),
+          findsOneWidget,
+        );
+        await ctrl.saveDefaultModels(
+          ctrl.defaultModels.copyWith(
+            speechProviderId: p.id,
+            speechModelId: 'speech-model',
+          ),
+        );
+        expect(
+          (ctrl.readAloudModel?.provider.id, ctrl.readAloudModel?.modelId),
+          (p.id, 'speech-model'),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(drop);
+        await tester.pumpAndSettle();
+        final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+        await tester.tap(find.descendant(of: menu, matching: find.text(sys)));
+        await tester.pumpAndSettle();
+        expect(
+          (ctrl.readAloudModel, ctrl.defaultModels.speechModelId),
+          (null, ''),
+        );
+      });
+    },
+  );
+
+  testWidgets('live voice handles mic failure, transcript, and error key', (
+    t,
+  ) async {
+    var micStarts = false;
+    mockHostChannel(t, (c) => c.method == 'startMicCapture' ? micStarts : null);
+    await withShell(t, (s) async {
+      final c = s.controller;
+      await c.toggleLiveVoiceSession();
+      await t.pump();
+      expect(
+        (c.liveVoiceActive, c.liveVoiceError),
+        (false, 'diag.voice.mic_unavailable'),
+      );
+      expect(s.gateway.callsTo('stopLiveVoiceSession'), isNotEmpty);
+      await c.stopLiveVoice();
+      expect(c.liveVoiceError, isNull);
+      if (Platform.isWindows) {
+        micStarts = true;
+        await c.toggleLiveVoiceSession();
+        await t.pump();
+        final sid = c.liveVoiceSessionId!;
+        s.gateway
+          ..emit(
+            LiveVoiceTranscriptEvent(
+              sessionId: sid,
+              role: 'user',
+              text: 'Hello there',
+              isFinal: true,
+            ),
+          )
+          ..emit(
+            LiveVoiceStateEvent(
+              sessionId: sid,
+              state: 'error',
+              detail: 'diag.provider.request_failed (live_ws_connect)',
+            ),
+          );
+        await t.pumpAndSettle();
+        expect(
+          (
+            c.liveVoiceTranscript,
+            c.liveVoiceTranscriptIsUser,
+            c.liveVoiceError,
+          ),
+          ('Hello there', true, 'diag.provider.request_failed'),
+        );
+        expect(
+          find.textContaining(s.l10n.tRawKey('diag.provider.request_failed')),
+          findsOneWidget,
+        );
+      }
+    });
+  });
+
+  testWidgets(
+    'FloatingVoicePill capsule across layouts/RTL/200%, stack, and cycle',
+    (t) async {
+      mockHostChannel(t, (c) => c.method == 'stopVoiceDictation' ? true : null);
+      for (final (lo, lc, sc) in const [
+        (ShellLayout.phone, 'en', 1.0),
+        (ShellLayout.desktop, 'en', 1.0),
+        (ShellLayout.phone, 'en', 2.0),
+        (ShellLayout.phone, 'ar', 1.0),
+      ]) {
+        await withShell(t, layout: lo, locale: lc, scale: sc, (s) async {
+          await s.controller.pauseDictation();
+          await t.pumpAndSettle();
+          final pill = find.byType(FloatingVoicePill);
+          expect(pill, findsOneWidget);
+          expect(
+            t.getRect(pill).height,
+            lessThanOrEqualTo(sc > 1.5 ? 72.0 : 54.0),
+          );
+          for (final k in const [
+            L10nKey.voicePillPaused,
+            L10nKey.voicePillResumeMic,
+          ]) {
+            expect(find.text(s.t(k)), findsOneWidget);
+          }
+          expect(find.text(s.t(L10nKey.voicePillContinue)), findsNothing);
+          expect(
+            iconButtonByLabel(s.t(L10nKey.voicePillStartLive)),
+            findsOneWidget,
+          );
+          await t.tap(iconButtonByLabel(s.t(L10nKey.voicePillStop)));
+          await t.pumpAndSettle();
+          expect(pill, findsNothing);
+          expect(t.takeException(), isNull);
+        });
+      }
+
+      await withShell(t, (s) async {
+        await t.runAsync(s.controller.pauseDictation);
+        final stack = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            JumpToLatestPill(
+              visible: true,
+              reduceMotionOverride: true,
+              onPressed: () {},
+            ),
+            const SizedBox(height: BistreSpacing.s8),
+            FloatingVoicePill(controller: s.controller),
+          ],
+        );
+        await pumpFresh(
+          t,
+          SizedBox(
+            width: 480,
+            height: 400,
+            child: Align(
+              alignment: AlignmentDirectional.bottomCenter,
+              child: stack,
+            ),
+          ),
+        );
+        final vr = t.getRect(find.byType(FloatingVoicePill));
+        expect(t.getRect(find.byType(JumpToLatestPill)).overlaps(vr), isFalse);
+        expect(vr.height, lessThanOrEqualTo(54.0));
+        expect(find.text('Resume Mic'), findsOneWidget);
+      });
+
+      if (Platform.isWindows || Platform.isAndroid) {
+        final dictate = Completer<String?>();
+        mockHostChannel(t, (call) {
+          if (call.method == 'dictateVoiceOnce') return dictate.future;
+          if (call.method == 'stopVoiceDictation') {
+            if (!dictate.isCompleted) dictate.complete(null);
+            return true;
+          }
+          return null;
+        });
+        await withShell(t, layout: ShellLayout.phone, (s) async {
+          unawaited(s.controller.dictateVoiceOnce());
+          await pumpFrames(t, 4);
+          expect(
+            t.getRect(find.byType(FloatingVoicePill)).height,
+            lessThanOrEqualTo(54.0),
+          );
+          expect(find.text(s.t(L10nKey.voicePillListening)), findsOneWidget);
+          await t.tap(find.text(s.t(L10nKey.voicePillPauseMic)));
+          await pumpFrames(t, 4);
+          expect(find.text(s.t(L10nKey.voicePillPaused)), findsOneWidget);
+          await t.tap(iconButtonByLabel(s.t(L10nKey.voicePillStop)));
+          await t.pumpAndSettle();
+          expect(find.byType(FloatingVoicePill), findsNothing);
+        });
+      }
+    },
+  );
+
+  test('catalog prices exact, filename keeps extension, UNC rejected', () {
+    const prices = {
+      75000: '0.075',
+      18750: '0.01875',
+      2500000: '2.50',
+      15000000: '15.00',
+      1: '0.000001',
+      0: '0.00',
+    };
+    prices.forEach(
+      (m, w) =>
+          expect(formatMicrosUsd(m, exact: true, includeSymbol: false), w),
+    );
+    final short = middleEllipsis('quarterly-report-final-version-2.pdf');
+    expect(short.length, lessThanOrEqualTo(28));
+    expect(short, allOf(contains('…'), endsWith('.pdf')));
+    expect(
+      (
+        middleEllipsis('notes.txt'),
+        attachmentIconFor('text/csv', 'a.csv'),
+        BistreDesktopHost.isSafeLocalFile(r'\\server\share\a.png'),
+        BistreDesktopHost.isSafeLocalFile('//server/share/a.png'),
+      ),
+      ('notes.txt', BistreUiIcon.tableGrid, false, false),
+    );
+    final dir = Directory.systemTemp.createTempSync('bistre_safe_file_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final f = File('${dir.path}${Platform.pathSeparator}a.png')
+      ..writeAsBytesSync([0]);
+    expect(BistreDesktopHost.isSafeLocalFile(f.path), isTrue);
+    if (Platform.isWindows) {
+      expect(BistreDesktopHost.isSafeLocalFile('\\\\?\\${f.path}'), isFalse);
+    }
+  });
+
+  testWidgets('AttachmentViewerModal actions, zoom, pixel copy, text slice', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('bistre_viewer_test_');
+    addTearDown(() async {
+      PaintingBinding.instance.imageCache.clear();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+    });
+    final png = File('${dir.path}${Platform.pathSeparator}dot.png')
+      ..writeAsBytesSync(base64Decode(kTinyPngBase64));
+    final md = File('${dir.path}/notes.md')
+      ..writeAsStringSync('# Title\n${'x' * (kMaxViewerTextBytes + 10)}');
+    ComposerAttachment att(
+      String id,
+      String n,
+      String m,
+      String p, [
+      int s = 1,
+      bool img = false,
+    ]) => ComposerAttachment(
+      id: id,
+      name: n,
+      mimeType: m,
+      path: p,
+      sizeBytes: s,
+      isImage: img,
+    );
+    var opened = 0, copiedPic = 0, copyCount = 0;
+    await pumpAttachmentViewer(
+      tester,
+      att('v', 'clip.mp4', 'video/mp4', 'clip.mp4', 10),
+      onOpenInApp: () => opened++,
+      onOpenFolder: () {},
+    );
+    expect(find.text('Open in default app'), findsOneWidget);
+    expect(find.text('Open folder'), findsOneWidget);
+    expect(find.text('Play'), findsNothing);
+    expect(find.text('Save a copy'), findsNothing);
+    await tester.tap(find.text('Open in default app'));
+    expect(opened, 1);
+    await tester.runAsync(() async {
+      await pumpAttachmentViewer(
+        tester,
+        att('p', 'dot.png', 'image/png', png.path, png.lengthSync(), true),
+        onCopyPicture: () => copiedPic++,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.text('Copy picture'));
+    expect(copiedPic, 1);
+    await pumpAttachmentViewer(
+      tester,
+      att('p0', 'p.png', 'image/png', '', 1, true),
+    );
+    expect(find.byType(EngravedButton), findsNothing);
+    final calls = <MethodCall>[];
+    mockHostChannel(tester, (c) {
+      calls.add(c);
+      return true;
+    });
+    expect(
+      await tester.runAsync(() => BistreDesktopHost.copyPicture(png.path)),
+      isTrue,
+    );
+    final a = calls.single.arguments as Map<Object?, Object?>;
+    expect(
+      (
+        calls.single.method,
+        a['width'],
+        a['height'],
+        (a['rgba']! as Uint8List).length,
+      ),
+      ('copyPicture', 1, 1, 4),
+    );
+    final writes = mockClipboard(tester);
+    await tester.runAsync(() async {
+      await pumpAttachmentViewer(
+        tester,
+        att('t', 'notes.md', 'text/markdown', md.path, md.lengthSync()),
+        onCopied: () => copyCount++,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pump();
+    final l10n = loadShellCatalogs();
+    expect(find.textContaining('# Title'), findsOneWidget);
+    final cut = l10n.t(L10nKey.viewerTextCut, {
+      'size': l10n.fileSize(kMaxViewerTextBytes),
+    });
+    expect(find.text(cut), findsOneWidget);
+    await tester.tap(iconButtonByIcon(BistreUiIcon.copy));
+    await tester.pump();
+    expect((writes.single.length, copyCount), (kMaxViewerTextBytes, 1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'ResizeImage decode cap, platform file actions, playback fallback',
+    (tester) async {
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        ctrl.openSentAttachment(
+          const EngineNodeAttachment(
+            name: 'photo.jpg',
+            mimeType: 'image/jpeg',
+            sizeBytes: 12000000,
+            blobRelPath: 'attachments/photo.jpg',
+          ),
+        );
+        await pumpFrames(tester);
+        final resized =
+            tester.widget<Image>(find.byType(Image).last).image as ResizeImage;
+        expect(
+          (resized.width, resized.policy),
+          (kMaxPreviewDecodePx, ResizeImagePolicy.fit),
+        );
+        ctrl.closeAttachmentPreview();
+        await pumpFrames(tester);
+
+        ComposerAttachment f(String n, String m) =>
+            ComposerAttachment(id: n, name: n, mimeType: m, path: n);
+        final d = Platform.isWindows || Platform.isLinux;
+        final p = d || Platform.isAndroid;
+        expect(
+          [
+            ctrl.canOpenFolderOf(f('p.png', 'image/png')),
+            ctrl.canOpenInAppOf(f('report.pdf', 'application/pdf')),
+            ctrl.canOpenInAppOf(f('run.bat', 'text/plain')),
+            ctrl.canPlayOf(f('voice.wav', 'audio/wav')),
+            ctrl.canPlayOf(f('song.mp3', 'audio/mpeg')),
+            ctrl.canPlayOf(f('clip.mp4', 'video/mp4')),
+            ctrl.canPlayOf(f('p.png', 'image/png')),
+            ctrl.canSaveCopyOf(f('a.txt', 'text/plain')),
+          ],
+          [d, d, false, p, p, p, false, d],
+        );
+        if (Platform.isWindows) {
+          final dir = Directory.systemTemp.createTempSync('bistre_play_');
+          addTearDown(() => dir.deleteSync(recursive: true));
+          final p = '${dir.path}${Platform.pathSeparator}song.mp3';
+          File(p).writeAsBytesSync(const [0]);
+          final song = ComposerAttachment(
+            id: 'song',
+            name: 'song.mp3',
+            mimeType: 'audio/mpeg',
+            path: p,
+          );
+          final calls = <String>[];
+          var starts = false;
+          mockHostChannel(tester, (c) {
+            calls.add(c.method);
+            return c.method == 'playMediaFile' ? starts : true;
+          });
+          Future<void> tick() =>
+              tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.runAsync(() => ctrl.playOf(song));
+          expect(calls, ['playMediaFile', 'openFile']);
+          calls.clear();
+          starts = true;
+          await tester.runAsync(() => ctrl.playOf(song));
+          expect(calls, ['playMediaFile']);
+          ctrl.onMediaPlaybackFailed();
+          await tick();
+          expect(calls, ['playMediaFile', 'openFile']);
+          calls.clear();
+          ctrl.onMediaPlaybackFailed();
+          await tick();
+          expect(calls, isEmpty);
+        }
+      });
+    },
+  );
+}

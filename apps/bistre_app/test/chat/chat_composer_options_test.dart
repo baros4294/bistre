@@ -1,0 +1,448 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/composer/media_options_control.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
+import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
+import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+Finder _formatChip(String val) => find.descendant(
+  of: find.descendant(
+    of: find.byType(MediaOptionsControl),
+    matching: find.byType(ComposerGhostChip),
+  ),
+  matching: find.byWidgetPredicate(
+    (w) => w is Text && (w.data?.contains(val) ?? false),
+  ),
+);
+
+RecordingStubGateway _gwWithInfo(EngineModelCatalogInfo info) =>
+    RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<EngineModelCatalogInfo?>('lookupModelCatalogInfo', (_) => info);
+
+void main() {
+  test('aspect shapes parse decimals and transparent forces PNG', () {
+    expect(aspectOf('16:9'), closeTo(16 / 9, 1e-9));
+    expect(aspectOf('9:19.5'), closeTo(9 / 19.5, 1e-9));
+    expect(aspectOf('auto'), isNull);
+    expect(aspectOf('0:1'), isNull);
+    expect(aspectOf('1:2:3'), isNull);
+    const base = ImageMediaOptions(outputFormat: 'jpeg');
+    final tr = base.copyWith(background: 'transparent');
+    expect((tr.background, tr.outputFormat), ('transparent', 'png'));
+  });
+
+  testWidgets('image, video, audio, and phone tray media format controls', (
+    t,
+  ) async {
+    final imgGw = _gwWithInfo(
+      const EngineModelCatalogInfo(
+        reasoning: true,
+        writesImages: true,
+        aspectRatios: ['1:1', '16:9', '9:19.5'],
+        resolutions: ['1K', '2K'],
+      ),
+    );
+    await withShell(t, gw: imgGw, (s) async {
+      expect(find.byType(ThinkingControl), findsOne);
+      expect(find.byType(MediaOptionsControl), findsOne);
+      expect(_formatChip('Default'), findsOne);
+      await t.tap(find.byType(MediaOptionsControl));
+      await t.pumpAndSettle();
+      expect(find.text('Shape'), findsOne);
+      expect(find.text('Size'), findsOne);
+      expect(find.text('Length'), findsNothing);
+      await t.tap(find.text('16:9'));
+      await t.pumpAndSettle();
+      expect(jsonDecode((await imgGw.getKvMeta(MediaOptions.kvKey))!), {
+        'image': {'aspect_ratio': '16:9'},
+      });
+      expect(s.controller.mediaOptions.image.aspectRatio, '16:9');
+      expect(_formatChip('16:9'), findsOne);
+    });
+
+    final vidGw = _gwWithInfo(
+      const EngineModelCatalogInfo(
+        writesText: false,
+        writesVideo: true,
+        aspectRatios: ['9:16'],
+        durationsS: [4, 8],
+      ),
+    );
+    await vidGw.setKvMeta(MediaOptions.kvKey, '{"aspect_ratio":"16:9"}');
+    await withShell(t, gw: vidGw, (s) async {
+      expect(find.byType(ThinkingControl), findsNothing);
+      expect(find.byType(MediaOptionsControl), findsOne);
+      expect(s.controller.mediaOptions.video.aspectRatio, '16:9');
+      await t.tap(find.byType(MediaOptionsControl));
+      await t.pumpAndSettle();
+      expect(find.text('8 s'), findsOne);
+      expect(find.text('Soundtrack'), findsOne);
+      await t.tap(find.text('8 s'));
+      await t.pumpAndSettle();
+      expect(s.controller.mediaOptions.video.durationS, 8);
+    });
+
+    final audGw = _gwWithInfo(
+      const EngineModelCatalogInfo(writesText: false, writesAudio: true),
+    );
+    await withShell(t, gw: audGw, (s) async {
+      expect(find.byType(ThinkingControl), findsNothing);
+      expect(find.byType(MediaOptionsControl), findsOne);
+      await t.tap(find.byType(MediaOptionsControl));
+      await t.pumpAndSettle();
+      expect(find.text('Voice'), findsOne);
+      expect(find.text('Speed'), findsAtLeastNWidgets(1));
+      await t.tap(find.text('1.25x'));
+      await t.pumpAndSettle();
+      expect(s.controller.mediaOptions.audio.speedMilli, 1250);
+    });
+
+    for (final (loc, scale) in const [('ar', 1.0), ('en', 2.0)]) {
+      final gw = _gwWithInfo(
+        const EngineModelCatalogInfo(
+          reasoning: true,
+          writesImages: true,
+          aspectRatios: ['1:1', '21:9', '9:16'],
+          resolutions: ['1K', '2K', '4K'],
+          durationsS: [5, 10],
+        ),
+      );
+      await withShell(
+        t,
+        gw: gw,
+        layout: ShellLayout.phone,
+        locale: loc,
+        scale: scale,
+        (_) async {
+          await t.tap(find.byType(ComposerTrayToggle));
+          await t.pumpAndSettle();
+          expect(find.byType(ThinkingControl), findsOne);
+          expect(find.byType(MediaOptionsControl), findsOne);
+          await t.ensureVisible(find.byType(MediaOptionsControl));
+          await t.tap(find.byType(MediaOptionsControl));
+          await t.pumpAndSettle();
+          expect(t.takeException(), isNull);
+        },
+      );
+    }
+  });
+
+  testWidgets('Thinking slider Auto/effort, 7 stops, custom, disabled levels', (
+    t,
+  ) async {
+    final gw = _gwWithInfo(
+      const EngineModelCatalogInfo(
+        reasoning: true,
+        effortLevels: ['low', 'medium', 'high'],
+      ),
+    );
+    await withShell(t, gw: gw, (s) async {
+      t.view.physicalSize = const Size(1700, 820);
+      await t.pumpAndSettle();
+      String chip(L10nKey k) =>
+          s.t(L10nKey.chatThinkingChip, {'level': s.t(k)});
+      expect(find.text(chip(L10nKey.chatEffortAdaptive)), findsOne);
+
+      await s.controller.setReasoningEffort('default');
+      await t.tap(find.byType(ThinkingControl));
+      await t.pumpAndSettle();
+      BistreSlider slider() => t.widget<BistreSlider>(
+        find.descendant(
+          of: find.byType(ThinkingEffortPicker),
+          matching: find.byType(BistreSlider),
+        ),
+      );
+      expect(slider().unset, isTrue);
+      expect(slider().max, 6);
+      final thorough = t.widget<InkText>(
+        find.ancestor(
+          of: find.text(s.t(L10nKey.chatThinkingThorough)),
+          matching: find.byType(InkText),
+        ),
+      );
+      expect(thorough.textAlign, TextAlign.end);
+
+      await s.controller.setReasoningEffort('high');
+      await t.pumpAndSettle();
+      expect(slider().unset, isFalse);
+      expect(slider().valueLabel, s.t(L10nKey.chatEffortHigh));
+
+      slider().onChanged(5);
+      await t.pumpAndSettle();
+      expect(s.controller.settings.reasoningEffort, 'xhigh');
+      expect(find.text(chip(L10nKey.chatEffortExtra)), findsOne);
+
+      final custom = find.descendant(
+        of: find.byType(ThinkingEffortPicker),
+        matching: find.byType(EditableText),
+      );
+      await t.enterText(custom, '16384');
+      await t.tap(find.text(s.t(L10nKey.chatThinkingCustomApply)));
+      await t.pumpAndSettle();
+      expect(s.controller.settings.reasoningEffort, '16384');
+      expect(find.text('Thinking: 16384'), findsOne);
+
+      await s.controller.toggleDisabledThinkingLevel('minimal');
+      await s.controller.toggleDisabledThinkingLevel('max');
+      await t.pumpAndSettle();
+      expect(slider().max, 4);
+    });
+  });
+
+  testWidgets('empty intro, inline live status, and Tools dropdown Escape', (
+    t,
+  ) async {
+    await withShell(t, (s) async {
+      expect(
+        t.getRect(find.text(s.t(L10nKey.chatEmptyIntro))).top,
+        greaterThan(120),
+      );
+      s.controller.openSettings();
+      await t.pumpAndSettle();
+      final heading = find.text(
+        s.t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
+      );
+      await scrollSettingsTo(t, heading);
+      expect(heading, findsOne);
+      s.controller.closeSettings();
+      await t.pumpAndSettle();
+
+      await t.tap(find.text(s.t(L10nKey.chatToolsButton)).first);
+      await t.pumpAndSettle();
+      final toolAccess = find.byKey(
+        const ValueKey<String>('composer_tool_access_dropdown'),
+      );
+      expect(toolAccess, findsOne);
+      await t.tap(toolAccess);
+      await t.pumpAndSettle();
+      final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+      expect(menu, findsOne);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(toolAccess, findsOne);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+
+      final tid = s.controller.activeThread!.id;
+      s.gateway
+        ..emit(RunStartedEvent(threadId: tid, nodeId: 'stream-1'))
+        ..emit(
+          ThinkingDeltaEvent(
+            threadId: tid,
+            nodeId: 'stream-1',
+            delta: 'Checking options',
+          ),
+        );
+      await t.pump(const Duration(milliseconds: 50));
+      expect(find.byType(InlineLiveRunStatus), findsOne);
+      final statusDy = t.getRect(find.byType(InlineLiveRunStatus)).center.dy;
+      final thinkDy = t
+          .getRect(find.text(s.t(L10nKey.chatThinkingLabel)))
+          .center
+          .dy;
+      expect((statusDy - thinkDy).abs(), lessThan(16));
+      s.gateway.emit(
+        RunFinishedEvent(threadId: tid, nodeId: 'stream-1', cancelled: false),
+      );
+      await t.pumpAndSettle();
+    });
+  });
+
+  if (!Platform.isLinux) {
+    testWidgets('composer adds a folder across layouts, scales, and RTL', (
+      t,
+    ) async {
+      mockHostChannel(
+        t,
+        (c) => c.method == 'pickLocalFolder' ? r'C:\work\notes' : null,
+      );
+      for (final (layout, scale, loc) in const [
+        (ShellLayout.desktop, 1.0, 'en'),
+        (ShellLayout.phone, 2.0, 'en'),
+        (ShellLayout.phone, 1.0, 'ar'),
+      ]) {
+        await withShell(t, layout: layout, scale: scale, locale: loc, (
+          s,
+        ) async {
+          if (layout == ShellLayout.phone) {
+            await t.tap(find.byType(ComposerTrayToggle));
+            await t.pumpAndSettle();
+          }
+          final btn = find.descendant(
+            of: find.byType(FolioComposer),
+            matching: find.byWidgetPredicate(
+              (w) => w is BistreIconButton && w.icon == BistreUiIcon.folder,
+            ),
+          );
+          expect(btn, findsOne);
+          expect(t.widget<BistreIconButton>(btn).active, isFalse);
+          expect(t.takeException(), isNull);
+          await t.tap(btn);
+          await t.pumpAndSettle();
+          expect(s.controller.workspaceFolders, [r'C:\work\notes']);
+          expect(s.controller.workspaceRootPath, r'C:\work\notes');
+          expect(t.widget<BistreIconButton>(btn).active, isTrue);
+        });
+      }
+    });
+  }
+
+  testWidgets('sent picture shows as thumbnail, other files as chips', (
+    t,
+  ) async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final chat = gw.seedThread(title: 'Files', updatedAtMs: 1000);
+    gw.seedNode(
+      threadId: chat.id,
+      role: 'user',
+      content: 'See the chart',
+      attachments: const [
+        EngineNodeAttachment(
+          name: 'chart.png',
+          mimeType: 'image/png',
+          sizeBytes: 1200,
+          blobRelPath: 'attachments/abc.png',
+        ),
+        EngineNodeAttachment(
+          name: 'notes.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 900,
+          blobRelPath: 'attachments/def.pdf',
+        ),
+      ],
+    );
+    await withShell(t, gw: gw, (s) async {
+      await pumpFrames(t, 4);
+      expect(find.textContaining('chart.png'), findsNothing);
+      expect(find.textContaining('notes.pdf'), findsOne);
+      final thumb = find.byType(SentPictureThumb);
+      expect(thumb, findsOne);
+      expect(find.bySemanticsLabel('chart.png'), findsOne);
+      await t.tap(thumb);
+      await t.pump();
+      final p = s.controller.previewingAttachment;
+      expect((p?.name, p?.isImage), ('chart.png', true));
+      expect(p?.path, endsWith('abc.png'));
+      s.controller.closeAttachmentPreview();
+      await t.pump(const Duration(milliseconds: 200));
+    });
+  });
+
+  testWidgets('streaming trailing actions show Queue, Send now, Stop', (
+    t,
+  ) async {
+    final ctrl = TextEditingController(text: 'follow up');
+    addTearDown(ctrl.dispose);
+    var queued = 0;
+    var steered = 0;
+    var stopped = 0;
+    await pumpThemed(
+      t,
+      Center(
+        child: ComposerDesktopTrailingActions(
+          textController: ctrl,
+          hasAttachments: false,
+          streaming: true,
+          dictating: false,
+          canDictate: true,
+          canCaptureMic: false,
+          liveVoiceActive: false,
+          onSend: () => queued++,
+          onSteerNow: () => steered++,
+          onStop: () => stopped++,
+          onDictate: () {},
+          onToggleLive: () {},
+        ),
+      ),
+      settle: true,
+    );
+    final q = t.widget<ComposerCircleAction>(
+      find.byKey(const ValueKey('composer_queue')),
+    );
+    final steer = t.widget<EngravedButton>(
+      find.byKey(const ValueKey('composer_steer_now')),
+    );
+    final stop = t.widget<ComposerCircleAction>(
+      find.byKey(const ValueKey('composer_stop')),
+    );
+    expect(q.icon, BistreUiIcon.queue);
+    expect(steer.primary, isTrue);
+    expect((stop.icon, stop.danger), (BistreUiIcon.stop, true));
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is ComposerCircleAction && w.icon == BistreUiIcon.send,
+      ),
+      findsNothing,
+    );
+    await t.tap(find.byKey(const ValueKey('composer_queue')));
+    await t.tap(find.byKey(const ValueKey('composer_steer_now')));
+    await t.tap(find.byKey(const ValueKey('composer_stop')));
+    expect((queued, steered, stopped), (1, 1, 1));
+  });
+
+  testWidgets('Composer placeholder, circular Send, and tool access presets', (
+    t,
+  ) async {
+    await withShell(t, layout: ShellLayout.phone, (s) async {
+      final ctrl = s.controller;
+      expect(find.text('Message Bistre...'), findsOne);
+      expect(find.bySemanticsLabel('Pin chat'), findsNothing);
+      if (BistreDesktopHost.canDictate) {
+        expect(find.byType(ComposerCircleAction), findsNothing);
+      } else {
+        expect(
+          t
+              .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
+              .onPressed,
+          isNull,
+        );
+      }
+      await t.enterText(find.byKey(const Key('composer_input')), 'Hello');
+      await t.pump();
+      expect(
+        t
+            .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
+            .primary,
+        isTrue,
+      );
+
+      await ctrl.setEffectiveTrustPreset('off');
+      expect(ctrl.effectiveTrustPreset, 'off');
+      await ctrl.setEffectiveWebSearchEndpoint('duckduckgo');
+      expect(ctrl.effectiveTrustPreset, 'guided_craft');
+      expect(ctrl.effectiveWebSearchEndpoint, 'duckduckgo');
+
+      await ctrl.saveAssistantTools(
+        ctrl.activeAssistant!.id,
+        const AssistantToolConfig(
+          trustPreset: 'unchained_sandbox',
+          webSearchEndpoint: '',
+        ),
+      );
+      expect(ctrl.activeAssistantHasToolOverrides, isTrue);
+      expect(ctrl.effectiveTrustPreset, 'unchained_sandbox');
+      expect(ctrl.effectiveWebSearchEndpoint, isEmpty);
+
+      expect(await ctrl.resetUserSettings(), isTrue);
+      expect(s.gateway.callsTo('resetUserSettings'), hasLength(1));
+      expect(ctrl.toast.value?.key, L10nKey.toastSettingsReset);
+    });
+  });
+}

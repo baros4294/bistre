@@ -70,6 +70,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   Timer? _navRailHideTimer;
   double? _lastViewport;
   late int _lastNodeCount;
+  String? _lastTailId;
   late int _lastStreamLen;
   String? _lastThreadId;
   List<EngineNode>? _groupedForNodes;
@@ -82,6 +83,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   void initState() {
     super.initState();
     _lastNodeCount = widget.controller.visibleBranchNodes.length;
+    _lastTailId = widget.controller.visibleBranchNodes.lastOrNull?.id;
     _lastStreamLen = _liveSize();
     _lastThreadId = widget.controller.activeThread?.id;
     widget.controller.addListener(_onControllerUpdated);
@@ -141,19 +143,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     _navRailScrollActive.value = false;
   }
 
-  /// Opens a chat at its newest message. Lazily built slivers only estimate their extent, so
-  /// the jump repeats on the next frame until the true end is reached.
   void _anchorAtBottom([int attempts = 3]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
-      final pos = _scrollController.position;
-      _jumpProgrammatically(pos.maxScrollExtent);
+      _jumpProgrammatically(_scrollController.position.maxScrollExtent);
       if (attempts > 1) _anchorAtBottom(attempts - 1);
     });
   }
 
-  /// How much the live reply shows: its text, its thinking, and its tool rows with
-  /// their output, so growth of any of them keeps the reader at the bottom.
   int _liveSize() {
     final ctrl = widget.controller;
     final turn = ctrl.liveTurn.value;
@@ -173,8 +170,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     // Settings > Follow replies while they are written.
     final follows = widget.controller.uiPrefs.followWhileStreaming;
     if (!grew ||
-        !_autoFollow ||
         !follows ||
+        !_autoFollow ||
         _liveScrollScheduled ||
         _jumpingToLatest) {
       return;
@@ -184,21 +181,23 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       _liveScrollScheduled = false;
       if (!mounted || !_scrollController.hasClients) return;
       final pos = _scrollController.position;
-      if (pos.pixels < pos.maxScrollExtent) {
+      if (pos.pixels < pos.maxScrollExtent)
         _jumpProgrammatically(pos.maxScrollExtent);
-      }
     });
   }
 
   void _onControllerUpdated() {
     final ctrl = widget.controller;
     final threadId = ctrl.activeThread?.id;
-    final visibleCount = ctrl.visibleBranchNodes.length;
+    final visibleNodes = ctrl.visibleBranchNodes;
+    final visibleCount = visibleNodes.length;
+    final tailId = visibleNodes.lastOrNull?.id;
     final streamLen = _liveSize();
 
     if (threadId != _lastThreadId) {
       _lastThreadId = threadId;
       _lastNodeCount = visibleCount;
+      _lastTailId = tailId;
       _lastStreamLen = streamLen;
       _autoFollow = true;
       _resetNavRailScrollCooldown();
@@ -206,18 +205,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       _anchorAtBottom();
       return;
     }
-
-    // A new message always scrolls into view; a reply growing only when it is followed.
     final grew =
-        visibleCount > _lastNodeCount ||
+        (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
     _lastNodeCount = visibleCount;
+    _lastTailId = tailId;
     _lastStreamLen = streamLen;
-
     if (grew && _autoFollow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scrollController.hasClients) return;
-        _jumpProgrammatically(_scrollController.position.maxScrollExtent);
+        if (mounted && _scrollController.hasClients) {
+          _jumpProgrammatically(_scrollController.position.maxScrollExtent);
+        }
       });
     }
   }
@@ -681,7 +679,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     onQuoteThinking: widget.onReplyToPassage,
                     onRewindCheckpoint: (cpId) =>
                         unawaited(ctrl.rewindCheckpoint(cpId)),
-                    onOpenLink: (url) => unawaited(ctrl.openWebLink(url)),
+                    onOpenLink: ctrl.openLink,
                     onOpenAttachment: ctrl.openSentAttachment,
                     attachmentPathResolver: ctrl.sentAttachmentPath,
                   ),
@@ -785,7 +783,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           ? () => unawaited(ctrl.translateMessage(node))
                           : null,
                       sources: nodeSources,
-                      onOpenLink: (url) => unawaited(ctrl.openWebLink(url)),
+                      onOpenLink: ctrl.openLink,
                       turnGroup: turnGroup,
                       onRewindCheckpoint: (cpId) =>
                           unawaited(ctrl.rewindCheckpoint(cpId)),

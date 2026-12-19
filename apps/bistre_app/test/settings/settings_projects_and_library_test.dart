@@ -1,0 +1,447 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
+import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/settings_fixtures.dart';
+import '../support/shell_harness.dart';
+import '../support/studio_fixtures.dart';
+import '../support/test_helpers.dart';
+
+Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
+Finder _btn(String label) => find.widgetWithText(EngravedButton, label);
+Future<void> _pickFilter(WidgetTester t, String label) => pickDropdownOption(
+  t,
+  find.byKey(const ValueKey<String>('studio_files_filter_dropdown')),
+  label,
+);
+
+void main() {
+  testWidgets(
+    'Projects group sidebar chats (LTR & RTL), mount folders, hooks, @mount, move, create/delete',
+    (t) async {
+      for (final rtl in const [false, true]) {
+        final (gw, _) = seedProjectGateway();
+        await withShell(t, gw: gw, locale: rtl ? 'ar' : 'en', (s) async {
+          final sb = find.byType(FolioSidebar);
+          final proj = _in(sb, find.text('Novel'));
+          final inside = _in(sb, find.text('Draft chapter'));
+          final loose = _in(sb, find.text('Loose'));
+          expect(proj, findsOneWidget);
+          expect(t.getTopLeft(proj).dy, lessThan(t.getTopLeft(inside).dy));
+          expect(t.getTopLeft(inside).dy, lessThan(t.getTopLeft(loose).dy));
+          final inX = rtl ? t.getTopRight(inside).dx : t.getTopLeft(inside).dx;
+          final loX = rtl ? t.getTopRight(loose).dx : t.getTopLeft(loose).dx;
+          expect(rtl ? inX < loX : inX > loX, isTrue);
+          await tapSettled(t, proj);
+          expect(inside, findsNothing);
+          expect(
+            s.controller.threads.any((x) => x.title == 'Draft chapter'),
+            isTrue,
+          );
+          if (!rtl) {
+            await tapSettled(
+              t,
+              iconButtonByLabel(
+                s.t(L10nKey.sidebarProjectNewChatIn, {'name': 'Novel'}),
+              ),
+            );
+            final c = s.controller;
+            expect(
+              (c.activeThread?.workspaceId, c.workspaceRootPath),
+              ('p1', ''),
+            );
+          }
+        });
+      }
+
+      final (hGw, _) = seedProjectGateway(
+        folderPath: '/books/novel',
+        withHook: true,
+      );
+      await withShell(t, gw: hGw, (s) async {
+        final c = s.controller;
+        Finder f(L10nKey k) => find.text(s.t(k));
+        final draft = c.threads.firstWhere((x) => x.title == 'Draft chapter');
+        final loose = c.threads.firstWhere((x) => x.title == 'Loose');
+        await c.selectThread(draft.id);
+        await t.pumpAndSettle();
+        expect(c.workspaceRootPath, '/books/novel');
+        expect(
+          iconButtonByLabel(s.t(L10nKey.settingsAgentAddFolder)),
+          findsNothing,
+        );
+        final gear = iconButtonByLabel(
+          s.t(L10nKey.sidebarProjectSettings, {'name': 'Novel'}),
+        );
+        await tapSettled(t, _in(find.byType(FolioComposer), gear));
+        expect(c.editingProjectId, 'p1');
+        final v = find.byType(ProjectsSettingsView);
+        expect(_in(v, find.text('lint.sh')), findsOneWidget);
+        await tapSettled(t, _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))));
+        final hc = hGw.callsTo('approveWorkspaceHooks').single;
+        expect((hc.arg(0), hc.arg(1)), ('/books/novel', 'd1'));
+        expect(_in(v, f(L10nKey.settingsAgentHooksAllowed)), findsOneWidget);
+
+        c.closeSettings();
+        await t.pumpAndSettle();
+        final appFolder = c.appWorkspaceRootPath;
+        await t.enterText(find.byType(EditableText).last, '@mount');
+        await t.pumpAndSettle();
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await t.pumpAndSettle();
+        expect(v, findsOneWidget);
+        expect(c.appWorkspaceRootPath, appFolder);
+        c.closeSettings();
+        await c.selectThread(loose.id);
+        await t.pumpAndSettle();
+        expect(c.workspaceRootPath, c.appWorkspaceRootPath);
+      });
+
+      final (pGw, _) = seedProjectGateway();
+      await withShell(t, gw: pGw, layout: ShellLayout.phone, (s) async {
+        final c = s.controller;
+        await c.selectThread(
+          c.threads.firstWhere((x) => x.title == 'Loose').id,
+        );
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        await tapVisible(
+          t,
+          _in(find.byType(ChatInspectorDrawer), find.text('Novel')),
+        );
+        expect(
+          (
+            pGw.callsTo('moveThreadToProject').single.arg(1),
+            c.activeThread?.workspaceId,
+          ),
+          ('p1', 'p1'),
+        );
+      });
+
+      for (final layout in ShellLayout.values) {
+        final (gw, projects) = seedProjectGateway();
+        await withShell(t, gw: gw, layout: layout, (s) async {
+          final c = s.controller;
+          Finder b(L10nKey k) => _btn(s.t(k));
+          c.openProjectEditor('');
+          await t.pumpAndSettle();
+          final ed = _in(
+            find.byType(ProjectsSettingsView),
+            find.byType(EditableText),
+          );
+          await t.enterText(ed.first, 'Thesis');
+          await tapSettled(t, b(L10nKey.settingsProjectsCreate));
+          expect(projects.map((p) => p.name), contains('Thesis'));
+          c.openProjectEditor('p1');
+          await t.pumpAndSettle();
+          await tapScrolled(t, b(L10nKey.settingsProjectsDelete));
+          expect(projects.any((p) => p.id == 'p1'), isTrue);
+          await tapSettled(t, b(L10nKey.settingsProjectsDeleteConfirm));
+          expect(projects.any((p) => p.id == 'p1'), isFalse);
+          expect(
+            c.projectOf(
+              c.threads.firstWhere((x) => x.title == 'Draft chapter'),
+            ),
+            isNull,
+          );
+        });
+      }
+    },
+  );
+
+  testWidgets(
+    'Studio header, Sources, Prompt inspector, Files filter, checkpoints, Overview',
+    (t) async {
+      var fail = false;
+      final gw = wireStudioFilesAndInspectGateway(
+        files: [
+          makeChatFile('made.png', fromUser: false),
+          makeChatFile('sent.png', fromUser: true),
+        ],
+        shouldFail: () => fail,
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        Finder f(L10nKey k) => find.text(s.t(k));
+        await c.selectThread(c.threads.first.id);
+        await t.pumpAndSettle();
+        final sem = t.ensureSemantics();
+        final btn = find.bySemanticsLabel(s.t(L10nKey.studioTitle));
+        expect(btn, findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp('Chat notes|Ghi chú')),
+          findsNothing,
+        );
+        await tapSettled(t, btn);
+        expect(c.studioPaneOpen, isTrue);
+        sem.dispose();
+        expect(find.text('made.png'), findsOneWidget);
+        expect(find.text('sent.png'), findsOneWidget);
+        await _pickFilter(t, s.t(L10nKey.studioFilesSent));
+        expect(find.text('sent.png'), findsOneWidget);
+        expect(find.text('made.png'), findsNothing);
+        await _pickFilter(t, s.t(L10nKey.studioFilesEdited));
+        expect(f(L10nKey.studioFilesNoneOfKind), findsOneWidget);
+        await tapVisible(t, f(L10nKey.studioTabSources));
+        expect(f(L10nKey.studioSourcesEmpty), findsOneWidget);
+        expect(c.inspectedRequest, isNull);
+        await tapVisible(t, f(L10nKey.studioTabPrompt));
+        expect(c.inspectedRequest, isNotNull);
+        expect(
+          find.textContaining('https://api.openai.com/v1/responses'),
+          findsOneWidget,
+        );
+        fail = true;
+        await c.refreshPromptInspector();
+        await t.pumpAndSettle();
+        expect(
+          (c.inspectedRequest, c.inspectedRequestError),
+          (null, 'diag.provider.headers_invalid'),
+        );
+        expect(f(L10nKey.diagProviderHeadersInvalid), findsOneWidget);
+      });
+
+      final cps = <EngineCheckpoint>[];
+      final cpGw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineCheckpoint>>(
+          'listCheckpoints',
+          (_) => List.unmodifiable(cps),
+        );
+      await withShell(t, gw: cpGw, (h) async {
+        final tid = h.controller.activeThread!.id;
+        cps.addAll(seedInitialCheckpoints(tid));
+        final tab = ListenableBuilder(
+          listenable: h.controller,
+          builder: (_, _) => ChatFilesTab(controller: h.controller),
+        );
+        await pumpFresh(
+          t,
+          SizedBox(width: 328, height: 600, child: tab),
+          settle: true,
+        );
+        await _pickFilter(t, h.t(L10nKey.studioFilesMade));
+        expect(find.text('lib/new_widget.dart'), findsOneWidget);
+        expect(find.text('lib/existing.dart'), findsNothing);
+        await _pickFilter(t, h.t(L10nKey.studioFilesEdited));
+        expect(find.text('lib/existing.dart'), findsOneWidget);
+        expect(find.text('lib/new_widget.dart'), findsNothing);
+        cps.add(makeLiveCheckpoint(tid));
+        cpGw.emit(makeLiveCheckpointEvent(tid));
+        await t.pumpAndSettle();
+        await _pickFilter(t, h.t(L10nKey.studioFilesMade));
+        expect(find.text('lib/live_created.dart'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+
+      final (ovGw, tasks, runs) = wireStudioOverviewGateway();
+      await withShell(t, gw: ovGw, (app) async {
+        final c = app.controller;
+        final tid = c.activeThread!.id;
+        seedStudioOverviewData(tid, tasks, runs);
+        await c.setThreadGoal('Ship reactive tasks and studio view');
+        await c.refreshBackgroundTasks();
+        ovGw.emit(RunStateChangedEvent(threadId: tid, payloadJson: '{}'));
+        c.toggleStudioPane();
+        await t.pumpAndSettle();
+        for (final x in [
+          app.t(L10nKey.studioSectionGoals),
+          app.t(L10nKey.studioSectionBgTasks),
+          app.t(L10nKey.studioSectionSubagents),
+          'Run verification suite',
+          'Audit storage layer',
+        ]) {
+          expect(find.text(x), findsOneWidget);
+        }
+        expect(find.text('Completed check 4'), findsNothing);
+        await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksSeeAll)));
+        expect(find.text('Completed check 4'), findsOneWidget);
+        ovGw.emit(makeWaitingTasksGoalEvent(tid));
+        await t.pumpAndSettle();
+        expect(
+          find.text(app.t(L10nKey.studioGoalStatusWaitingForTasks)),
+          findsWidgets,
+        );
+        await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksStop)));
+        expect(ovGw.callsTo('killBackgroundTask'), hasLength(1));
+        expect(
+          c.backgroundTasks.firstWhere((x) => x.id == 'bg-1').status,
+          'killed',
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'Library actions, MCP token, wipe, Auto-title, translate, gated prompt edit',
+    (t) async {
+      final (gw, mcpTokens) = wireLibraryActionGateway();
+      await withShell(t, gw: gw, layout: ShellLayout.phone, (s) async {
+        final c = s.controller;
+        Finder b(L10nKey k) => _btn(s.t(k));
+        Finder f(L10nKey k) => find.text(s.t(k));
+        await c.selectThread(c.threads.first.id);
+        await t.pumpAndSettle();
+        final ask = c.visibleBranchNodes.first;
+        final reply = c.visibleBranchNodes.last;
+        await tapSettled(
+          t,
+          iconButtonByLabel(s.t(L10nKey.chatActionMore)).last,
+        );
+        await tapSettled(
+          t,
+          iconButtonByLabel(s.t(L10nKey.chatActionSaveSkill)),
+        );
+        expect(
+          (
+            gw.callsTo('saveReplyAsSkill').single.args['nodeId'],
+            c.appSkills.length,
+          ),
+          (reply.id, 1),
+        );
+
+        final comp = find.byType(EditableText).last;
+        await t.enterText(comp, '/draft ask about Braga');
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await t.pumpAndSettle();
+        expect(
+          (
+            gw.callsTo('draftNextMessage').single.args['note'],
+            t.widget<EditableText>(comp).controller.text,
+          ),
+          ('ask about Braga', 'And after Porto?'),
+        );
+        expect(gw.callsTo('sendAndStreamReply'), isEmpty);
+        expect(c.visibleBranchNodes, hasLength(2));
+
+        await t.enterText(comp, '/guide shorter, as a list');
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await t.pumpAndSettle();
+        final gc = gw.callsTo('regenerateReplyGuided').single;
+        expect(
+          (gc.args['userNodeId'], gc.args['guidance']),
+          (ask.id, 'shorter, as a list'),
+        );
+
+        await c.savePromptPreset('Be brief.\nAnswer in lists.');
+        expect(c.promptPresets.single.name, 'Be brief.');
+        await c.savePromptPreset('Be brief.\nOne line only.');
+        expect(c.promptPresets.single.text, 'Be brief.\nOne line only.');
+        await c.deletePromptPreset(c.promptPresets.single);
+        expect(c.promptPresets, isEmpty);
+
+        await c.createCustomAssistant(
+          name: 'Writer',
+          roleSubtitle: '',
+          systemPrompt: '',
+        );
+        expect(c.activeThread?.id, 'thread-1');
+        final ups = gw.callsTo('updateThread').length;
+        await c.saveUiPrefs(
+          c.uiPrefs.copyWith(newChatOnAssistantSwitch: true),
+          quiet: true,
+        );
+        await c.selectAssistant('default_assistant');
+        await t.pumpAndSettle();
+        expect(c.activeThread?.id, isNot('thread-1'));
+        expect(
+          (c.activeThread?.assistantId, gw.callsTo('updateThread').length),
+          ('default_assistant', ups),
+        );
+
+        t.view.physicalSize = ShellLayout.desktop.size;
+        await t.pumpAndSettle();
+        await seedLocalAndRemoteMcp(c);
+        c.openSettings(SettingsTab.agent);
+        await t.pumpAndSettle();
+        final addTok = b(L10nKey.settingsAgentMcpTokenAdd);
+        await tapScrolled(t, addTok);
+        final row = find.byType(McpTokenRow);
+        await t.enterText(_in(row, find.byType(EditableText)), 'secret-token');
+        await tapSettled(t, _in(row, b(L10nKey.threadSave)));
+        expect(mcpTokens, {'mcp_remote'});
+        expect(f(L10nKey.settingsAgentMcpTokenSaved), findsOneWidget);
+        expect(find.text('secret-token'), findsNothing);
+        await tapSettled(t, b(L10nKey.settingsAgentMcpTokenChange));
+        await tapSettled(t, _in(row, b(L10nKey.shellRemove)));
+        expect(mcpTokens, isEmpty);
+        expect(addTok, findsOneWidget);
+
+        c.openSettings(SettingsTab.updates);
+        await t.pumpAndSettle();
+        await tapScrolled(t, b(L10nKey.settingsStorageEraseAction));
+        expect(gw.callsTo('requestDataWipe'), isEmpty);
+        await tapSettled(t, b(L10nKey.settingsStorageEraseConfirm));
+        expect(gw.callsTo('requestDataWipe'), hasLength(1));
+        expect(f(L10nKey.settingsStorageErasePending), findsOneWidget);
+        await tapSettled(t, b(L10nKey.settingsStorageEraseCancel));
+        expect(c.dataWipePending, isFalse);
+      });
+
+      final tGw = wireTitleAndTranslateGateway();
+      await withShell(t, gw: tGw, (s) async {
+        final c = s.controller;
+        expect(await c.submitPassage('Explain SQLite WAL checkpoints'), isTrue);
+        await t.pumpAndSettle();
+        expect(tGw.callsTo('generateThreadTitle'), isNotEmpty);
+        expect(c.activeThread?.title, 'Clean Auto Title');
+        final reply = c.visibleBranchNodes.last;
+        expect(reply.role, 'assistant');
+        await c.translateMessage(reply, targetLanguage: 'Vietnamese');
+        await t.pumpAndSettle();
+        expect(tGw.callsTo('translateNode'), isNotEmpty);
+        final br = c.branchInfoFor(c.visibleBranchNodes.last);
+        expect((br?.total, br?.index), (2, 1));
+        c.openSettings(SettingsTab.trust);
+        await t.pumpAndSettle();
+        expect(
+          find.text(s.t(L10nKey.settingsTrustPrivacyHeading)),
+          findsOneWidget,
+        );
+      });
+
+      final pGw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final b = pGw.seedThread(title: 'Chat B', updatedAtMs: 1000);
+      final a = pGw.seedThread(title: 'Chat A', updatedAtMs: 2000);
+      await withShell(t, gw: pGw, (s) async {
+        s.controller.toggleInspector();
+        await t.pumpAndSettle();
+        Finder pf() => _in(
+          find.byType(ChatInspectorDrawer),
+          find.byType(EditableText),
+        ).at(1);
+        pGw.gate('updateThread');
+        await t.enterText(pf(), 'Answer in French');
+        await t.pump();
+        await s.controller.selectThread(b.id);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(pf()).controller.text, isEmpty);
+        await s.controller.selectThread(a.id);
+        await t.pumpAndSettle();
+        pGw.release('updateThread');
+        await t.pumpAndSettle();
+        expect(
+          t.widget<EditableText>(pf()).controller.text,
+          'Answer in French',
+        );
+        final ls = await pGw.listThreads();
+        expect(
+          (
+            ls.firstWhere((x) => x.id == a.id).systemPromptOverride,
+            ls.firstWhere((x) => x.id == b.id).systemPromptOverride,
+          ),
+          ('Answer in French', null),
+        );
+      });
+    },
+  );
+}

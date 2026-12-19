@@ -2,11 +2,242 @@ import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
 
-/// Thin transport interface isolating Flutter widgets from native FFI loading during widget tests.
-abstract interface class BistreEngineGateway {
+/// Engine lifecycle, streaming event bus, active runs, steering, background tasks,
+/// power guard, approvals, host actions, and diagnostics (`SessionStore`).
+abstract interface class EngineSessionGateway {
   Future<EngineHealth> init(String dataDir);
   Future<EngineHealth> getHealth();
-  Future<EngineStorageStats> getStorageStats();
+  Stream<BistreEvent> subscribeEvents();
+  Future<void> shutdown();
+  Future<List<EngineAgentRun>> listAgentRuns({
+    String? threadId,
+    bool onlyActive = false,
+    int limit = 50,
+  });
+  Future<EngineAgentRun> resolveIndeterminateRun({
+    required String runId,
+    required bool confirmCompleted,
+  });
+  Future<EngineSteeringMessage> enqueueSteering({
+    required String threadId,
+    required String content,
+  });
+  Future<List<EngineSteeringMessage>> listPendingSteering(String threadId);
+  Future<void> deleteSteering(String steeringId);
+  Future<List<EngineBackgroundTask>> listBackgroundTasks({
+    String? threadId,
+    int limit = 50,
+  });
+  Future<bool> killBackgroundTask(String taskId);
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId);
+  Future<EnginePowerGuardStatus> powerGuardStatus();
+  Future<int> notifyPowerEvent(String eventKind, {bool? onAc});
+  Future<EnginePowerGuardStatus> setAndroidPowerState({
+    required bool fgsActive,
+    required bool batteryUnrestricted,
+  });
+  Future<List<BistreEvent>> pendingToolApprovals();
+  Future<bool> respondToolApproval({
+    required String threadId,
+    required String runId,
+    required String callId,
+    required String decision,
+  });
+  Future<bool> respondHostAction({
+    required String requestId,
+    required bool ok,
+    required String outputText,
+    String? imageBase64,
+  });
+  Future<String> getDiagnosticLog();
+  Future<void> clearDiagnosticLog();
+}
+
+/// Threads, DAG nodes, windowed paging, turns, drafts, FTS5 search, compaction,
+/// pins, grounding, checkpoints, goals, workspace hooks, and chat export (`ThreadStore`).
+abstract interface class EngineThreadGateway {
+  Future<EngineThread> createThread(
+    String title,
+    String mode, {
+    String? topic,
+    String? assistantId,
+    String? projectId,
+  });
+  Future<EngineThread> updateThread({
+    required String threadId,
+    String? title,
+    bool? isPinned,
+    String? topic,
+    String? mode,
+    String? assistantId,
+    String? providerIdOverride,
+    bool clearProviderOverride = false,
+    String? modelIdOverride,
+    bool clearModelOverride = false,
+    String? systemPromptOverride,
+    bool clearSystemPromptOverride = false,
+    int? temperatureMilli,
+    bool clearTemperature = false,
+    int? maxOutputTokens,
+    bool clearMaxOutputTokens = false,
+    int? topPMilli,
+    bool clearTopP = false,
+  });
+  Future<void> deleteThread(String threadId);
+  Future<List<EngineThread>> listThreads();
+  Future<EngineNode> appendNode({
+    required String threadId,
+    String? parentId,
+    required String role,
+    required String content,
+  });
+  Future<List<EngineNode>> listNodes(String threadId);
+  Future<List<EngineNode>> listNodesWindow({
+    required String threadId,
+    String? beforeNodeId,
+    required int limit,
+  });
+  Future<int> getThreadSpendMicros(String threadId);
+  Future<int> threadHistoryRev(String threadId);
+  Future<EngineNode> sendAndStreamReply({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+  });
+  Future<EngineNode> sendAndStreamReplyWithAttachments({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+    required List<EngineAttachmentInput> attachments,
+  });
+  Future<String> continueTurn({
+    required String threadId,
+    required String assistantNodeId,
+  });
+  Future<EngineNode> steerActiveRunNow({
+    required String threadId,
+    required String content,
+  });
+  Future<String> regenerateReply({
+    required String threadId,
+    required String userNodeId,
+  });
+  Future<String> regenerateReplyGuided({
+    required String threadId,
+    required String userNodeId,
+    required String guidance,
+  });
+  Future<EngineNode> editUserNodeAndStream({
+    required String threadId,
+    required String nodeId,
+    required String newContent,
+  });
+  Future<EngineNode> editReply({
+    required String threadId,
+    required String nodeId,
+    required String content,
+  });
+  Future<void> deleteNode({required String threadId, required String nodeId});
+  Future<EngineThread> forkThread({
+    required String threadId,
+    required String nodeId,
+  });
+  Future<void> deleteFromNode({
+    required String threadId,
+    required String nodeId,
+  });
+  Future<void> clearThreadMessages(String threadId);
+  Future<List<String>> setNodeExcluded({
+    required String threadId,
+    required String nodeId,
+    required bool excluded,
+  });
+  Future<List<String>> listExcludedNodes(String threadId);
+  Future<String> askSideQuestion({
+    required String threadId,
+    required String question,
+  });
+  Future<EngineThread> summarizeIntoNewChat(String threadId);
+  Future<EngineThreadGoal?> getThreadGoal(String threadId);
+  Future<EngineThreadGoal?> setThreadGoal({
+    required String threadId,
+    required String objective,
+  });
+  Future<EngineRawExchange?> rawExchange(String requestId);
+  Future<String> draftNextMessage({
+    required String threadId,
+    required String note,
+  });
+  Future<bool> cancelActiveRun(String threadId);
+  Future<bool> retryRunNow(String threadId);
+  Future<void> saveDraft(String threadId, String text);
+  Future<String?> loadDraft(String threadId);
+  Future<List<EngineSearchHit>> searchNodes(
+    String query, {
+    String? threadId,
+    int limit = 20,
+  });
+  Future<EngineContextBreakdown> contextBreakdown(
+    String threadId,
+    String leafNodeId, {
+    String draft = '',
+  });
+  Future<void> allowUnpricedOnce(String threadId);
+  Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(
+    String workspaceRoot,
+  );
+  Future<void> approveWorkspaceHooks(String workspaceRoot, String digest);
+  Future<List<EngineGroundingSource>> listThreadGrounding(String threadId);
+  Future<String> rewindCheckpoint({
+    required String workspaceRoot,
+    required String checkpointId,
+  });
+  Future<List<EngineCheckpoint>> listCheckpoints(
+    String threadId, {
+    int limit = 50,
+  });
+  Future<EngineNode> compactThread({
+    required String threadId,
+    int keepRecentTurns = 4,
+    String? customSummary,
+    String? instructions,
+  });
+  Future<EngineNode> rewriteCompactionSummary({
+    required String threadId,
+    required String nodeId,
+    required String content,
+  });
+  Future<void> undoCompaction({
+    required String threadId,
+    required String compactionNodeId,
+  });
+  Future<String?> setContextStartPin({
+    required String threadId,
+    String? nodeId,
+  });
+  Future<String?> getContextStartPin(String threadId);
+  Future<EngineThread> generateThreadTitle(String threadId);
+  Future<EngineNode> translateNode({
+    required String threadId,
+    required String nodeId,
+    String? targetLanguage,
+  });
+  Future<EngineInspectedRequest> inspectNextRequest({
+    required String threadId,
+    required String draft,
+  });
+  Future<String> exportThread({
+    required String threadId,
+    required String format,
+  });
+  Future<int> importThreadsJson(String rawJson);
+  Future<int> exportChatsZip(String destPath);
+  Future<int> importChatsZip(String srcPath);
+}
+
+/// Providers, models, assistants, projects, wallet/prices, storage, OTA updates,
+/// skills, MCP, memory, and scheduled jobs (`CatalogStore`).
+abstract interface class EngineCatalogGateway {
   Future<List<EngineProvider>> listProviders();
   Future<EngineProvider> createProvider({
     required String name,
@@ -39,6 +270,24 @@ abstract interface class BistreEngineGateway {
   );
   Future<void> deleteProvider(String providerId);
   Future<List<EngineProviderModel>> fetchProviderModels(String providerId);
+  Future<String> exportProviderShareCode({
+    required String providerId,
+    bool includeApiKey = false,
+  });
+  Future<EngineProvider> importProviderShareCode(String code);
+  Future<void> saveProviderOverrides({
+    required String providerId,
+    required String headersJson,
+    required String bodyJson,
+  });
+  List<EngineDialectDescriptor> dialectDescriptors();
+  String defaultTitlePrompt();
+  EngineResolvedEndpoint resolveProviderEndpoint(
+    String dialect,
+    String baseUrl,
+  );
+  Future<void> refreshPrices();
+  Future<int?> modelContextTokens(String providerId, String model);
   Future<List<EngineAssistant>> listAssistants();
   Future<EngineAssistant> createAssistant({
     required String name,
@@ -65,74 +314,62 @@ abstract interface class BistreEngineGateway {
     bool clearTopP = false,
   });
   Future<void> deleteAssistant(String assistantId);
-  Future<EngineThread> createThread(
-    String title,
-    String mode, {
-    String? topic,
-    String? assistantId,
-    String? projectId,
-  });
   Future<List<EngineProject>> listProjects();
   Future<EngineProject> saveProject(EngineProject project);
   Future<void> deleteProject(String projectId);
   Future<void> moveThreadToProject(String threadId, String? projectId);
-  Future<EngineThread> updateThread({
-    required String threadId,
-    String? title,
-    bool? isPinned,
-    String? topic,
-    String? mode,
-    String? assistantId,
-    String? providerIdOverride,
-    bool clearProviderOverride = false,
-    String? modelIdOverride,
-    bool clearModelOverride = false,
-    String? systemPromptOverride,
-    bool clearSystemPromptOverride = false,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  });
-  Future<void> deleteThread(String threadId);
-  Future<List<EngineThread>> listThreads();
-  Future<EngineNode> appendNode({
-    required String threadId,
-    String? parentId,
-    required String role,
-    required String content,
-  });
-  Future<EngineNode> sendAndStreamReply({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-  });
-  Future<String> continueTurn({
-    required String threadId,
-    required String assistantNodeId,
-  });
-  Future<EngineNode> sendAndStreamReplyWithAttachments({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-    required List<EngineAttachmentInput> attachments,
-  });
-  Future<EngineNode> steerActiveRunNow({
-    required String threadId,
-    required String content,
-  });
-  Future<int> importThreadsJson(String rawJson);
-  Future<String> exportSettingsJson();
-  Future<EngineSettings> importSettingsJson(
-    String rawJson, {
-    bool allowLoosening = false,
-  });
-  Future<EngineSettings> resetUserSettings();
+  Future<EngineStorageStats> getStorageStats();
   Future<List<EngineStorageFileEntry>> listStorageFiles();
   Future<bool> deleteStorageFile(String relPath);
   Future<int> cleanUnusedStorageFiles();
+  Future<void> backupDatabase(String destPath);
+  Future<void> requestDataWipe();
+  Future<bool> cancelDataWipe();
+  Future<bool> dataWipePending();
+  Future<int> getWalletDailySpendMicros();
+  Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since);
+  Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
+  Future<String> stageUpdate(String expectedVersion);
+  Future<String> reinstallUpdate(String expectedVersion);
+  Future<String?> pendingUpdateVersion();
+  Future<String> installStagedUpdate();
+  Future<List<EngineChatFile>> listChatFiles(String threadId);
+  Future<List<EngineSkillIndex>> listAppSkills();
+  Future<EngineSkillIndex> installSkill(String source);
+  Future<EngineSkillIndex> saveReplyAsSkill({
+    required String threadId,
+    required String nodeId,
+  });
+  Future<void> removeAppSkill(String skillPath);
+  Future<List<EngineSkillIndex>> discoverWorkspaceSkills(String workspaceRoot);
+  Future<String> loadSkillBody(String workspaceRoot, String skillPath);
+  Future<void> setMcpToken({required String serverId, required String token});
+  Future<bool> hasMcpToken(String serverId);
+  Future<EngineMcpDiscoveryReport> discoverMcpServer(
+    EngineMcpServerConfig server,
+  );
+  Future<EngineMcpRegistryPage> searchMcpRegistry(
+    String query, {
+    String? cursor,
+  });
+  Future<List<EngineMemoryEntry>> listMemoryEntries({String? scope});
+  Future<EngineMemoryEntry> upsertMemoryEntry({
+    String? id,
+    required String scope,
+    required String scopeId,
+    required String key,
+    required String content,
+    bool pinned = false,
+  });
+  Future<void> deleteMemoryEntry(String entryId);
+  Future<List<EngineCronJob>> listCronJobs();
+  Future<EngineCronJob> upsertCronJob(EngineCronJob job);
+  Future<void> deleteCronJob(String jobId);
+}
+
+/// Speech synthesis, live voice sessions, dictation transcription, and media pricing
+/// overrides (`MediaVoiceStore`).
+abstract interface class EngineMediaGateway {
   Future<List<int>> synthesizeSpeech({
     required String providerId,
     required String modelId,
@@ -150,237 +387,30 @@ abstract interface class BistreEngineGateway {
     required String pcmBase64,
   });
   Future<void> stopLiveVoiceSession(String sessionId);
-  Future<String> regenerateReply({
-    required String threadId,
-    required String userNodeId,
-  });
-  Future<EngineNode> editUserNodeAndStream({
-    required String threadId,
-    required String nodeId,
-    required String newContent,
-  });
-  Future<void> deleteNode({required String threadId, required String nodeId});
-  Future<EngineThread> forkThread({
-    required String threadId,
-    required String nodeId,
-  });
-  Future<void> deleteFromNode({
-    required String threadId,
-    required String nodeId,
-  });
-  Future<void> clearThreadMessages(String threadId);
-  Future<List<String>> setNodeExcluded({
-    required String threadId,
-    required String nodeId,
-    required bool excluded,
-  });
-  Future<List<String>> listExcludedNodes(String threadId);
-  Future<EngineNode> editReply({
-    required String threadId,
-    required String nodeId,
-    required String content,
-  });
-  Future<String> askSideQuestion({
-    required String threadId,
-    required String question,
-  });
-  Future<EngineThread> summarizeIntoNewChat(String threadId);
-  Future<EngineThreadGoal?> getThreadGoal(String threadId);
-  Future<EngineThreadGoal?> setThreadGoal({
-    required String threadId,
-    required String objective,
-  });
-  Future<EngineRawExchange?> rawExchange(String requestId);
-  Future<String> getDiagnosticLog();
-  Future<void> clearDiagnosticLog();
-  Future<List<EngineChatFile>> listChatFiles(String threadId);
-  Future<List<EngineSkillIndex>> listAppSkills();
-  Future<EngineSkillIndex> installSkill(String source);
-  Future<EngineSkillIndex> saveReplyAsSkill({
-    required String threadId,
-    required String nodeId,
-  });
-  Future<void> removeAppSkill(String skillPath);
-  Future<String> draftNextMessage({
-    required String threadId,
-    required String note,
-  });
-  Future<String> regenerateReplyGuided({
-    required String threadId,
-    required String userNodeId,
-    required String guidance,
-  });
-  Future<int> exportChatsZip(String destPath);
-  Future<int> importChatsZip(String srcPath);
-  Future<void> setMcpToken({required String serverId, required String token});
-  Future<bool> hasMcpToken(String serverId);
-  Future<void> requestDataWipe();
-  Future<bool> cancelDataWipe();
-  Future<bool> dataWipePending();
-  Future<String> exportThread({
-    required String threadId,
-    required String format,
-  });
-  Future<void> backupDatabase(String destPath);
-  Future<bool> cancelActiveRun(String threadId);
-  Future<bool> retryRunNow(String threadId);
-  Future<List<EngineNode>> listNodes(String threadId);
-  Future<void> saveDraft(String threadId, String text);
-  Future<String?> loadDraft(String threadId);
+  Future<String> transcribeDictationAudio(List<int> wavBytes);
+  Future<void> allowUnpricedMediaOnce();
+}
+
+/// Persistent app settings and key-value preferences (`UiPrefsStore`).
+abstract interface class EnginePrefsGateway {
   Future<EngineSettings> loadSettings();
   Future<EngineSettings> saveSettings(EngineSettings settings);
-  Future<int> getWalletDailySpendMicros();
-  Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since);
-  Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
-  Future<String> stageUpdate(String expectedVersion);
-  Future<String> reinstallUpdate(String expectedVersion);
-  Future<String?> pendingUpdateVersion();
-  Future<String> installStagedUpdate();
-  Future<List<EngineSearchHit>> searchNodes(
-    String query, {
-    String? threadId,
-    int limit = 20,
+  Future<String> exportSettingsJson();
+  Future<EngineSettings> importSettingsJson(
+    String rawJson, {
+    bool allowLoosening = false,
   });
-  Future<List<EngineAgentRun>> listAgentRuns({
-    String? threadId,
-    bool onlyActive = false,
-    int limit = 50,
-  });
-  Future<EngineSteeringMessage> enqueueSteering({
-    required String threadId,
-    required String content,
-  });
-  Future<List<EngineSteeringMessage>> listPendingSteering(String threadId);
-  Future<void> deleteSteering(String steeringId);
-  Future<EnginePowerGuardStatus> powerGuardStatus();
-  Future<int> notifyPowerEvent(String eventKind, {bool? onAc});
-  Future<EnginePowerGuardStatus> setAndroidPowerState({
-    required bool fgsActive,
-    required bool batteryUnrestricted,
-  });
-  Future<EngineAgentRun> resolveIndeterminateRun({
-    required String runId,
-    required bool confirmCompleted,
-  });
-  Future<void> refreshPrices();
-  Future<int?> modelContextTokens(String providerId, String model);
-  Future<EngineContextBreakdown> contextBreakdown(
-    String threadId,
-    String leafNodeId, {
-    String draft = '',
-  });
-  Future<void> allowUnpricedOnce(String threadId);
-  Future<void> allowUnpricedMediaOnce();
-  Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(
-    String workspaceRoot,
-  );
-  List<EngineDialectDescriptor> dialectDescriptors();
-  String defaultTitlePrompt();
-  EngineResolvedEndpoint resolveProviderEndpoint(
-    String dialect,
-    String baseUrl,
-  );
-  Future<List<EngineGroundingSource>> listThreadGrounding(String threadId);
-  Future<void> approveWorkspaceHooks(String workspaceRoot, String digest);
-  Future<void> saveProviderOverrides({
-    required String providerId,
-    required String headersJson,
-    required String bodyJson,
-  });
-  Future<List<BistreEvent>> pendingToolApprovals();
-  Future<bool> respondToolApproval({
-    required String threadId,
-    required String runId,
-    required String callId,
-    required String decision,
-  });
-  Future<bool> respondHostAction({
-    required String requestId,
-    required bool ok,
-    required String outputText,
-    String? imageBase64,
-  });
-  Future<String> rewindCheckpoint({
-    required String workspaceRoot,
-    required String checkpointId,
-  });
-  Future<List<EngineCheckpoint>> listCheckpoints(
-    String threadId, {
-    int limit = 50,
-  });
-  Future<EngineNode> compactThread({
-    required String threadId,
-    int keepRecentTurns = 4,
-    String? customSummary,
-    String? instructions,
-  });
-  Future<EngineNode> rewriteCompactionSummary({
-    required String threadId,
-    required String nodeId,
-    required String content,
-  });
-  Future<void> undoCompaction({
-    required String threadId,
-    required String compactionNodeId,
-  });
-  Future<String?> setContextStartPin({
-    required String threadId,
-    String? nodeId,
-  });
-  Future<String?> getContextStartPin(String threadId);
-  Future<EngineMcpDiscoveryReport> discoverMcpServer(
-    EngineMcpServerConfig server,
-  );
-  Future<EngineMcpRegistryPage> searchMcpRegistry(
-    String query, {
-    String? cursor,
-  });
+  Future<EngineSettings> resetUserSettings();
   Future<String?> getKvMeta(String key);
   Future<void> setKvMeta(String key, String value);
-  Future<List<EngineMemoryEntry>> listMemoryEntries({String? scope});
-  Future<EngineMemoryEntry> upsertMemoryEntry({
-    String? id,
-    required String scope,
-    required String scopeId,
-    required String key,
-    required String content,
-    bool pinned = false,
-  });
-  Future<void> deleteMemoryEntry(String entryId);
-  Future<List<EngineSkillIndex>> discoverWorkspaceSkills(String workspaceRoot);
-  Future<String> loadSkillBody(String workspaceRoot, String skillPath);
-  Future<List<EngineCronJob>> listCronJobs();
-  Future<EngineCronJob> upsertCronJob(EngineCronJob job);
-  Future<void> deleteCronJob(String jobId);
-  Future<EngineThread> generateThreadTitle(String threadId);
-  Future<EngineNode> translateNode({
-    required String threadId,
-    required String nodeId,
-    String? targetLanguage,
-  });
-  Future<EngineInspectedRequest> inspectNextRequest({
-    required String threadId,
-    required String draft,
-  });
-  Future<String> exportProviderShareCode({
-    required String providerId,
-    bool includeApiKey = false,
-  });
-  Future<EngineProvider> importProviderShareCode(String code);
-  Future<List<EngineNode>> listNodesWindow({
-    required String threadId,
-    String? beforeNodeId,
-    required int limit,
-  });
-  Future<int> getThreadSpendMicros(String threadId);
-  Future<int> threadHistoryRev(String threadId);
-  Future<String> transcribeDictationAudio(List<int> wavBytes);
-  Future<List<EngineBackgroundTask>> listBackgroundTasks({
-    String? threadId,
-    int limit = 50,
-  });
-  Future<bool> killBackgroundTask(String taskId);
-  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId);
-  Stream<BistreEvent> subscribeEvents();
-  Future<void> shutdown();
 }
+
+/// Composite transport interface composing the five narrow domain gateways and isolating
+/// Flutter widgets from native FFI loading during widget tests.
+abstract interface class BistreEngineGateway
+    implements
+        EngineSessionGateway,
+        EngineThreadGateway,
+        EngineCatalogGateway,
+        EngineMediaGateway,
+        EnginePrefsGateway {}

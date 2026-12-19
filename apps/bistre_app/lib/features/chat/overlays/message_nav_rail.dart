@@ -14,9 +14,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../timeline/committed_tool_steps.dart';
 
-/// Floating vertical message navigation rail on the trailing edge of the conversation feed:
-/// `Jump to top`, `Previous turn`, `Next turn`, `Jump to latest`, and `Conversation map`
-/// opening a filterable, keyboard-navigable `Message Map (N/N)` popover.
+/// Floating vertical message navigation rail and filterable `Message Map (N/N)` popover.
 class MessageNavRail extends StatefulWidget {
   const MessageNavRail({
     super.key,
@@ -46,10 +44,10 @@ class MessageNavRail extends StatefulWidget {
 }
 
 class _MessageNavRailState extends State<MessageNavRail> {
-  static const double _preferredMaxWidth = 340;
-  static const double _minBesideRailWidth = 200;
-  static const double _preferredMaxHeight = 420;
-  static const double _railGap = 10;
+  static const double _preferredMaxWidth = 340,
+      _minBesideRailWidth = 200,
+      _preferredMaxHeight = 420,
+      _railGap = 10;
 
   final FolioOverlayController _mapOverlay = FolioOverlayController();
   final LayerLink _mapLink = LayerLink();
@@ -72,32 +70,32 @@ class _MessageNavRailState extends State<MessageNavRail> {
     super.dispose();
   }
 
-  /// Visible conversation turns in [widget.nodes], excluding internal tool-call and tool-result
-  /// nodes. Each tuple holds `(nodeIndexInWidgetNodes, visibleTurnNumber, node)`.
-  List<(int, int, EngineNode)> _visibleTurns() {
-    final out = <(int, int, EngineNode)>[];
-    var turnNum = 0;
-    for (var i = 0; i < widget.nodes.length; i++) {
-      final n = widget.nodes[i];
-      if (isToolStepNode(n)) continue;
-      turnNum++;
-      out.add((i, turnNum, n));
+  bool _hasAtLeastTwoTurns() {
+    var c = 0;
+    for (final n in widget.nodes) {
+      if (!isToolStepNode(n) && ++c >= 2) return true;
     }
-    return out;
+    return false;
+  }
+
+  List<(int, int, EngineNode)> _visibleTurns() {
+    var n = 0;
+    return [
+      for (var i = 0; i < widget.nodes.length; i++)
+        if (!isToolStepNode(widget.nodes[i])) (i, ++n, widget.nodes[i]),
+    ];
   }
 
   List<(int, int, EngineNode)> _filteredEntries(
     List<(int, int, EngineNode)> visible,
   ) {
     final q = _filterCtrl.text.trim().toLowerCase();
-    final out = <(int, int, EngineNode)>[];
-    for (final entry in visible) {
-      final (_, _, n) = entry;
-      if (_promptsOnly && n.role != 'user') continue;
-      if (q.isNotEmpty && !n.content.toLowerCase().contains(q)) continue;
-      out.add(entry);
-    }
-    return out;
+    return [
+      for (final e in visible)
+        if ((!_promptsOnly || e.$3.role == 'user') &&
+            (q.isEmpty || e.$3.content.toLowerCase().contains(q)))
+          e,
+    ];
   }
 
   ({double width, double maxHeight, Offset offset}) _popoverGeometry(
@@ -120,12 +118,12 @@ class _MessageNavRailState extends State<MessageNavRail> {
       safeMinY,
       media.height - math.max(pad.bottom, insets.bottom) - margin,
     );
-    final availH = math.max(120.0, safeMaxY - safeMinY);
-    final maxH = math.min(_preferredMaxHeight, availH);
+    final maxH = math.min(
+      _preferredMaxHeight,
+      math.max(120.0, safeMaxY - safeMinY),
+    );
     final baseDx = rtl ? _railGap : -_railGap;
-
-    final anchorCtx = _railKey.currentContext;
-    final box = anchorCtx?.findRenderObject();
+    final box = _railKey.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) {
       return (
         width: math.min(_preferredMaxWidth, fullW),
@@ -133,37 +131,34 @@ class _MessageNavRailState extends State<MessageNavRail> {
         offset: Offset(baseDx, 0),
       );
     }
-
     final origin = box.localToGlobal(Offset.zero);
-    final railStart = origin.dx;
-    final railEnd = railStart + box.size.width;
-    final spaceBesideRail = rtl
+    final railEnd = origin.dx + box.size.width;
+    final beside = rtl
         ? safeMaxX - (railEnd + _railGap)
-        : railStart - _railGap - safeMinX;
-    final width = spaceBesideRail >= _minBesideRailWidth
-        ? math.min(_preferredMaxWidth, spaceBesideRail)
-        : math.min(_preferredMaxWidth, fullW);
-
-    final placedMinX = rtl ? railEnd + _railGap : railStart - _railGap - width;
+        : origin.dx - _railGap - safeMinX;
+    final width = math.min(
+      _preferredMaxWidth,
+      beside >= _minBesideRailWidth ? beside : fullW,
+    );
+    final placedMinX = rtl ? railEnd + _railGap : origin.dx - _railGap - width;
     final clampedMinX = placedMinX.clamp(
       safeMinX,
       math.max(safeMinX, safeMaxX - width),
     );
-    final dx = baseDx + (clampedMinX - placedMinX);
-
-    final railCenterY = origin.dy + box.size.height / 2;
-    final halfH = maxH / 2;
-    final clampedCenterY = safeMaxY - safeMinY >= maxH
-        ? railCenterY.clamp(safeMinY + halfH, safeMaxY - halfH)
+    final centerY = origin.dy + box.size.height / 2;
+    final clampedY = safeMaxY - safeMinY >= maxH
+        ? centerY.clamp(safeMinY + maxH / 2, safeMaxY - maxH / 2)
         : (safeMinY + safeMaxY) / 2;
-    final dy = clampedCenterY - railCenterY;
-
-    return (width: width, maxHeight: maxH, offset: Offset(dx, dy));
+    return (
+      width: width,
+      maxHeight: maxH,
+      offset: Offset(baseDx + clampedMinX - placedMinX, clampedY - centerY),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_visibleTurns().length < 2) return const SizedBox.shrink();
+    if (!_hasAtLeastTwoTurns()) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final showRail = widget.visible || _mapOverlay.isShowing;
@@ -269,6 +264,14 @@ class _MessageNavRailState extends State<MessageNavRail> {
     }
     final geom = _popoverGeometry(context, dir);
 
+    final s = BistreTypography.labelStrong(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    final rowExtent =
+        (MediaQuery.textScalerOf(context).scale(s.fontSize!) * s.height!)
+            .ceilToDouble() +
+        14;
     final mapTitle =
         '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
     return Stack(
@@ -289,31 +292,25 @@ class _MessageNavRailState extends State<MessageNavRail> {
           child: Focus(
             onKeyEvent: (_, event) {
               if (event is! KeyDownEvent) return KeyEventResult.ignored;
-              if (event.logicalKey == LogicalKeyboardKey.escape) {
+              final k = event.logicalKey;
+              if (k == LogicalKeyboardKey.escape) {
                 _hideMap();
                 return KeyEventResult.handled;
               }
-              if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-                  entries.isNotEmpty) {
-                setState(
-                  () => _selectedRow = (_selectedRow + 1) % entries.length,
-                );
-                return KeyEventResult.handled;
-              }
-              if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
-                  entries.isNotEmpty) {
+              if (entries.isEmpty) return KeyEventResult.ignored;
+              if (k == LogicalKeyboardKey.arrowDown ||
+                  k == LogicalKeyboardKey.arrowUp) {
+                final d = k == LogicalKeyboardKey.arrowDown ? 1 : -1;
                 setState(
                   () => _selectedRow =
-                      (_selectedRow - 1 + entries.length) % entries.length,
+                      (_selectedRow + d + entries.length) % entries.length,
                 );
                 return KeyEventResult.handled;
               }
-              if (event.logicalKey == LogicalKeyboardKey.enter &&
-                  entries.isNotEmpty &&
+              if (k == LogicalKeyboardKey.enter &&
                   !_filterCtrl.value.composing.isValid) {
-                final targetIdx = entries[_selectedRow].$1;
                 _mapOverlay.hide();
-                widget.onJumpToIndex(targetIdx);
+                widget.onJumpToIndex(entries[_selectedRow].$1);
                 return KeyEventResult.handled;
               }
               return KeyEventResult.ignored;
@@ -373,11 +370,9 @@ class _MessageNavRailState extends State<MessageNavRail> {
                         submitOnEnter: false,
                         onChanged: (_) => setState(() => _selectedRow = 0),
                         onSubmitted: () {
-                          if (entries.isNotEmpty) {
-                            final idx = entries[_selectedRow].$1;
-                            _mapOverlay.hide();
-                            widget.onJumpToIndex(idx);
-                          }
+                          if (entries.isEmpty) return;
+                          _mapOverlay.hide();
+                          widget.onJumpToIndex(entries[_selectedRow].$1);
                         },
                       ),
                       const SizedBox(height: 8),
@@ -393,91 +388,96 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                   color: theme.inkMuted,
                                 ),
                               )
-                            : ListView.builder(
-                                shrinkWrap: true,
-                                itemCount: entries.length,
-                                itemBuilder: (context, rowIdx) {
-                                  final (nodeIdx, visibleNum, node) =
-                                      entries[rowIdx];
-                                  final isUser = node.role == 'user';
-                                  final turnNum = '#$visibleNum';
-                                  final rawPreview = node.content
-                                      .replaceAll('\n', ' ')
-                                      .trim();
-                                  final preview = rawPreview.isEmpty
-                                      ? l10n.t(L10nKey.chatEmptyIntro)
-                                      : rawPreview;
-                                  final selected = rowIdx == _selectedRow;
-                                  return MouseRegion(
-                                    cursor: SystemMouseCursors.click,
-                                    onEnter: (_) =>
-                                        setState(() => _selectedRow = rowIdx),
-                                    child: PressFeedback(
-                                      pressScale: kRowPressScale,
-                                      hoverScale: 1,
-                                      child: PressableArea(
-                                        label: '$turnNum $preview',
-                                        onPressed: () {
-                                          _mapOverlay.hide();
-                                          widget.onJumpToIndex(nodeIdx);
-                                        },
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            color: selected
-                                                ? theme.hoverTint
-                                                : null,
-                                            borderRadius: BistreRadius.control,
-                                          ),
-                                          child: Padding(
-                                            padding:
-                                                const EdgeInsetsDirectional.symmetric(
-                                                  horizontal: 8,
-                                                  vertical: 6,
-                                                ),
-                                            child: Row(
-                                              children: [
-                                                InkText(
-                                                  turnNum,
-                                                  role: InkTextRole.captionMeta,
-                                                  color: isUser
-                                                      ? theme.accentBrass
-                                                      : theme.inkMuted,
-                                                ),
-                                                const SizedBox(width: 6),
-                                                InkText(
-                                                  isUser
-                                                      ? l10n.t(
-                                                          L10nKey.shellRoleUser,
-                                                        )
-                                                      : l10n.t(
-                                                          L10nKey
-                                                              .shellRoleAssistant,
-                                                        ),
-                                                  role: InkTextRole.labelStrong,
-                                                  color: isUser
-                                                      ? theme.accentBrass
-                                                      : theme.inkSecondary,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: InkText(
-                                                    preview,
+                            : ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: entries.length * rowExtent,
+                                ),
+                                child: ListView.builder(
+                                  itemExtent: rowExtent,
+                                  itemCount: entries.length,
+                                  itemBuilder: (context, rowIdx) {
+                                    final (nodeIdx, visibleNum, node) =
+                                        entries[rowIdx];
+                                    final isUser = node.role == 'user';
+                                    final turnNum = '#$visibleNum';
+                                    final raw = node.content
+                                        .replaceAll('\n', ' ')
+                                        .trim();
+                                    final preview = raw.isEmpty
+                                        ? l10n.t(L10nKey.chatEmptyIntro)
+                                        : raw;
+                                    return MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      onEnter: (_) =>
+                                          setState(() => _selectedRow = rowIdx),
+                                      child: PressFeedback(
+                                        pressScale: kRowPressScale,
+                                        hoverScale: 1,
+                                        child: PressableArea(
+                                          label: '$turnNum $preview',
+                                          onPressed: () {
+                                            _mapOverlay.hide();
+                                            widget.onJumpToIndex(nodeIdx);
+                                          },
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: rowIdx == _selectedRow
+                                                  ? theme.hoverTint
+                                                  : null,
+                                              borderRadius:
+                                                  BistreRadius.control,
+                                            ),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsetsDirectional.symmetric(
+                                                    horizontal: 8,
+                                                  ),
+                                              child: Row(
+                                                children: [
+                                                  InkText(
+                                                    turnNum,
                                                     role:
                                                         InkTextRole.captionMeta,
-                                                    color: theme.inkPrimary,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
+                                                    color: isUser
+                                                        ? theme.accentBrass
+                                                        : theme.inkMuted,
                                                   ),
-                                                ),
-                                              ],
+                                                  const SizedBox(width: 6),
+                                                  InkText(
+                                                    l10n.t(
+                                                      isUser
+                                                          ? L10nKey
+                                                                .shellRoleUser
+                                                          : L10nKey
+                                                                .shellRoleAssistant,
+                                                    ),
+                                                    role:
+                                                        InkTextRole.labelStrong,
+                                                    color: isUser
+                                                        ? theme.accentBrass
+                                                        : theme.inkSecondary,
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: InkText(
+                                                      preview,
+                                                      role: InkTextRole
+                                                          .captionMeta,
+                                                      color: theme.inkPrimary,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  );
-                                },
+                                    );
+                                  },
+                                ),
                               ),
                       ),
                     ],
