@@ -6,11 +6,19 @@ import 'generated_files.dart';
 /// and filename conventions. Pure cosmetic Markdown styling checks and the 10,000-char
 /// character counter were retired in favor of structural line/invariant limits.
 
-/// Maximum lines allowed in root `AGENTS.md` (lean invariant router).
+/// Maximum lines and UTF-8 bytes allowed in root `AGENTS.md` (lean invariant router).
 const int maxAgentsLines = 70;
+const int maxAgentsBytes = 7000;
 
 /// Maximum numbered invariants in `AGENTS.md`.
 const int maxAgentsInvariants = 10;
+
+/// Maximum lines and UTF-8 bytes allowed in `state/SESSION_STATE.md` when present.
+const int maxSessionStateLines = 65;
+const int maxSessionStateBytes = 6500;
+
+/// Monotonic total byte ratchet across `docs/**`.
+const int maxDocsTotalBytes = 460000;
 
 /// Names tools or starter-kit conventions look up exactly; other names are lowercase.
 const Set<String> toolRequiredNames = <String>{
@@ -118,15 +126,29 @@ void checkFileNames(Directory root, List<String> files, List<String> errors) {
   }
 }
 
-/// Structural doc budgets: `AGENTS.md` <= [maxAgentsLines] lines and <= [maxAgentsInvariants]
-/// numbered invariants.
-void checkDocBudgets(Directory root, List<String> files, List<String> errors) {
+/// Structural doc budgets (raw line + byte caps, NOT SLOC):
+/// - `AGENTS.md` <= [maxAgentsLines] lines, <= [maxAgentsBytes] bytes, <= [maxAgentsInvariants] invariants
+/// - `state/SESSION_STATE.md` (when present) <= [maxSessionStateLines] lines, <= [maxSessionStateBytes] bytes
+/// - Total `docs/**` bytes <= [maxDocsBytesOverride] (or [maxDocsTotalBytes])
+/// - Required headings on `docs/specs/*.md`
+void checkDocBudgets(
+  Directory root,
+  List<String> files,
+  List<String> errors, {
+  int? maxDocsBytesOverride,
+}) {
   final agents = File('${root.path}/AGENTS.md');
   if (agents.existsSync()) {
+    final bytes = agents.readAsBytesSync();
     final lines = agents.readAsStringSync().trimRight().split('\n');
     if (lines.length > maxAgentsLines) {
       errors.add(
         '[doc-budget] AGENTS.md has ${lines.length} lines (> $maxAgentsLines); move stack details to docs/STACK.md.',
+      );
+    }
+    if (bytes.length > maxAgentsBytes) {
+      errors.add(
+        '[doc-budget] AGENTS.md is ${bytes.length} bytes (> $maxAgentsBytes cap); tighten prose instead of line-stuffing.',
       );
     }
     final numbered = lines
@@ -137,6 +159,62 @@ void checkDocBudgets(Directory root, List<String> files, List<String> errors) {
         '[doc-budget] AGENTS.md lists $numbered numbered invariants (> $maxAgentsInvariants).',
       );
     }
+  }
+
+  final sessionState = File('${root.path}/state/SESSION_STATE.md');
+  if (sessionState.existsSync()) {
+    final bytes = sessionState.readAsBytesSync();
+    final lines = sessionState.readAsStringSync().trimRight().split('\n');
+    if (lines.length > maxSessionStateLines) {
+      errors.add(
+        '[doc-budget] state/SESSION_STATE.md has ${lines.length} lines (> $maxSessionStateLines cap).',
+      );
+    }
+    if (bytes.length > maxSessionStateBytes) {
+      errors.add(
+        '[doc-budget] state/SESSION_STATE.md is ${bytes.length} bytes (> $maxSessionStateBytes cap).',
+      );
+    }
+  }
+
+  var docsBytes = 0;
+  for (final rel in files) {
+    if (!rel.startsWith('docs/')) continue;
+    final f = File('${root.path}/$rel');
+    if (!f.existsSync()) continue;
+    docsBytes += f.lengthSync();
+    if (rel.startsWith('docs/specs/') && rel.endsWith('.md')) {
+      final text = f.readAsStringSync();
+      if (!RegExp(r'^#\s+\S', multiLine: true).hasMatch(text)) {
+        errors.add(
+          '[doc-budget] $rel:1 missing required top-level `# ` title heading.',
+        );
+      }
+      if (!RegExp(r'^##\s+1\.\s+\S', multiLine: true).hasMatch(text)) {
+        errors.add(
+          '[doc-budget] $rel:1 missing required numbered `## 1.` section heading.',
+        );
+      }
+      if (rel == 'docs/specs/00-architecture.md') {
+        for (final reqHeading in const <String>[
+          '## 1. Layer Boundaries',
+          '## 5. Source Module Layout & Structural Guards',
+          '## 6. Implementation Status',
+        ]) {
+          if (!text.contains(reqHeading)) {
+            errors.add(
+              '[doc-budget] $rel:1 missing required section heading `$reqHeading`.',
+            );
+          }
+        }
+      }
+    }
+  }
+  final docsCap = maxDocsBytesOverride ?? maxDocsTotalBytes;
+  if (docsBytes > docsCap) {
+    errors.add(
+      '[doc-budget] docs/ totals $docsBytes bytes (> $docsCap monotonic ratchet).',
+    );
   }
 }
 

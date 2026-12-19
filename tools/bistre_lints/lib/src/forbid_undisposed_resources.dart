@@ -7,12 +7,12 @@ import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Bans undisposed `ui.ImmutableBuffer` and `TextPainter` native-backed allocations.
+/// Bans undisposed `ui.ImmutableBuffer`, `ui.Picture`, and `TextPainter` native-backed allocations.
 class ForbidUndisposedResourcesRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_undisposed_resources',
-    'ui.ImmutableBuffer or TextPainter is allocated without calling .dispose().',
-    correctionMessage: 'Dispose the ImmutableBuffer or TextPainter in a try/finally block or in State.dispose().',
+    'ui.ImmutableBuffer, ui.Picture, or TextPainter is allocated without calling .dispose().',
+    correctionMessage: 'Dispose the ImmutableBuffer, Picture, or TextPainter in a try/finally block or State.dispose(); never leak native painting handles.',
     severity: DiagnosticSeverity.ERROR,
   );
 
@@ -52,8 +52,12 @@ class ForbidUndisposedResourcesRule extends AnalysisRule {
     registry.addMethodInvocation(this, visitor);
   }
 
-  /// Pure helper identifying `ui.ImmutableBuffer.from*` or `TextPainter(...)` allocations.
+  /// Pure helper identifying `ui.ImmutableBuffer.from*`, `PictureRecorder.endRecording()`,
+  /// or `TextPainter(...)` allocations.
   static bool isTrackedAllocation(AstNode node, {Set<String>? importPrefixes}) {
+    if (node is MethodInvocation && node.methodName.name == 'endRecording') {
+      return true;
+    }
     final prefixes = importPrefixes ?? collectImportPrefixes(node);
     final target = extractCallTarget(node, prefixes);
     if (target == null) return false;

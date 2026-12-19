@@ -1,13 +1,16 @@
 import 'package:analysis_server_plugin/plugin.dart';
 import 'package:analysis_server_plugin/registry.dart';
 import 'package:bistre_lints/src/forbid_bare_tap_gesture.dart';
+import 'package:bistre_lints/src/forbid_complex_functions.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_folio_controller_extension.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
+import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
 import 'package:bistre_lints/src/forbid_raw_colors.dart';
 import 'package:bistre_lints/src/forbid_raw_radii_and_breakpoints.dart';
+import 'package:bistre_lints/src/forbid_record_matcher.dart';
 import 'package:bistre_lints/src/forbid_sync_io_in_features.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
@@ -36,5 +39,8 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidUndisposedResourcesRule());
     registry.registerLintRule(RequireMountedBeforeNotifierWriteRule());
     registry.registerLintRule(RequireFiniteCustomPainterRule());
+    registry.registerLintRule(ForbidComplexFunctionsRule());
+    registry.registerLintRule(ForbidRecordMatcherRule());
+    registry.registerLintRule(ForbidPerfSlopWidgetsRule());
   }
 }

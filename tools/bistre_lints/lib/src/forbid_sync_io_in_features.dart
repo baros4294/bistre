@@ -6,13 +6,13 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Quarantines synchronous `dart:io` filesystem `*Sync` calls out of `lib/features/**`
-/// so UI feature code never stalls the Flutter UI isolate on disk I/O.
+/// Quarantines synchronous `dart:io` filesystem `*Sync` calls out of `apps/bistre_app/lib/**`
+/// so UI and host code never stall the Flutter UI isolate on disk I/O.
 class ForbidSyncIoInFeaturesRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_sync_io_in_features',
-    'Synchronous dart:io filesystem call is forbidden inside lib/features/**.',
-    correctionMessage: 'Use async filesystem APIs or move host I/O behind lib/platform/ or Rust bistre-core.',
+    'Synchronous dart:io filesystem call is forbidden inside apps/bistre_app/lib/**.',
+    correctionMessage: 'Use async dart:io APIs or move host I/O to Rust bistre-core; never call *Sync filesystem methods on the UI isolate.',
     severity: DiagnosticSeverity.ERROR,
   );
 
@@ -43,13 +43,21 @@ class ForbidSyncIoInFeaturesRule extends AnalysisRule {
     'identicalSync',
   };
 
-  /// Legacy sync I/O allowlist (fully drained in Session 2C).
-  static const Set<String> _pre2bSyncIoAllowlist = <String>{};
+  /// Monotonically shrinking pre-2E baseline for untouched non-feature `*Sync` files.
+  /// `lib/features/**` has ZERO allowlisted files.
+  static const Set<String> _pre2eSyncIoAllowlist = <String>{
+    'apps/bistre_app/lib/design/primitives/bistre_icons.dart',
+    'apps/bistre_app/lib/main.dart',
+    'apps/bistre_app/lib/platform/crash_recorder.dart',
+    'apps/bistre_app/lib/platform/desktop_host.dart',
+    'apps/bistre_app/lib/platform/font_manager.dart',
+    'apps/bistre_app/lib/platform/host_memory.dart',
+  };
 
   ForbidSyncIoInFeaturesRule()
     : super(
         name: 'bistre_forbid_sync_io_in_features',
-        description: 'Quarantines dart:io *Sync filesystem calls out of apps/bistre_app/lib/features/**.',
+        description: 'Quarantines dart:io *Sync filesystem calls out of apps/bistre_app/lib/**.',
       );
 
   @override
@@ -60,13 +68,13 @@ class ForbidSyncIoInFeaturesRule extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!isBistreFeaturesLib(context)) return;
+    if (!isBistreAppLib(context)) return;
     registry.addMethodInvocation(this, _SyncIoVisitor(this, context));
   }
 
   /// Pure helper for unit tests and plugin visitor.
   static bool isViolation(MethodInvocation node, {String? repoRelPath}) {
-    if (repoRelPath != null && _pre2bSyncIoAllowlist.contains(repoRelPath)) {
+    if (repoRelPath != null && _pre2eSyncIoAllowlist.contains(repoRelPath)) {
       return false;
     }
     return forbiddenSyncMethods.contains(node.methodName.name);

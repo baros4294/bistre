@@ -63,6 +63,9 @@ plugins:
       bistre_forbid_undisposed_resources: true
       bistre_require_mounted_before_notifier_write: true
       bistre_require_finite_custom_painter: true
+      bistre_forbid_complex_functions: true
+      bistre_forbid_record_matcher: true
+      bistre_forbid_perf_slop_widgets: true
 
 linter:
   rules:

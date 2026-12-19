@@ -236,7 +236,7 @@ class OrphanClass {}
       'NOTES.md': '# Unlisted root md\n',
       'apps/bistre_app/lib/huge.dart': List<String>.filled(
         maxFileLines + 5,
-        '// line',
+        'final int x = 1;',
       ).join('\n'),
     };
     for (var i = 0; i < maxFilesPerDir + 1; i++) {

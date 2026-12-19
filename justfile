@@ -1,32 +1,17 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
-# Build/refresh the AOT bistre_guard binary and syn bistre-lint-ast binary only when stale
+# Build/refresh the syn bistre-lint-ast binary only when stale
 [unix]
-_ensure-guard:
-  @mkdir -p .bistre-local/bin
-  @BIN=".bistre-local/bin/bistre_guard"; \
-  if [ ! -x "$BIN" ] || [ -n "$(find tools/bistre_guard/lib tools/bistre_guard/bin tools/bistre_i18n/lib pubspec.lock -type f -newer "$BIN" 2>/dev/null | head -n 1)" ]; then \
-    dart compile exe tools/bistre_guard/bin/bistre_guard.dart -o "$BIN" >/dev/null; \
-  fi
+_ensure-ast:
   @AST="target/debug/bistre-lint-ast"; \
   if [ ! -x "$AST" ] || [ -n "$(find tools/bistre-lint-ast/src tools/bistre-lint-ast/Cargo.toml -type f -newer "$AST" 2>/dev/null | head -n 1)" ]; then \
     cargo build --locked -p bistre-lint-ast >/dev/null; \
   fi
 
 [windows]
-_ensure-guard:
-  @$null = New-Item -ItemType Directory -Force -Path ".bistre-local/bin"; \
-  $bin = ".bistre-local/bin/bistre_guard.exe"; \
-  $needBin = -not (Test-Path $bin); \
-  if (-not $needBin) { \
-    $binTime = (Get-Item $bin).LastWriteTimeUtc; \
-    $newest = Get-ChildItem -File -Recurse tools/bistre_guard/lib, tools/bistre_guard/bin, tools/bistre_i18n/lib | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1; \
-    if ($newest -and $newest.LastWriteTimeUtc -gt $binTime) { $needBin = $true } \
-    elseif ((Test-Path pubspec.lock) -and (Get-Item pubspec.lock).LastWriteTimeUtc -gt $binTime) { $needBin = $true } \
-  }; \
-  if ($needBin) { dart compile exe tools/bistre_guard/bin/bistre_guard.dart -o $bin | Out-Null; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; \
-  $ast = "target/debug/bistre-lint-ast.exe"; \
+_ensure-ast:
+  @$ast = "target/debug/bistre-lint-ast.exe"; \
   $needAst = -not (Test-Path $ast); \
   if (-not $needAst) { \
     $astTime = (Get-Item $ast).LastWriteTimeUtc; \
@@ -35,13 +20,23 @@ _ensure-guard:
   }; \
   if ($needAst) { cargo build --locked -p bistre-lint-ast | Out-Null; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
 
+# Invoke hash-cached AOT bistre_guard in .dart_tool/bistre_tools/ (with Windows lock fallback)
 [unix]
-_guard *args: _ensure-guard
-  @.bistre-local/bin/bistre_guard {{args}}
+_guard *args: _ensure-ast
+  @bash tools/bistre_guard/scripts/run_aot.sh bistre_guard {{args}}
 
 [windows]
-_guard *args: _ensure-guard
-  @& ".bistre-local/bin/bistre_guard.exe" {{args}}
+_guard *args: _ensure-ast
+  @& powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard {{args}}
+
+# Invoke hash-cached AOT bistre_i18n in .dart_tool/bistre_tools/
+[unix]
+_i18n *args:
+  @bash tools/bistre_guard/scripts/run_aot.sh bistre_i18n {{args}}
+
+[windows]
+_i18n *args:
+  @& powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_i18n {{args}}
 
 # Format Rust and Dart codebases
 fmt:
@@ -54,21 +49,26 @@ fmt-check:
   dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard
 
 # Print the app version (Cargo.toml = pubspec.yaml)
-version:
-  dart run tools/bistre_guard/bin/bistre_version.dart show
-
-# Raise the app version: patch, minor, major, or an exact X.Y.Z above the current one
-bump part="patch":
-  dart run tools/bistre_guard/bin/bistre_version.dart bump {{part}}
-
-# Run unified AOT guard (policy lock, syn AST, i18n, ratchets, hygiene, doc-sync, version-parity, CI security)
 [unix]
-guard *flags: _ensure-guard
-  @.bistre-local/bin/bistre_guard {{flags}}
+version:
+  @bash tools/bistre_guard/scripts/run_aot.sh bistre_version show
 
 [windows]
-guard *flags: _ensure-guard
-  @& ".bistre-local/bin/bistre_guard.exe" {{flags}}
+version:
+  @& powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version show
+
+# Raise the app version: patch, minor, major, or an exact X.Y.Z above the current one
+[unix]
+bump part="patch":
+  @bash tools/bistre_guard/scripts/run_aot.sh bistre_version bump {{part}}
+
+[windows]
+bump part="patch":
+  @& powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version bump {{part}}
+
+# Run unified hash-cached AOT guard (policy lock, syn AST, i18n, SLOC/ratchets, test hygiene, anti-perf, doc-sync, CI security, formatting)
+guard *flags:
+  @just _guard --with-fmt {{flags}}
 
 # Verify .guard/policy.lock.json hashes and ratchets
 policy-verify *flags:
@@ -87,18 +87,18 @@ lint-rust:
   @just _guard locked cargo clippy --locked --workspace --all-targets -- -D warnings
   cargo deny --locked check
 
-# Run Dart static analysis (strict --fatal-infos --fatal-warnings + all 13 bistre_lints rules across apps/ and tools/)
+# Run Dart static analysis (strict --fatal-infos --fatal-warnings + all bistre_lints rules across apps/ and tools/)
 lint-dart:
   flutter analyze --fatal-infos --fatal-warnings apps/bistre_app
   dart analyze --fatal-infos --fatal-warnings tools/bistre_lints tools/bistre_i18n tools/bistre_guard
 
-# Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated assets
-i18n-check *flags:
-  @just _guard i18n-check {{flags}}
+# Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated assets (hash-cached AOT)
+i18n-check:
+  @just _i18n check
 
-# Regenerate typed Dart i18n keys and bundled locale assets
+# Regenerate typed Dart i18n keys and bundled locale assets (hash-cached AOT)
 i18n-gen:
-  @just _guard i18n-gen
+  @just _i18n gen
 
 # Regenerate flutter_rust_bridge v2 bindings
 codegen-frb:
@@ -114,29 +114,40 @@ test-rust:
 test-tools:
   dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
 
-# Run Flutter widget, a11y, RTL, contrast, and live Rust FRB v2 tests
+# Run Flutter non-gallery domain unit, widget, a11y, RTL, and contrast tests
 [unix]
 [working-directory: 'apps/bistre_app']
-test-flutter: _ensure-guard
-  ../../.bistre-local/bin/bistre_guard locked flutter test
+test-flutter:
+  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard locked bash -c "cd apps/bistre_app && flutter test --exclude-tags gallery"
 
 [windows]
 [working-directory: 'apps/bistre_app']
-test-flutter: _ensure-guard
-  & "..\..\.bistre-local\bin\bistre_guard.exe" locked flutter test
+test-flutter:
+  @Push-Location ../..; & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard locked powershell.exe -NoLogo -Command "Set-Location apps/bistre_app; flutter test --exclude-tags gallery"; $ec = $LASTEXITCODE; Pop-Location; exit $ec
 
-# Render the UI gallery from scratch into apps/bistre_app/build/ui_gallery/ (stale PNGs are removed first)
+# Compare committed 1:1 Linux golden baselines via the gallery preset
 [unix]
 [working-directory: 'apps/bistre_app']
-ui-gallery: _ensure-guard
-  ../../.bistre-local/bin/bistre_guard clean-gallery
-  ../../.bistre-local/bin/bistre_guard locked flutter test --tags gallery --dart-define=BISTRE_CAPTURE_GALLERY=1
+test-goldens:
+  BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart
 
 [windows]
 [working-directory: 'apps/bistre_app']
-ui-gallery: _ensure-guard
-  & "..\..\.bistre-local\bin\bistre_guard.exe" clean-gallery
-  & "..\..\.bistre-local\bin\bistre_guard.exe" locked flutter test --tags gallery --dart-define=BISTRE_CAPTURE_GALLERY=1
+test-goldens:
+  $env:BISTRE_GOLDENS = "compare"; flutter test -P gallery test/gallery_test.dart
+
+# Render and compare the UI gallery from scratch into apps/bistre_app/build/ui_gallery/
+[unix]
+[working-directory: 'apps/bistre_app']
+ui-gallery:
+  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard clean-gallery
+  BISTRE_GOLDENS=compare BISTRE_CAPTURE_GALLERY=1 flutter test -P gallery test/gallery_test.dart
+
+[windows]
+[working-directory: 'apps/bistre_app']
+ui-gallery:
+  @Push-Location ../..; & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard clean-gallery; $ec = $LASTEXITCODE; Pop-Location; if ($ec -ne 0) { exit $ec }
+  $env:BISTRE_GOLDENS = "compare"; $env:BISTRE_CAPTURE_GALLERY = "1"; flutter test -P gallery test/gallery_test.dart
 
 # Run all Dart & Flutter tests (cross-platform safe on Windows PowerShell and Linux bash)
 test-dart: test-tools test-flutter

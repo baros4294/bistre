@@ -62,6 +62,17 @@ bool isCatchEnforcedFile(RuleContext context) {
   return path.contains('/apps/bistre_app/') || path.contains('/tools/');
 }
 
+/// True for non-generated Dart test files under `apps/bistre_app/test/` or `tools/`
+/// (excluding guard/lint self-tests that embed intentional bad snippets).
+bool isBistreTestFile(RuleContext context) {
+  final path = normalizedRulePath(context);
+  if (isGeneratedDartPath(path)) return false;
+  if (path.contains('/tools/bistre_guard/test/')) return false;
+  if (path.contains('/tools/bistre_lints/test/')) return false;
+  return path.contains('/apps/bistre_app/test/') ||
+      (path.contains('/tools/') && path.endsWith('_test.dart'));
+}
+
 /// True for `apps/bistre_app/lib/design/theme/bistre_theme.dart`.
 bool isThemeFile(RuleContext context) =>
     normalizedRulePath(context).endsWith('/lib/design/theme/bistre_theme.dart');

@@ -31,6 +31,7 @@ jobs:
       contents: read
     outputs:
       security: ${{ steps.plan.outputs.security }}
+      packaging: ${{ steps.plan.outputs.packaging }}
       rust: ${{ steps.plan.outputs.rust }}
       flutter: ${{ steps.plan.outputs.flutter }}
       desktop_build: ${{ steps.plan.outputs.desktop_build }}
@@ -55,6 +56,7 @@ jobs:
           all() {
             {
               echo "security=true"
+              echo "packaging=true"
               echo "rust=true"
               echo "flutter=true"
               echo "desktop_build=true"
@@ -92,39 +94,64 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Install pinned Rust toolchain for bistre-lint-ast
         shell: bash
-        run: bash .github/scripts/install-rust.sh
+        run: bash .github/scripts/install-rust.sh --component rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: rust-ast-lint-v1-ubuntu-24.04
           cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Resolve Dart Pub Workspace (locked)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-      - name: Build bistre-lint-ast & AOT bistre_guard, verify policy lock, guards, dead-code, format, analysis, and tool tests
+      - name: Build bistre-lint-ast & AOT bistre_guard, verify policy lock, guards, assertion delta, dead-code, format, analysis, and tool tests
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
           set -euo pipefail
           cargo build --locked -p bistre-lint-ast
           cargo test --locked -p bistre-lint-ast
-          mkdir -p .bistre-local/bin
-          dart compile exe tools/bistre_guard/bin/bistre_guard.dart -o .bistre-local/bin/bistre_guard
-          .bistre-local/bin/bistre_guard policy-verify
-          .bistre-local/bin/bistre_guard
-          .bistre-local/bin/bistre_guard dead-code --strict
-          dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+          bash tools/bistre_guard/scripts/run_aot.sh bistre_guard policy-verify
+          if ! bash tools/bistre_guard/scripts/run_aot.sh bistre_guard --with-fmt --format jsonl > guard_findings.jsonl; then
+            cat guard_findings.jsonl >&2
+            {
+              echo "### Behavioral Health Summary (FAIL)"
+              echo "Guard violations (JSONL):"
+              echo '```jsonl'
+              head -n 50 guard_findings.jsonl
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            allow_flag=()
+            if grep -q '"allow-assertion-reduction"' <<<"$PR_LABELS_JSON"; then
+              allow_flag=(--allow-reduction)
+            fi
+            bash tools/bistre_guard/scripts/run_aot.sh bistre_guard assertion-delta \
+              --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" "${allow_flag[@]}"
+          fi
+          bash tools/bistre_guard/scripts/run_aot.sh bistre_guard dead-code --strict
           flutter analyze --fatal-infos --fatal-warnings apps/bistre_app
           dart analyze --fatal-infos --fatal-warnings tools/bistre_lints tools/bistre_i18n tools/bistre_guard
           dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+          {
+            echo "### Behavioral Health Summary (PASS)"
+            echo "- Policy lock, syn AST, SLOC/splinter ratchets, test hygiene, anti-perf, i18n, formatting, and dead-code gates passed."
+          } >> "$GITHUB_STEP_SUMMARY"
       - if: needs.plan.outputs.security == 'true'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
@@ -163,7 +190,7 @@ jobs:
         with:
           shared-key: rust-fortress-v3-${{ matrix.os }}
           cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
           cache-bin: false
       - name: Restore cached source timestamps
         shell: bash
@@ -199,7 +226,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Live Rust FRB v2 Native Assets round-trip test
         working-directory: apps/bistre_app
         shell: bash
@@ -235,7 +262,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Restore cached Arabic fallback font for gallery scenes
         id: arabic-font-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -252,12 +279,12 @@ jobs:
           mkdir -p "${HOME}/.local/share/bistre-ci-fonts"
           cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
       - name: Save Arabic fallback font cache
-        if: github.ref == 'refs/heads/main' && steps.arabic-font-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.arabic-font-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
           key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Run pure-Dart unit, widget, a11y, RTL, contrast, and gallery checks
+      - name: Run pure-Dart unit, widget, a11y, RTL, contrast (<=10s/file budget), and gallery golden bijection checks
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -269,7 +296,59 @@ jobs:
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          flutter test --exclude-tags ffi
+          report_json="$(mktemp)"
+          trap 'rm -f .dart_tool/bistre_hook_mode.json "$report_json"' EXIT
+          flutter test --exclude-tags ffi --exclude-tags gallery --reporter json > "$report_json"
+          python3 - "$report_json" <<'PY'
+          import json, sys
+          suites, start_ms, end_ms = {}, {}, {}
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              for line in fh:
+                  line = line.strip()
+                  if not line.startswith("{"):
+                      continue
+                  ev = json.loads(line)
+                  t = ev.get("type")
+                  if t == "suite":
+                      s = ev["suite"]
+                      suites[s["id"]] = s.get("path", "")
+                  elif t == "testStart":
+                      sid = ev["test"]["suiteID"]
+                      ms = ev["time"]
+                      if sid not in start_ms or ms < start_ms[sid]:
+                          start_ms[sid] = ms
+                  elif t == "testDone":
+                      tid = ev["testID"]
+                      ms = ev["time"]
+                      end_ms[tid] = ms
+          # Map testID -> suiteID in second pass to compute exact per-file wall time.
+          test_suite = {}
+          suite_end = {}
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              for line in fh:
+                  line = line.strip()
+                  if not line.startswith("{"):
+                      continue
+                  ev = json.loads(line)
+                  if ev.get("type") == "testStart":
+                      test_suite[ev["test"]["id"]] = ev["test"]["suiteID"]
+                  elif ev.get("type") == "testDone":
+                      sid = test_suite.get(ev["testID"])
+                      if sid is not None:
+                          suite_end[sid] = max(suite_end.get(sid, 0), ev["time"])
+          slow = []
+          for sid, path in sorted(suites.items()):
+              if sid in start_ms and sid in suite_end:
+                  dur_s = (suite_end[sid] - start_ms[sid]) / 1000.0
+                  if dur_s > 10.0:
+                      slow.append((path, dur_s))
+          if slow:
+              for p, d in slow:
+                  print(f"ERROR: non-gallery Flutter test file exceeded 10s runtime budget: {p} ({d:.2f}s)", file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: all {len(suites)} non-gallery Flutter test files stayed within <= 10.0s budget.")
+          PY
+          BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart
       - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -302,7 +381,7 @@ jobs:
         with:
           shared-key: flutter-desktop-v4-${{ matrix.os }}
           cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
           cache-bin: false
       - name: Restore cached source timestamps
         shell: bash
@@ -311,7 +390,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         shell: bash
@@ -386,7 +465,7 @@ jobs:
         with:
           shared-key: android-arm64-v3
           cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.dep_save_policy == 'on_miss' }}
           cache-bin: false
       - name: Restore cached source timestamps
         shell: bash
@@ -395,7 +474,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
@@ -433,7 +512,7 @@ jobs:
           set -euo pipefail
           bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --split-debug-info=build/debug-info
       - name: Save pinned Android SDK and NDK cache on main
-        if: github.ref == 'refs/heads/main' && steps.ndk-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ndk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -446,6 +525,31 @@ jobs:
         shell: bash
         run: bash .github/scripts/verify-android-apk.sh apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk
 
+  packaging-validate:
+    name: packaging-validate
+    needs: [plan]
+    if: needs.plan.outputs.packaging == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate Linux packaging scripts and Windows Inno Setup manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          for script in packaging/linux/*.sh; do
+            [ -f "$script" ] || continue
+            bash -n "$script"
+          done
+          grep -q '/PURGEDATA' packaging/windows/bistre.iss
+          grep -q 'CurUninstallStepChanged' packaging/windows/bistre.iss
+          grep -q 'CloseApplicationsFilter=.*bistre-daemon.exe' packaging/windows/bistre.iss
+          echo "OK: packaging scripts and installer manifests validated."
+
   ci-gate:
     name: ci-gate
     runs-on: ubuntu-24.04
@@ -455,17 +559,20 @@ jobs:
     needs:
       - plan
       - guard-and-lint
+      - packaging-validate
       - rust-and-ffi
       - flutter-test
       - flutter-desktop
       - android-arm64-16kb
     env:
       RES_PLAN: ${{ needs.plan.result }}
+      PLAN_PACKAGING: ${{ needs.plan.outputs.packaging }}
       PLAN_RUST: ${{ needs.plan.outputs.rust }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
       PLAN_DESKTOP: ${{ needs.plan.outputs.desktop_build }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}
+      RES_PACKAGING: ${{ needs.packaging-validate.result }}
       RES_RUST: ${{ needs.rust-and-ffi.result }}
       RES_FLUTTER: ${{ needs.flutter-test.result }}
       RES_DESKTOP: ${{ needs.flutter-desktop.result }}
@@ -482,6 +589,7 @@ jobs:
           }
           require plan "$RES_PLAN"
           require guard-and-lint "$RES_GUARD"
+          optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
           optional rust-and-ffi "$PLAN_RUST" "$RES_RUST"
           optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"
           optional flutter-desktop "$PLAN_DESKTOP" "$RES_DESKTOP"

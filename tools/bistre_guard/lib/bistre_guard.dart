@@ -7,6 +7,7 @@ import 'guard_violation.dart';
 import 'ledger.dart' show listWorkspaceFiles;
 import 'policy_lock.dart';
 import 'rust_ast_gate.dart';
+import 'rust_static_perf_gates.dart' show hasNestedCfgAttrBypass;
 import 'static_gates.dart';
 
 /// Aggregated report from all Bistre repository rigor checks.
@@ -84,12 +85,24 @@ GuardResult runRepoGuards(
   final errors = <String>[];
   final violations = <GuardViolation>[];
   final tracked = files ?? workspaceFiles(repoRoot);
+  final lock = loadPolicyLock(repoRoot);
+  final legacyHygieneAllowlist = readLegacyHygieneAllowlist(lock);
+  final maxDocsBytesOverride = lock?['ratchets'] is Map<String, dynamic>
+      ? (lock!['ratchets'] as Map<String, dynamic>)['max_docs_total_bytes']
+            as int?
+      : null;
   if (includePolicyLock) {
     checkPolicyLock(repoRoot, tracked, errors);
   }
   checkMonotonicRatchets(repoRoot, tracked, errors);
   checkGeneratedFileHeaders(repoRoot, tracked, errors);
-  runStaticGates(repoRoot, tracked, errors);
+  runStaticGates(
+    repoRoot,
+    tracked,
+    errors,
+    legacyHygieneAllowlist: legacyHygieneAllowlist,
+    maxDocsBytesOverride: maxDocsBytesOverride,
+  );
   checkMarkdownLinks(repoRoot, errors);
   checkDocPathsAndIndexes(repoRoot, errors);
   checkCodeHygiene(repoRoot, errors, files: tracked);
@@ -427,13 +440,16 @@ void checkCodeHygiene(
   );
   final rustBypassPattern = RegExp(
     r'#!?\[\s*(?:allow|expect)\s*\([^)]*(?:clippy::all\b|clippy::pedantic\b'
+    r'|clippy::complexity\b'
     r'|\bwarnings\b|clippy::not_unsafe_ptr_arg_deref\b'
     r'|clippy::unwrap_used|clippy::expect_used'
     r'|clippy::panic|clippy::todo|clippy::unimplemented|clippy::exit'
     r'|clippy::mem_forget|\bdead_code\b|\bunused_imports\b|\bunused_variables\b'
     r'|\bunused_mut\b|\bunused_must_use\b|\bunused_assignments\b'
     r'|\bunreachable_code\b|\bunreachable_patterns\b|\bunreachable_pub\b)'
-    r'|#!?\[\s*allow\s*\([^)]*clippy::disallowed_methods\b'
+    r'|#!?\[\s*allow\s*\([^)]*(?:clippy::disallowed_methods\b'
+    r'|clippy::too_many_lines\b|clippy::cognitive_complexity\b'
+    r'|clippy::too_many_arguments\b)'
     r'|#!?\[\s*cfg_attr\s*\([^)]*,\s*(?:allow|expect)\s*\(',
   );
   final rustUnsafeAllowPattern = RegExp(
@@ -442,9 +458,10 @@ void checkCodeHygiene(
   final rustUnsafeExpectPattern = RegExp(
     r'#!?\[\s*expect\s*\([^)]*\bunsafe_code\b',
   );
-  // Narrow allowance ONLY for the attribute directly above `pub mod frb_generated;` in bistre-ffi/src/lib.rs.
+  // Narrow allowance ONLY for the single attribute directly above `pub mod frb_generated;`
+  // in bistre-ffi/src/lib.rs (never spanning across earlier items).
   final frbModAttrPattern = RegExp(
-    r'#\[allow\([\s\S]*?\)\]\s*pub mod frb_generated;',
+    r'#\[allow\([^\]]*\)\]\s*pub\s+mod\s+frb_generated;',
   );
 
   const slopExts = <String>{
@@ -499,9 +516,10 @@ void checkCodeHygiene(
       final scannedRust = rel == 'crates/bistre-ffi/src/lib.rs'
           ? content.replaceFirst(frbModAttrPattern, 'pub mod frb_generated;')
           : content;
-      if (rustBypassPattern.hasMatch(scannedRust)) {
+      if (rustBypassPattern.hasMatch(scannedRust) ||
+          hasNestedCfgAttrBypass(scannedRust)) {
         errors.add(
-          '[lint-bypass] $rel suppresses a forbidden Rust safety or dead-code lint (broad/cfg_attr/safety).',
+          '[lint-bypass] $rel suppresses a forbidden Rust safety or dead-code lint (broad/complexity/cfg_attr/safety).',
         );
       }
       if (rustUnsafeAllowPattern.hasMatch(scannedRust)) {
@@ -829,6 +847,36 @@ void checkWorkflowSecurity(Directory repoRoot, List<String> errors) {
         }
       }
       finishJob();
+    }
+
+    // Check every container image reference is pinned to a 64-char sha256 digest.
+    final containerImgRe = RegExp(
+      r'^\s*(?:container|image):\s*["\x27]?([^\s#"\x27]+)["\x27]?',
+    );
+    for (var i = 0; i < lines.length; i++) {
+      final m = containerImgRe.firstMatch(lines[i]);
+      if (m == null) continue;
+      final value = m.group(1)!;
+      if (value.isEmpty || value.startsWith(r'${{')) continue;
+      if (!RegExp(r'@sha256:[0-9a-f]{64}$').hasMatch(value)) {
+        errors.add(
+          '[ci-security] $rel:${i + 1} container image "$value" must be pinned to a `@sha256:<64-hex>` digest.',
+        );
+      }
+    }
+
+    // Check `pull_request_target` workflows never checkout or execute untrusted PR head refs.
+    if (RegExp(r'\bpull_request_target\b').hasMatch(text)) {
+      final untrustedCheckoutRe = RegExp(
+        r'ref:\s*.*(?:github\.event\.pull_request\.head|github\.head_ref|refs/pull/)',
+      );
+      for (var i = 0; i < lines.length; i++) {
+        if (untrustedCheckoutRe.hasMatch(lines[i])) {
+          errors.add(
+            '[ci-security] $rel:${i + 1} `pull_request_target` workflow must never checkout untrusted PR head code.',
+          );
+        }
+      }
     }
 
     // Check zero `${{ ... }}` template interpolation inside `run:` shell commands.

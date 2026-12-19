@@ -3,13 +3,16 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/forbid_bare_tap_gesture.dart';
+import 'package:bistre_lints/src/forbid_complex_functions.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_folio_controller_extension.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
+import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
 import 'package:bistre_lints/src/forbid_raw_colors.dart';
 import 'package:bistre_lints/src/forbid_raw_radii_and_breakpoints.dart';
+import 'package:bistre_lints/src/forbid_record_matcher.dart';
 import 'package:bistre_lints/src/forbid_sync_io_in_features.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
@@ -32,6 +35,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> undisposedResources = <AstNode>[];
   final List<AstNode> unguardedNotifierWrites = <AstNode>[];
   final List<AstNode> nonFinitePainters = <AstNode>[];
+  final List<AstNode> complexFunctions = <AstNode>[];
+  final List<AstNode> recordMatchers = <AstNode>[];
+  final List<AstNode> perfSlopWidgets = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -83,6 +89,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     )) {
       undisposedResources.add(node);
     }
+    if (ForbidPerfSlopWidgetsRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      perfSlopWidgets.add(node);
+    }
   }
 
   void _checkMember(AstNode node) {
@@ -126,6 +139,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     }
     if (ForbidSyncIoInFeaturesRule.isViolation(node)) {
       syncIoCalls.add(node);
+    }
+    if (ForbidRecordMatcherRule.isViolation(node)) {
+      recordMatchers.add(node);
     }
     _checkCall(node, node.argumentList);
     super.visitMethodInvocation(node);
@@ -171,6 +187,25 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       RequireMountedBeforeNotifierWriteRule.findViolations(node),
     );
     super.visitBlockFunctionBody(node);
+  }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    if (ForbidComplexFunctionsRule.isViolation(
+      node.functionExpression.body,
+      node.functionExpression.parameters,
+    )) {
+      complexFunctions.add(node);
+    }
+    super.visitFunctionDeclaration(node);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (ForbidComplexFunctionsRule.isViolation(node.body, node.parameters)) {
+      complexFunctions.add(node);
+    }
+    super.visitMethodDeclaration(node);
   }
 
   @override
@@ -443,5 +478,81 @@ class GoodPainter extends CustomPainter {
 }
 ''');
     expect(collector.nonFinitePainters, hasLength(1));
+  });
+
+  test('forbids Matcher values inside Dart Record literals in expect(...)', () {
+    final collector = _analyze('''
+void f(bool ok, String msg) {
+  expect((ok, msg), (isTrue, contains('hi')));
+  expect((ok, msg), equals((isFalse, isNotEmpty)));
+  expect((ok, msg), (true, 'hi'));
+}
+''');
+    expect(collector.recordMatchers, hasLength(2));
+  });
+
+  test('forbids nested IntrinsicWidth, shrinkWrap lists, inline Markdown closures, and undisposed Picture', () {
+    final collector = _analyze('''
+import 'dart:ui' as ui;
+
+Widget bad(dynamic rec) {
+  final pic = rec.endRecording();
+  return IntrinsicWidth(
+    child: IntrinsicWidth(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          FencedCodeCard(
+            code: 'a',
+            onCopy: () => print('x'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget good(dynamic rec, void Function(String) copy) {
+  final pic = rec.endRecording();
+  try {
+    return MarkdownFolioView(markdown: 'ok', onCopyCode: copy);
+  } finally {
+    pic.dispose();
+  }
+}
+''');
+    expect(collector.perfSlopWidgets, hasLength(3));
+    expect(collector.undisposedResources, hasLength(1));
+  });
+
+  test('forbids overly complex or oversized functions (>80 lines, >20 cognitive complexity, >6 positional args)', () {
+    final longBody = List<String>.generate(
+      85,
+      (i) => '  final v$i = $i;',
+    ).join('\n');
+    final collector = _analyze('''
+void tooManyArgs(int a, int b, int c, int d, int e, int f, int g) {}
+void tooLong() {
+$longBody
+}
+int tooComplex(int x, bool a, bool b, bool c, bool d) {
+  if (a) {
+    if (b) {
+      for (var i = 0; i < x; i++) {
+        if (c) {
+          while (x > 0) {
+            if (d || a) {
+              x--;
+            }
+          }
+        }
+      }
+    }
+  }
+  return x;
+}
+int ok(int a, int b) => a + b;
+''');
+    expect(collector.complexFunctions, hasLength(3));
   });
 }

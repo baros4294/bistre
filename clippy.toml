@@ -9,8 +9,9 @@ allow-dbg-in-tests = false
 allow-print-in-tests = false
 
 # Guard against monolithic AI-generated functions.
-too-many-lines-threshold = 120
-cognitive-complexity-threshold = 25
+too-many-lines-threshold = 80
+cognitive-complexity-threshold = 20
+too-many-arguments-threshold = 6
 
 disallowed-methods = [
   { path = "std::process::exit", reason = "Return ExitCode from main so Drop impls and SQLite WAL checkpoints run." },

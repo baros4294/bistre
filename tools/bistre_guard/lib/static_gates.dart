@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'generated_files.dart';
 import 'quality_gates.dart';
+import 'rust_static_perf_gates.dart';
+import 'test_hygiene_gates.dart';
 import 'writing_gates.dart';
 
 /// Files allowed to construct `Command::new(...)` directly. Every other Rust file must spawn
@@ -67,8 +69,10 @@ final List<RegExp> credentialPatterns = <RegExp>[
 void runStaticGates(
   Directory repoRoot,
   List<String> workspaceFiles,
-  List<String> errors,
-) {
+  List<String> errors, {
+  Map<String, int>? legacyHygieneAllowlist,
+  int? maxDocsBytesOverride,
+}) {
   checkProcessSpawnAndMmap(repoRoot, workspaceFiles, errors);
   checkEncodingHygiene(repoRoot, workspaceFiles, errors);
   checkSecretsAndArtifacts(repoRoot, workspaceFiles, errors);
@@ -76,7 +80,12 @@ void runStaticGates(
   checkErrorSilencing(repoRoot, workspaceFiles, errors);
   checkNoTestRetries(repoRoot, workspaceFiles, errors);
   checkNoSilentRustSkips(repoRoot, workspaceFiles, errors);
-  checkDocBudgets(repoRoot, workspaceFiles, errors);
+  checkDocBudgets(
+    repoRoot,
+    workspaceFiles,
+    errors,
+    maxDocsBytesOverride: maxDocsBytesOverride,
+  );
   checkProse(repoRoot, workspaceFiles, errors);
   checkFileNames(repoRoot, workspaceFiles, errors);
   checkMarkdownAnchors(repoRoot, workspaceFiles, errors);
@@ -88,6 +97,18 @@ void runStaticGates(
   checkCargoDuplicateRatchet(repoRoot, errors);
   checkSecurityInvariants(repoRoot, workspaceFiles, errors);
   checkCrossLanguageSingleSourceSync(repoRoot, workspaceFiles, errors);
+  checkTestHygiene(
+    repoRoot,
+    workspaceFiles,
+    errors,
+    legacyAllowlist: legacyHygieneAllowlist,
+  );
+  checkRustStaticPerfSlop(
+    repoRoot,
+    workspaceFiles,
+    errors,
+    legacyAllowlist: legacyHygieneAllowlist,
+  );
   runQualityGates(repoRoot, workspaceFiles, errors);
 }
 
@@ -96,17 +117,10 @@ bool _isGenerated(String rel) => isExactGeneratedFile(rel);
 String _read(Directory root, String rel) =>
     File('${root.path}/$rel').readAsStringSync();
 
-/// Rust source up to the first inline `#[cfg(test)] mod <name> {` module.
-/// A `#[cfg(test)] mod tests;` declaration near the top of a file does NOT hide
-/// the runtime code below it.
-String rustProdPart(String content) {
-  final testStart =
-      RegExp(r'#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*mod \w+ \{')
-          .firstMatch(content)
-          ?.start ??
-      -1;
-  return testStart < 0 ? content : content.substring(0, testStart);
-}
+/// Production Rust source with every inline `#[cfg(test)]` block stripped via balanced-brace
+/// parsing while preserving exact line numbers for all production items (including items
+/// placed AFTER a `#[cfg(test)] mod ... {}` block).
+String rustProdPart(String content) => stripRustCfgTestBlocks(content);
 
 /// Split-out unit tests (`src/tests/*.rs`, `src/**/tests.rs`, or sibling `#[path = "*_tests.rs"]`).
 bool isRustTestModule(Directory root, String rel) {
@@ -180,14 +194,18 @@ void checkProcessSpawnAndMmap(
       continue;
     }
     if (!rel.endsWith('.rs') || _isGenerated(rel)) continue;
+    final rawCommandPattern = RegExp(
+      r'\b(?:(?:std|tokio)::process::)?Command\s*::\s*new\s*\('
+      r'|\buse\s+(?:std|tokio)::process::Command\s+as\s+[A-Za-z0-9_]+',
+    );
     final lines = _read(root, rel).split('\n');
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       if (line.trimLeft().startsWith('//')) continue;
       if (!processSpawnAllowlist.contains(rel) &&
-          line.contains('Command::new(')) {
+          rawCommandPattern.hasMatch(line)) {
         errors.add(
-          '[process-spawn] $rel:${i + 1} uses raw Command::new; spawn via process_util::no_window_command (CREATE_NO_WINDOW).',
+          '[process-spawn] $rel:${i + 1} uses raw Command::new (or qualified/aliased process::Command); spawn via process_util::no_window_command (CREATE_NO_WINDOW).',
         );
       }
       if (mmapPattern.hasMatch(line)) {

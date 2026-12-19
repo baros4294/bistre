@@ -1,0 +1,80 @@
+name: Mutation Testing (Diff-Scoped)
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "crates/bistre-storage/**"
+      - "crates/bistre-crypto/**"
+      - "crates/bistre-core/src/platform/**"
+      - "crates/bistre-core/src/agent/agent_approvals.rs"
+      - "crates/bistre-core/src/ota/**"
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mutants-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: "0"
+  RUST_VERSION: "1.100.0"
+
+jobs:
+  cargo-mutants:
+    name: cargo-mutants
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash .github/scripts/install-rust.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: rust-mutants-v1-ubuntu-24.04
+          cache-workspace-crates: false
+          save-if: false
+          cache-bin: false
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-mutants@26.2.0,cargo-nextest@0.9.152
+      - name: Run diff-scoped cargo-mutants on security and storage crates
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            diff_file="$(mktemp)"
+            trap 'rm -f "$diff_file"' EXIT
+            git diff "$BASE_SHA..$HEAD_SHA" -- \
+              crates/bistre-storage \
+              crates/bistre-crypto \
+              crates/bistre-core/src/platform \
+              crates/bistre-core/src/agent/agent_approvals.rs \
+              crates/bistre-core/src/ota > "$diff_file"
+            if [ ! -s "$diff_file" ]; then
+              echo "No security/storage Rust diff to mutate."
+              exit 0
+            fi
+            cargo mutants --in-diff "$diff_file" --test-tool nextest --timeout 90 \
+              -p bistre-storage -p bistre-crypto -p bistre-core
+          else
+            cargo mutants --test-tool nextest --timeout 90 \
+              -p bistre-crypto -p bistre-storage \
+              --file 'crates/bistre-storage/src/schema.rs' \
+              --file 'crates/bistre-storage/src/lib.rs' \
+              --file 'crates/bistre-crypto/src/lib.rs' \
+              --file 'crates/bistre-crypto/src/pipe_identity.rs'
+          fi

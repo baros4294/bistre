@@ -100,10 +100,10 @@ jobs:
         shell: bash
         run: bash .github/scripts/sync-crate-mtime.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: ${{ github.event_name != 'workflow_dispatch' }}
       # The container runs as root, but the runner user owns the checkout and the Flutter SDK,
       # so git refuses both until they are marked safe (Flutter reads its own version with git).
       - name: Trust the checkout and the Flutter SDK inside the container
@@ -301,10 +301,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with: # zizmor: ignore[cache-poisoning] -- main-scoped Gradle cache; every jar is SHA-256 verified by verification-metadata.xml
+        with: # zizmor: ignore[cache-poisoning] -- gradle cache disabled on unverified workflow_dispatch runs; every jar is SHA-256 verified by verification-metadata.xml
           distribution: temurin
           java-version: "25"
-          cache: gradle
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'gradle' || '' }}
           cache-dependency-path: |
             apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
             apps/bistre_app/android/gradle/verification-metadata.xml
@@ -321,10 +321,10 @@ jobs:
         shell: bash
         run: bash .github/scripts/sync-crate-mtime.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- main-scoped Flutter SDK cache; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: ${{ github.event_name != 'workflow_dispatch' }}
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache

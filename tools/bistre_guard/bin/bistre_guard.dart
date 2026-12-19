@@ -12,6 +12,7 @@ import 'package:bistre_guard/guard_violation.dart';
 import 'package:bistre_guard/ledger.dart';
 import 'package:bistre_guard/perf_runner.dart';
 import 'package:bistre_guard/policy_lock.dart';
+import 'package:bistre_guard/sloc_and_splinter_gates.dart';
 import 'package:bistre_guard/storage_qc.dart';
 import 'package:bistre_i18n/bistre_i18n.dart';
 
@@ -19,13 +20,16 @@ const String _usage = '''
 Usage: bistre_guard [command] [flags]
 
 Commands:
-  (none) [--format jsonl]  Run all repository guards (policy lock, syn AST, i18n, ratchets, hygiene, CI security)
+  (none) [--format jsonl] [--with-fmt]
+                           Run all repository guards (policy lock, syn AST, i18n, ratchets, hygiene, CI security; --with-fmt adds rustfmt/dart format)
   check-all [--fast]       Run full verification suite (or --fast static/lint/guard/dead-code gate)
   check-fast               Alias for `check-all --fast`
   i18n-check               Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated assets
   i18n-gen                 Regenerate typed Dart L10nKey enum and compact bundled locale assets
   policy-verify            Verify .guard/policy.lock.json SHA-256 hashes and numeric ratchets
   policy-rehash            Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
+  assertion-delta --base-sha <sha> --head-sha <sha> [--allow-reduction] [--format jsonl]
+                           Fail if net test assertion count drops > 10% without refactor approval
   pre-commit [--format jsonl]
                            Verify staged git index blobs only (<3s, never reads dirty working tree)
   pre-push                 Run full check-all, mandatory real FFI test on crates/** changes, and tree-SHA receipt
@@ -57,7 +61,7 @@ Future<void> main(List<String> args) async {
   final command = args.isEmpty || args.first.startsWith('--') ? '' : args.first;
   switch (command) {
     case '':
-      _runGuards(repoRoot, jsonl: jsonl);
+      _runGuards(repoRoot, jsonl: jsonl, checkFmt: args.contains('--with-fmt'));
     case 'check-all':
       exitCode = args.contains('--fast')
           ? await runFastGate(repoRoot)
@@ -95,6 +99,8 @@ Future<void> main(List<String> args) async {
       stdout.writeln('OK: $policyLockRelPath verified.');
     case 'policy-rehash':
       exitCode = runInteractivePolicyRehash(repoRoot, workspaceFiles(repoRoot));
+    case 'assertion-delta':
+      exitCode = _runAssertionDelta(repoRoot, args, jsonl: jsonl);
     case 'pre-commit':
       exitCode = await runPreCommit(repoRoot, jsonl: jsonl);
     case 'pre-push':
@@ -202,6 +208,62 @@ Future<void> main(List<String> args) async {
   }
 }
 
+int _runAssertionDelta(
+  Directory repoRoot,
+  List<String> args, {
+  required bool jsonl,
+}) {
+  String flagValue(String name) {
+    final idx = args.indexOf(name);
+    if (idx != -1 && idx + 1 < args.length) return args[idx + 1];
+    final prefix = '$name=';
+    for (final a in args) {
+      if (a.startsWith(prefix)) return a.substring(prefix.length);
+    }
+    return '';
+  }
+
+  final baseSha = flagValue('--base-sha');
+  final headSha = flagValue('--head-sha');
+  final allowReduction = args.contains('--allow-reduction');
+  if (baseSha.isEmpty || headSha.isEmpty) {
+    stderr.writeln(
+      'ERROR: assertion-delta requires --base-sha <sha> and --head-sha <sha>.',
+    );
+    return 64;
+  }
+  final report = computeGitAssertionDelta(
+    repoRoot,
+    baseSha: baseSha,
+    headSha: headSha,
+  );
+  if (report.exceedsDropBudget && !allowReduction) {
+    final v = GuardViolation(
+      file: '',
+      line: 0,
+      rule: 'assertion-delta',
+      severity: 'error',
+      message:
+          'Net test assertions dropped by ${report.dropPercent.toStringAsFixed(1)}% '
+          '(${report.baseCount} -> ${report.headCount} across ${report.changedTestFiles} changed test file(s); cap ${maxAssertionDropPercent.toStringAsFixed(0)}%).',
+      fixHint: fixHintForRule('assertion-delta'),
+    );
+    if (jsonl) {
+      stdout.writeln(v.toJsonLine());
+    } else {
+      stderr.writeln('GUARD ERROR: ${v.formatHuman()}');
+    }
+    return 1;
+  }
+  if (!jsonl) {
+    stdout.writeln(
+      'OK: assertion-delta (${report.baseCount} -> ${report.headCount} across '
+      '${report.changedTestFiles} changed test file(s), drop ${report.dropPercent.toStringAsFixed(1)}%).',
+    );
+  }
+  return 0;
+}
+
 int _runI18nCheck(Directory repoRoot, {required bool jsonl}) {
   final errors = <String>[];
   checkI18nInGuard(repoRoot, errors);
@@ -264,19 +326,27 @@ Future<int> _perf(
   return metrics.any((m) => m.failed) ? 1 : 0;
 }
 
-void _runGuards(Directory repoRoot, {required bool jsonl}) {
+void _runGuards(
+  Directory repoRoot, {
+  required bool jsonl,
+  bool checkFmt = false,
+}) {
   final result = runRepoGuards(repoRoot);
-  if (!result.isValid) {
+  final violations = <GuardViolation>[...result.violations];
+  if (checkFmt) {
+    _appendFormatCheckViolations(repoRoot, violations);
+  }
+  if (violations.isNotEmpty) {
     if (jsonl) {
-      for (final v in result.violations) {
+      for (final v in violations) {
         stdout.writeln(v.toJsonLine());
       }
     } else {
-      for (final v in result.violations) {
+      for (final v in violations) {
         stderr.writeln('GUARD ERROR: ${v.formatHuman()}');
       }
       stderr.writeln(
-        '\nFAILED: ${result.violations.length} repository rigor violation(s) detected.',
+        '\nFAILED: ${violations.length} repository rigor violation(s) detected.',
       );
     }
     exitCode = 1;
@@ -285,6 +355,58 @@ void _runGuards(Directory repoRoot, {required bool jsonl}) {
   if (!jsonl) {
     stdout.writeln(
       'OK: all Bistre policy-lock, syn AST, i18n, ratchet, hygiene, doc, version, and CI guards passed.',
+    );
+  }
+}
+
+void _appendFormatCheckViolations(
+  Directory repoRoot,
+  List<GuardViolation> violations,
+) {
+  final rustFmt = Process.runSync(
+    'cargo',
+    const <String>['fmt', '--all', '--', '--check'],
+    workingDirectory: repoRoot.path,
+    runInShell: Platform.isWindows,
+  );
+  if (rustFmt.exitCode != 0) {
+    violations.add(
+      const GuardViolation(
+        file: 'Cargo.toml',
+        line: 1,
+        rule: 'fmt',
+        severity: 'error',
+        message: 'Rust workspace has unformatted files (`cargo fmt --all -- --check` failed).',
+        fixHint: 'Run `just fmt` (`cargo fmt --all`); never pack lines to stay under SLOC caps.',
+      ),
+    );
+  }
+  final dartFmt = Process.runSync(
+    'dart',
+    const <String>[
+      'format',
+      '--output=none',
+      '--set-exit-if-changed',
+      'apps/bistre_app/lib',
+      'apps/bistre_app/test',
+      'apps/bistre_app/hook',
+      'tools/bistre_lints',
+      'tools/bistre_i18n',
+      'tools/bistre_guard',
+    ],
+    workingDirectory: repoRoot.path,
+    runInShell: Platform.isWindows,
+  );
+  if (dartFmt.exitCode != 0) {
+    violations.add(
+      const GuardViolation(
+        file: 'apps/bistre_app/pubspec.yaml',
+        line: 1,
+        rule: 'fmt',
+        severity: 'error',
+        message: 'Dart workspace has unformatted files (`dart format --output=none --set-exit-if-changed` failed).',
+        fixHint: 'Run `just fmt` (`dart format`); never pack expressions onto long lines to dodge SLOC caps.',
+      ),
     );
   }
 }

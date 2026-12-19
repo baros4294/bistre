@@ -1,0 +1,70 @@
+name: Policy Gate (Lane 2)
+
+# Main-anchored protected verification surface gate (A-063).
+# Zero-checkout: NEVER checks out or executes untrusted PR code. Inspects changed paths,
+# labels, and (base_sha, head_sha) strictly via the GitHub API against refs/heads/main.
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] -- zero checkout; API-only policy check
+    branches: ["main"]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: policy-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  protected-surfaces:
+    name: protected-surfaces
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Enforce protected guard, lint, build-hook, and CI surface lock
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          valid_sha='^[0-9a-f]{40}$'
+          if ! [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]]; then
+            echo "ERROR: invalid PR base/head SHA pair (${BASE_SHA}, ${HEAD_SHA})"
+            exit 1
+          fi
+
+          pr_json="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}")"
+          has_policy_label="$(jq -r '[.labels[].name] | any(. == "policy-approved")' <<<"$pr_json")"
+          files_list="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate --jq '.[].filename')"
+
+          protected_hits=()
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            case "$path" in
+              .github/workflows/*|tools/bistre_guard/*|tools/bistre_lints/*|tools/bistre-lint-ast/*|.guard/policy.lock.json|analysis_options.yaml|apps/bistre_app/analysis_options.yaml|clippy.toml|deny.toml|justfile|build.rs|*/build.rs|apps/bistre_app/hook/build.dart|pubspec.lock)
+                protected_hits+=("$path")
+                ;;
+            esac
+          done <<<"$files_list"
+
+          {
+            echo "### Lane 2 Policy Gate Summary"
+            echo "- Pinned commit pair: \`base=${BASE_SHA}\`, \`head=${HEAD_SHA}\`"
+            echo "- Protected files touched: ${#protected_hits[@]}"
+            echo "- \`policy-approved\` label: \`${has_policy_label}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${#protected_hits[@]}" -gt 0 ] && [ "$has_policy_label" != "true" ]; then
+            echo "ERROR: PR #${PR_NUMBER} modifies protected verification/policy surfaces without owner label 'policy-approved':" >&2
+            printf '  - %s\n' "${protected_hits[@]}" >&2
+            echo "Fix: revert unauthorized guard/lint/CI/lock edits, or obtain owner review + 'policy-approved' label." >&2
+            exit 1
+          fi
+
+          echo "OK: Lane 2 policy gate passed for (${BASE_SHA}, ${HEAD_SHA})."
