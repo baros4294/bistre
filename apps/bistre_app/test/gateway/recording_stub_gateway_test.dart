@@ -69,39 +69,43 @@ void main() {
       final stats = await gw.getStorageStats();
       expect((health.coreVersion, health.schemaVersion), ('2.5.0', 15));
       expect((stats.coreVersion, stats.schemaVersion), ('2.5.0', 15));
-
-      final byId = {for (final p in await gw.listProviders()) p.id: p};
-      expect(
-        byId.keys,
-        containsAll(['openai', 'google_gemini', 'anthropic', 'openrouter']),
-      );
-      expect(
-        byId['google_gemini']!.baseUrl,
-        'https://generativelanguage.googleapis.com',
-      );
-      expect(byId['openrouter']!.dialect, 'custom_openai');
-      expect(byId['openrouter']!.baseUrl, 'https://openrouter.ai/api/v1');
-      expect(byId['openrouter']!.iconSlug, 'openrouter');
-
-      gw.gate('allowUnpricedOnce');
-      var done = false;
-      final pending = gw.allowUnpricedOnce('t-1').then((_) => done = true);
-      await Future<void>.delayed(Duration.zero);
-      expect(done, isFalse);
-      expect(gw.callsTo('allowUnpricedOnce').single.arg(0), 't-1');
-      gw.release('allowUnpricedOnce');
-      await pending;
-      expect(done, isTrue);
-
-      gw.on<String>('getDiagnosticLog', (_) => 'custom-log-line');
-      expect(await gw.getDiagnosticLog(), 'custom-log-line');
-      expect(await gw.pendingUpdateVersion(), isNull);
-      expect(await gw.getThreadGoal('t-missing'), isNull);
       await gw.shutdown();
     },
   );
 
-  test('provider badges, readiness, safe paths, vault wipe, autostart, and diag/USD math', () {
+  test('RecordingStubGateway seeds starter providers and supports call gating and overrides', () async {
+    final gw = RecordingStubGateway();
+    final byId = {for (final p in await gw.listProviders()) p.id: p};
+    expect(
+      byId.keys,
+      containsAll(['openai', 'google_gemini', 'anthropic', 'openrouter']),
+    );
+    expect(
+      byId['google_gemini']!.baseUrl,
+      'https://generativelanguage.googleapis.com',
+    );
+    expect(byId['openrouter']!.dialect, 'custom_openai');
+    expect(byId['openrouter']!.baseUrl, 'https://openrouter.ai/api/v1');
+    expect(byId['openrouter']!.iconSlug, 'openrouter');
+
+    gw.gate('allowUnpricedOnce');
+    var done = false;
+    final pending = gw.allowUnpricedOnce('t-1').then((_) => done = true);
+    await Future<void>.microtask(() {});
+    expect(done, isFalse);
+    expect(gw.callsTo('allowUnpricedOnce').single.arg(0), 't-1');
+    gw.release('allowUnpricedOnce');
+    await pending;
+    expect(done, isTrue);
+
+    gw.on<String>('getDiagnosticLog', (_) => 'custom-log-line');
+    expect(await gw.getDiagnosticLog(), 'custom-log-line');
+    expect(await gw.pendingUpdateVersion(), isNull);
+    expect(await gw.getThreadGoal('t-missing'), isNull);
+    await gw.shutdown();
+  });
+
+  test('provider badges, readiness, safe local paths, vault wipe, and Linux autostart', () {
     expect(
       providerMayStoreReplies(
         _stubProvider(
@@ -168,7 +172,9 @@ void main() {
     expect(entry, startsWith('[Desktop Entry]\n'));
     expect(entry, contains(r'Exec="/opt/My \$App\\\\bin/bistre"'));
     expect(entry, contains('Type=Application\n'));
+  });
 
+  test('diagnostic extraction and fixed-point USD formatting/parsing', () {
     expect(
       FolioController.extractDiagnosticKey(
         'AnyhowException(diag.provider.not_configured)',
@@ -188,76 +194,99 @@ void main() {
     expect(FolioController.parseUsdToMicros(r'$0.75'), 750000);
   });
 
-  test(
-    'Android service plan, CrashRecorder scrubbing, and GPU cache cap',
-    () async {
-      expect(
-        androidServicePlan(liveRuns: 1, waitingForApproval: 0, keepAwake: true),
-        const AndroidServicePlan(run: true, activeCount: 1, holdLocks: true),
-      );
-      expect(
-        androidServicePlan(
-          liveRuns: 0,
-          waitingForApproval: 0,
-          keepAwake: true,
-          startingRuns: 1,
-        ),
-        const AndroidServicePlan(run: true, activeCount: 1, holdLocks: true),
-      );
-      expect(
-        androidServicePlan(
-          liveRuns: 0,
-          waitingForApproval: 0,
-          keepAwake: true,
-          activeBackgroundTasks: 1,
-        ),
-        const AndroidServicePlan(run: true, activeCount: 1, holdLocks: true),
-      );
-      expect(
-        androidServicePlan(liveRuns: 2, waitingForApproval: 2, keepAwake: true),
-        const AndroidServicePlan(run: true, activeCount: 2, holdLocks: false),
-      );
-      expect(
-        androidServicePlan(
-          liveRuns: 0,
-          waitingForApproval: 0,
-          keepAwake: true,
-          keepReadyInBackground: true,
-        ),
-        const AndroidServicePlan(
-          run: true,
-          activeCount: 0,
-          holdLocks: false,
-          keepReady: true,
-        ),
-      );
-      expect(
-        androidServicePlan(
-          liveRuns: 1,
-          waitingForApproval: 0,
-          keepAwake: true,
-          keepReadyInBackground: true,
-        ),
-        const AndroidServicePlan(run: true, activeCount: 1, holdLocks: true),
-      );
-      expect(
-        androidServicePlan(
-          liveRuns: 0,
-          waitingForApproval: 0,
-          keepAwake: true,
-        ).run,
-        isFalse,
-      );
-      expect(
-        androidServicePlan(
-          liveRuns: 3,
-          waitingForApproval: 0,
-          keepAwake: false,
-        ).run,
-        isFalse,
-      );
+  test('Android service plan and GPU resource cache cap', () async {
+    expect(
+      androidServicePlan(liveRuns: 1, waitingForApproval: 0, keepAwake: true),
+      const AndroidServicePlan(run: true, activeCount: 1, holdLocks: true),
+    );
+    expect(
+      androidServicePlan(
+        liveRuns: 0,
+        waitingForApproval: 0,
+        keepAwake: true,
+        startingRuns: 1,
+      ),
+      const AndroidServicePlan(run: true, activeCount: 1, holdLocks: true),
+    );
+    expect(
+      androidServicePlan(
+        liveRuns: 0,
+        waitingForApproval: 0,
+        keepAwake: true,
+        activeBackgroundTasks: 1,
+      ),
+      const AndroidServicePlan(run: true, activeCount: 1, holdLocks: true),
+    );
+    expect(
+      androidServicePlan(liveRuns: 2, waitingForApproval: 2, keepAwake: true),
+      const AndroidServicePlan(run: true, activeCount: 2, holdLocks: false),
+    );
+    expect(
+      androidServicePlan(
+        liveRuns: 0,
+        waitingForApproval: 0,
+        keepAwake: true,
+        keepReadyInBackground: true,
+      ),
+      const AndroidServicePlan(
+        run: true,
+        activeCount: 0,
+        holdLocks: false,
+        keepReady: true,
+      ),
+    );
+    expect(
+      androidServicePlan(
+        liveRuns: 1,
+        waitingForApproval: 0,
+        keepAwake: true,
+        keepReadyInBackground: true,
+      ),
+      const AndroidServicePlan(run: true, activeCount: 1, holdLocks: true),
+    );
+    expect(
+      androidServicePlan(
+        liveRuns: 0,
+        waitingForApproval: 0,
+        keepAwake: true,
+      ).run,
+      isFalse,
+    );
+    expect(
+      androidServicePlan(
+        liveRuns: 3,
+        waitingForApproval: 0,
+        keepAwake: false,
+      ).run,
+      isFalse,
+    );
 
-      final tmp = Directory.systemTemp.createTempSync('bistre_crash_test_');
+    final skiaCalls = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.skia, (call) async {
+      skiaCalls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.skia, null),
+    );
+    await configureGpuResourceCacheCap(lowMemory: false);
+    await configureGpuResourceCacheCap(lowMemory: true);
+    expect(skiaCalls.map((c) => c.method), [
+      'Skia.setResourceCacheMaxBytes',
+      'Skia.setResourceCacheMaxBytes',
+    ]);
+    expect(skiaCalls.map((c) => c.arguments), [
+      kGpuResourceCacheNormalBytes,
+      kGpuResourceCacheLowMemoryBytes,
+    ]);
+  });
+
+  test(
+    'CrashRecorder scrubs secrets and enforces private owner-only permissions',
+    () {
+      final tmp = Directory.systemTemp.createTempSync('bistre_crash_priv_');
       addTearDown(() => tmp.deleteSync(recursive: true));
       final secret = ['sk-', 'proj-', 'AbCdEf1234567890XyZ'].join();
       final gkey = ['AIza', 'Sy1234567890AbCdEfGhIjKlMnOp'].join();
@@ -266,6 +295,23 @@ void main() {
         StateError('Failed with Bearer secret_token_999 key=$gkey and $secret'),
         StackTrace.current,
       );
+      final reportPath = CrashRecorder.reportPathFor(tmp.path);
+      expect(File(reportPath).existsSync(), isTrue);
+      final leftoverTmps = tmp
+          .listSync()
+          .where((e) => e.path.endsWith('.tmp'))
+          .toList();
+      expect(leftoverTmps, isEmpty);
+      if (Platform.isLinux || Platform.isMacOS || Platform.isAndroid) {
+        expect(FileStat.statSync(reportPath).mode & 0x1FF, 0x180);
+        expect(FileStat.statSync(tmp.path).mode & 0x1FF, 0x1C0);
+      } else if (Platform.isWindows) {
+        final icacls = Process.runSync('icacls', <String>[reportPath]);
+        expect(icacls.exitCode, 0);
+        final out = icacls.stdout as String;
+        expect(out, isNot(contains('(I)')));
+        expect(out, isNot(contains('BUILTIN\\Users')));
+      }
       final report = CrashRecorder.readAndClearPending(tmp.path);
       expect(report, isNotNull);
       expect(report, isNot(contains(secret)));
@@ -273,27 +319,77 @@ void main() {
       expect(report, isNot(contains('secret_token_999')));
       expect(report, contains('[REDACTED]'));
       expect(CrashRecorder.readAndClearPending(tmp.path), isNull);
+    },
+  );
 
-      final skiaCalls = <MethodCall>[];
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.skia, (call) async {
-        skiaCalls.add(call);
-        return null;
+  testWidgets(
+    'mobile clipboard thread export scrubs volatile provider metadata with sanitize_portable_meta parity',
+    (tester) async {
+      final writes = mockClipboard(tester);
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final dirtyMeta = jsonEncode(<String, Object?>{
+        'thinking_text': 'portable_thought',
+        'usage': <String, int>{'input_tokens': 12},
+        'server_state': 'opaque_state',
+        'reasoning_blocks': <Object?>['raw'],
+        'signature': 'opaque_sig_123',
+        'encrypted_content': 'opaque_enc_456',
+        'thought_signature': 'top_sig',
+        'redacted_thinking': 'redacted_blob',
+        'response_id': 'resp_001',
+        'interaction_id': 'inter_002',
+        'tool_calls': <Map<String, Object?>>[
+          <String, Object?>{
+            'call_id': 'c1',
+            'thought_signature': 'call_sig_789',
+          },
+        ],
       });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.skia, null),
-      );
-      await configureGpuResourceCacheCap(lowMemory: false);
-      await configureGpuResourceCacheCap(lowMemory: true);
-      expect(skiaCalls.map((c) => c.method), [
-        'Skia.setResourceCacheMaxBytes',
-        'Skia.setResourceCacheMaxBytes',
-      ]);
-      expect(skiaCalls.map((c) => c.arguments), [
-        kGpuResourceCacheNormalBytes,
-        kGpuResourceCacheLowMemoryBytes,
-      ]);
+      final dirtyExport = jsonEncode(<String, Object?>{
+        'thread': <String, Object?>{'id': 't-1', 'title': 'Export'},
+        'nodes': <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'n-1',
+            'role': 'assistant',
+            'content': 'Reply',
+            'provider_meta_json': dirtyMeta,
+          },
+          <String, Object?>{
+            'id': 'n-2',
+            'role': 'assistant',
+            'content': 'Volatile only',
+            'provider_meta_json': jsonEncode(<String, Object?>{
+              'signature': 'only_sig',
+            }),
+          },
+        ],
+      });
+      gw.on<String>('exportThread', (_) => dirtyExport);
+      final shell = await ShellHarness.pump(tester, gateway: gw);
+
+      final exported = await shell.controller.exportActiveThread('json');
+      expect(exported, isNotNull);
+      await shell.controller.copyExportedThreadToClipboard(dirtyExport, 'json');
+      expect(writes, isNotEmpty);
+      final clipped = writes.last;
+      expect(clipped, contains('portable_thought'));
+      expect(clipped, contains('c1'));
+      for (final secret in const <String>[
+        'opaque_state',
+        'opaque_sig_123',
+        'opaque_enc_456',
+        'top_sig',
+        'redacted_blob',
+        'resp_001',
+        'inter_002',
+        'call_sig_789',
+        'only_sig',
+      ]) {
+        expect(clipped, isNot(contains(secret)));
+      }
+      expect(sanitizePortableMetaJson('{"signature":"x"}'), isNull);
+      expect(sanitizePortableMetaJson('{not json'), isNull);
+      await shell.dispose();
     },
   );
 

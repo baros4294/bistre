@@ -47,7 +47,7 @@ void main() {
     expect((tr.background, tr.outputFormat), ('transparent', 'png'));
   });
 
-  testWidgets('image, video, audio, and phone tray media format controls', (
+  testWidgets('image and video media format controls persist selections', (
     t,
   ) async {
     final imgGw = _gwWithInfo(
@@ -97,7 +97,11 @@ void main() {
       await t.pumpAndSettle();
       expect(s.controller.mediaOptions.video.durationS, 8);
     });
+  });
 
+  testWidgets('audio and phone tray media format controls adapt to RTL/200%', (
+    t,
+  ) async {
     final audGw = _gwWithInfo(
       const EngineModelCatalogInfo(writesText: false, writesAudio: true),
     );

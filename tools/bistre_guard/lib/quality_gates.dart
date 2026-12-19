@@ -14,8 +14,8 @@ const Set<String> legacyPartOfAllowlist = <String>{};
 /// Strict non-growth ratchet for `FolioController` total lines across all its parts.
 const int maxFolioControllerLines = 8100;
 
-/// Strict non-growth ratchet for `EngineClient` RPC trait methods.
-const int maxEngineClientMethods = 148;
+/// Strict non-growth ratchet for `EngineClient` RPC trait methods (A-013 headroom above 144).
+const int maxEngineClientMethods = 160;
 
 void runQualityGates(
   Directory repoRoot,

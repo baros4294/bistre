@@ -176,7 +176,7 @@ void main() {
     );
 
     testWidgets(
-      'cached code card shell updates on wrap, fold, copy, save, SVG preview, theme, and locale changes',
+      'cached code card shell handles wrap, fold, copy, and save actions',
       (tester) async {
         String? copiedCode;
         String? savedCode;
@@ -184,13 +184,11 @@ void main() {
 
         Future<void> pumpCard(
           String md, {
-          BistreThemeData theme = BistreThemeData.warmSepia,
           bool fold = false,
           bool save = true,
         }) => tester.pumpWidget(
           host(
             md,
-            theme: theme,
             foldCodeBlocks: fold,
             onCopyCode: (code) => copiedCode = code,
             onSaveCode: save
@@ -260,6 +258,18 @@ void main() {
 
         await pumpCard(codeOf(body), save: false);
         expect(btn(L10nKey.chatCodeSave), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'cached code card updates on theme, locale, and streaming SVG preview',
+      (tester) async {
+        const body =
+            'fn alpha() -> i32 { 1 }\nfn beta() -> i32 { 2 }\nfn gamma() -> i32 { 3 }\nfn delta() -> i32 { 4 }\n';
+        Future<void> pumpCard(
+          String md, {
+          BistreThemeData theme = BistreThemeData.warmSepia,
+        }) => tester.pumpWidget(host(md, theme: theme));
 
         await pumpCard(codeOf(body), theme: BistreThemeData.warmDark);
         final cardDec =
@@ -283,7 +293,7 @@ void main() {
         await pumpCard(codeOf(body), theme: BistreThemeData.warmDark);
         expect(btn(L10nKey.chatCodeCopy), findsOneWidget);
         expect(btn(L10nKey.chatCodeFold), findsOneWidget);
-        expect(btn(L10nKey.chatCodeNoWrap), findsOneWidget);
+        expect(btn(L10nKey.chatCodeWrap), findsOneWidget);
         expect(
           tester.widget<InkText>(find.byType(InkText)).data,
           codeHeader('rust', 4),

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_guard/bistre_guard.dart';
+import 'package:bistre_guard/gates/clippy_gate.dart';
+import 'package:bistre_guard/gates/plan_path_verifier.dart';
 import 'package:bistre_guard/guard_violation.dart';
 import 'package:bistre_guard/rust_static_perf_gates.dart';
 import 'package:bistre_guard/sloc_and_splinter_gates.dart';
@@ -298,7 +300,7 @@ const SQL: &str = "CREATE TABLE big (id TEXT PRIMARY KEY, body BLOB) WITHOUT ROW
     _expectSelfSteering(errors, 'manifest-handoff');
   });
 
-  test('SLOC counter ignores comments, blank lines, and Dart imports so clear docs never penalize files', () {
+  test('SLOC counter ignores comments, blank lines, Dart imports, and single/multi-line Rust use directives', () {
     const dartSrc = '''
 // Top comment
 /// Doc comment
@@ -312,8 +314,125 @@ void main() {
   final x = 1;
 }
 ''';
+    const rustSrc = '''
+//! Module doc
+use std::io;
+pub use crate::alpha::Beta;
+pub(crate) use crate::{
+    foo::{A, B}, // trailing comment with }
+    bar::C,
+};
+use crate::long_path
+    as Alias;
+
+fn a() {
+    let x = 1;
+    let y = x + 1;
+}
+''';
     expect(countExecutableSloc(dartSrc, isRust: false), 3);
-    expect(countExecutableSloc('// doc\nfn a() {\n  1\n}\n', isRust: true), 3);
+    expect(countExecutableSloc(rustSrc, isRust: true), 4);
+  });
+
+  test('SQLite ErrorCode integer cast guard catches ErrorCode as i32 and ffi::Error::new(ErrorCode::*)', () {
+    final root = _tmpRepo(<String, String>{
+      'crates/bistre-storage/src/tests/bad_err.rs': '''
+// Comment mentioning ErrorCode::DiskFull as i32 is fine
+fn bad() {
+    let a = rusqlite::ErrorCode::DiskFull as i32;
+    let b = rusqlite::ffi::Error::new(ErrorCode::ReadOnly as std::os::raw::c_int);
+    let ok = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL);
+}
+''',
+    });
+    final errors = <String>[];
+    checkRustSqliteErrorCodeCast(root, <String>[
+      'crates/bistre-storage/src/tests/bad_err.rs',
+    ], errors);
+    expect(errors, hasLength(2), reason: errors.join('\n'));
+    _expectSelfSteering(errors, 'rust-sqlite-errorcode-cast');
+  });
+
+  test('[process-spawn] diagnostic explicitly recommends both no_window_command and spawn_contained', () {
+    final root = _tmpRepo(<String, String>{
+      'crates/bistre-core/src/bad_proc.rs': 'let c = Command::new("sh");\n',
+    });
+    final errors = <String>[];
+    checkProcessSpawnAndMmap(root, <String>[
+      'crates/bistre-core/src/bad_proc.rs',
+    ], errors);
+    expect(errors, hasLength(1));
+    expect(errors.single, contains('no_window_command'));
+    expect(errors.single, contains('spawn_contained'));
+    final hint = fixHintForRule('process-spawn');
+    expect(hint, contains('no_window_command'));
+    expect(hint, contains('spawn_contained'));
+  });
+
+  test('clippy complexity gate fails on non-complexity warnings, touched functions, and baseline growth', () {
+    const sampleJson = '''
+{"reason":"compiler-message","package_id":"path+file:///repo/crates/bistre-core#bistre-core@2.5.0","message":{"level":"warning","code":{"code":"clippy::too_many_lines"},"message":"this function has too many lines (90/80)","spans":[{"file_name":"crates\\\\bistre-core\\\\src\\\\legacy.rs","line_start":10,"line_end":100,"column_start":1,"is_primary":true}]}}
+{"reason":"compiler-message","package_id":"path+file:///repo/crates/bistre-storage#bistre-storage@2.5.0","message":{"level":"warning","code":{"code":"clippy::needless_return"},"message":"unneeded return","spans":[{"file_name":"crates/bistre-storage/src/a.rs","line_start":5,"line_end":5,"column_start":5,"is_primary":true}]}}
+''';
+    final diags = parseClippyJsonLines(sampleJson);
+    expect(diags, hasLength(2));
+
+    // Non-complexity warning always hard-fails.
+    final withNonComplex = evaluateClippyDiagnostics(
+      diags,
+      crateBaseline: const <String, int>{'bistre-core': 1, 'bistre-storage': 0},
+    );
+    expect(withNonComplex.isOk, isFalse);
+    expect(
+      withNonComplex.errors.join('\n'),
+      contains('clippy::needless_return'),
+    );
+
+    // Complexity-only warning passes when untouched and within crate baseline.
+    final legacyOnly = <ClippyDiagnostic>[diags.first];
+    final ok = evaluateClippyDiagnostics(
+      legacyOnly,
+      crateBaseline: const <String, int>{'bistre-core': 1},
+    );
+    expect(ok.isOk, isTrue, reason: ok.errors.join('\n'));
+
+    // Fails hard if touched by git diff.
+    final diffRanges = parseGitDiffChangedRanges(
+      '+++ b/crates/bistre-core/src/legacy.rs\n@@ -20,0 +25,3 @@\n',
+    );
+    final touched = evaluateClippyDiagnostics(
+      legacyOnly,
+      crateBaseline: const <String, int>{'bistre-core': 1},
+      changedLineRanges: diffRanges,
+    );
+    expect(touched.isOk, isFalse);
+    expect(touched.errors.join('\n'), contains('introduces or modifies'));
+
+    // Fails hard if crate exceeds monotonic baseline.
+    final overCap = evaluateClippyDiagnostics(
+      legacyOnly,
+      crateBaseline: const <String, int>{'bistre-core': 0},
+    );
+    expect(overCap.isOk, isFalse);
+    expect(overCap.errors.join('\n'), contains('> baseline 0'));
+  });
+
+  test('verifyPlanDocuments catches nonexistent repo paths and missing just recipes while ignoring MCP methods', () {
+    final root = _tmpRepo(<String, String>{
+      'justfile': 'guard:\n  echo ok\nlint-rust:\n  echo ok\n',
+      'crates/bistre-core/src/real.rs': 'pub fn ok() {}\n',
+      'plan.md': '''
+See `crates/bistre-core/src/real.rs`, `tools/list`, and `crates/bistre-core/src/ghost.rs`.
+Run `just guard` and `just phantom-recipe`.
+''',
+    });
+    final errors = verifyPlanDocuments(root, <File>[
+      File('${root.path}/plan.md'),
+    ]);
+    final joined = errors.join('\n');
+    expect(errors, hasLength(2), reason: joined);
+    expect(joined, contains('crates/bistre-core/src/ghost.rs'));
+    expect(joined, contains('just phantom-recipe'));
   });
 
   test('ci_planner.py derives workspace crates dynamically from cargo metadata and triggers packaging validation', () {

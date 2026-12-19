@@ -166,7 +166,7 @@ void main() {
   );
 
   testWidgets(
-    'phone tab badge, desktop tab strip, TabSwitcherModal 200%/RTL, and bulk/tools controls',
+    'phone tab badge, desktop tab strip, and TabSwitcherModal at 200%/RTL',
     (t) async {
       final modal = find.byType(TabSwitcherModal);
       await withShell(t, layout: ShellLayout.phone, (s) async {
@@ -209,36 +209,41 @@ void main() {
         await _do(t, () => s.l10n.setLocale('ar'));
         expect(t.takeException(), isNull);
       });
-      await withShell(t, (s) async {
-        final c = s.controller;
-        await c.submitPassage('Keep this active thread');
-        await t.pump(const Duration(milliseconds: 200));
-        await c.createNewFolio();
-        await c.createNewFolio();
-        expect(c.emptyOpenTabs.length, greaterThanOrEqualTo(1));
-        final before = c.openTabs.length;
-        c.closeEmptyTabs();
-        expect(c.openTabs.length, lessThan(before));
-        final asst = ensureAssistantNode(s);
-        await c.selectThread(c.activeThread!.id);
-        await c.togglePinNode(asst.id);
-        await c.setActiveChatSpendLimitMicros(2500000);
-        expect(
-          (c.isNodePinned(asst.id), c.activeChatSpendLimitMicros),
-          (true, 2500000),
-        );
-        expect(
-          (c.toolPermissionFor('agent_delegate'), c.toolPermissionFor('shell')),
-          ('off', 'ask'),
-        );
-        await _do(t, () => c.setToolPermission('shell', 'off'));
-        expect(c.toolPermissionFor('shell'), 'off');
-        await tapSettled(t, find.byType(ComposerToolsControl));
-        expect(_txt(s.t(L10nKey.chatToolsTitle)), findsNWidgets(2));
-        expect(_txt(s.t(L10nKey.chatToolsPrefillLabel)), findsOne);
-      });
     },
   );
+
+  testWidgets('bulk close empty tabs, pin/budget controls, and tools popover', (
+    t,
+  ) async {
+    await withShell(t, (s) async {
+      final c = s.controller;
+      await c.submitPassage('Keep this active thread');
+      await t.pump(const Duration(milliseconds: 200));
+      await c.createNewFolio();
+      await c.createNewFolio();
+      expect(c.emptyOpenTabs.length, greaterThanOrEqualTo(1));
+      final before = c.openTabs.length;
+      c.closeEmptyTabs();
+      expect(c.openTabs.length, lessThan(before));
+      final asst = ensureAssistantNode(s);
+      await c.selectThread(c.activeThread!.id);
+      await c.togglePinNode(asst.id);
+      await c.setActiveChatSpendLimitMicros(2500000);
+      expect(
+        (c.isNodePinned(asst.id), c.activeChatSpendLimitMicros),
+        (true, 2500000),
+      );
+      expect(
+        (c.toolPermissionFor('agent_delegate'), c.toolPermissionFor('shell')),
+        ('off', 'ask'),
+      );
+      await _do(t, () => c.setToolPermission('shell', 'off'));
+      expect(c.toolPermissionFor('shell'), 'off');
+      await tapSettled(t, find.byType(ComposerToolsControl));
+      expect(_txt(s.t(L10nKey.chatToolsTitle)), findsNWidgets(2));
+      expect(_txt(s.t(L10nKey.chatToolsPrefillLabel)), findsOne);
+    });
+  });
 
   testWidgets(
     'FolioTopBanner, FolioToastBanner, SidebarDock, MessageNavRail, and 300-chat sidebar',

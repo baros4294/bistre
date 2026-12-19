@@ -341,106 +341,125 @@ void main() {
     await gw.shutdown();
   });
 
-  testWidgets(
-    'auto-follow yields to drag, tracks tools, 500-turn probe idles',
-    (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final chat = await seedConversation(
-        gw,
-        title: 'Long',
-        messages: 12,
-        body: (i) => 'message $i\n\n${'Line of text. ' * 40}',
+  testWidgets('auto-follow tracks tool stream and yields to trackpad drag', (
+    tester,
+  ) async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final chat = await seedConversation(
+      gw,
+      title: 'Long',
+      messages: 12,
+      body: (i) => 'message $i\n\n${'Line of text. ' * 40}',
+    );
+    await withShell(tester, gw: gw, (shell) async {
+      gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live'));
+      await tester.pump(const Duration(milliseconds: 100));
+      final feed = find.byType(CustomScrollView).last;
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(of: feed, matching: find.byType(Scrollable)).first,
+          )
+          .position;
+      pos.jumpTo(pos.maxScrollExtent);
+      await tester.pump(const Duration(milliseconds: 100));
+      for (var i = 0; i < 6; i++) {
+        gw.emit(_toolExecEvent(chat.id, 'call_$i', 'read', 'ok'));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(pos.maxScrollExtent - pos.pixels, lessThan(2));
+      final drag = await tester.startGesture(
+        tester.getCenter(feed),
+        kind: PointerDeviceKind.trackpad,
       );
-      await withShell(tester, gw: gw, (shell) async {
-        gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live'));
-        await tester.pump(const Duration(milliseconds: 100));
-        final feed = find.byType(CustomScrollView).last;
-        final pos = tester
-            .state<ScrollableState>(
-              find
-                  .descendant(of: feed, matching: find.byType(Scrollable))
-                  .first,
-            )
-            .position;
-        pos.jumpTo(pos.maxScrollExtent);
-        await tester.pump(const Duration(milliseconds: 100));
-        ToolExecutionUpdatedEvent ev(String id, String tool, String out) =>
-            ToolExecutionUpdatedEvent(
-              threadId: chat.id,
-              runId: 'run-1',
-              callId: id,
-              toolName: tool,
-              summary: '$tool $id',
-              status: 'completed',
-              riskTier: tool == 'read'
-                  ? 'tier0_read_only'
-                  : 'tier2_external_side_effect',
-              outputText: out,
-              durationMs: 1,
-            );
-        for (var i = 0; i < 6; i++) {
-          gw.emit(ev('call_$i', 'read', 'ok'));
-          await tester.pump(const Duration(milliseconds: 50));
-        }
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(pos.maxScrollExtent - pos.pixels, lessThan(2));
-        final drag = await tester.startGesture(
-          tester.getCenter(feed),
-          kind: PointerDeviceKind.trackpad,
+      for (var i = 0; i < 12; i++) {
+        await drag.moveBy(const Offset(0, 4));
+        gw.emit(
+          DeltaBatchEvent(threadId: chat.id, nodeId: 'live', textDelta: 'm$i '),
         );
-        for (var i = 0; i < 12; i++) {
-          await drag.moveBy(const Offset(0, 4));
-          gw.emit(
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final away = pos.maxScrollExtent - pos.pixels;
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(away, greaterThan(30));
+    });
+  });
+
+  testWidgets('500-turn tool stream stays bounded and idles cleanly', (
+    tester,
+  ) async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final chat = await seedConversation(
+      gw,
+      title: 'Long',
+      messages: 4,
+      body: (i) => 'message $i',
+    );
+    await withShell(tester, gw: gw, (shell) async {
+      gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live'));
+      await tester.pump(const Duration(milliseconds: 16));
+      MarkdownFolioView.debugClearParseCache();
+      for (var turn = 0; turn < 500; turn++) {
+        gw
+          ..emit(
+            _toolExecEvent(
+              chat.id,
+              'c_$turn',
+              'shell',
+              'line of output\n' * 2000,
+            ),
+          )
+          ..emit(
             DeltaBatchEvent(
               threadId: chat.id,
               nodeId: 'live',
-              textDelta: 'm$i ',
+              textDelta: 'Step $turn done. ',
             ),
           );
-          await tester.pump(const Duration(milliseconds: 50));
+        if (turn % 25 == 0) {
+          await tester.pump(const Duration(milliseconds: 16));
         }
-        final away = pos.maxScrollExtent - pos.pixels;
-        await drag.up();
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(away, greaterThan(30));
-        MarkdownFolioView.debugClearParseCache();
-        for (var turn = 0; turn < 500; turn++) {
-          gw
-            ..emit(ev('c_$turn', 'shell', 'line of output\n' * 2000))
-            ..emit(
-              DeltaBatchEvent(
-                threadId: chat.id,
-                nodeId: 'live',
-                textDelta: 'Step $turn done. ',
-              ),
-            );
-          if (turn % 25 == 0) {
-            await tester.pump(const Duration(milliseconds: 16));
-          }
-        }
-        await tester.pump(const Duration(milliseconds: 16));
-        final rows = shell.controller.toolActivities;
-        expect(rows.length, lessThanOrEqualTo(kMaxToolActivitiesPerThread));
-        expect(
-          rows.every((r) => r.outputText.length <= kMaxToolActivityOutputChars),
-          isTrue,
-        );
-        expect(
-          MarkdownFolioView.debugParseCacheChars,
-          lessThanOrEqualTo(MarkdownFolioView.parseCacheMaxChars),
-        );
-        gw.emit(
-          RunFinishedEvent(threadId: chat.id, nodeId: 'live', cancelled: false),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          (
-            tester.binding.hasScheduledFrame,
-            tester.binding.transientCallbackCount,
-          ),
-          (false, 0),
-        );
-      });
-    },
-  );
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+      final rows = shell.controller.toolActivities;
+      expect(rows.length, lessThanOrEqualTo(kMaxToolActivitiesPerThread));
+      expect(
+        rows.every((r) => r.outputText.length <= kMaxToolActivityOutputChars),
+        isTrue,
+      );
+      expect(
+        MarkdownFolioView.debugParseCacheChars,
+        lessThanOrEqualTo(MarkdownFolioView.parseCacheMaxChars),
+      );
+      gw.emit(
+        RunFinishedEvent(threadId: chat.id, nodeId: 'live', cancelled: false),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        (
+          tester.binding.hasScheduledFrame,
+          tester.binding.transientCallbackCount,
+        ),
+        (false, 0),
+      );
+    });
+  });
 }
+
+ToolExecutionUpdatedEvent _toolExecEvent(
+  String threadId,
+  String id,
+  String tool,
+  String out,
+) => ToolExecutionUpdatedEvent(
+  threadId: threadId,
+  runId: 'run-1',
+  callId: id,
+  toolName: tool,
+  summary: '$tool $id',
+  status: 'completed',
+  riskTier: tool == 'read' ? 'tier0_read_only' : 'tier2_external_side_effect',
+  outputText: out,
+  durationMs: 1,
+);

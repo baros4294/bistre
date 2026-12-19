@@ -1,0 +1,411 @@
+//! Dual-mode Rust FFI contract tests exercising live SQLite + engine responses across:
+//! 1. Desktop IPC transport against a spawned `bistre-daemon` (default desktop path after 2E).
+//! 2. Direct in-process transport gated behind `#[cfg(feature = "in-process-engine")]`
+//!    (tested via `--features in-process-engine` and on Android).
+
+use std::sync::LazyLock;
+
+use serde_json::{Value, json};
+
+use super::{init_runtime, rpc_call, shutdown_runtime};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// Serializes contract tests within one process because `ENGINE` is a static runtime slot.
+static CONTRACT_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+fn parse_json(raw: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    Ok(serde_json::from_str(raw)?)
+}
+
+fn dir_string(dir: &tempfile::TempDir) -> Result<String, Box<dyn std::error::Error>> {
+    dir.path()
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "tempdir path is not valid UTF-8".into())
+}
+
+struct RoundtripSnapshot {
+    health: Value,
+    thread_id: String,
+    appended: Value,
+    thread_listed: bool,
+    nodes: Vec<Value>,
+}
+
+async fn run_schema_and_thread_roundtrip(
+    health_raw: &str,
+    title: &str,
+    content: &str,
+) -> Result<RoundtripSnapshot, Box<dyn std::error::Error>> {
+    let health = parse_json(health_raw)?;
+    let created = parse_json(
+        &rpc_call(
+            "create_thread".to_owned(),
+            json!([null, title, "act", null, null]).to_string(),
+        )
+        .await?,
+    )?;
+    let thread_id = created
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or("missing created thread id")?
+        .to_owned();
+    let appended = parse_json(
+        &rpc_call(
+            "append_node".to_owned(),
+            json!([thread_id, null, "user", content, null]).to_string(),
+        )
+        .await?,
+    )?;
+    let threads = parse_json(&rpc_call("list_threads".to_owned(), "[null]".to_owned()).await?)?;
+    let thread_listed = threads
+        .as_array()
+        .ok_or("list_threads did not return an array")?
+        .iter()
+        .any(|t| {
+            t.get("id").and_then(Value::as_str) == Some(thread_id.as_str())
+                && t.get("title").and_then(Value::as_str) == Some(title)
+        });
+    let nodes =
+        parse_json(&rpc_call("list_nodes".to_owned(), json!([thread_id]).to_string()).await?)?
+            .as_array()
+            .ok_or("list_nodes did not return an array")?
+            .clone();
+    Ok(RoundtripSnapshot {
+        health,
+        thread_id,
+        appended,
+        thread_listed,
+        nodes,
+    })
+}
+
+async fn update_and_save_settings(
+    theme: &str,
+    locale: &str,
+    font_size_px: u64,
+    reading_width_px: u64,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut settings = parse_json(&rpc_call("load_settings".to_owned(), "null".to_owned()).await?)?;
+    let obj = settings
+        .as_object_mut()
+        .ok_or("load_settings did not return JSON object")?;
+    obj.insert("theme".to_owned(), Value::String(theme.to_owned()));
+    obj.insert("locale".to_owned(), Value::String(locale.to_owned()));
+    obj.insert("font_size_px".to_owned(), json!(font_size_px));
+    obj.insert("reading_width_px".to_owned(), json!(reading_width_px));
+    parse_json(&rpc_call("save_settings".to_owned(), json!([settings]).to_string()).await?)
+}
+
+async fn load_settings_json() -> Result<Value, Box<dyn std::error::Error>> {
+    parse_json(&rpc_call("load_settings".to_owned(), "null".to_owned()).await?)
+}
+
+async fn assert_typed_error_propagation() -> TestResult {
+    let missing = rpc_call(
+        "export_thread".to_owned(),
+        json!(["missing-thread-id", "json"]).to_string(),
+    )
+    .await;
+    assert_eq!(missing.err().as_deref(), Some("diag.storage.not_found"));
+
+    let bad_json = rpc_call("list_threads".to_owned(), "{not-json".to_owned()).await;
+    assert_eq!(
+        bad_json.err().as_deref(),
+        Some("diag.validation.invalid_input:rpc_params")
+    );
+
+    let unknown = rpc_call("no_such_rpc_method".to_owned(), "null".to_owned()).await;
+    assert_eq!(
+        unknown.err().as_deref(),
+        Some("diag.validation.invalid_input:unknown_rpc_method")
+    );
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+mod ipc_contract {
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
+    use bistre_core::process_util::{ChildContainment, no_window_command, spawn_contained};
+
+    use super::*;
+
+    struct SpawnedDaemon {
+        exe: PathBuf,
+        data_dir: PathBuf,
+        child: tokio::process::Child,
+        _guard: ChildContainment,
+    }
+
+    fn is_regular_file(path: &Path) -> bool {
+        std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
+    }
+
+    fn locate_daemon_exe() -> Result<PathBuf, Box<dyn std::error::Error>> {
+        if let Some(override_path) = std::env::var_os("BISTRE_DAEMON_EXE") {
+            let p = PathBuf::from(override_path);
+            if is_regular_file(&p) {
+                return Ok(p);
+            }
+        }
+        let bin_name = if cfg!(windows) {
+            "bistre-daemon.exe"
+        } else {
+            "bistre-daemon"
+        };
+        let current = std::env::current_exe()?;
+        for dir in current.ancestors().skip(1).take(6) {
+            let candidate = dir.join(bin_name);
+            if is_regular_file(&candidate) {
+                return Ok(candidate);
+            }
+        }
+        let manifest_fallback = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join("debug")
+            .join(bin_name);
+        if is_regular_file(&manifest_fallback) {
+            return Ok(manifest_fallback);
+        }
+        Err(format!(
+            "{bin_name} not found beside test binary {}; run `cargo build -p bistre-daemon` or workspace nextest",
+            current.display()
+        )
+        .into())
+    }
+
+    async fn spawn_test_daemon(
+        data_dir: &Path,
+    ) -> Result<SpawnedDaemon, Box<dyn std::error::Error>> {
+        let exe = locate_daemon_exe()?;
+        let endpoint = daemon_ipc_endpoint(data_dir);
+        let mut cmd = no_window_command(&exe);
+        cmd.arg("--data-dir").arg(data_dir);
+        let (child, guard) = spawn_contained(&mut cmd)?;
+        for _ in 0..80 {
+            if probe_daemon_alive(&endpoint).await {
+                return Ok(SpawnedDaemon {
+                    exe,
+                    data_dir: data_dir.to_path_buf(),
+                    child,
+                    _guard: guard,
+                });
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Err("spawned bistre-daemon did not become reachable over IPC in time".into())
+    }
+
+    impl SpawnedDaemon {
+        async fn stop_cleanly(mut self) -> TestResult {
+            let mut stop_cmd = no_window_command(&self.exe);
+            stop_cmd.arg("--stop").arg("--data-dir").arg(&self.data_dir);
+            let (mut stop_child, _stop_guard) = spawn_contained(&mut stop_cmd)?;
+            let stop_status = stop_child.wait().await?;
+            assert!(stop_status.success(), "bistre-daemon --stop must exit 0");
+            let daemon_status = self.child.wait().await?;
+            assert!(
+                daemon_status.success(),
+                "bistre-daemon must exit cleanly after --stop"
+            );
+            Ok(())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ipc_ffi_schema_init_and_thread_create_read() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let daemon = spawn_test_daemon(dir.path()).await?;
+        let health_raw = init_runtime(dir_string(&dir)?, None).await?;
+        let snap = run_schema_and_thread_roundtrip(
+            &health_raw,
+            "IPC Contract Thread",
+            "stored via daemon IPC",
+        )
+        .await;
+        shutdown_runtime().await?;
+        daemon.stop_cleanly().await?;
+        let snap = snap?;
+        assert_eq!(
+            snap.health.get("status_key").and_then(Value::as_str),
+            Some("diag.ok")
+        );
+        assert_eq!(
+            snap.health.get("wal_mode_active").and_then(Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            snap.health.get("core_version").and_then(Value::as_str),
+            Some(bistre_core::CORE_VERSION)
+        );
+        assert!(
+            snap.health
+                .get("schema_version")
+                .and_then(Value::as_u64)
+                .is_some_and(|v| v >= 15)
+        );
+        assert_ne!(snap.thread_id, "");
+        assert!(snap.thread_listed);
+        assert_eq!(
+            snap.appended.get("interrupted").and_then(Value::as_bool),
+            Some(false)
+        );
+        assert_eq!(snap.nodes.len(), 1);
+        assert_eq!(
+            snap.nodes
+                .first()
+                .and_then(|n| n.get("content"))
+                .and_then(Value::as_str),
+            Some("stored via daemon IPC")
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ipc_ffi_settings_roundtrip_persists_across_reconnect() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let data_dir = dir_string(&dir)?;
+        let daemon = spawn_test_daemon(dir.path()).await?;
+
+        init_runtime(data_dir.clone(), None).await?;
+        let saved = update_and_save_settings("night", "vi", 19, 860).await?;
+        shutdown_runtime().await?;
+
+        init_runtime(data_dir, None).await?;
+        let reloaded = load_settings_json().await;
+        shutdown_runtime().await?;
+        daemon.stop_cleanly().await?;
+        let reloaded = reloaded?;
+        assert_eq!(saved.get("theme").and_then(Value::as_str), Some("night"));
+        assert_eq!(reloaded.get("theme").and_then(Value::as_str), Some("night"));
+        assert_eq!(reloaded.get("locale").and_then(Value::as_str), Some("vi"));
+        assert_eq!(
+            reloaded.get("font_size_px").and_then(Value::as_u64),
+            Some(19)
+        );
+        assert_eq!(
+            reloaded.get("reading_width_px").and_then(Value::as_u64),
+            Some(860)
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ipc_ffi_propagates_typed_storage_and_validation_errors() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let daemon = spawn_test_daemon(dir.path()).await?;
+        init_runtime(dir_string(&dir)?, None).await?;
+        let check = assert_typed_error_propagation().await;
+        shutdown_runtime().await?;
+        let after_shutdown = rpc_call("list_threads".to_owned(), "[null]".to_owned()).await;
+        assert_eq!(
+            after_shutdown.err().as_deref(),
+            Some("diag.runtime.not_initialized")
+        );
+        daemon.stop_cleanly().await?;
+        check
+    }
+}
+
+#[cfg(feature = "in-process-engine")]
+mod in_process_contract {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_process_ffi_schema_init_and_thread_create_read() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let health_raw = init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
+        let snap = run_schema_and_thread_roundtrip(
+            &health_raw,
+            "In-Process Contract Thread",
+            "stored via direct FFI",
+        )
+        .await;
+        shutdown_runtime().await?;
+        let snap = snap?;
+        assert_eq!(
+            snap.health.get("status_key").and_then(Value::as_str),
+            Some("diag.ok")
+        );
+        assert_eq!(
+            snap.health.get("wal_mode_active").and_then(Value::as_bool),
+            Some(true)
+        );
+        assert!(
+            snap.health
+                .get("schema_version")
+                .and_then(Value::as_u64)
+                .is_some_and(|v| v >= 15)
+        );
+        assert_ne!(snap.thread_id, "");
+        assert!(snap.thread_listed);
+        assert_eq!(
+            snap.appended.get("truncated").and_then(Value::as_bool),
+            Some(false)
+        );
+        assert_eq!(snap.nodes.len(), 1);
+        assert_eq!(
+            snap.nodes
+                .first()
+                .and_then(|n| n.get("content"))
+                .and_then(Value::as_str),
+            Some("stored via direct FFI")
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_process_ffi_settings_roundtrip_persists_across_reopen() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let data_dir = dir_string(&dir)?;
+        let key = vec![9_u8; 32];
+
+        init_runtime(data_dir.clone(), Some(key.clone())).await?;
+        let saved = update_and_save_settings("night", "ar", 20, 900).await?;
+        shutdown_runtime().await?;
+
+        init_runtime(data_dir, Some(key)).await?;
+        let reloaded = load_settings_json().await;
+        shutdown_runtime().await?;
+        let reloaded = reloaded?;
+        assert_eq!(saved.get("locale").and_then(Value::as_str), Some("ar"));
+        assert_eq!(reloaded.get("theme").and_then(Value::as_str), Some("night"));
+        assert_eq!(reloaded.get("locale").and_then(Value::as_str), Some("ar"));
+        assert_eq!(
+            reloaded.get("font_size_px").and_then(Value::as_u64),
+            Some(20)
+        );
+        assert_eq!(
+            reloaded.get("reading_width_px").and_then(Value::as_u64),
+            Some(900)
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_process_ffi_propagates_typed_storage_and_validation_errors() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        init_runtime(dir_string(&dir)?, Some(vec![5_u8; 32])).await?;
+        let check = assert_typed_error_propagation().await;
+        shutdown_runtime().await?;
+        let after_shutdown = rpc_call("list_threads".to_owned(), "[null]".to_owned()).await;
+        assert_eq!(
+            after_shutdown.err().as_deref(),
+            Some("diag.runtime.not_initialized")
+        );
+        check
+    }
+}

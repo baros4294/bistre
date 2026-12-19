@@ -11,32 +11,25 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('Real Rust FRB v2 Native Assets round-trip: Schema v6, durable runs & steering, deletable Big 3 providers, Unlimited budget, live HTTP/SSE usage metrics, edit/delete/export/backup & OTA', () async {
-    final tmpDir = Directory.systemTemp.createTempSync('bistre_ffi_e2e_');
-    addTearDown(() {
-      if (tmpDir.existsSync()) {
-        tmpDir.deleteSync(recursive: true);
-      }
-    });
+  final gateway = FrbBistreEngineGateway(
+    externalLibrary: _locateBuiltLibrary(),
+  );
 
-    final gateway = FrbBistreEngineGateway(
-      externalLibrary: _locateBuiltLibrary(),
-    );
+  test('FRB round-trip: init, assistants CRUD, providers, OS vault key, and unconfigured send', () async {
+    final tmpDir = _openIsolatedTempDir(gateway);
     final health = await gateway.init(tmpDir.path);
-    // Core reports the one release version, kept equal to pubspec's by `just guard`.
     final pubspecVersion = RegExp(
       r'^version: (\d+\.\d+\.\d+)',
       multiLine: true,
     ).firstMatch(File('pubspec.yaml').readAsStringSync())?.group(1);
-    expect(health.coreVersion, pubspecVersion);
+    expect(
+      (health.coreVersion, health.walModeActive, health.statusKey),
+      (pubspecVersion, true, 'diag.ok'),
+    );
     expect(health.schemaVersion, greaterThanOrEqualTo(6));
-    expect(health.walModeActive, isTrue);
-    expect(health.statusKey, 'diag.ok');
 
-    // Fresh install seeds strictly 1 Default assistant + full CRUD.
     final initialAssistants = await gateway.listAssistants();
-    expect(initialAssistants.length, 1);
-    expect(initialAssistants.first.name, 'Default');
+    expect(initialAssistants.map((a) => a.name), <String>['Default']);
     final customAsst = await gateway.createAssistant(
       name: 'Rust Reviewer',
       roleSubtitle: 'Strict systems reviewer',
@@ -50,14 +43,17 @@ void main() {
       temperatureMilli: 300,
       maxOutputTokens: 2048,
     );
-    expect(updatedAsst.name, 'Systems Reviewer');
-    expect(updatedAsst.temperatureMilli, 300);
-    expect(updatedAsst.maxOutputTokens, 2048);
+    expect(
+      (
+        updatedAsst.name,
+        updatedAsst.temperatureMilli,
+        updatedAsst.maxOutputTokens,
+      ),
+      ('Systems Reviewer', 300, 2048),
+    );
     await gateway.deleteAssistant(customAsst.id);
     expect((await gateway.listAssistants()).length, 1);
 
-    // Starter Big 3 and OpenRouter seeded once; every provider (including Anthropic) is
-    // deletable.
     final providers = await gateway.listProviders();
     expect(providers.map((p) => p.id).toSet(), <String>{
       'openai',
@@ -68,17 +64,14 @@ void main() {
     await gateway.deleteProvider('anthropic');
     expect((await gateway.listProviders()).length, 3);
 
-    // Store and clear an API key in real Windows DPAPI / OS vault via Rust FFI.
     final withKey = await gateway.setProviderApiKey(
       providerId: 'openai',
       apiKey: 'sk-live-test-key-4321',
     );
-    expect(withKey.hasApiKey, isTrue);
-    expect(withKey.keyHint, '••••4321');
+    expect((withKey.hasApiKey, withKey.keyHint), (true, '••••4321'));
     final cleared = await gateway.clearProviderApiKey('openai');
     expect(cleared.hasApiKey, isFalse);
 
-    // Unconfigured send must fail cleanly with diag.provider.not_configured.
     final thread = await gateway.createThread(
       'Live FFI Chat',
       'chat',
@@ -95,83 +88,30 @@ void main() {
         ),
       ),
     );
+  });
 
-    // Spin up a real local HTTP/SSE mock provider returning stream chunks + usage.
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(server.close);
-    unawaited(() async {
-      await for (final req in server) {
-        if (req.method == 'GET') {
-          req.response.headers.contentType = ContentType.json;
-          req.response.write(
-            jsonEncode(<String, Object?>{
-              'data': <Map<String, String>>[
-                <String, String>{'id': 'local-ffi-model'},
-              ],
-            }),
-          );
-          await req.response.close();
-        } else {
-          req.response.headers.set('content-type', 'text/event-stream');
-          req.response.write(
-            'data: {"choices":[{"delta":{"content":"Streamed over real Rust HTTP"}}],"usage":{"prompt_tokens":42,"completion_tokens":18}}\n\n'
-            'data: [DONE]\n\n',
-          );
-          await req.response.close();
-        }
-      }
-    }());
+  test('FRB round-trip: live HTTP/SSE stream, usage metrics, cron, memory, and BPE tokens', () async {
+    final tmpDir = _openIsolatedTempDir(gateway);
+    await gateway.init(tmpDir.path);
+    final server = await _startLoopbackProviderServer();
+    final (custom, thread, userNode, nodesAfterStream) =
+        await _streamOneLoopbackTurn(gateway, server);
 
-    final custom = await gateway.createProvider(
-      name: 'Local Loopback',
-      dialect: 'custom_openai',
-      baseUrl: 'http://127.0.0.1:${server.port}/v1',
-      defaultModel: 'local-ffi-model',
-      iconSlug: 'ollama',
-      customIconPath: '',
-    );
     expect(custom.iconSlug, 'ollama');
-    final models = await gateway.fetchProviderModels(custom.id);
-    expect(models.map((m) => m.id), contains('local-ffi-model'));
-
-    // Persist Unlimited budget (null ceiling) + continuous typography settings.
-    await gateway.saveSettings(
-      EngineSettings(
-        theme: 'night',
-        layoutMode: 'open_folio',
-        locale: 'vi',
-        trustPreset: 'strict',
-        walletDailyCeilingMicros: null,
-        fontSizePx: 18,
-        lineHeightBps: 17500,
-        readingWidthPx: 880,
-        activeProviderId: custom.id,
-        activeModelId: 'local-ffi-model',
-      ),
+    expect(
+      (await gateway.fetchProviderModels(custom.id)).map((m) => m.id),
+      contains('local-ffi-model'),
     );
-
-    final finishCompleter = Completer<void>();
-    final sub = gateway.subscribeEvents().listen((event) {
-      if (event is RunFinishedEvent &&
-          event.threadId == thread.id &&
-          !finishCompleter.isCompleted) {
-        finishCompleter.complete();
-      }
-    });
-
-    final userNode = await gateway.sendAndStreamReply(
-      threadId: thread.id,
-      userContent: 'Tiếng Việt: مرحبا FTS5 native bridge',
-    );
-    await finishCompleter.future.timeout(const Duration(seconds: 5));
-    await sub.cancel();
-
-    final nodesAfterStream = await gateway.listNodes(thread.id);
     expect(nodesAfterStream.length, 2);
     expect(nodesAfterStream.last.content, 'Streamed over real Rust HTTP');
-    expect(nodesAfterStream.last.usageMeta?.inputTokens, 42);
-    expect(nodesAfterStream.last.usageMeta?.outputTokens, 18);
-    // Typed cron DTOs round-trip through Rust, enums included.
+    expect(
+      (
+        nodesAfterStream.last.usageMeta?.inputTokens,
+        nodesAfterStream.last.usageMeta?.outputTokens,
+      ),
+      (42, 18),
+    );
+
     final savedJob = await gateway.upsertCronJob(
       const EngineCronJob(
         name: 'Nightly summary',
@@ -183,13 +123,11 @@ void main() {
     expect(savedJob.id, isNotEmpty);
     expect(savedJob.mode, 'plan');
     final jobs = await gateway.listCronJobs();
-    expect(jobs.map((j) => j.id), contains(savedJob.id));
     expect(
       jobs.firstWhere((j) => j.id == savedJob.id).scheduleExpr,
       '0 3 * * *',
     );
 
-    // Typed memory DTOs round-trip through Rust.
     final memory = await gateway.upsertMemoryEntry(
       scope: 'global',
       scopeId: 'default',
@@ -205,8 +143,6 @@ void main() {
       isTrue,
     );
 
-    // Core's offline BPE token count for the branch (the gauge's number).
-    // "a draft of about forty characters long.." = 8 exact o200k_base tokens.
     final usage = await gateway.contextBreakdown(
       thread.id,
       nodesAfterStream.last.id,
@@ -220,8 +156,17 @@ void main() {
           .where((c) => c.sent)
           .fold<int>(0, (sum, c) => sum + c.tokens),
     );
+    final hits = await gateway.searchNodes('native', threadId: thread.id);
+    expect(hits.first.nodeId, userNode.id);
+  });
 
-    // Export conversation as Markdown and JSON, and run WAL-safe VACUUM INTO backup.
+  test('FRB round-trip: export, WAL backup, durable runs, steering, and restart persistence', () async {
+    final tmpDir = _openIsolatedTempDir(gateway);
+    await gateway.init(tmpDir.path);
+    await gateway.deleteProvider('anthropic');
+    final server = await _startLoopbackProviderServer();
+    final (_, thread, _, _) = await _streamOneLoopbackTurn(gateway, server);
+
     final mdExport = await gateway.exportThread(
       threadId: thread.id,
       format: 'markdown',
@@ -242,35 +187,24 @@ void main() {
     expect(stats.schemaVersion, greaterThanOrEqualTo(7));
     expect(stats.dbSizeBytes, greaterThan(0));
 
-    // Verify durable agent runs, mid-stream steering queue, and OS power guard over live FFI.
-    final runs = await gateway.listAgentRuns(threadId: thread.id);
-    expect(runs, isNotEmpty);
+    expect(await gateway.listAgentRuns(threadId: thread.id), isNotEmpty);
     final steered = await gateway.enqueueSteering(
       threadId: thread.id,
       content: 'Follow up cleanly after tool check',
     );
     final pendingSteers = await gateway.listPendingSteering(thread.id);
-    expect(pendingSteers.length, 1);
-    expect(pendingSteers.first.id, steered.id);
+    expect(pendingSteers.map((s) => s.id), <String>[steered.id]);
     await gateway.deleteSteering(steered.id);
     expect(await gateway.listPendingSteering(thread.id), isEmpty);
-    final power = await gateway.powerGuardStatus();
-    expect(power.platform, isNotEmpty);
+    expect((await gateway.powerGuardStatus()).platform, isNotEmpty);
 
     const draftText = 'Unsent draft persisted across Rust engine restart';
     await gateway.saveDraft(thread.id, draftText);
-
-    final hits = await gateway.searchNodes('native', threadId: thread.id);
-    expect(hits, isNotEmpty);
-    expect(hits.first.nodeId, userNode.id);
-
     await gateway.shutdown();
 
-    // Reopen DB: deleted starter provider Anthropic must STAY deleted!
     final reopenedHealth = await gateway.init(tmpDir.path);
     expect(reopenedHealth.schemaVersion, greaterThanOrEqualTo(6));
-    expect(reopenedHealth.threadCount, 1);
-    expect(reopenedHealth.nodeCount, 2);
+    expect((reopenedHealth.threadCount, reopenedHealth.nodeCount), (1, 2));
     expect(
       (await gateway.listProviders()).any((p) => p.id == 'anthropic'),
       isFalse,
@@ -278,13 +212,106 @@ void main() {
     expect(await gateway.loadDraft(thread.id), draftText);
 
     final reloadedSettings = await gateway.loadSettings();
-    expect(reloadedSettings.theme, 'night');
-    expect(reloadedSettings.isWalletUnlimited, isTrue);
-    expect(reloadedSettings.fontSizePx, 18);
-    expect(reloadedSettings.readingWidthPx, 880);
-    expect(reloadedSettings.activeModelId, 'local-ffi-model');
-    await gateway.shutdown();
+    expect(
+      (
+        reloadedSettings.theme,
+        reloadedSettings.isWalletUnlimited,
+        reloadedSettings.fontSizePx,
+        reloadedSettings.readingWidthPx,
+        reloadedSettings.activeModelId,
+      ),
+      ('night', true, 18, 880, 'local-ffi-model'),
+    );
   });
+}
+
+Directory _openIsolatedTempDir(FrbBistreEngineGateway gateway) {
+  final tmpDir = Directory.systemTemp.createTempSync('bistre_ffi_e2e_');
+  addTearDown(() async {
+    await gateway.shutdown();
+    if (tmpDir.existsSync()) {
+      tmpDir.deleteSync(recursive: true);
+    }
+  });
+  return tmpDir;
+}
+
+Future<HttpServer> _startLoopbackProviderServer() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(server.close);
+  unawaited(() async {
+    await for (final req in server) {
+      if (req.method == 'GET') {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(
+          jsonEncode(<String, Object?>{
+            'data': <Map<String, String>>[
+              <String, String>{'id': 'local-ffi-model'},
+            ],
+          }),
+        );
+        await req.response.close();
+      } else {
+        req.response.headers.set('content-type', 'text/event-stream');
+        req.response.write(
+          'data: {"choices":[{"delta":{"content":"Streamed over real Rust HTTP"}}],"usage":{"prompt_tokens":42,"completion_tokens":18}}\n\n'
+          'data: [DONE]\n\n',
+        );
+        await req.response.close();
+      }
+    }
+  }());
+  return server;
+}
+
+Future<(EngineProvider, EngineThread, EngineNode, List<EngineNode>)>
+_streamOneLoopbackTurn(
+  FrbBistreEngineGateway gateway,
+  HttpServer server,
+) async {
+  final custom = await gateway.createProvider(
+    name: 'Local Loopback',
+    dialect: 'custom_openai',
+    baseUrl: 'http://127.0.0.1:${server.port}/v1',
+    defaultModel: 'local-ffi-model',
+    iconSlug: 'ollama',
+    customIconPath: '',
+  );
+  await gateway.saveSettings(
+    EngineSettings(
+      theme: 'night',
+      layoutMode: 'open_folio',
+      locale: 'vi',
+      trustPreset: 'strict',
+      walletDailyCeilingMicros: null,
+      fontSizePx: 18,
+      lineHeightBps: 17500,
+      readingWidthPx: 880,
+      activeProviderId: custom.id,
+      activeModelId: 'local-ffi-model',
+    ),
+  );
+  final thread = await gateway.createThread(
+    'Live FFI Chat',
+    'chat',
+    topic: 'general',
+  );
+  final finishCompleter = Completer<void>();
+  final sub = gateway.subscribeEvents().listen((event) {
+    if (event is RunFinishedEvent &&
+        event.threadId == thread.id &&
+        !finishCompleter.isCompleted) {
+      finishCompleter.complete();
+    }
+  });
+  final userNode = await gateway.sendAndStreamReply(
+    threadId: thread.id,
+    userContent: 'Tiếng Việt: مرحبا FTS5 native bridge',
+  );
+  await finishCompleter.future.timeout(const Duration(seconds: 5));
+  await sub.cancel();
+  final nodesAfterStream = await gateway.listNodes(thread.id);
+  return (custom, thread, userNode, nodesAfterStream);
 }
 
 /// On Linux the test host does not put hook-built native assets on the loader

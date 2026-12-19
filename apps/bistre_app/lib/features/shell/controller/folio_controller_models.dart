@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show immutable;
 
@@ -207,4 +208,109 @@ AndroidServicePlan androidServicePlan({
     holdLocks: activeRunMode && activeWork > waitingForApproval,
     keepReady: quietKeepReady,
   );
+}
+
+/// Volatile provider-opaque metadata keys stripped on portable export (`A-070`, mirrors Rust
+/// `bistre_storage::sanitize_portable_meta`).
+const Set<String> kVolatilePortableMetaKeys = <String>{
+  'server_state',
+  'reasoning_blocks',
+  'signature',
+  'encrypted_content',
+  'thought_signature',
+  'redacted_thinking',
+  'response_id',
+  'interaction_id',
+};
+
+/// Strips volatile/provider-opaque keys from a serialized `provider_meta_json` string while
+/// keeping portable thinking text, attachments, and usage (`A-070`).
+String? sanitizePortableMetaJson(String? raw) {
+  if (raw == null) return null;
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } on FormatException {
+    return null;
+  }
+  final scrubbed = _scrubPortableMetaValue(decoded);
+  if (scrubbed == null) return null;
+  return jsonEncode(scrubbed);
+}
+
+Object? _scrubPortableMetaValue(Object? value) {
+  if (value is! Map<String, dynamic>) return value;
+  final copy = Map<String, Object?>.of(value);
+  for (final key in kVolatilePortableMetaKeys) {
+    copy.remove(key);
+  }
+  final calls = copy['tool_calls'];
+  if (calls is List<dynamic>) {
+    copy['tool_calls'] = <Object?>[
+      for (final item in calls)
+        if (item is Map<String, dynamic>)
+          (Map<String, Object?>.of(item)..remove('thought_signature'))
+        else
+          item,
+    ];
+  }
+  return copy.isEmpty ? null : copy;
+}
+
+/// Scrubs volatile `provider_meta_json` fields from exported thread JSON payloads before mobile
+/// clipboard copy (`A-070`). Non-JSON exports (Markdown) pass through unchanged.
+String sanitizePortableExport(String content, String format) {
+  if (format.toLowerCase() != 'json') return content;
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(content);
+  } on FormatException {
+    return content;
+  }
+  if (decoded is! Map<String, dynamic>) return content;
+  final copy = Map<String, Object?>.of(decoded);
+  _scrubNodeListInMap(copy);
+  final threads = copy['threads'];
+  if (threads is List<dynamic>) {
+    copy['threads'] = <Object?>[
+      for (final t in threads)
+        if (t is Map<String, dynamic>)
+          _scrubNodeListInMap(Map<String, Object?>.of(t))
+        else
+          t,
+    ];
+  }
+  return const JsonEncoder.withIndent('  ').convert(copy);
+}
+
+Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
+  final nodes = container['nodes'];
+  if (nodes is! List<dynamic>) return container;
+  container['nodes'] = <Object?>[
+    for (final node in nodes)
+      if (node is Map<String, dynamic>) _scrubExportedNode(node) else node,
+  ];
+  return container;
+}
+
+Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
+  final copy = Map<String, Object?>.of(node);
+  if (!copy.containsKey('provider_meta_json')) return copy;
+  final rawMeta = copy['provider_meta_json'];
+  if (rawMeta is String) {
+    copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
+  } else if (rawMeta is Map<String, dynamic>) {
+    copy['provider_meta_json'] = _scrubPortableMetaValue(rawMeta);
+  }
+  return copy;
+}
+
+/// Builds a safe default filename for a thread export in [format] (`json` or `md`).
+String defaultExportFileName(String? title, String format) {
+  final ext = format == 'json' ? 'json' : 'md';
+  final safeTitle = (title ?? 'bistre-chat')
+      .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
+      .trim()
+      .replaceAll(' ', '-');
+  return '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
 }

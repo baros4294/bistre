@@ -10,6 +10,16 @@ const int kTestSchemaVersion = 15;
 const String kTestDefaultTitlePrompt =
     'Write a short title for this conversation.';
 
+/// Timeless synthetic model fixture identifiers shared across Flutter tests.
+const String kTestChatModel = 'test-chat-model';
+const String kTestChatModelName = 'Test Chat Model';
+const String kTestMiniModel = 'test-chat-mini';
+const String kTestMiniModelName = 'Test Chat Mini';
+const String kTestReasoningModel = 'test-reasoning-model';
+const String kTestTtsModel = 'test-tts-model';
+const String kTestProModel = 'test-pro-model';
+const String kTestLocalModel = 'test-local-model';
+
 const List<EngineDialectDescriptor> kTestDialectDescriptors = [
   EngineDialectDescriptor(
     id: 'openai',
@@ -52,7 +62,7 @@ List<EngineProvider> starterProviders({bool seedConnectedOpenAi = false}) {
     name: name,
     dialect: dialect,
     baseUrl: url,
-    defaultModel: connected ? 'gpt-4.1' : '',
+    defaultModel: connected ? kTestChatModel : '',
     keyHint: connected ? '••••4242' : '',
     hasApiKey: connected,
     isEnabled: true,
@@ -111,8 +121,11 @@ const EngineAssistant kDefaultAssistant = EngineAssistant(
 );
 
 const List<EngineProviderModel> kDefaultModels = [
-  EngineProviderModel(id: 'gpt-4.1', displayName: 'GPT-4.1'),
-  EngineProviderModel(id: 'o4-mini', displayName: 'o4-mini'),
+  EngineProviderModel(id: kTestChatModel, displayName: kTestChatModelName),
+  EngineProviderModel(
+    id: kTestReasoningModel,
+    displayName: kTestReasoningModel,
+  ),
 ];
 
 const EngineModelCatalogInfo kDefaultCatalogInfo = EngineModelCatalogInfo(
@@ -212,7 +225,7 @@ String scheduleSimulatedReply(
       content: body,
       createdAtMs: ++gw.clock,
       providerMetaJson: jsonEncode({
-        'model_id': 'gpt-4.1',
+        'model_id': kTestChatModel,
         'provider_name': 'OpenAI',
         'icon_slug': 'openai',
         'input_tokens': 140,

@@ -13,6 +13,10 @@ crate-type = ["cdylib"]
 [lints]
 workspace = true
 
+[features]
+default = ["in-process-engine"]
+in-process-engine = []
+
 [dependencies]
 bistre-protocol.workspace = true
 bistre-core.workspace = true
@@ -21,6 +25,9 @@ flutter_rust_bridge.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"

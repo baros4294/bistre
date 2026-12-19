@@ -7,6 +7,8 @@ import 'package:bistre_guard/bistre_guard.dart';
 import 'package:bistre_guard/check_all.dart';
 import 'package:bistre_guard/dead_code_audit.dart';
 import 'package:bistre_guard/elf_verify.dart';
+import 'package:bistre_guard/gates/clippy_gate.dart';
+import 'package:bistre_guard/gates/plan_path_verifier.dart';
 import 'package:bistre_guard/git_hooks.dart';
 import 'package:bistre_guard/guard_violation.dart';
 import 'package:bistre_guard/ledger.dart';
@@ -187,6 +189,10 @@ Future<void> main(List<String> args) async {
         stdout.writeln(r.describe());
       }
       if (results.isEmpty || results.any((r) => !r.isValid)) exitCode = 1;
+    case 'clippy-check':
+      exitCode = await runClippyCheckCli(repoRoot, args);
+    case 'verify-plan':
+      exitCode = runVerifyPlanCli(repoRoot, args);
     case 'perf':
       final pkgIdx = args.indexOf('--package');
       final androidPkg = pkgIdx != -1 && pkgIdx + 1 < args.length

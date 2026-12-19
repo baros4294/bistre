@@ -27,7 +27,7 @@ Future<void> _pickFilter(WidgetTester t, String label) => pickDropdownOption(
 
 void main() {
   testWidgets(
-    'Projects group sidebar chats (LTR & RTL), mount folders, hooks, @mount, move, create/delete',
+    'Projects group sidebar chats (LTR & RTL) and mount project folders with hooks',
     (t) async {
       for (final rtl in const [false, true]) {
         final (gw, _) = seedProjectGateway();
@@ -106,189 +106,187 @@ void main() {
         await t.pumpAndSettle();
         expect(c.workspaceRootPath, c.appWorkspaceRootPath);
       });
-
-      final (pGw, _) = seedProjectGateway();
-      await withShell(t, gw: pGw, layout: ShellLayout.phone, (s) async {
-        final c = s.controller;
-        await c.selectThread(
-          c.threads.firstWhere((x) => x.title == 'Loose').id,
-        );
-        c.toggleInspector();
-        await t.pumpAndSettle();
-        await tapVisible(
-          t,
-          _in(find.byType(ChatInspectorDrawer), find.text('Novel')),
-        );
-        expect(
-          (
-            pGw.callsTo('moveThreadToProject').single.arg(1),
-            c.activeThread?.workspaceId,
-          ),
-          ('p1', 'p1'),
-        );
-      });
-
-      for (final layout in ShellLayout.values) {
-        final (gw, projects) = seedProjectGateway();
-        await withShell(t, gw: gw, layout: layout, (s) async {
-          final c = s.controller;
-          Finder b(L10nKey k) => _btn(s.t(k));
-          c.openProjectEditor('');
-          await t.pumpAndSettle();
-          final ed = _in(
-            find.byType(ProjectsSettingsView),
-            find.byType(EditableText),
-          );
-          await t.enterText(ed.first, 'Thesis');
-          await tapSettled(t, b(L10nKey.settingsProjectsCreate));
-          expect(projects.map((p) => p.name), contains('Thesis'));
-          c.openProjectEditor('p1');
-          await t.pumpAndSettle();
-          await tapScrolled(t, b(L10nKey.settingsProjectsDelete));
-          expect(projects.any((p) => p.id == 'p1'), isTrue);
-          await tapSettled(t, b(L10nKey.settingsProjectsDeleteConfirm));
-          expect(projects.any((p) => p.id == 'p1'), isFalse);
-          expect(
-            c.projectOf(
-              c.threads.firstWhere((x) => x.title == 'Draft chapter'),
-            ),
-            isNull,
-          );
-        });
-      }
     },
   );
 
-  testWidgets(
-    'Studio header, Sources, Prompt inspector, Files filter, checkpoints, Overview',
-    (t) async {
-      var fail = false;
-      final gw = wireStudioFilesAndInspectGateway(
-        files: [
-          makeChatFile('made.png', fromUser: false),
-          makeChatFile('sent.png', fromUser: true),
-        ],
-        shouldFail: () => fail,
+  testWidgets('Projects move chat on phone and create/delete across layouts', (
+    t,
+  ) async {
+    final (pGw, _) = seedProjectGateway();
+    await withShell(t, gw: pGw, layout: ShellLayout.phone, (s) async {
+      final c = s.controller;
+      await c.selectThread(c.threads.firstWhere((x) => x.title == 'Loose').id);
+      c.toggleInspector();
+      await t.pumpAndSettle();
+      await tapVisible(
+        t,
+        _in(find.byType(ChatInspectorDrawer), find.text('Novel')),
       );
-      await withShell(t, gw: gw, (s) async {
-        final c = s.controller;
-        Finder f(L10nKey k) => find.text(s.t(k));
-        await c.selectThread(c.threads.first.id);
-        await t.pumpAndSettle();
-        final sem = t.ensureSemantics();
-        final btn = find.bySemanticsLabel(s.t(L10nKey.studioTitle));
-        expect(btn, findsOneWidget);
-        expect(
-          find.bySemanticsLabel(RegExp('Chat notes|Ghi chú')),
-          findsNothing,
-        );
-        await tapSettled(t, btn);
-        expect(c.studioPaneOpen, isTrue);
-        sem.dispose();
-        expect(find.text('made.png'), findsOneWidget);
-        expect(find.text('sent.png'), findsOneWidget);
-        await _pickFilter(t, s.t(L10nKey.studioFilesSent));
-        expect(find.text('sent.png'), findsOneWidget);
-        expect(find.text('made.png'), findsNothing);
-        await _pickFilter(t, s.t(L10nKey.studioFilesEdited));
-        expect(f(L10nKey.studioFilesNoneOfKind), findsOneWidget);
-        await tapVisible(t, f(L10nKey.studioTabSources));
-        expect(f(L10nKey.studioSourcesEmpty), findsOneWidget);
-        expect(c.inspectedRequest, isNull);
-        await tapVisible(t, f(L10nKey.studioTabPrompt));
-        expect(c.inspectedRequest, isNotNull);
-        expect(
-          find.textContaining('https://api.openai.com/v1/responses'),
-          findsOneWidget,
-        );
-        fail = true;
-        await c.refreshPromptInspector();
-        await t.pumpAndSettle();
-        expect(
-          (c.inspectedRequest, c.inspectedRequestError),
-          (null, 'diag.provider.headers_invalid'),
-        );
-        expect(f(L10nKey.diagProviderHeadersInvalid), findsOneWidget);
-      });
+      expect(
+        (
+          pGw.callsTo('moveThreadToProject').single.arg(1),
+          c.activeThread?.workspaceId,
+        ),
+        ('p1', 'p1'),
+      );
+    });
 
-      final cps = <EngineCheckpoint>[];
-      final cpGw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<List<EngineCheckpoint>>(
-          'listCheckpoints',
-          (_) => List.unmodifiable(cps),
-        );
-      await withShell(t, gw: cpGw, (h) async {
-        final tid = h.controller.activeThread!.id;
-        cps.addAll(seedInitialCheckpoints(tid));
-        final tab = ListenableBuilder(
-          listenable: h.controller,
-          builder: (_, _) => ChatFilesTab(controller: h.controller),
-        );
-        await pumpFresh(
-          t,
-          SizedBox(width: 328, height: 600, child: tab),
-          settle: true,
-        );
-        await _pickFilter(t, h.t(L10nKey.studioFilesMade));
-        expect(find.text('lib/new_widget.dart'), findsOneWidget);
-        expect(find.text('lib/existing.dart'), findsNothing);
-        await _pickFilter(t, h.t(L10nKey.studioFilesEdited));
-        expect(find.text('lib/existing.dart'), findsOneWidget);
-        expect(find.text('lib/new_widget.dart'), findsNothing);
-        cps.add(makeLiveCheckpoint(tid));
-        cpGw.emit(makeLiveCheckpointEvent(tid));
-        await t.pumpAndSettle();
-        await _pickFilter(t, h.t(L10nKey.studioFilesMade));
-        expect(find.text('lib/live_created.dart'), findsOneWidget);
-        expect(t.takeException(), isNull);
-      });
-
-      final (ovGw, tasks, runs) = wireStudioOverviewGateway();
-      await withShell(t, gw: ovGw, (app) async {
-        final c = app.controller;
-        final tid = c.activeThread!.id;
-        seedStudioOverviewData(tid, tasks, runs);
-        await c.setThreadGoal('Ship reactive tasks and studio view');
-        await c.refreshBackgroundTasks();
-        ovGw.emit(RunStateChangedEvent(threadId: tid, payloadJson: '{}'));
-        c.toggleStudioPane();
-        await t.pumpAndSettle();
-        for (final x in [
-          app.t(L10nKey.studioSectionGoals),
-          app.t(L10nKey.studioSectionBgTasks),
-          app.t(L10nKey.studioSectionSubagents),
-          'Run verification suite',
-          'Audit storage layer',
-        ]) {
-          expect(find.text(x), findsOneWidget);
-        }
-        expect(find.text('Completed check 4'), findsNothing);
-        await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksSeeAll)));
-        expect(find.text('Completed check 4'), findsOneWidget);
-        ovGw.emit(makeWaitingTasksGoalEvent(tid));
-        await t.pumpAndSettle();
-        expect(
-          find.text(app.t(L10nKey.studioGoalStatusWaitingForTasks)),
-          findsWidgets,
-        );
-        await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksStop)));
-        expect(ovGw.callsTo('killBackgroundTask'), hasLength(1));
-        expect(
-          c.backgroundTasks.firstWhere((x) => x.id == 'bg-1').status,
-          'killed',
-        );
-      });
-    },
-  );
-
-  testWidgets(
-    'Library actions, MCP token, wipe, Auto-title, translate, gated prompt edit',
-    (t) async {
-      final (gw, mcpTokens) = wireLibraryActionGateway();
-      await withShell(t, gw: gw, layout: ShellLayout.phone, (s) async {
+    for (final layout in ShellLayout.values) {
+      final (gw, projects) = seedProjectGateway();
+      await withShell(t, gw: gw, layout: layout, (s) async {
         final c = s.controller;
         Finder b(L10nKey k) => _btn(s.t(k));
-        Finder f(L10nKey k) => find.text(s.t(k));
+        c.openProjectEditor('');
+        await t.pumpAndSettle();
+        final ed = _in(
+          find.byType(ProjectsSettingsView),
+          find.byType(EditableText),
+        );
+        await t.enterText(ed.first, 'Thesis');
+        await tapSettled(t, b(L10nKey.settingsProjectsCreate));
+        expect(projects.map((p) => p.name), contains('Thesis'));
+        c.openProjectEditor('p1');
+        await t.pumpAndSettle();
+        await tapScrolled(t, b(L10nKey.settingsProjectsDelete));
+        expect(projects.any((p) => p.id == 'p1'), isTrue);
+        await tapSettled(t, b(L10nKey.settingsProjectsDeleteConfirm));
+        expect(projects.any((p) => p.id == 'p1'), isFalse);
+        expect(
+          c.projectOf(c.threads.firstWhere((x) => x.title == 'Draft chapter')),
+          isNull,
+        );
+      });
+    }
+  });
+
+  testWidgets('Studio header, Files filter, Sources, and Prompt inspector', (
+    t,
+  ) async {
+    var fail = false;
+    final gw = wireStudioFilesAndInspectGateway(
+      files: [
+        makeChatFile('made.png', fromUser: false),
+        makeChatFile('sent.png', fromUser: true),
+      ],
+      shouldFail: () => fail,
+    );
+    await withShell(t, gw: gw, (s) async {
+      final c = s.controller;
+      Finder f(L10nKey k) => find.text(s.t(k));
+      await c.selectThread(c.threads.first.id);
+      await t.pumpAndSettle();
+      final sem = t.ensureSemantics();
+      final btn = find.bySemanticsLabel(s.t(L10nKey.studioTitle));
+      expect(btn, findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Chat notes|Ghi chú')), findsNothing);
+      await tapSettled(t, btn);
+      expect(c.studioPaneOpen, isTrue);
+      sem.dispose();
+      expect(find.text('made.png'), findsOneWidget);
+      expect(find.text('sent.png'), findsOneWidget);
+      await _pickFilter(t, s.t(L10nKey.studioFilesSent));
+      expect(find.text('sent.png'), findsOneWidget);
+      expect(find.text('made.png'), findsNothing);
+      await _pickFilter(t, s.t(L10nKey.studioFilesEdited));
+      expect(f(L10nKey.studioFilesNoneOfKind), findsOneWidget);
+      await tapVisible(t, f(L10nKey.studioTabSources));
+      expect(f(L10nKey.studioSourcesEmpty), findsOneWidget);
+      expect(c.inspectedRequest, isNull);
+      await tapVisible(t, f(L10nKey.studioTabPrompt));
+      expect(c.inspectedRequest, isNotNull);
+      expect(
+        find.textContaining('https://api.openai.com/v1/responses'),
+        findsOneWidget,
+      );
+      fail = true;
+      await c.refreshPromptInspector();
+      await t.pumpAndSettle();
+      expect(
+        (c.inspectedRequest, c.inspectedRequestError),
+        (null, 'diag.provider.headers_invalid'),
+      );
+      expect(f(L10nKey.diagProviderHeadersInvalid), findsOneWidget);
+    });
+  });
+
+  testWidgets('Studio checkpoints filter and Overview goals/tasks/subagents', (
+    t,
+  ) async {
+    final cps = <EngineCheckpoint>[];
+    final cpGw = RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<List<EngineCheckpoint>>(
+        'listCheckpoints',
+        (_) => List.unmodifiable(cps),
+      );
+    await withShell(t, gw: cpGw, (h) async {
+      final tid = h.controller.activeThread!.id;
+      cps.addAll(seedInitialCheckpoints(tid));
+      final tab = ListenableBuilder(
+        listenable: h.controller,
+        builder: (_, _) => ChatFilesTab(controller: h.controller),
+      );
+      await pumpFresh(
+        t,
+        SizedBox(width: 328, height: 600, child: tab),
+        settle: true,
+      );
+      await _pickFilter(t, h.t(L10nKey.studioFilesMade));
+      expect(find.text('lib/new_widget.dart'), findsOneWidget);
+      expect(find.text('lib/existing.dart'), findsNothing);
+      await _pickFilter(t, h.t(L10nKey.studioFilesEdited));
+      expect(find.text('lib/existing.dart'), findsOneWidget);
+      expect(find.text('lib/new_widget.dart'), findsNothing);
+      cps.add(makeLiveCheckpoint(tid));
+      cpGw.emit(makeLiveCheckpointEvent(tid));
+      await t.pumpAndSettle();
+      await _pickFilter(t, h.t(L10nKey.studioFilesMade));
+      expect(find.text('lib/live_created.dart'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    final (ovGw, tasks, runs) = wireStudioOverviewGateway();
+    await withShell(t, gw: ovGw, (app) async {
+      final c = app.controller;
+      final tid = c.activeThread!.id;
+      seedStudioOverviewData(tid, tasks, runs);
+      await c.setThreadGoal('Ship reactive tasks and studio view');
+      await c.refreshBackgroundTasks();
+      ovGw.emit(RunStateChangedEvent(threadId: tid, payloadJson: '{}'));
+      c.toggleStudioPane();
+      await t.pumpAndSettle();
+      for (final x in [
+        app.t(L10nKey.studioSectionGoals),
+        app.t(L10nKey.studioSectionBgTasks),
+        app.t(L10nKey.studioSectionSubagents),
+        'Run verification suite',
+        'Audit storage layer',
+      ]) {
+        expect(find.text(x), findsOneWidget);
+      }
+      expect(find.text('Completed check 4'), findsNothing);
+      await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksSeeAll)));
+      expect(find.text('Completed check 4'), findsOneWidget);
+      ovGw.emit(makeWaitingTasksGoalEvent(tid));
+      await t.pumpAndSettle();
+      expect(
+        find.text(app.t(L10nKey.studioGoalStatusWaitingForTasks)),
+        findsWidgets,
+      );
+      await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksStop)));
+      expect(ovGw.callsTo('killBackgroundTask'), hasLength(1));
+      expect(
+        c.backgroundTasks.firstWhere((x) => x.id == 'bg-1').status,
+        'killed',
+      );
+    });
+  });
+
+  testWidgets(
+    'Library actions, slash draft/guide, prompt presets, and assistant switch',
+    (t) async {
+      final (gw, _) = wireLibraryActionGateway();
+      await withShell(t, gw: gw, layout: ShellLayout.phone, (s) async {
+        final c = s.controller;
         await c.selectThread(c.threads.first.id);
         await t.pumpAndSettle();
         final ask = c.visibleBranchNodes.first;
@@ -357,9 +355,18 @@ void main() {
           (c.activeThread?.assistantId, gw.callsTo('updateThread').length),
           ('default_assistant', ups),
         );
+      });
+    },
+  );
 
-        t.view.physicalSize = ShellLayout.desktop.size;
-        await t.pumpAndSettle();
+  testWidgets(
+    'MCP token storage, data wipe, Auto-title, translate, and prompt edit',
+    (t) async {
+      final (gw, mcpTokens) = wireLibraryActionGateway();
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        Finder b(L10nKey k) => _btn(s.t(k));
+        Finder f(L10nKey k) => find.text(s.t(k));
         await seedLocalAndRemoteMcp(c);
         c.openSettings(SettingsTab.agent);
         await t.pumpAndSettle();
@@ -408,40 +415,41 @@ void main() {
           findsOneWidget,
         );
       });
-
-      final pGw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final b = pGw.seedThread(title: 'Chat B', updatedAtMs: 1000);
-      final a = pGw.seedThread(title: 'Chat A', updatedAtMs: 2000);
-      await withShell(t, gw: pGw, (s) async {
-        s.controller.toggleInspector();
-        await t.pumpAndSettle();
-        Finder pf() => _in(
-          find.byType(ChatInspectorDrawer),
-          find.byType(EditableText),
-        ).at(1);
-        pGw.gate('updateThread');
-        await t.enterText(pf(), 'Answer in French');
-        await t.pump();
-        await s.controller.selectThread(b.id);
-        await t.pumpAndSettle();
-        expect(t.widget<EditableText>(pf()).controller.text, isEmpty);
-        await s.controller.selectThread(a.id);
-        await t.pumpAndSettle();
-        pGw.release('updateThread');
-        await t.pumpAndSettle();
-        expect(
-          t.widget<EditableText>(pf()).controller.text,
-          'Answer in French',
-        );
-        final ls = await pGw.listThreads();
-        expect(
-          (
-            ls.firstWhere((x) => x.id == a.id).systemPromptOverride,
-            ls.firstWhere((x) => x.id == b.id).systemPromptOverride,
-          ),
-          ('Answer in French', null),
-        );
-      });
     },
   );
+
+  testWidgets('gated per-chat system prompt edit stays isolated per thread', (
+    t,
+  ) async {
+    final pGw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final b = pGw.seedThread(title: 'Chat B', updatedAtMs: 1000);
+    final a = pGw.seedThread(title: 'Chat A', updatedAtMs: 2000);
+    await withShell(t, gw: pGw, (s) async {
+      s.controller.toggleInspector();
+      await t.pumpAndSettle();
+      Finder pf() => _in(
+        find.byType(ChatInspectorDrawer),
+        find.byType(EditableText),
+      ).at(1);
+      pGw.gate('updateThread');
+      await t.enterText(pf(), 'Answer in French');
+      await t.pump();
+      await s.controller.selectThread(b.id);
+      await t.pumpAndSettle();
+      expect(t.widget<EditableText>(pf()).controller.text, isEmpty);
+      await s.controller.selectThread(a.id);
+      await t.pumpAndSettle();
+      pGw.release('updateThread');
+      await t.pumpAndSettle();
+      expect(t.widget<EditableText>(pf()).controller.text, 'Answer in French');
+      final ls = await pGw.listThreads();
+      expect(
+        (
+          ls.firstWhere((x) => x.id == a.id).systemPromptOverride,
+          ls.firstWhere((x) => x.id == b.id).systemPromptOverride,
+        ),
+        ('Answer in French', null),
+      );
+    });
+  });
 }

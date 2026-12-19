@@ -42,11 +42,15 @@ bool isTestSourcePath(String rel) {
 /// - single-line and doc comments (`//`, `///`, `//!`)
 /// - block comments (`/* ... */`)
 /// - Dart `import` and `export` directives (single or multi-line ending in `;`)
+/// - Rust `use` and `pub ... use` directives (single or multi-line with balanced `{...}` ending in `;`)
 int countExecutableSloc(String content, {required bool isRust}) {
   var sloc = 0;
   var inBlockComment = false;
   var inDartDirective = false;
+  var inRustUse = false;
+  var rustUseBraceDepth = 0;
   final dartDirectiveStart = RegExp(r'^(?:import|export)\s+');
+  final rustUseStart = RegExp(r'^(?:pub(?:\s*\([^)]*\))?\s+)?use\s+');
 
   for (final rawLine in content.split('\n')) {
     var line = rawLine.trim();
@@ -80,11 +84,41 @@ int countExecutableSloc(String content, {required bool isRust}) {
         if (!line.contains(';')) inDartDirective = true;
         continue;
       }
+    } else {
+      final slashIdx = line.indexOf('//');
+      final codePart = slashIdx < 0 ? line : line.substring(0, slashIdx).trim();
+      if (inRustUse) {
+        rustUseBraceDepth = _advanceBraceDepth(rustUseBraceDepth, codePart);
+        if (rustUseBraceDepth == 0 && codePart.contains(';')) {
+          inRustUse = false;
+        }
+        continue;
+      }
+      if (rustUseStart.hasMatch(codePart)) {
+        rustUseBraceDepth = _advanceBraceDepth(0, codePart);
+        if (!(rustUseBraceDepth == 0 && codePart.contains(';'))) {
+          inRustUse = true;
+        }
+        continue;
+      }
     }
 
     sloc++;
   }
   return sloc;
+}
+
+int _advanceBraceDepth(int depth, String text) {
+  var next = depth;
+  for (var i = 0; i < text.length; i++) {
+    final cu = text.codeUnitAt(i);
+    if (cu == 0x7B) {
+      next++;
+    } else if (cu == 0x7D && next > 0) {
+      next--;
+    }
+  }
+  return next;
 }
 
 /// Counts executable SLOC directly from raw UTF-8 [bytes].

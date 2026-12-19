@@ -335,7 +335,7 @@ RecordingStubGateway wireStudioFilesAndInspectGateway({
         method: 'POST',
         url: 'https://api.openai.com/v1/responses',
         dialect: 'openai',
-        model: 'gpt-4.1',
+        model: kTestChatModel,
         headers: [('content-type', 'application/json')],
         bodyJson: '{}',
       );

@@ -17,7 +17,7 @@
    - `Plan` enforces read-only exploration and refuses write/mutation tools fail-closed.
    - Slash commands expose `/act` (with `/build` alias) and `/plan`.
 2. Exhaustive `RunDisposition` and `RunStatus::Incomplete`:
-   - `crates/bistre-core/src/continuation.rs` classifies incomplete turns (`ThinkingOnlyStop`, `StreamInterrupted`, `OutputLengthLimit`) and maps terminal run outcomes exhaustively via `RunDisposition` so an interrupted, truncated, or thinking-only turn never finishes as `RunStatus::Completed`.
+   - `crates/bistre-core/src/context/continuation.rs` classifies incomplete turns (`ThinkingOnlyStop`, `StreamInterrupted`, `OutputLengthLimit`) and maps terminal run outcomes exhaustively via `RunDisposition` so an interrupted, truncated, or thinking-only turn never finishes as `RunStatus::Completed`.
    - `FfiNodeRecord` exposes `interrupted` and `truncated` flags parsed once from `provider_meta_json`.
 3. Default Persistent Mode (`AppSettings.persistent_mode = true`, per-thread `kv_meta["thread_persistent:<id>"]`):
    - Tier 1 (Response Completeness): bounded auto-continuation (`MAX_AUTO_CONTINUATIONS = 3`) on thinking-only stops, stream EOF interruptions, and length truncation. Each continuation reserves and settles Wallet Shield budget separately, injects a bounded thought tail (<= 4,000 chars) + recovery prompt without creating fake user bubbles, and temporarily steps reasoning effort down one notch on a 2nd consecutive thinking-only EOF. If a continuation POST fails after partial output was captured, the partial turn commits immediately with its incomplete diagnostic so nothing is lost.
@@ -36,5 +36,5 @@
 - Interrupted and thinking-only turns self-heal automatically by default while strictly honoring Wallet Shield spend caps and retry bounds.
 - Users can always resume any incomplete reply in one tap without losing prior thoughts.
 - Mode selection is universal across coding, writing, and research workflows.
-- Rust wire-level tests in `crates/bistre-core/src/egress_tests.rs` verify auto-continuation, effort step-down, `RunStatus::Incomplete`, `continue_turn` thought-tail replay without duplicate user nodes, zero extra calls on single-turn Q&A, and legacy mode alias parsing.
+- Rust wire-level tests in `crates/bistre-core/src/tests/egress_tests.rs` verify auto-continuation, effort step-down, `RunStatus::Incomplete`, `continue_turn` thought-tail replay without duplicate user nodes, zero extra calls on single-turn Q&A, and legacy mode alias parsing.
 - `just check-all` and `just guard` enforce zero dead code, zero error silencing, and full Flutter/Rust parity.

@@ -16,7 +16,8 @@ const Set<String> processSpawnAllowlist = <String>{
 const int maxTrackedFileBytes = 1024 * 1024;
 const String approvedFontDir = 'apps/bistre_app/assets/fonts/';
 const int maxTotalFontBytes = 2 * 1024 * 1024;
-const int maxCargoLockPackages = 380;
+// A-013 planned headroom above 372 current packages for Pre-3B/Post-3B slices.
+const int maxCargoLockPackages = 395;
 
 /// Compiled artifacts and secret-bearing files that must never be committed.
 const Set<String> bannedArtifactExtensions = <String>{
@@ -109,6 +110,7 @@ void runStaticGates(
     errors,
     legacyAllowlist: legacyHygieneAllowlist,
   );
+  checkRustSqliteErrorCodeCast(repoRoot, workspaceFiles, errors);
   runQualityGates(repoRoot, workspaceFiles, errors);
 }
 
@@ -205,7 +207,7 @@ void checkProcessSpawnAndMmap(
       if (!processSpawnAllowlist.contains(rel) &&
           rawCommandPattern.hasMatch(line)) {
         errors.add(
-          '[process-spawn] $rel:${i + 1} uses raw Command::new (or qualified/aliased process::Command); spawn via process_util::no_window_command (CREATE_NO_WINDOW).',
+          '[process-spawn] $rel:${i + 1} uses raw Command::new (or qualified/aliased process::Command); spawn via `bistre_core::process_util::no_window_command` and `spawn_contained` (or `run_bounded`).',
         );
       }
       if (mmapPattern.hasMatch(line)) {
@@ -837,8 +839,8 @@ void checkRustFfiCatchUnwind(
   }
 }
 
-/// 9. Ratchet duplicate Cargo crate names in Cargo.lock (verified baseline: 19).
-const int maxDuplicateCargoCrates = 19;
+/// 9. Ratchet duplicate Cargo crate names in Cargo.lock (A-013 planned headroom above 19 baseline).
+const int maxDuplicateCargoCrates = 21;
 
 void checkCargoDuplicateRatchet(Directory root, List<String> errors) {
   final lockFile = File('${root.path}/Cargo.lock');

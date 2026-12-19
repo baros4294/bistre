@@ -164,7 +164,7 @@ Future<ShellHarness> pumpRichPrefsChat(
     role: 'assistant',
     content: 'The area is \$x^2\$.\n\n```dart\n$kPrefsCode\n```',
     meta: const {
-      'model_id': 'gpt-4.1',
+      'model_id': kTestChatModel,
       'provider_name': 'OpenAI',
       'thinking_text': kPrefsThinking,
     },

@@ -46,125 +46,118 @@ Future<void> _tap(WidgetTester t, Finder f) async {
 }
 
 void main() {
-  testWidgets(
-    'Anthropic/OpenAI/Gemini/Custom advanced switches and Gemini core URL',
-    (t) async {
-      await withShell(t, gw: wireShareCodeGateway(), (s) async {
-        final c = s.controller;
-        final adv = find.widgetWithText(
-          EngravedButton,
-          s.t(L10nKey.settingsProviderAdvancedTitle),
-        );
-        Future<void> openAdv(String name) async {
-          c.openSettings();
-          await t.pumpAndSettle();
-          final item = find.text(name).first;
-          await t.ensureVisible(item);
-          await t.pumpAndSettle();
-          await _tap(t, item);
-          await t.ensureVisible(adv);
-          await t.pumpAndSettle();
-          await _tap(t, adv);
-          expect(
-            find.text(
-              s.t(L10nKey.settingsProviderAdvancedPageTitle, {'name': name}),
-            ),
-            findsOneWidget,
-          );
-        }
+  testWidgets('OpenAI and Anthropic advanced switches toggle cleanly', (
+    t,
+  ) async {
+    await withShell(t, gw: wireShareCodeGateway(), (s) async {
+      final c = s.controller;
+      final adv = find.widgetWithText(
+        EngravedButton,
+        s.t(L10nKey.settingsProviderAdvancedTitle),
+      );
+      c.openSettings();
+      await t.pumpAndSettle();
+      expect(find.text(s.t(L10nKey.providerHeadersLabel)), findsNothing);
+      expect(find.text(s.t(L10nKey.providerExtraBodyLabel)), findsNothing);
+      await _tap(t, adv);
+      expect(find.text(s.t(L10nKey.providerHeadersLabel)), findsOneWidget);
+      expect(find.text(s.t(L10nKey.providerExtraBodyLabel)), findsOneWidget);
+      expect(
+        switchByLabel(s.t(L10nKey.settingsProviderCacheHour)),
+        findsNothing,
+      );
+      expect(
+        switchByLabel(s.t(L10nKey.settingsProviderServerCompaction)),
+        findsNothing,
+      );
 
-        c.openSettings();
-        await t.pumpAndSettle();
-        expect(find.text(s.t(L10nKey.providerHeadersLabel)), findsNothing);
-        expect(find.text(s.t(L10nKey.providerExtraBodyLabel)), findsNothing);
-        await _tap(t, adv);
-        expect(find.text(s.t(L10nKey.providerHeadersLabel)), findsOneWidget);
-        expect(find.text(s.t(L10nKey.providerExtraBodyLabel)), findsOneWidget);
-        expect(
-          switchByLabel(s.t(L10nKey.settingsProviderCacheHour)),
-          findsNothing,
-        );
-        expect(
-          switchByLabel(s.t(L10nKey.settingsProviderServerCompaction)),
-          findsNothing,
-        );
-
-        String own(String n) =>
-            s.t(L10nKey.settingsProviderOwnTools, {'name': n});
-        final store = s.t(L10nKey.settingsProviderStoreServer);
-        expect(switchByLabel(own('OpenAI')), findsNothing);
-        expect(find.text(store), findsOneWidget);
-        final paid = switchByLabel(
-          s.t(L10nKey.settingsProviderPaidTools, {'name': 'OpenAI'}),
-        );
-        expect(paid, findsOneWidget);
-        await tapScrolled(t, paid);
-        expect(
-          (await c.loadProviderAdvanced('openai')).paidProviderTools,
-          isTrue,
-        );
-
-        await openAdv('Anthropic');
-        final cache = switchByLabel(s.t(L10nKey.settingsProviderCacheHour));
-        final compact = switchByLabel(
-          s.t(L10nKey.settingsProviderServerCompaction),
-        );
-        expect(cache, findsOneWidget);
-        expect(compact, findsOneWidget);
-        expect(
-          (
-            t.widget<BistreSwitch>(cache).value,
-            t.widget<BistreSwitch>(compact).value,
-          ),
-          (false, true),
-        );
-        await tapScrolled(t, cache);
-        await tapScrolled(t, compact);
-        final saved = await c.loadProviderAdvanced('anthropic');
-        expect(
-          (saved.anthropicCache1h, saved.enableServerCompaction),
-          (true, false),
-        );
-
-        await openAdv('Google Gemini');
-        final tools = switchByLabel(own('Google Gemini'));
-        expect(tools, findsOneWidget);
-        expect(
-          find.text(
-            s.t(L10nKey.settingsProviderOwnToolsCapped, {
-              'name': 'Google Gemini',
-            }),
-          ),
-          findsOneWidget,
-        );
-        await tapScrolled(t, tools);
-        expect(
-          (await c.loadProviderAdvanced('google_gemini')).providerTools,
-          isTrue,
-        );
-
-        await c.createCustomProvider(
-          name: 'Proxy',
-          baseUrl: 'https://proxy.example.com/v1',
-          defaultModel: 'm',
-        );
-        await openAdv('Proxy');
-        expect(find.text(store), findsNothing);
-        expect(switchByLabel(own('Proxy')), findsNothing);
+      final ownOpenAi = s.t(L10nKey.settingsProviderOwnTools, {
+        'name': 'OpenAI',
       });
+      final store = s.t(L10nKey.settingsProviderStoreServer);
+      expect(switchByLabel(ownOpenAi), findsNothing);
+      expect(find.text(store), findsOneWidget);
+      final paid = switchByLabel(
+        s.t(L10nKey.settingsProviderPaidTools, {'name': 'OpenAI'}),
+      );
+      expect(paid, findsOneWidget);
+      await tapScrolled(t, paid);
+      expect(
+        (await c.loadProviderAdvanced('openai')).paidProviderTools,
+        isTrue,
+      );
 
-      final (_, l) = await _pumpProviders(t);
-      await _tap(t, find.text(l.t(L10nKey.providerAddButton)).first);
-      await _tap(t, find.text('Google Gemini').last);
-      final urls = t
-          .widgetList<EditableText>(find.byType(EditableText))
-          .map((e) => e.controller.text)
-          .where((u) => u.startsWith('http'))
-          .toList();
-      expect(urls, contains('https://generativelanguage.googleapis.com'));
-      expect(urls.any((u) => u.endsWith('/v1beta')), isFalse);
-    },
-  );
+      await _openProviderAdvanced(t, s, 'Anthropic');
+      final cache = switchByLabel(s.t(L10nKey.settingsProviderCacheHour));
+      final compact = switchByLabel(
+        s.t(L10nKey.settingsProviderServerCompaction),
+      );
+      expect(cache, findsOneWidget);
+      expect(compact, findsOneWidget);
+      expect(
+        (
+          t.widget<BistreSwitch>(cache).value,
+          t.widget<BistreSwitch>(compact).value,
+        ),
+        (false, true),
+      );
+      await tapScrolled(t, cache);
+      await tapScrolled(t, compact);
+      final saved = await c.loadProviderAdvanced('anthropic');
+      expect(
+        (saved.anthropicCache1h, saved.enableServerCompaction),
+        (true, false),
+      );
+    });
+  });
+
+  testWidgets('Gemini and Custom advanced switches plus Gemini core URL', (
+    t,
+  ) async {
+    await withShell(t, gw: wireShareCodeGateway(), (s) async {
+      final c = s.controller;
+      String own(String n) =>
+          s.t(L10nKey.settingsProviderOwnTools, {'name': n});
+      final store = s.t(L10nKey.settingsProviderStoreServer);
+
+      await _openProviderAdvanced(t, s, 'Google Gemini');
+      final tools = switchByLabel(own('Google Gemini'));
+      expect(tools, findsOneWidget);
+      expect(
+        find.text(
+          s.t(L10nKey.settingsProviderOwnToolsCapped, {
+            'name': 'Google Gemini',
+          }),
+        ),
+        findsOneWidget,
+      );
+      await tapScrolled(t, tools);
+      expect(
+        (await c.loadProviderAdvanced('google_gemini')).providerTools,
+        isTrue,
+      );
+
+      await c.createCustomProvider(
+        name: 'Proxy',
+        baseUrl: 'https://proxy.example.com/v1',
+        defaultModel: 'm',
+      );
+      await _openProviderAdvanced(t, s, 'Proxy');
+      expect(find.text(store), findsNothing);
+      expect(switchByLabel(own('Proxy')), findsNothing);
+    });
+
+    final (_, l) = await _pumpProviders(t);
+    await _tap(t, find.text(l.t(L10nKey.providerAddButton)).first);
+    await _tap(t, find.text('Google Gemini').last);
+    final urls = t
+        .widgetList<EditableText>(find.byType(EditableText))
+        .map((e) => e.controller.text)
+        .where((u) => u.startsWith('http'))
+        .toList();
+    expect(urls, contains('https://generativelanguage.googleapis.com'));
+    expect(urls.any((u) => u.endsWith('/v1beta')), isFalse);
+  });
 
   for (final size in const [Size(1280, 960), Size(400, 900)]) {
     testWidgets(
@@ -296,7 +289,7 @@ void main() {
   );
 
   testWidgets(
-    'Providers UI, Big 3+Custom presets, format dropdown, eye align, and Budget/Assistants/DefaultModels',
+    'Providers UI shows share code, aligned eye icon, model removal, and format dropdown',
     (t) async {
       await withShell(t, (s) async {
         await s.controller.fetchModelsForProvider('openai');
@@ -321,15 +314,21 @@ void main() {
           lessThanOrEqualTo(2.0),
         );
 
-        await s.controller.removeModelForProvider('openai', 'o4-mini');
+        await s.controller.removeModelForProvider(
+          'openai',
+          kTestReasoningModel,
+        );
         await t.pumpAndSettle();
         expect(s.controller.modelsForProvider('openai').map((m) => m.id), [
-          'gpt-4.1',
+          kTestChatModel,
         ]);
         final cached = await s.gateway.getKvMeta(
           'provider.cached_models:openai',
         );
-        expect(cached, allOf(contains('gpt-4.1'), isNot(contains('o4-mini'))));
+        expect(
+          cached,
+          allOf(contains(kTestChatModel), isNot(contains(kTestReasoningModel))),
+        );
 
         await _tap(t, find.text(s.t(L10nKey.providerAddButton)).first);
         expect(
@@ -349,7 +348,12 @@ void main() {
           findsNothing,
         );
       });
+    },
+  );
 
+  testWidgets(
+    'Big 3+Custom presets and Budget/Assistants/DefaultModels settings views',
+    (t) async {
       expect(kProviderPresets.map((p) => p.name), [
         'OpenAI',
         'Google Gemini',
@@ -441,9 +445,33 @@ void main() {
   );
 
   test('only a real o-series model id gets the OpenAI mark', () {
-    expect(LabIconCatalog.resolve(modelId: 'o3-mini')?.slug, 'openai');
+    expect(LabIconCatalog.resolve(modelId: 'o3-test')?.slug, 'openai');
     expect(LabIconCatalog.resolve(modelId: 'openai/o4')?.slug, 'openai');
     expect(LabIconCatalog.resolve(modelId: 'solo1-chat'), isNull);
     expect(LabIconCatalog.resolve(modelId: 'pro3-local'), isNull);
   });
+}
+
+Future<void> _openProviderAdvanced(
+  WidgetTester t,
+  ShellHarness s,
+  String name,
+) async {
+  final adv = find.widgetWithText(
+    EngravedButton,
+    s.t(L10nKey.settingsProviderAdvancedTitle),
+  );
+  s.controller.openSettings();
+  await t.pumpAndSettle();
+  final item = find.text(name).first;
+  await t.ensureVisible(item);
+  await t.pumpAndSettle();
+  await _tap(t, item);
+  await t.ensureVisible(adv);
+  await t.pumpAndSettle();
+  await _tap(t, adv);
+  expect(
+    find.text(s.t(L10nKey.settingsProviderAdvancedPageTitle, {'name': name})),
+    findsOneWidget,
+  );
 }

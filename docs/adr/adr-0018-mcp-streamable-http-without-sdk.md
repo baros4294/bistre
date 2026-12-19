@@ -4,7 +4,7 @@
 - Deciders: Bistre owner (hardening plan Q3)
 
 ## Context & Live-Verified Evidence
-- ADR-0006 adopted `rmcp 3.11.0`, but the shipped client used it only to deserialize `rmcp::model::Tool`; all transport, negotiation, and session code was already Bistre's own (`crates/bistre-core/src/mcp.rs`). That single type pulled about 85 transitive crates (including a second `sha2`/`digest` major version) into every build.
+- ADR-0006 adopted `rmcp 3.11.0`, but the shipped client used it only to deserialize `rmcp::model::Tool`; all transport, negotiation, and session code was already Bistre's own (`crates/bistre-core/src/mcp/client.rs`). That single type pulled about 85 transitive crates (including a second `sha2`/`digest` major version) into every build.
 - No stdio MCP transport exists yet, so the stdio helpers (stderr ring, stdout quarantine) had no production caller.
 - The MCP `2026-07-28` specification keeps the `Tool` object fields Bistre reads (`name`, `description`, `inputSchema`); `ttlMs` and `cacheScope` are fields of each `tools/list` result (`CacheableResult`), not of a tool.
 
@@ -22,4 +22,4 @@
 
 ## Consequences & Verification
 - `Cargo.lock` loses 205 lines of transitive crates; `cargo deny --locked check` passes.
-- `crates/bistre-core/src/mcp.rs` tests cover sorting, nameless entries, the result's `ttlMs` and `cacheScope`, the default `inputSchema`, and dual negotiation against a loopback server.
+- `crates/bistre-core/src/mcp/client.rs` tests cover sorting, nameless entries, the result's `ttlMs` and `cacheScope`, the default `inputSchema`, and dual negotiation against a loopback server.

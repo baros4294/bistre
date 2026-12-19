@@ -57,7 +57,7 @@ Future<String> _pauseEdit(ShellHarness s) async {
 }
 
 void main() {
-  testWidgets('multi-run isolation, unread, approvals, lag, tools, resume', (
+  testWidgets('multi-run isolation tracks running, unread, and approvals', (
     t,
   ) async {
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -110,11 +110,23 @@ void main() {
         c.toolActivities.map((e) => e.status),
         contains('awaiting_approval'),
       );
+    });
+  });
 
-      await go(b);
-      gw
-        ..emit(_done(a, 'a-2'))
-        ..emit(_start(a, 'a-3'));
+  testWidgets('event lag reconciliation, tool output truncation, and resume', (
+    t,
+  ) async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final runs = <EngineAgentRun>[];
+    wireAgentRuns(gw, runs);
+    final a = gw.seedThread(title: 'Chat A', updatedAtMs: 1000).id;
+    final b = gw.seedThread(title: 'Chat B', updatedAtMs: 2000).id;
+    await withShell(t, gw: gw, (s) async {
+      final c = s.controller;
+      await c.selectThread(b);
+      await _pump(t);
+
+      gw.emit(_start(a, 'a-3'));
       await _pump(t);
       expect(c.isThreadStreaming(a), isTrue);
       runs

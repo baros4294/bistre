@@ -199,3 +199,41 @@ String _maskSpawnBlockingCalls(String body) {
   }
   return String.fromCharCodes(out);
 }
+
+/// Bans casting `rusqlite::ErrorCode` discriminants to `i32`/`c_int` or passing `ErrorCode::*`
+/// into `ffi::Error::new(...)` (silent cast trap: `ErrorCode::DiskFull as i32 == 11 == SQLITE_CORRUPT`).
+void checkRustSqliteErrorCodeCast(
+  Directory root,
+  List<String> files,
+  List<String> errors,
+) {
+  final castRe = RegExp(
+    r'\bErrorCode::[A-Za-z0-9_]+\s+as\s+(?:i32|c_int|std::os::raw::c_int|core::ffi::c_int)\b',
+  );
+  final ffiNewRe = RegExp(
+    r'\bffi::Error::new\s*\([^)]{0,200}\bErrorCode::',
+    dotAll: true,
+  );
+  for (final rel in files) {
+    if (!rel.startsWith('crates/') ||
+        !rel.endsWith('.rs') ||
+        isExactGeneratedFile(rel)) {
+      continue;
+    }
+    final file = File('${root.path}/$rel');
+    if (!file.existsSync()) continue;
+    final src = file.readAsStringSync();
+    final hitLines = <int>{};
+    for (final pattern in <RegExp>[castRe, ffiNewRe]) {
+      for (final m in pattern.allMatches(src)) {
+        if (isInsideLineComment(src, m.start)) continue;
+        final line = '\n'.allMatches(src.substring(0, m.start)).length + 1;
+        if (hitLines.add(line)) {
+          errors.add(
+            '[rust-sqlite-errorcode-cast] $rel:$line casts `rusqlite::ErrorCode` to an integer or passes it to `ffi::Error::new(...)`; use `rusqlite::ffi::SQLITE_*` constants instead.',
+          );
+        }
+      }
+    }
+  }
+}

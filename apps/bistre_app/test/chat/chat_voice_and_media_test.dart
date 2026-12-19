@@ -36,10 +36,10 @@ void main() {
       await withShell(tester, (shell) async {
         final ctrl = shell.controller;
         final p = ctrl.providers.first;
-        await ctrl.setActiveProviderAndModel(p.id, 'gpt-4o-mini-tts');
+        await ctrl.setActiveProviderAndModel(p.id, kTestTtsModel);
         expect(
           (ctrl.activeModelId, ctrl.readAloudModel),
-          ('gpt-4o-mini-tts', null),
+          (kTestTtsModel, null),
         );
         expect(
           iconButtonByLabel(shell.t(L10nKey.composerLiveVoicePill)),

@@ -1,12 +1,15 @@
 import 'dart:io';
 
+import 'private_file_permissions.dart';
+
 /// Local-only, zero-telemetry crash recorder that scrubs secrets before persisting the latest
-/// uncaught error to `<dataDir>/last_crash_report.txt` (capped at 16 KiB).
+/// uncaught error to `<dataDir>/last_crash_report.txt` (capped at 16 KiB, owner-only `0600`/ACL).
 class CrashRecorder {
   CrashRecorder._();
 
   static const int maxReportBytes = 16 * 1024;
   static const String _kFileName = 'last_crash_report.txt';
+  static int _tmpSeq = 0;
 
   static final List<RegExp> _secretPatterns = <RegExp>[
     RegExp(r'sk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_\-]{12,}'),
@@ -62,7 +65,11 @@ class CrashRecorder {
   static File _reportFile(String dataDir) =>
       File('$dataDir${Platform.pathSeparator}$_kFileName');
 
-  /// Persists a redacted crash report bounded to [maxReportBytes].
+  /// Path of the persisted crash report file inside [dataDir].
+  static String reportPathFor(String dataDir) => _reportFile(dataDir).path;
+
+  /// Persists a redacted crash report bounded to [maxReportBytes] with private owner-only
+  /// permissions (`0600` on POSIX, protected owner-only DACL on Windows; refuses symlinks).
   static void recordSync(String dataDir, Object error, StackTrace? stack) {
     if (dataDir.trim().isEmpty) return;
     final raw = StringBuffer()
@@ -75,12 +82,34 @@ class CrashRecorder {
     if (clean.length > maxReportBytes) {
       clean = '${clean.substring(0, maxReportBytes)}\n...[truncated]';
     }
+    File? tmp;
     try {
       final file = _reportFile(dataDir);
+      if (FileSystemEntity.isLinkSync(dataDir) ||
+          FileSystemEntity.isLinkSync(file.path)) {
+        return;
+      }
       file.parent.createSync(recursive: true);
-      file.writeAsStringSync(clean, flush: true);
+      restrictPathOwnerOnlySync(file.parent.path, isDir: true);
+      final seq = ++_tmpSeq;
+      tmp = File(
+        '${file.parent.path}${Platform.pathSeparator}.$_kFileName.$pid.$seq.tmp',
+      );
+      tmp.writeAsStringSync(clean, flush: true);
+      restrictPathOwnerOnlySync(tmp.path, isDir: false);
+      tmp.renameSync(file.path);
+      tmp = null;
+      restrictPathOwnerOnlySync(file.path, isDir: false);
     } on FileSystemException {
       // Never throw recursively from an uncaught error handler.
+    } finally {
+      if (tmp != null && tmp.existsSync()) {
+        try {
+          tmp.deleteSync();
+        } on FileSystemException {
+          // Best-effort temp cleanup inside uncaught error handler.
+        }
+      }
     }
   }
 

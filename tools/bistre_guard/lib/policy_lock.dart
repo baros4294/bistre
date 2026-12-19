@@ -108,6 +108,10 @@ Map<String, int> compiledNumericRatchets() => <String, int>{
 Map<String, int> readLegacyHygieneAllowlist(Map<String, dynamic>? lock) =>
     _readIntMap(lock?['legacy_hygiene_allowlist']);
 
+/// Reads the monotonically shrinking per-crate `clippy_complexity_baseline` map from [lock].
+Map<String, int> readClippyComplexityBaseline(Map<String, dynamic>? lock) =>
+    _readIntMap(lock?['clippy_complexity_baseline']);
+
 /// Returns true for production/tooling source directories governed by `max_files_per_dir`.
 bool _isSourceCodeDir(String dir) {
   if (dir.startsWith('crates/') &&
@@ -361,6 +365,7 @@ Map<String, Object?> buildPolicyLockPayload(
   Directory repoRoot,
   List<String> files, {
   Map<String, int>? astAllowlist,
+  Map<String, int>? clippyComplexityBaseline,
 }) {
   final covered = policyCoveredFiles(files);
   final fileHashes = <String, String>{};
@@ -424,6 +429,13 @@ Map<String, Object?> buildPolicyLockPayload(
     for (final key in (existingLegacy.keys.toList()..sort()))
       key: existingLegacy[key]!,
   };
+  final resolvedClippy =
+      clippyComplexityBaseline ??
+      _readIntMap(existing?['clippy_complexity_baseline']);
+  final sortedClippy = <String, int>{
+    for (final key in (resolvedClippy.keys.toList()..sort()))
+      key: resolvedClippy[key]!,
+  };
 
   return <String, Object?>{
     'schema_version': 1,
@@ -435,6 +447,7 @@ Map<String, Object?> buildPolicyLockPayload(
     'file_lines_allowlist': sortedFileLines,
     'pre_2b_ast_allowlist': sortedAst,
     'legacy_hygiene_allowlist': sortedLegacy,
+    'clippy_complexity_baseline': sortedClippy,
     'files': fileHashes,
   };
 }

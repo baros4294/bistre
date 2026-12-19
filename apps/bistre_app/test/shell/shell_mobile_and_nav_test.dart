@@ -348,7 +348,7 @@ void main() {
   );
 
   testWidgets(
-    'Phone Settings uses card list, 2-step List->Detail, swipe/back, deep link, and RTL cutout padding',
+    'Phone Settings uses 2-step List->Detail across Providers, Assistants, and Projects',
     (t) async {
       var dismissed = false;
       AnchoredPopoverRegistry.register(() => dismissed = true);
@@ -387,9 +387,16 @@ void main() {
         await tapSettled(t, f(L10nKey.settingsTabProjects).first);
         expect(_btn(s.t(L10nKey.settingsProjectsNew)), findsNothing);
         expect(f(L10nKey.settingsProjectsNew), findsOne);
+      });
+    },
+  );
 
-        c.closeSettings();
-        await t.pumpAndSettle();
+  testWidgets(
+    'Phone Settings card list handles back/swipe navigation and RTL cutout padding',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        Finder f(L10nKey k) => _txt(s.t(k));
+        final c = s.controller;
         await pumpAct(t, c.openSettings);
         final app = f(L10nKey.settingsTabAppearance);
         final upd = f(L10nKey.settingsTabUpdates);

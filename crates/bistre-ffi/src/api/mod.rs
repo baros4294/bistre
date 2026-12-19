@@ -3,7 +3,9 @@
 
 use std::sync::{Arc, LazyLock, Mutex};
 
-use bistre_core::{EngineClient, InProcessEngine, VaultKey};
+use bistre_core::EngineClient;
+#[cfg(feature = "in-process-engine")]
+use bistre_core::{InProcessEngine, VaultKey};
 use bistre_protocol::{
     BistreError, DiagnosticKey, EngineEvent, ProviderDialect, StreamChunk, lock_or_recover,
 };
@@ -105,7 +107,9 @@ async fn open_engine(
     data_dir: &str,
     vault_key: Option<Vec<u8>>,
 ) -> Result<Arc<dyn EngineClient>, String> {
-    if let Some(bytes) = vault_key.map(zeroize::Zeroizing::new) {
+    let vault_key = vault_key.map(zeroize::Zeroizing::new);
+    #[cfg(feature = "in-process-engine")]
+    if let Some(bytes) = vault_key {
         let key = VaultKey::from_slice(&bytes).map_err(ffi_err)?;
         let dir = data_dir.to_owned();
         let engine = tokio::task::spawn_blocking(move || InProcessEngine::open(dir, Some(key)))
@@ -113,6 +117,13 @@ async fn open_engine(
             .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
             .map_err(ffi_err)?;
         return Ok(engine as Arc<dyn EngineClient>);
+    }
+    #[cfg(not(feature = "in-process-engine"))]
+    if vault_key.is_some() {
+        return Err(format!(
+            "{}:in_process_engine_disabled",
+            DiagnosticKey::InvalidInput.as_key()
+        ));
     }
     #[cfg(any(windows, target_os = "linux"))]
     {
@@ -126,7 +137,7 @@ async fn open_engine(
         *lock_or_recover(&WRITER_LOCK, "writer_lock") = lock;
         Ok(engine)
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(all(not(any(windows, target_os = "linux")), feature = "in-process-engine"))]
     {
         let key = bistre_core::vault_key::resolve_vault_key(std::path::Path::new(data_dir)).await;
         let dir = data_dir.to_owned();
@@ -135,6 +146,16 @@ async fn open_engine(
             .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
             .map_err(ffi_err)?;
         Ok(engine as Arc<dyn EngineClient>)
+    }
+    #[cfg(all(
+        not(any(windows, target_os = "linux")),
+        not(feature = "in-process-engine")
+    ))]
+    {
+        Err(format!(
+            "{}:in_process_engine_disabled:{data_dir}",
+            DiagnosticKey::InvalidInput.as_key()
+        ))
     }
 }
 
@@ -556,6 +577,9 @@ fn project_agent_run_json(value: &mut Value) {
         }
     }
 }
+
+#[cfg(test)]
+mod contract_tests;
 
 #[cfg(test)]
 mod tests {

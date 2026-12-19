@@ -74,7 +74,7 @@ void main() {
         settle: true,
       );
 
-      final modelText = find.text('gpt-4.1').first;
+      final modelText = find.text(kTestChatModel).first;
       expect(modelText, findsOneWidget);
       final rowFinder = find.ancestor(
         of: modelText,

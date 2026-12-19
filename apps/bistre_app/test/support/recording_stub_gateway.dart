@@ -32,7 +32,7 @@ class RecordingStubGateway implements BistreEngineGateway {
       settings = seedConnectedOpenAi
           ? const EngineSettings(
               activeProviderId: 'openai',
-              activeModelId: 'gpt-4.1',
+              activeModelId: kTestChatModel,
             )
           : const EngineSettings();
 

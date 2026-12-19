@@ -196,7 +196,7 @@ void main() {
     );
 
     testWidgets(
-      'InkChip cross-fades fill on selection and HoverHint tracks rest, shift, touch long-press, and popover suppression',
+      'InkChip cross-fades fill on selection and HoverHint tracks desktop rest and shift',
       (tester) async {
         final theme = BistreThemeData.resolve(isDark: false);
         await pumpThemed(
@@ -253,7 +253,14 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('New chat'), findsNothing);
+      },
+    );
 
+    testWidgets(
+      'HoverHint handles touch long-press linger and popover dismissal suppression',
+      (tester) async {
+        HoverHint.resetOverlaySuppression();
+        addTearDown(HoverHint.resetOverlaySuppression);
         var tapped = false;
         await pumpFresh(
           tester,
@@ -275,9 +282,10 @@ void main() {
         await touch.up();
         await tester.pump();
         expect(tapped, isFalse);
-        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(milliseconds: 1850));
         expect(find.text('Send message'), findsNothing);
 
+        final mouse = await createMouseAtOrigin(tester);
         final l10n = await pumpFresh(
           tester,
           Center(

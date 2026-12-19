@@ -614,12 +614,23 @@ mixin FolioCatalogMixin on FolioControllerBase {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return null;
     try {
-      final content = await gateway.exportThread(threadId: tid, format: format);
-      return content;
+      final raw = await gateway.exportThread(threadId: tid, format: format);
+      return sanitizePortableExport(raw, format);
     } catch (e) {
       fail(e);
       return null;
     }
+  }
+
+  /// Copies an exported thread payload to the clipboard after scrubbing private metadata (`A-070`).
+  Future<void> copyExportedThreadToClipboard(
+    String content,
+    String format,
+  ) async {
+    await Clipboard.setData(
+      ClipboardData(text: sanitizePortableExport(content, format)),
+    );
+    showToast(L10nKey.toastExported);
   }
 
   Future<void> exportActiveThreadToFileOrClipboard(
@@ -629,15 +640,12 @@ mixin FolioCatalogMixin on FolioControllerBase {
     final content = await exportActiveThread(format);
     if (content == null) return;
     final ext = format == 'json' ? 'json' : 'md';
-    final safeTitle = (threadStore.activeThread?.title ?? 'bistre-chat')
-        .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
-        .trim()
-        .replaceAll(' ', '-');
-    final defaultName = '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
-
+    final defaultName = defaultExportFileName(
+      threadStore.activeThread?.title,
+      format,
+    );
     if (!BistreDesktopHost.canSaveFiles) {
-      await Clipboard.setData(ClipboardData(text: content));
-      showToast(L10nKey.toastExported);
+      await copyExportedThreadToClipboard(content, format);
       return;
     }
     final outcome = await BistreFileTransferHost.saveFileWith(

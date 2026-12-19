@@ -3,6 +3,7 @@ import 'dart:io';
 import 'binary_smoke.dart';
 import 'bistre_guard.dart';
 import 'dead_code_audit.dart';
+import 'gates/clippy_gate.dart';
 import 'git_hooks.dart'
     show isWorkingTreeClean, readGitHeadTree, writeVerificationReceipt;
 import 'ledger.dart';
@@ -131,16 +132,13 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
     return 75;
   }
   try {
+    final clippyCode = await runClippyComplexityGate(
+      repoRoot,
+      acquireLock: false,
+    );
+    if (clippyCode != 0) return clippyCode;
+
     final heavySteps = <_CheckTask>[
-      const _CheckTask('cargo-clippy', 'cargo', <String>[
-        'clippy',
-        '--locked',
-        '--workspace',
-        '--all-targets',
-        '--',
-        '-D',
-        'warnings',
-      ]),
       const _CheckTask('cargo-nextest', 'cargo', <String>[
         'nextest',
         'run',

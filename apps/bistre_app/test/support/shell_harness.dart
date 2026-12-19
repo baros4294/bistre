@@ -10,6 +10,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'recording_stub_gateway.dart';
 
+export 'fake_context.dart'
+    show
+        kTestChatModel,
+        kTestChatModelName,
+        kTestLocalModel,
+        kTestMiniModel,
+        kTestMiniModelName,
+        kTestProModel,
+        kTestReasoningModel,
+        kTestTtsModel;
 export 'recording_stub_gateway.dart';
 
 /// The layouts every UI behaviour is checked at.

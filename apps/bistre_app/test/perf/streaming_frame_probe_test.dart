@@ -16,13 +16,20 @@ void main() {
   for (final screenReader in <bool>[false, true]) {
     testWidgets(
       'streaming 87 KB code fence frame probe (screen reader: $screenReader)',
-      (WidgetTester tester) => _probe(tester, screenReader: screenReader),
+      (WidgetTester tester) async {
+        final result = await _probe(tester, screenReader: screenReader);
+        expect(result.frames, greaterThan(0));
+        expect(result.streamedLen, result.expectedLen);
+      },
       semanticsEnabled: screenReader,
     );
   }
 }
 
-Future<void> _probe(WidgetTester tester, {required bool screenReader}) async {
+Future<({int frames, int streamedLen, int expectedLen})> _probe(
+  WidgetTester tester, {
+  required bool screenReader,
+}) async {
   tester.view.physicalSize = const Size(1320, 820);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -84,7 +91,6 @@ Future<void> _probe(WidgetTester tester, {required bool screenReader}) async {
   debugPrint(
     '[BISTRE_PERF] ${prefix}_frames=${frameMicros.length} ${prefix}_frame_p50_ms=${p50.toStringAsFixed(2)} ${prefix}_frame_p95_ms=${p95.toStringAsFixed(2)}',
   );
-  expect(frameMicros, isNotEmpty);
   // The reading pacer trails a fast stream by a fraction of a second; let it catch up.
   for (
     var k = 0;
@@ -93,7 +99,7 @@ Future<void> _probe(WidgetTester tester, {required bool screenReader}) async {
   ) {
     await tester.pump(const Duration(milliseconds: 16));
   }
-  expect(ctrl.liveTurn.value?.text.length, text.length);
+  final streamedLen = ctrl.liveTurn.value?.text.length ?? -1;
 
   gw.emit(
     RunFinishedEvent(threadId: threadId, nodeId: 'probe', cancelled: false),
@@ -101,4 +107,9 @@ Future<void> _probe(WidgetTester tester, {required bool screenReader}) async {
   await tester.pumpAndSettle();
   ctrl.dispose();
   await gw.shutdown();
+  return (
+    frames: frameMicros.length,
+    streamedLen: streamedLen,
+    expectedLen: text.length,
+  );
 }

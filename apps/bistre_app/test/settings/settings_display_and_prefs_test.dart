@@ -47,16 +47,19 @@ void main() {
       );
       expect(find.byType(UnifiedThinkingToolDrawer), findsNothing);
       final wp = s!.t(L10nKey.shellModelOnProvider, {
-        'model': s!.l10n.isolate('gpt-4.1'),
+        'model': s!.l10n.isolate(kTestChatModel),
         'provider': s!.l10n.isolate('OpenAI'),
       });
       final base = t.widgetList(_rich(wp)).length;
-      final bare = t.widgetList(_rich('gpt-4.1')).length;
+      final bare = t.widgetList(_rich(kTestChatModel)).length;
       await p(const UiDisplayPrefs());
       expect(t.widgetList(_rich(wp)).length, base + 1);
       await p(const UiDisplayPrefs(showProviderAfterModel: false));
       expect(
-        (t.widgetList(_rich(wp)).length, t.widgetList(_rich('gpt-4.1')).length),
+        (
+          t.widgetList(_rich(wp)).length,
+          t.widgetList(_rich(kTestChatModel)).length,
+        ),
         (base, bare + 1),
       );
       final more = iconButtonByLabel(s!.t(L10nKey.chatActionMore)).last;
@@ -122,9 +125,10 @@ void main() {
 
       await p(const UiDisplayPrefs(), lc: 'ar');
       final spk = s!.controller.activeAssistant!.name;
-      TextBox box(String part) => findRichHeaderBox(t, spk, 'gpt-4.1', part);
-      expect(box('gpt-4.1').right, lessThan(box(spk).left));
-      expect(box('OpenAI').right, lessThan(box('gpt-4.1').left));
+      TextBox box(String part) =>
+          findRichHeaderBox(t, spk, kTestChatModel, part);
+      expect(box(kTestChatModel).right, lessThan(box(spk).left));
+      expect(box('OpenAI').right, lessThan(box(kTestChatModel).left));
       await s!.dispose();
 
       for (final (lo, lc) in const [
@@ -302,7 +306,7 @@ void main() {
   });
 
   testWidgets(
-    'shortcut conflict, avatar, 9 presets, phone RTL/200%, History/Shortcuts/syntax',
+    'shortcut conflict, avatar, 9 presets, phone RTL/200%, and delete-all storage action',
     (t) async {
       final avatar = createTempAvatarPng();
       await withShell(t, (s) async {
@@ -365,59 +369,60 @@ void main() {
         await scrollSettingsTo(t, delAll);
         expect(delAll, findsOneWidget);
       });
-
-      await withShell(t, layout: ShellLayout.phone, (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.providers);
-        final row = find.byType(HistoryLimitRow);
-        await scrollSettingsTo(t, row);
-        final dd = _k('history_limit_dropdown');
-        expect(dd, findsOneWidget);
-        expect(
-          _in(row, find.byType(BistreSegmentedControl<int>)),
-          findsNothing,
-        );
-        expect(isControlStacked(t, row), isFalse);
-        await tapSettled(t, dd);
-        await tapSettled(t, find.text('20').last);
-        expect(
-          (
-            s.controller.historyMessageLimit,
-            await s.gateway.getKvMeta(kHistoryLimitKvKey),
-          ),
-          (20, '20'),
-        );
-      });
-
-      await withShell(t, layout: ShellLayout.phone, (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.appearance);
-        await scrollSettingsTo(t, find.byType(ShortcutsSettingsView));
-        final edges = <double>[];
-        for (final id in const ['palette', 'theme', 'layout', 'escape']) {
-          final r = _k('shortcut_row_$id');
-          await scrollSettingsTo(t, r);
-          final rBox = t.getRect(r);
-          expect(_in(r, find.byType(DecoratedBox)), findsWidgets);
-          final maxR = trailingKeycapRightEdge(t, r, rBox);
-          expect(maxR, greaterThan(rBox.left + rBox.width * 0.55));
-          edges.add(maxR);
-        }
-        for (final e in edges) {
-          expect((e - edges.first).abs(), lessThan(2.0));
-        }
-        await tapScrolled(
-          t,
-          find.text(s.t(L10nKey.settingsAppearanceMoreOptions)),
-        );
-        final syntaxDd = _k('prefs_syntax_theme_dropdown');
-        await scrollSettingsTo(t, syntaxDd);
-        await pickDropdownOption(
-          t,
-          syntaxDd,
-          s.t(L10nKey.settingsPrefsSyntaxThemeGithubLight),
-        );
-        expect(s.controller.uiPrefs.codeSyntaxThemeLight, 'github_light');
-        expect(t.takeException(), isNull);
-      });
     },
   );
+
+  testWidgets('phone History limit, Shortcuts alignment, and syntax theme', (
+    t,
+  ) async {
+    await withShell(t, layout: ShellLayout.phone, (s) async {
+      await openSettingsTab(t, s.controller, SettingsTab.providers);
+      final row = find.byType(HistoryLimitRow);
+      await scrollSettingsTo(t, row);
+      final dd = _k('history_limit_dropdown');
+      expect(dd, findsOneWidget);
+      expect(_in(row, find.byType(BistreSegmentedControl<int>)), findsNothing);
+      expect(isControlStacked(t, row), isFalse);
+      await tapSettled(t, dd);
+      await tapSettled(t, find.text('20').last);
+      expect(
+        (
+          s.controller.historyMessageLimit,
+          await s.gateway.getKvMeta(kHistoryLimitKvKey),
+        ),
+        (20, '20'),
+      );
+    });
+
+    await withShell(t, layout: ShellLayout.phone, (s) async {
+      await openSettingsTab(t, s.controller, SettingsTab.appearance);
+      await scrollSettingsTo(t, find.byType(ShortcutsSettingsView));
+      final edges = <double>[];
+      for (final id in const ['palette', 'theme', 'layout', 'escape']) {
+        final r = _k('shortcut_row_$id');
+        await scrollSettingsTo(t, r);
+        final rBox = t.getRect(r);
+        expect(_in(r, find.byType(DecoratedBox)), findsWidgets);
+        final maxR = trailingKeycapRightEdge(t, r, rBox);
+        expect(maxR, greaterThan(rBox.left + rBox.width * 0.55));
+        edges.add(maxR);
+      }
+      for (final e in edges) {
+        expect((e - edges.first).abs(), lessThan(2.0));
+      }
+      await tapScrolled(
+        t,
+        find.text(s.t(L10nKey.settingsAppearanceMoreOptions)),
+      );
+      final syntaxDd = _k('prefs_syntax_theme_dropdown');
+      await scrollSettingsTo(t, syntaxDd);
+      await pickDropdownOption(
+        t,
+        syntaxDd,
+        s.t(L10nKey.settingsPrefsSyntaxThemeGithubLight),
+      );
+      expect(s.controller.uiPrefs.codeSyntaxThemeLight, 'github_light');
+      expect(t.takeException(), isNull);
+    });
+  });
 }

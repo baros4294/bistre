@@ -166,7 +166,7 @@ void main() {
   });
 
   testWidgets(
-    'drawer: approval diff, search, images, quote, rewind, Markdown/LaTeX/peek',
+    'drawer: approval diff, search, images, quote, rewind, Markdown',
     (t) async {
       await t.runAsync(MathFontGate.ensureLoaded);
       String? url, qt, cp, ap, ln;
@@ -237,59 +237,60 @@ void main() {
           .firstWhere((s) => s.text == 'Site');
       (sp.recognizer! as TapGestureRecognizer).onTap?.call();
       expect(ln, 'https://example.org/guide');
-
-      final dw = _drawer(
-        sampleStreamingReadSteps(),
-        live: '**Checking root cause**\nInspecting `continue_turn` wiring.',
-        stream: true,
-        sig: true,
-      );
-      await _put(t, dw, const Size(900, 900), false);
-      expect(
-        _txt(t),
-        allOf(contains('Checking root cause'), isNot(contains('**Checking'))),
-      );
-      expect(find.text('Signed reasoning'), findsOneWidget);
-      await _tap(t, _fc('Explored'));
-      expect(find.text('Read 2'), findsOneWidget);
-      expect(_fc('Thought #1'), findsNothing);
-
-      final big = List.filled(
-        18,
-        'Verifying **bold heading** and `inline_code`.',
-      ).join('\n\n');
-      await _put(
-        t,
-        _drawer([makeThoughtStep('tl', big, 75000)], ms: 75000, open: true),
-      );
-      expect(_fc('1m 15s'), findsOneWidget);
-      final col = find.text(k(L10nKey.chatCollapse));
-      await _tap(t, col);
-      expect(col, findsNothing);
-
-      await _put(
-        t,
-        SizedBox(
-          width: 780,
-          child: _drawer(sampleEditAndShellSteps(), ms: 1620),
-        ),
-      );
-      await _tap(t, find.byType(UnifiedThinkingToolDrawer).first);
-      for (final f in [_fc('L120-125'), find.text('+3'), find.text('-1')]) {
-        expect(f, findsOneWidget);
-      }
-      await _tap(t, _fc('L120-125'));
-      for (final f in [
-        find.byType(ToolDiffViewer),
-        find.text('+newLine1'),
-        find.text('-oldLine'),
-      ]) {
-        expect(f, findsOneWidget);
-      }
-      await _tap(t, _fc('cargo nextest run'));
-      expect(find.text(kSampleLongCmd), findsOneWidget);
     },
   );
+
+  testWidgets('drawer: signed reasoning, collapse, diff peek, and shell cmd', (
+    t,
+  ) async {
+    final dw = _drawer(
+      sampleStreamingReadSteps(),
+      live: '**Checking root cause**\nInspecting `continue_turn` wiring.',
+      stream: true,
+      sig: true,
+    );
+    await _put(t, dw, const Size(900, 900), false);
+    expect(
+      _txt(t),
+      allOf(contains('Checking root cause'), isNot(contains('**Checking'))),
+    );
+    expect(find.text('Signed reasoning'), findsOneWidget);
+    await _tap(t, _fc('Explored'));
+    expect(find.text('Read 2'), findsOneWidget);
+    expect(_fc('Thought #1'), findsNothing);
+
+    final big = List.filled(
+      18,
+      'Verifying **bold heading** and `inline_code`.',
+    ).join('\n\n');
+    await _put(
+      t,
+      _drawer([makeThoughtStep('tl', big, 75000)], ms: 75000, open: true),
+    );
+    expect(_fc('1m 15s'), findsOneWidget);
+    final col = find.text(k(L10nKey.chatCollapse));
+    await _tap(t, col);
+    expect(col, findsNothing);
+
+    await _put(
+      t,
+      SizedBox(width: 780, child: _drawer(sampleEditAndShellSteps(), ms: 1620)),
+    );
+    await _tap(t, find.byType(UnifiedThinkingToolDrawer).first);
+    for (final f in [_fc('L120-125'), find.text('+3'), find.text('-1')]) {
+      expect(f, findsOneWidget);
+    }
+    await _tap(t, _fc('L120-125'));
+    for (final f in [
+      find.byType(ToolDiffViewer),
+      find.text('+newLine1'),
+      find.text('-oldLine'),
+    ]) {
+      expect(f, findsOneWidget);
+    }
+    await _tap(t, _fc('cargo nextest run'));
+    expect(find.text(kSampleLongCmd), findsOneWidget);
+  });
 
   testWidgets('Split diff toggle (wide vs narrow)', (t) async {
     Future<void> show(double w) async {

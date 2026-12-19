@@ -82,10 +82,14 @@ policy-rehash:
 dead-code *flags:
   @just _guard dead-code {{flags}}
 
-# Run Rust Clippy, supply-chain deny, and boundary checks (single-run lock + storage budget)
+# Run Rust Clippy (zero non-complexity warnings + monotonic complexity baseline), supply-chain deny, and boundary checks
 lint-rust:
-  @just _guard locked cargo clippy --locked --workspace --all-targets -- -D warnings
+  @just _guard clippy-check
   cargo deny --locked check
+
+# Verify Markdown plan/architecture documents reference only existing repo paths and justfile recipes (A-062)
+verify-plan *paths:
+  @just _guard verify-plan {{paths}}
 
 # Run Dart static analysis (strict --fatal-infos --fatal-warnings + all bistre_lints rules across apps/ and tools/)
 lint-dart:

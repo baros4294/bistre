@@ -51,9 +51,9 @@ Future<(TextEditingController, List<String>)> _pumpModelPicker(
     ..on<List<EngineProviderModel>>(
       'fetchProviderModels',
       (_) => [
-        _m('gpt-4.1', 'GPT-4.1'),
-        _m('gpt-4.1-mini', 'GPT-4.1 mini'),
-        _m('o4-mini', 'o4-mini'),
+        _m(kTestChatModel, kTestChatModelName),
+        _m(kTestMiniModel, kTestMiniModelName),
+        _m('test-reasoning-mini', 'Test Reasoning Mini'),
       ],
     );
   final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -322,17 +322,17 @@ void main() {
         final (text, picked) = await _pumpModelPicker(tester);
         expect(input, findsOneWidget);
         await _tap(tester, input);
-        expect(find.text('gpt-4.1-mini'), findsOneWidget);
+        expect(find.text(kTestMiniModel), findsOneWidget);
         await _type(tester, input, 'mini');
-        expect(find.text('gpt-4.1'), findsNothing);
-        expect(find.text('o4-mini'), findsOneWidget);
+        expect(find.text(kTestChatModel), findsNothing);
+        expect(find.text('test-reasoning-mini'), findsOneWidget);
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pump();
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
-        expect(picked, <String>['o4-mini']);
-        expect(text.text, 'o4-mini');
-        expect(find.text('gpt-4.1-mini'), findsNothing);
+        expect(picked, <String>['test-reasoning-mini']);
+        expect(text.text, 'test-reasoning-mini');
+        expect(find.text(kTestMiniModel), findsNothing);
 
         final (customText, customPicked) = await _pumpModelPicker(tester);
         await _tap(tester, input);
@@ -346,7 +346,7 @@ void main() {
         await _tap(tester, input);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        expect(find.text('gpt-4.1-mini'), findsNothing);
+        expect(find.text(kTestMiniModel), findsNothing);
         expect(escPicked, isEmpty);
 
         final (clickText, clickPicked) = await _pumpModelPicker(
@@ -354,9 +354,9 @@ void main() {
           prefetch: true,
         );
         await _tap(tester, input);
-        await _tap(tester, find.text('o4-mini'));
-        expect(clickPicked, <String>['o4-mini']);
-        expect(clickText.text, 'o4-mini');
+        await _tap(tester, find.text('test-reasoning-mini'));
+        expect(clickPicked, <String>['test-reasoning-mini']);
+        expect(clickText.text, 'test-reasoning-mini');
       },
     );
 
@@ -372,7 +372,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await _tap(tester, find.textContaining('OpenAI').first);
-        expect(find.text('gpt-4.1'), findsWidgets);
+        expect(find.text(kTestChatModel), findsWidgets);
         expect(find.text('Google Gemini'), findsNothing);
         expect(
           find.textContaining(shell.t(L10nKey.chatModelAllFamilies)),
@@ -391,8 +391,8 @@ void main() {
         await tester.ensureVisible(localOption);
         await tester.pumpAndSettle();
         await _tap(tester, localOption);
-        expect(find.text('deepseek-ai/deepseek-r1'), findsOneWidget);
-        await _tap(tester, find.text('deepseek-ai/deepseek-r1'));
+        expect(find.text('deepseek/test-reasoner'), findsOneWidget);
+        await _tap(tester, find.text('deepseek/test-reasoner'));
         expect(
           (
             ctrl.activeProvider?.id,
@@ -403,9 +403,9 @@ void main() {
           ),
           (
             'extra_local',
-            'deepseek-ai/deepseek-r1',
+            'deepseek/test-reasoner',
             'extra_local',
-            'deepseek-ai/deepseek-r1',
+            'deepseek/test-reasoner',
             'openai',
           ),
         );

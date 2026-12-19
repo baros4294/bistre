@@ -396,19 +396,19 @@ void commitLiveReadResult(
 RecordingStubGateway seedHeaderPickerGateway() {
   final customModels = <String, List<EngineProviderModel>>{
     'openai': const [
-      EngineProviderModel(id: 'gpt-4.1', displayName: 'GPT-4.1'),
-      EngineProviderModel(id: 'openai/gpt-4o', displayName: 'gpt-4o'),
+      EngineProviderModel(id: kTestChatModel, displayName: kTestChatModelName),
+      EngineProviderModel(id: 'openai/gpt-test', displayName: 'gpt-test'),
       EngineProviderModel(
-        id: 'anthropic/claude-sonnet',
-        displayName: 'claude-sonnet',
+        id: 'anthropic/claude-test',
+        displayName: 'claude-test',
       ),
     ],
     'extra_local': const [
       EngineProviderModel(
-        id: 'deepseek-ai/deepseek-r1',
-        displayName: 'deepseek-r1',
+        id: 'deepseek/test-reasoner',
+        displayName: 'test-reasoner',
       ),
-      EngineProviderModel(id: 'qwen/qwen3-32b', displayName: 'qwen3-32b'),
+      EngineProviderModel(id: 'qwen/test-chat', displayName: 'test-chat'),
     ],
   };
   final gw = RecordingStubGateway(seedConnectedOpenAi: true)
@@ -420,7 +420,7 @@ RecordingStubGateway seedHeaderPickerGateway() {
   gw.providers[gIdx] = makeTestProvider(
     'google_gemini',
     'Google Gemini',
-    'gemini-2.5-pro',
+    kTestProModel,
     dialect: 'google_gemini',
     url: 'https://generativelanguage.googleapis.com',
     icon: 'gemini',
@@ -428,7 +428,7 @@ RecordingStubGateway seedHeaderPickerGateway() {
     local: false,
   );
   gw.providers.add(
-    makeTestProvider('extra_local', 'Local Ollama', 'deepseek-ai/deepseek-r1'),
+    makeTestProvider('extra_local', 'Local Ollama', 'deepseek/test-reasoner'),
   );
   return gw;
 }

@@ -403,7 +403,7 @@ void main() {
           _edIn('provider_api_key_input'),
           'sk-test-demo-key-9988',
         );
-        await tapAll(const ['Save key', 'Load models', 'gpt-4.1']);
+        await tapAll(const ['Save key', 'Load models', kTestChatModel]);
         await _do(t, c.dismissToast);
         await _tap(t, _txt('Anthropic').first);
         await tapAll(const ['Delete provider', 'Click again to delete']);
