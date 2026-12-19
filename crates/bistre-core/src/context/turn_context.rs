@@ -230,14 +230,14 @@ pub(crate) async fn apply_media_fallbacks(
         return;
     }
     let fallback_pair = find_audio_fallback_provider(storage, services);
-    let pair_ref = fallback_pair.as_ref().map(|(p, key)| (p, key.as_str()));
     let outcome = crate::media_fallback::prepare_history_media_fallbacks(
+        storage,
         &services.http,
         &services.data_dir,
         provider.dialect,
         &provider.base_url,
         reads,
-        pair_ref,
+        fallback_pair.as_ref().map(|(p, key)| (p, key.as_str())),
         history,
     )
     .await;

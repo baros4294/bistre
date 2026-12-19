@@ -265,6 +265,7 @@ fn mock_server_era(
         args,
         url: String::new(),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     })
 }
 

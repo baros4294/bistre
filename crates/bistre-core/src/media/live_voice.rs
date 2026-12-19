@@ -1,9 +1,10 @@
 //! Live voice sessions over a TLS WebSocket (split out of `voice.rs`).
 
-use crate::credentials::{KeyRing, resolve_base_url};
+use crate::credentials::KeyRing;
 use crate::events::emit;
-use crate::voice::{
-    LIVE_VOICE_CHANNEL_CAP, MAX_WS_FRAME_BYTES, voice_or_default, wrap_pcm16_as_wav,
+pub(crate) use crate::voice::{
+    LIVE_VOICE_CHANNEL_CAP, LiveTarget, MAX_WS_FRAME_BYTES, live_ws_target, voice_or_default,
+    wrap_pcm16_as_wav,
 };
 use base64::Engine as _;
 use bistre_protocol::{
@@ -144,92 +145,6 @@ impl LiveVoiceManager {
     }
 }
 
-/// Where and how a live-voice WebSocket connects.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct LiveTarget {
-    host: String,
-    port: u16,
-    pub(crate) is_tls: bool,
-    pub(crate) path_and_query: String,
-    pub(crate) headers: Vec<(String, String)>,
-}
-
-/// Builds the live-voice WebSocket target.
-///
-/// Gemini Live authenticates only with a `key` query parameter (the documented method; an
-/// `x-goog-api-key` header is not accepted), so the key is URL-encoded
-/// into the query and the session is refused over plain `ws` to a non-loopback host, so the
-/// key never crosses the network unencrypted. `OpenAI` Realtime keeps the base path
-/// (proxies mount it below `/v1`) and URL-encodes the model.
-pub(crate) fn live_ws_target(
-    dialect: ProviderDialect,
-    base_url: &str,
-    model: &str,
-    api_key: &str,
-) -> BistreResult<LiveTarget> {
-    let is_local = crate::net::is_loopback_url(base_url);
-    if api_key.is_empty() && !is_local {
-        return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
-    }
-    let base = resolve_base_url(dialect, base_url);
-    let parsed = reqwest::Url::parse(&base).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "live_invalid_base_url")
-    })?;
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "live_no_host"))?
-        .to_owned();
-    let is_tls = parsed.scheme().eq_ignore_ascii_case("https");
-    if !is_tls && !is_local {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "live_insecure_transport",
-        ));
-    }
-    let port = parsed
-        .port_or_known_default()
-        .unwrap_or(if is_tls { 443 } else { 80 });
-    let mut target = parsed.clone();
-    let headers = match dialect {
-        ProviderDialect::GoogleGemini => {
-            target.set_path(
-                "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
-            );
-            target.set_query(None);
-            if !api_key.is_empty() {
-                target.query_pairs_mut().append_pair("key", api_key);
-            }
-            Vec::new()
-        }
-        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
-            let path = format!("{}/realtime", parsed.path().trim_end_matches('/'));
-            target.set_path(&path);
-            target.set_query(None);
-            target.query_pairs_mut().append_pair("model", model);
-            vec![
-                ("Authorization".to_owned(), format!("Bearer {api_key}")),
-                ("OpenAI-Beta".to_owned(), "realtime=v1".to_owned()),
-            ]
-        }
-        ProviderDialect::Anthropic => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "live_voice_unsupported_dialect",
-            ));
-        }
-    };
-    let path_and_query = match target.query() {
-        Some(q) => format!("{}?{q}", target.path()),
-        None => target.path().to_owned(),
-    };
-    Ok(LiveTarget {
-        host,
-        port,
-        is_tls,
-        path_and_query,
-        headers,
-    })
-}
 #[expect(
     clippy::too_many_arguments,
     reason = "Live voice runner takes explicit immutable session config without global state."

@@ -16,6 +16,7 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
         args: Vec::new(),
         url: "http://127.0.0.1:9999".to_owned(),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     };
     storage.set_kv_meta(
         "agent.mcp_servers".to_owned(),

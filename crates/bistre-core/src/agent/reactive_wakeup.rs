@@ -18,7 +18,7 @@ use crate::tools::ToolExecutionOutput;
 use crate::turn_context::{Steering, StreamServices, continue_with_bg_wakeups, take_steering};
 
 /// Dispatches the `task_control` tool (`list`, `status`, `send_input`, `kill`).
-pub(crate) async fn dispatch_task_control(
+pub async fn dispatch_task_control(
     bg_tasks: &BackgroundTaskManager,
     thread_id: &str,
     args: &Value,
@@ -28,100 +28,75 @@ pub(crate) async fn dispatch_task_control(
     match action {
         "list" => {
             let tasks = bg_tasks.list_tasks(Some(thread_id), 25)?;
-            let text = if tasks.is_empty() {
-                "No background tasks in this chat.".to_owned()
-            } else {
-                tasks
-                    .iter()
-                    .map(|t| {
-                        format!(
-                            "- {} [{}] {}{}",
-                            t.id,
-                            t.status.as_str(),
-                            t.label,
-                            if t.is_daemon { " (daemon)" } else { "" }
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-            Ok(ToolExecutionOutput {
-                tool_name: "task_control".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: format!("{} background tasks", tasks.len()),
-                output_text: text,
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            Ok(task_control_output(
+                ToolRiskTier::Tier0ReadOnly,
+                true,
+                format!("{} background tasks", tasks.len()),
+                crate::agent::bg_task_io::format_task_list(&tasks),
+            ))
         }
         "status" => {
             let rec = bg_tasks
-                .read_task_output(task_id)?
+                .read_task_output_for_thread(thread_id, task_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let text = format!(
-                "Task {} ({})\nStatus: {}\nExit code: {}\n\n{}",
-                rec.id,
-                rec.label,
-                rec.status.as_str(),
-                rec.exit_code
-                    .map_or_else(|| "-".to_owned(), |c| c.to_string()),
-                rec.output_tail
-            );
-            Ok(ToolExecutionOutput {
-                tool_name: "task_control".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: format!("status {}: {}", rec.id, rec.status.as_str()),
-                output_text: text,
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            Ok(task_control_output(
+                ToolRiskTier::Tier0ReadOnly,
+                true,
+                format!("status {}: {}", rec.id, rec.status.as_str()),
+                crate::agent::bg_task_io::format_task_status(&rec),
+            ))
         }
         "send_input" => {
             let input = args
                 .get("input")
                 .and_then(Value::as_str)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            bg_tasks.send_input(task_id, input).await?;
-            Ok(ToolExecutionOutput {
-                tool_name: "task_control".to_owned(),
-                risk_tier: ToolRiskTier::Tier1ReversibleEdit,
-                ok: true,
-                summary: format!("sent input to {task_id}"),
-                output_text: "Input delivered to task stdin.".to_owned(),
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            bg_tasks
+                .send_input_for_thread(thread_id, task_id, input)
+                .await?;
+            Ok(task_control_output(
+                ToolRiskTier::Tier2ExternalSideEffect,
+                true,
+                format!("sent input to {task_id}"),
+                "Input delivered to task stdin.",
+            ))
         }
         "kill" => {
-            let killed = bg_tasks.kill_task(task_id);
-            Ok(ToolExecutionOutput {
-                tool_name: "task_control".to_owned(),
-                risk_tier: ToolRiskTier::Tier1ReversibleEdit,
-                ok: killed,
-                summary: format!("kill {task_id}"),
-                output_text: if killed {
-                    "Background task terminated.".to_owned()
+            let killed = bg_tasks.kill_task_for_thread(thread_id, task_id)?;
+            Ok(task_control_output(
+                ToolRiskTier::Tier1ReversibleEdit,
+                killed,
+                format!("kill {task_id}"),
+                if killed {
+                    "Background task terminated."
                 } else {
-                    "Background task was not running.".to_owned()
+                    "Background task was not running."
                 },
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            ))
         }
         _ => Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "unknown_task_action",
         )),
+    }
+}
+
+fn task_control_output(
+    risk_tier: ToolRiskTier,
+    ok: bool,
+    summary: String,
+    output_text: impl Into<String>,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput {
+        tool_name: "task_control".to_owned(),
+        risk_tier,
+        ok,
+        summary,
+        output_text: output_text.into(),
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
     }
 }
 

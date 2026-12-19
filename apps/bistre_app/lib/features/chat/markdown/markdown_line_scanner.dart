@@ -1,3 +1,8 @@
+/// Deterministic work/step counter for Markdown block and streaming parsers.
+final class MdBlockWorkCounter {
+  int steps = 0;
+}
+
 /// Inline syntax presence flags computed during block scanning with an O(1) plain early exit.
 final class MdInlineFlags {
   const MdInlineFlags({
@@ -86,11 +91,17 @@ final class MdScannedLine {
 }
 
 /// Single-pass line scanner supporting `\n`, `\r\n`, and bare `\r` with 4-column tab stops.
-List<MdScannedLine> scanMarkdownLines(String text, {int baseOffset = 0}) {
-  if (text.isEmpty) return const <MdScannedLine>[];
+List<MdScannedLine> scanMarkdownLines(
+  String text, {
+  int baseOffset = 0,
+  int startOffset = 0,
+  int? endOffset,
+  MdBlockWorkCounter? work,
+}) {
+  final len = endOffset ?? text.length;
+  if (startOffset >= len) return const <MdScannedLine>[];
   final lines = <MdScannedLine>[];
-  final len = text.length;
-  var pos = 0;
+  var pos = startOffset;
   while (pos < len) {
     final start = pos;
     var contentEnd = pos;
@@ -107,6 +118,7 @@ List<MdScannedLine> scanMarkdownLines(String text, {int baseOffset = 0}) {
         end++;
       }
     }
+    work?.steps += (end - start) + 1;
     lines.add(
       _classifyScannedLine(
         baseOffset + start,

@@ -81,14 +81,16 @@ async fn synthesize_speech_with_options_sends_voice_speed_format_and_instruction
         instructions: Some("Warm tone".to_owned()),
         duration_s: None,
     };
-    let audio = synthesize_speech_with_options(
+    let audio = synthesize_speech_with_privacy(
         &http,
         &prof,
         &keys(&["sk-test"]),
         "tts-model",
         "Hello there",
-        None,
-        Some(&opts),
+        &SpeechOptions {
+            audio: Some(&opts),
+            ..SpeechOptions::default()
+        },
     )
     .await?;
     assert_eq!(audio, flac);

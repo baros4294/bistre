@@ -245,7 +245,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
 #[test]
 fn service_tiers_and_background_mode_wire_by_dialect() {
     let history = crate::test_support::user_turn("hi");
-    let opts = StreamRequestOptions {
+    let mut opts = StreamRequestOptions {
         service_tier: ServiceTier::Priority,
         background_long_decode: true,
         ..StreamRequestOptions::default()
@@ -265,11 +265,10 @@ fn service_tiers_and_background_mode_wire_by_dialect() {
     .body
     .unwrap_or(Value::Null);
     assert_eq!(oai_private.get("service_tier"), Some(&json!("priority")));
-    assert!(
-        oai_private.get("background").is_none(),
-        "background must stay off under store: false"
-    );
+    assert!(oai_private.get("background").is_none());
 
+    opts.store = true;
+    opts.private_requests = false;
     let oai_stored = build_stream_request_full(
         ProviderDialect::OpenAi,
         "https://api.openai.com/v1",
@@ -546,6 +545,7 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
     );
     let opts = StreamRequestOptions {
         replay_ctx: Some(&ctx),
+        private_requests: false,
         ..StreamRequestOptions::default()
     };
     let or_req = build_stream_request_full(

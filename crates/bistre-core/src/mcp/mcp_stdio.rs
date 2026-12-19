@@ -255,6 +255,7 @@ impl StdioMcpProcess {
         }
         check_and_record_stdio_start(&server.id, Instant::now())?;
         let mut cmd = no_window_command(cmd_str);
+        crate::process_util::apply_user_env_overlay(&mut cmd, &server.env);
         cmd.args(&server.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -588,11 +589,6 @@ pub(crate) fn close_all_stdio_sessions() {
     }
 }
 
-/// What a session was started from; a change starts a new one.
-fn session_fingerprint(server: &McpServerConfig) -> String {
-    json!([server.command, server.args]).to_string()
-}
-
 /// Sends one request on the server's live session, starting one if needed (a modern session
 /// adds `_meta` to `params`). Returns the response, the negotiated protocol, and any
 /// quarantined stdout lines.
@@ -603,7 +599,7 @@ async fn session_rpc(
 ) -> BistreResult<(Value, String, Vec<String>)> {
     let slot = session_slot(&server.id)?;
     let mut guard = slot.lock().await;
-    let fingerprint = session_fingerprint(server);
+    let fingerprint = crate::mcp_era::stdio_session_fingerprint(server);
     let reusable = guard
         .as_mut()
         .is_some_and(|s| s.fingerprint == fingerprint && s.proc.is_alive());

@@ -17,24 +17,22 @@ use bistre_protocol::{
     EngineEvent, ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt as _;
 use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use uuid::Uuid;
 
+use crate::agent::bg_task_io::{
+    MAX_TAIL_BYTES, OutputAccumulator, compact_label, pump_pipe, read_confined_task_log,
+    spill_overflow_log, tail_utf8,
+};
 use crate::events::{emit, note_write};
-use crate::process_util::{preferred_shell, shell_command, spawn_contained};
+use crate::process_util::spawn_contained;
 use crate::providers::until_cancelled;
 use crate::tools::ToolExecutionOutput;
 use crate::turn_context::utc_now_unix_ms;
 
 /// Maximum concurrent running background tasks per chat thread.
 pub(crate) const MAX_ACTIVE_TASKS_PER_THREAD: usize = 8;
-/// Maximum UTF-8 bytes kept in the live `output_tail` column and event payload.
-const MAX_TAIL_BYTES: usize = 16 * 1024;
-/// Maximum total bytes captured to the task's overflow log file on disk.
-const MAX_LOG_FILE_BYTES: usize = 2 * 1024 * 1024;
-/// Minimum interval between progress broadcasts while a background task streams output.
-const PROGRESS_THROTTLE: Duration = Duration::from_millis(500);
 /// Default synchronous wait before auto-backgrounding a shell command (ms).
 pub(crate) const DEFAULT_SHELL_WAIT_MS: u64 = 60_000;
 /// Maximum allowed `wait_ms` before auto-backgrounding (ms).
@@ -114,15 +112,23 @@ struct ManagerState {
 }
 
 /// Process-wide coordinator for contained background shell commands and async subagents.
-pub(crate) struct BackgroundTaskManager {
+pub struct BackgroundTaskManager {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
     events_tx: broadcast::Sender<EngineEvent>,
     state: Arc<Mutex<ManagerState>>,
 }
 
+impl std::fmt::Debug for BackgroundTaskManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BackgroundTaskManager")
+            .field("data_dir", &self.data_dir)
+            .finish_non_exhaustive()
+    }
+}
+
 impl BackgroundTaskManager {
-    pub(crate) fn new(
+    pub fn new(
         data_dir: PathBuf,
         storage: Arc<StorageHandle>,
         events_tx: broadcast::Sender<EngineEvent>,
@@ -219,7 +225,7 @@ impl BackgroundTaskManager {
         clippy::too_many_arguments,
         reason = "Explicit immutable run context, command, wait policy, and cancel signal."
     )]
-    pub(crate) async fn run_or_background_shell(
+    pub async fn run_or_background_shell(
         &self,
         root_path: &Path,
         thread_id: &str,
@@ -231,20 +237,7 @@ impl BackgroundTaskManager {
         is_daemon: bool,
         cancel_flag: &Arc<AtomicBool>,
     ) -> BistreResult<ToolExecutionOutput> {
-        let active_for_thread = {
-            let guard = lock_or_recover(&self.state, "bg_tasks_cap");
-            guard
-                .tasks
-                .values()
-                .filter(|t| t.thread_id == thread_id)
-                .count()
-        };
-        if active_for_thread >= MAX_ACTIVE_TASKS_PER_THREAD {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "bg_task_limit_reached",
-            ));
-        }
+        self.ensure_thread_task_capacity(thread_id)?;
 
         let raw_id = Uuid::now_v7().simple().to_string();
         let task_id = format!("task_{}", raw_id.get(..12).unwrap_or(&raw_id));
@@ -255,14 +248,7 @@ impl BackgroundTaskManager {
         let started_at_ms = utc_now_unix_ms();
         let started = Instant::now();
 
-        let mut cmd = shell_command(preferred_shell(), command, root_path);
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-
-        let (mut child, containment) = spawn_contained(&mut cmd).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "bg_shell_spawn")
-        })?;
+        let (mut child, containment) = spawn_piped_shell_child(command, root_path)?;
 
         let child_stdin = child.stdin.take();
         let child_stdout = child.stdout.take();
@@ -293,23 +279,14 @@ impl BackgroundTaskManager {
             log_dir: self.data_dir.join("task_logs"),
             done_tx,
         };
-        tokio::spawn(async move {
-            let log_path = sup_ctx.log_dir.join(format!("{}.log", sup_ctx.task_id));
-            let result = supervise_child(
-                child,
-                containment,
-                child_stdout,
-                child_stderr,
-                kill_rx,
-                &sup_ctx.snapshot,
-                &sup_ctx.promoted,
-                &sup_ctx.storage,
-                &sup_ctx.events_tx,
-                &log_path,
-            )
-            .await;
-            finalize_supervised_task(&sup_ctx, result);
-        });
+        spawn_task_supervisor(
+            sup_ctx,
+            child,
+            containment,
+            child_stdout,
+            child_stderr,
+            kill_rx,
+        );
 
         if !force_background
             && wait_ms > 0
@@ -467,11 +444,25 @@ impl BackgroundTaskManager {
         Ok(None)
     }
 
-    /// Sends UTF-8 input bytes to a running task's stdin pipe.
-    pub(crate) async fn send_input(&self, task_id: &str, input: &str) -> BistreResult<()> {
+    /// Sends UTF-8 input only when `task_id` is owned by `thread_id` (fail closed on mismatch, `A-053`).
+    pub async fn send_input_for_thread(
+        &self,
+        thread_id: &str,
+        task_id: &str,
+        input: &str,
+    ) -> BistreResult<()> {
         let tx = {
-            let guard = lock_or_recover(&self.state, "bg_task_stdin");
-            guard.tasks.get(task_id).and_then(|e| e.stdin_tx.clone())
+            let guard = lock_or_recover(&self.state, "bg_task_stdin_owned");
+            let entry = guard.tasks.get(task_id).ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
+            })?;
+            if entry.thread_id != thread_id {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::ToolTierBlocked,
+                    "task_thread_mismatch",
+                ));
+            }
+            entry.stdin_tx.clone()
         }
         .ok_or_else(|| {
             BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
@@ -488,6 +479,24 @@ impl BackgroundTaskManager {
             guard.tasks.get_mut(task_id).and_then(|e| e.kill_tx.take())
         };
         kill_tx.is_some_and(|tx| tx.send(()).is_ok())
+    }
+
+    /// Terminates a running task only when owned by `thread_id` (`A-053`).
+    pub fn kill_task_for_thread(&self, thread_id: &str, task_id: &str) -> BistreResult<bool> {
+        let kill_tx = {
+            let mut guard = lock_or_recover(&self.state, "bg_task_kill_owned");
+            let Some(entry) = guard.tasks.get_mut(task_id) else {
+                return Ok(false);
+            };
+            if entry.thread_id != thread_id {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::ToolTierBlocked,
+                    "task_thread_mismatch",
+                ));
+            }
+            entry.kill_tx.take()
+        };
+        Ok(kill_tx.is_some_and(|tx| tx.send(()).is_ok()))
     }
 
     /// Terminates all background tasks owned by `thread_id` (used on Stop / delete chat).
@@ -510,7 +519,7 @@ impl BackgroundTaskManager {
     }
 
     /// Terminates every running background task during engine shutdown.
-    pub(crate) fn kill_all(&self) {
+    pub fn kill_all(&self) {
         let killers: Vec<oneshot::Sender<()>> = {
             let mut guard = lock_or_recover(&self.state, "bg_task_kill_all");
             guard.wakeups.clear();
@@ -545,7 +554,7 @@ impl BackgroundTaskManager {
         Ok(records)
     }
 
-    /// Reads one task's latest metadata and captured output tail (or spilled log tail).
+    /// Reads one task's latest metadata and captured output tail (confined strictly to `task_logs`, `A-053`).
     pub(crate) fn read_task_output(
         &self,
         task_id: &str,
@@ -565,13 +574,59 @@ impl BackgroundTaskManager {
             },
         };
         if let Some(path) = &rec.output_overflow_path
-            && let Ok(bytes) = std::fs::read(path)
+            && let Some(bytes) = read_confined_task_log(&self.data_dir, path)
         {
             let text = String::from_utf8_lossy(&bytes);
             rec.output_tail = tail_utf8(&text, MAX_TAIL_BYTES * 4);
         }
         Ok(Some(rec))
     }
+
+    /// Reads one task only when owned by `thread_id` (fail closed on cross-thread access, `A-053`).
+    pub fn read_task_output_for_thread(
+        &self,
+        thread_id: &str,
+        task_id: &str,
+    ) -> BistreResult<Option<BackgroundTaskRecord>> {
+        let Some(rec) = self.read_task_output(task_id)? else {
+            return Ok(None);
+        };
+        if rec.thread_id != thread_id {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ToolTierBlocked,
+                "task_thread_mismatch",
+            ));
+        }
+        Ok(Some(rec))
+    }
+
+    fn ensure_thread_task_capacity(&self, thread_id: &str) -> BistreResult<()> {
+        let active = lock_or_recover(&self.state, "bg_tasks_cap")
+            .tasks
+            .values()
+            .filter(|t| t.thread_id == thread_id)
+            .count();
+        if active >= MAX_ACTIVE_TASKS_PER_THREAD {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "bg_task_limit_reached",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn spawn_piped_shell_child(
+    command: &str,
+    root_path: &Path,
+) -> BistreResult<(tokio::process::Child, crate::process_util::ChildContainment)> {
+    let (mut cmd, _shell) =
+        crate::agent::shell_exec::build_shell_or_direct_command(command, root_path);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    spawn_contained(&mut cmd)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "bg_shell_spawn"))
 }
 
 struct SupervisedResult {
@@ -651,6 +706,33 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
     }
 }
 
+fn spawn_task_supervisor(
+    sup_ctx: SupervisorContext,
+    child: tokio::process::Child,
+    containment: crate::process_util::ChildContainment,
+    child_stdout: Option<tokio::process::ChildStdout>,
+    child_stderr: Option<tokio::process::ChildStderr>,
+    kill_rx: oneshot::Receiver<()>,
+) {
+    tokio::spawn(async move {
+        let log_path = sup_ctx.log_dir.join(format!("{}.log", sup_ctx.task_id));
+        let result = supervise_child(
+            child,
+            containment,
+            child_stdout,
+            child_stderr,
+            kill_rx,
+            &sup_ctx.snapshot,
+            &sup_ctx.promoted,
+            &sup_ctx.storage,
+            &sup_ctx.events_tx,
+            &log_path,
+        )
+        .await;
+        finalize_supervised_task(&sup_ctx, result);
+    });
+}
+
 fn format_background_handle_output(
     task_id: &str,
     clean_label: &str,
@@ -704,79 +786,6 @@ fn format_sync_shell_output(
         checkpoint_id: None,
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
         media_attachments: Vec::new(),
-    }
-}
-
-struct OutputAccumulator {
-    full_log: Vec<u8>,
-    ring: String,
-    last_broadcast: Instant,
-}
-
-impl OutputAccumulator {
-    fn new() -> Self {
-        Self {
-            full_log: Vec::new(),
-            ring: String::new(),
-            last_broadcast: Instant::now(),
-        }
-    }
-
-    fn ingest(
-        &mut self,
-        bytes: &[u8],
-        snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
-        promoted: &Arc<AtomicBool>,
-        storage: &Arc<StorageHandle>,
-        events_tx: &broadcast::Sender<EngineEvent>,
-    ) {
-        if self.full_log.len() < MAX_LOG_FILE_BYTES {
-            let avail = MAX_LOG_FILE_BYTES.saturating_sub(self.full_log.len());
-            let take = bytes.len().min(avail);
-            if let Some(chunk) = bytes.get(..take) {
-                self.full_log.extend_from_slice(chunk);
-            }
-        }
-        self.ring.push_str(&String::from_utf8_lossy(bytes));
-        if self.ring.len() > MAX_TAIL_BYTES {
-            self.ring = tail_utf8(&self.ring, MAX_TAIL_BYTES);
-        }
-        if promoted.load(Ordering::Relaxed) && self.last_broadcast.elapsed() >= PROGRESS_THROTTLE {
-            self.last_broadcast = Instant::now();
-            let updated = {
-                let mut rec = lock_or_recover(snapshot, "bg_task_progress");
-                rec.output_tail.clone_from(&self.ring);
-                rec.clone()
-            };
-            note_write(
-                "bg_task_progress",
-                storage.upsert_background_task(updated.clone()),
-            );
-            emit(
-                events_tx,
-                EngineEvent::BackgroundTaskUpdated { task: updated },
-            );
-        }
-    }
-}
-
-async fn spill_overflow_log(full_log: Vec<u8>, promoted: bool, log_path: &Path) -> Option<String> {
-    if full_log.len() <= MAX_TAIL_BYTES || !promoted {
-        return None;
-    }
-    let path_owned = log_path.to_path_buf();
-    let written = crate::off_worker::blocking(move || {
-        bistre_protocol::atomic_write_bytes(&path_owned, &full_log)
-            .map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
-        Ok(path_owned.to_string_lossy().into_owned())
-    })
-    .await;
-    match written {
-        Ok(p) => Some(p),
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), "overflow log spill skipped");
-            None
-        }
     }
 }
 
@@ -864,48 +873,6 @@ async fn supervise_child(
         tail: output.ring,
         overflow_path,
     }
-}
-
-async fn pump_pipe<R: tokio::io::AsyncRead + Unpin>(
-    mut reader: Option<R>,
-    tx: mpsc::Sender<Vec<u8>>,
-) {
-    let Some(ref mut pipe) = reader else {
-        return;
-    };
-    let mut buf = [0_u8; 4096];
-    let mut total = 0_usize;
-    while total < MAX_LOG_FILE_BYTES {
-        match pipe.read(&mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                total = total.saturating_add(n);
-                let Some(slice) = buf.get(..n) else {
-                    break;
-                };
-                if tx.send(slice.to_vec()).await.is_err() {
-                    break;
-                }
-            }
-        }
-    }
-}
-
-fn tail_utf8(text: &str, max_bytes: usize) -> String {
-    if text.len() <= max_bytes {
-        return text.to_owned();
-    }
-    let start = text.ceil_char_boundary(text.len().saturating_sub(max_bytes));
-    text.get(start..).unwrap_or_default().to_owned()
-}
-
-fn compact_label(command: &str) -> String {
-    let single = command.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut label: String = single.chars().take(64).collect();
-    if single.chars().count() > 64 {
-        label.push_str("...");
-    }
-    label
 }
 
 #[cfg(test)]

@@ -433,6 +433,7 @@ async fn model_override_output_kind_routes_uncataloged_image_model_and_fails_clo
         .set_kv_meta(
             format!("provider.adv:{}", chat.provider_id),
             json!({
+                "allowInsecureHttp": true,
                 "modelOverrides": {
                     "custom-painter": { "outputKind": "image" }
                 }

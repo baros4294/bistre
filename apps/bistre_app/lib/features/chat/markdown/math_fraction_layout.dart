@@ -213,6 +213,7 @@ final class MathMatrixNode extends MathNode {
 final class MathParseBudget {
   int remainingNodes = kMaxMathAstNodes;
   int remainingMatrixCells = kMaxMathMatrixCells;
+  final Set<String> unclosedEnvs = <String>{};
 
   bool takeNode() {
     if (remainingNodes <= 0) return false;
@@ -225,6 +226,17 @@ final class MathParseBudget {
     remainingMatrixCells--;
     return true;
   }
+}
+
+/// Scans the end offset of a TeX command starting at `\` (`start`).
+int readMathCommandEnd(String s, int start) {
+  var pos = start + 1;
+  while (pos < s.length) {
+    final cu = s.codeUnitAt(pos);
+    if (!((cu >= 65 && cu <= 90) || (cu >= 97 && cu <= 122))) break;
+    pos++;
+  }
+  return pos == start + 1 && pos < s.length ? pos + 1 : pos;
 }
 
 int countMathAstNodes(List<MathNode> nodes) {

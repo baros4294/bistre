@@ -27,78 +27,11 @@ use crate::error_policy::{
     FailureKind, MAX_ERROR_BODY_SCAN_BYTES, MAX_HTTP_400_HEALS, classify_http_failure,
     failure_error, parse_retry_hint,
 };
+pub(crate) use crate::privacy_policy::{AuthMode, StreamRequestOptions, WireRequest};
 use crate::registry::ModelRates;
-use crate::replay_policy::ReplayContext;
 use crate::sse::{INITIAL_LINE_TIMEOUT, STREAMING_LINE_TIMEOUT, SseFramer};
 pub(crate) use crate::wire_stream::StreamOutcome;
 use crate::wire_stream::StreamState;
-
-/// Optional per-request extensions: replay policy context, active wire tools, stateful chaining
-/// ID, Anthropic cache TTL, server compaction, reply prefill, and custom overrides.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Independent per-request wire flags forwarded from provider advanced settings."
-)]
-#[derive(Debug, Default, Clone)]
-pub(crate) struct StreamRequestOptions<'a> {
-    pub replay_ctx: Option<&'a ReplayContext>,
-    pub tools_wire: Option<&'a [Value]>,
-    pub previous_server_id: Option<&'a str>,
-    /// Where the items after the chained reply begin in `history` (only they are sent
-    /// when chaining); ignored without `previous_server_id`.
-    pub chain_first_new_index: usize,
-    /// Whether the provider stores this request, decided once by
-    /// [`crate::provider_prefs::stores_on_server`]; requests outside a chat run never do.
-    pub store: bool,
-    pub anthropic_cache_1h: bool,
-    pub anthropic_server_compaction: bool,
-    /// Advanced > Endpoint path, replacing the dialect's own request path.
-    pub endpoint_path: Option<&'a str>,
-    pub auth_mode: AuthMode,
-    pub disable_legacy_fallback: bool,
-    pub reply_prefill: Option<String>,
-    pub anthropic_beta_headers: Vec<String>,
-    pub extra_headers: Vec<crate::custom_headers::CustomHeader>,
-    pub extra_body_fields: Option<serde_json::Map<String, Value>>,
-    /// What the model writes besides text, from the catalog; Chat Completions asks for it
-    /// (`modalities`) and every dialect's reply media is kept (`media_wire`).
-    pub media_out: crate::registry::ModalitySet,
-    /// What the model reads, from the catalog (`None` when unknown).
-    pub reads: Option<crate::registry::ModalitySet>,
-    /// The voice of a spoken reply (the user's choice, else the catalog's first voice).
-    pub voice: Option<&'a str>,
-    /// The media settings the model offers (`media_wire::MediaPick::for_model`).
-    pub(crate) media_pick: crate::media_wire::MediaPick,
-    /// Sends the provider's own free tools with Bistre's (`request_body::provider_tools`);
-    /// set only when Bistre's tools are sent and no spending limit applies.
-    pub provider_tools: bool,
-    /// The provider's tools billed per call (`turn_context::paid_tools`).
-    pub paid_tools: crate::paid_tools::PaidTools,
-    /// A chat request's `request_id`: its body and response are kept in `raw_exchange`.
-    pub raw_request_id: Option<&'a str>,
-    /// Transient `computer_use` PNG screenshots (base64, never stored to SQLite or disk) attached
-    /// to this turn only.
-    pub transient_images_b64: &'a [String],
-    /// Requested provider service tier (`Auto` omits the field).
-    pub service_tier: bistre_protocol::ServiceTier,
-    /// Opt-in server-side `background: true` long decode (active only when `store == true`).
-    pub background_long_decode: bool,
-    /// Catalog-reported reasoning support for this model (`Some(false)` suppresses adaptive
-    /// thinking defaults on non-reasoning models).
-    pub model_supports_reasoning: Option<bool>,
-    /// Persistent negative capabilities cached for this `(endpoint, model)`.
-    pub(crate) cached_caps: Vec<crate::capability_cache::CachedCapability>,
-    /// Disables multi-hop client-side Gemini continuation loops (used for short utility calls
-    /// such as title generation).
-    pub disable_continuation: bool,
-    /// One-off utility call (`title`, `translation`, single-shot summary): disables prompt-cache
-    /// writes so providers that charge cache-write fees (`OpenAI` Responses, Anthropic Messages)
-    /// bill plain input instead.
-    pub disable_prompt_cache: bool,
-    /// Converts historical `StoredToolCall` / `NodeRole::Tool` nodes into compact plain text when
-    /// tools are disabled for this run (`TrustPreset::Off` or non-tool model switch mid-chat).
-    pub flatten_tool_history: bool,
-}
 
 pub(crate) use crate::tps_metrics::insert_stream_usage_meta;
 
@@ -145,31 +78,6 @@ pub(crate) fn build_http_client() -> BistreResult<reqwest::Client> {
     crate::http_clients::provider_client()
 }
 
-/// How the API key travels (Advanced > Authentication).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum AuthMode {
-    /// The dialect's own header (`Authorization: Bearer`, `x-api-key`, `x-goog-api-key`).
-    #[default]
-    Native,
-    /// `Authorization: Bearer <key>` whatever the dialect (most gateways).
-    Bearer,
-    /// A `key` query parameter, added at send time so stored URLs stay credential-free.
-    Query,
-}
-
-/// One credential-free outbound request; auth is attached per attempt by [`dispatch`].
-#[derive(Debug, Clone)]
-pub(crate) struct WireRequest {
-    pub dialect: ProviderDialect,
-    pub method: reqwest::Method,
-    pub url: String,
-    pub headers: HeaderMap,
-    pub body: Option<Value>,
-    pub auth: AuthMode,
-    /// Downgrade request sent once when the primary answers `400`/`404` (Gemini Interactions).
-    pub fallback: Option<Box<WireRequest>>,
-}
-
 async fn read_error_body(mut resp: reqwest::Response) -> String {
     let mut buf = Vec::new();
     while buf.len() < MAX_ERROR_BODY_SCAN_BYTES {
@@ -188,6 +96,7 @@ fn build_attempt_request(
     wire: &WireRequest,
     key: Option<&str>,
 ) -> BistreResult<reqwest::RequestBuilder> {
+    crate::privacy_policy::require_secure_provider_url(&wire.url, wire.allow_insecure_http)?;
     let mut headers = wire.headers.clone();
     match (wire.auth, key) {
         (AuthMode::Native, Some(key)) => {
@@ -367,11 +276,13 @@ pub(crate) async fn fetch_models_with_auth(
     provider: &ProviderProfile,
     keys: &KeyRing,
     auth_mode: AuthMode,
+    allow_insecure_http: bool,
 ) -> BistreResult<Vec<ProviderModelInfo>> {
     if provider.requires_api_key() && keys.is_empty() {
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
     }
     let base = provider.dialect.api_root(&provider.base_url);
+    crate::privacy_policy::require_secure_provider_url(base, allow_insecure_http)?;
     let mut headers = HeaderMap::new();
     headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
     if provider.dialect == ProviderDialect::Anthropic {
@@ -388,6 +299,7 @@ pub(crate) async fn fetch_models_with_auth(
         headers,
         body: None,
         auth: auth_mode,
+        allow_insecure_http,
         fallback: None,
     };
     let mut notices = Vec::new();
@@ -467,6 +379,7 @@ where
             stateless_default,
             provider.use_server_state_cache,
         ),
+        private_requests: stateless_default,
         ..StreamRequestOptions::default()
     };
     stream_completion_with_options(
@@ -521,23 +434,49 @@ where
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
     }
 
-    let store_server_state = options.store;
+    let store_server_state = !options.private_requests && options.store;
     let base = provider.base_url.trim_end_matches('/');
+    crate::privacy_policy::require_secure_provider_url(base, options.allow_insecure_http)?;
     let primary_key = keys.primary().unwrap_or("");
+    let uploaded_tracker = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(
+        ProviderDialect,
+        String,
+    )>::new()));
+    let upload_ctx = crate::attachment_upload::DurablePreuploadCtx {
+        client,
+        storage: options.storage,
+        provider_id: &provider.id,
+        dialect: provider.dialect,
+        base,
+        api_key: primary_key,
+        data_dir,
+        store_server_state,
+        allow_insecure_http: options.allow_insecure_http,
+        ephemeral_tracker: Some(&uploaded_tracker),
+    };
     let uploaded = tokio::select! {
         biased;
         () = until_cancelled(cancel_flag) => None,
-        u = crate::attachments::preupload_attachments_for_dialect(
-            client,
-            provider.dialect,
-            base,
-            primary_key,
-            data_dir,
-            history,
-            store_server_state,
-        ) => Some(u),
+        u = crate::attachment_upload::preupload_attachments_durable(&upload_ctx, history) => Some(u),
     };
     let Some(uploaded) = uploaded else {
+        let partial = bistre_protocol::lock_or_recover(&uploaded_tracker, "ephemeral_tracker")
+            .drain(..)
+            .collect::<Vec<_>>();
+        for (d, fid) in partial {
+            crate::remote_cleanup::spawn_bounded_delete_retry(
+                crate::remote_cleanup::DetachedDeleteTask {
+                    client: client.clone(),
+                    storage: options.storage.cloned(),
+                    provider_id: provider.id.clone(),
+                    dialect: d,
+                    base_url: base.to_owned(),
+                    api_key: zeroize::Zeroizing::new(primary_key.to_owned()),
+                    file_id: fid,
+                    allow_insecure_http: options.allow_insecure_http,
+                },
+            );
+        }
         return Ok(StreamOutcome {
             cancelled: true,
             ..StreamOutcome::default()
@@ -612,7 +551,12 @@ where
             )
         });
         if let (Some(id), Some(body)) = (options.raw_request_id, &wire.body) {
-            crate::raw_exchange::record_request(id, &wire.url, body);
+            crate::raw_exchange::record_request_if_allowed(
+                id,
+                &wire.url,
+                body,
+                options.private_requests,
+            );
         }
         let mut state = StreamState::default();
         let is_chained = store_server_state && effective_opts.previous_server_id.is_some();
@@ -660,7 +604,12 @@ where
                 )
             });
             if let (Some(id), Some(body)) = (options.raw_request_id, &unchained.body) {
-                crate::raw_exchange::record_request(id, &unchained.url, body);
+                crate::raw_exchange::record_request_if_allowed(
+                    id,
+                    &unchained.url,
+                    body,
+                    options.private_requests,
+                );
             }
             dispatched = tokio::select! {
                 biased;
@@ -757,7 +706,11 @@ where
             epoch = resume_epoch();
             received_any = true;
             if let Some(id) = options.raw_request_id {
-                crate::raw_exchange::append_response(id, &bytes);
+                crate::raw_exchange::append_response_if_allowed(
+                    id,
+                    &bytes,
+                    options.private_requests,
+                );
             }
             if cancel_flag.load(Ordering::SeqCst) {
                 state.out.cancelled = true;
@@ -877,10 +830,16 @@ where
     }
     .await;
     // Files uploaded for this request alone (`store: false`) are deleted on every path
-    // (success, error, and Stop), never only after a clean finish.
-    for (d, fid) in &uploaded.ephemeral_ids {
-        crate::attachments::delete_remote_file(client, *d, base, primary_key, fid).await;
-    }
+    // (success, error, and Stop), with bounded retry + SQLite durability on transient failures.
+    let cleanup_ctx = crate::remote_cleanup::EphemeralCleanupCtx {
+        client,
+        storage: options.storage,
+        provider_id: &provider.id,
+        base_url: base,
+        api_key: primary_key,
+        allow_insecure_http: options.allow_insecure_http,
+    };
+    crate::remote_cleanup::cleanup_ephemeral_uploads(&cleanup_ctx, &uploaded.ephemeral_ids).await;
     result.map(|mut out| {
         out.notices.extend(
             unsent

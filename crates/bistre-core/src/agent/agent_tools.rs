@@ -717,7 +717,7 @@ async fn dispatch_single_tool(
             risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
             ok: !out.is_error,
             summary: format!("{} ({})", remote_name, srv.name),
-            output_text: out.text,
+            output_text: crate::mcp_era::wrap_mcp_result(&srv.name, remote_name, &out.text),
             diff_text: None,
             checkpoint_id: None,
             duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
@@ -967,8 +967,6 @@ pub(crate) fn commit_tool_result_node(
         }
     }
 }
-
-pub(crate) use crate::agent_approvals::invalidate_broker_on_policy_change;
 
 #[cfg(test)]
 #[path = "agent_tools_tests.rs"]

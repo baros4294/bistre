@@ -29,44 +29,55 @@ static LOG: LazyLock<DiagLog> = LazyLock::new(DiagLog::default);
 
 struct RedactionRule {
     regex: Regex,
-    keep_group_1: bool,
+    replacement: &'static str,
 }
 
 static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
-    let specs: [(&str, bool); 7] = [
-        (r"sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{12,}", false),
-        (r"AIzaSy[0-9A-Za-z_\-]{20,}", false),
-        (r"ghp_[A-Za-z0-9]{20,}", false),
-        (r"github_pat_[A-Za-z0-9_]{20,}", false),
-        (r"(?i)(bearer\s+)[A-Za-z0-9._\-+/=]{8,}", true),
-        (r#"(?i)([?&]key=)[^\s&;,"'\}]+"#, true),
+    let specs: [(&str, &'static str); 16] = [
         (
-            r#"(?i)(["']?\b(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|secret|password)\b["']?\s*[:=]\s*["']?)[^\s&;,"'\}]+ "#
-                .trim_end(),
-            true,
+            r"sk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_\-]{12,}",
+            "[REDACTED]",
+        ),
+        (r"AIzaSy[0-9A-Za-z_\-]{20,}", "[REDACTED]"),
+        (r"xai-[A-Za-z0-9_\-]{16,}", "[REDACTED]"),
+        (r"gsk_[A-Za-z0-9_\-]{16,}", "[REDACTED]"),
+        (r"ghp_[A-Za-z0-9]{20,}", "[REDACTED]"),
+        (r"github_pat_[A-Za-z0-9_]{20,}", "[REDACTED]"),
+        (r"glpat-[A-Za-z0-9_\-]{16,}", "[REDACTED]"),
+        (r"\bAKIA[0-9A-Z]{16}\b", "[REDACTED]"),
+        (
+            r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b",
+            "[REDACTED]",
+        ),
+        (r"ai-provider:v1:[A-Za-z0-9+/=_-]+", "[REDACTED]"),
+        (r"(?i)(bearer\s+)[A-Za-z0-9._\-+/=]{8,}", "${1}[REDACTED]"),
+        (r"(?i)(basic\s+)[A-Za-z0-9+/=]{12,}", "${1}[REDACTED]"),
+        (r"(?i)(https?://)[^/\s:@]+:[^/\s@]+@", "${1}[REDACTED]@"),
+        (r#"(?i)([?&]key=)[^\s&;,"'\}]+"#, "${1}[REDACTED]"),
+        (
+            r#"(?i)(["']?\b(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|secret|password|passphrase)\b["']?\s*[:=]\s*["']?)[^\s&;,"'\}]+"#,
+            "${1}[REDACTED]",
+        ),
+        (
+            r#"(?:C:\\Users\\[^\\\s"']+|/(?:Users|home)/[^/\s"']+)"#,
+            "~",
         ),
     ];
     let mut compiled = Vec::with_capacity(specs.len());
-    for (pattern, keep_group_1) in specs {
+    for (pattern, replacement) in specs {
         if let Some(regex) = crate::compile_static_regex!(pattern, "diag_log") {
-            compiled.push(RedactionRule {
-                regex,
-                keep_group_1,
-            });
+            compiled.push(RedactionRule { regex, replacement });
         }
     }
     compiled
 });
 
-/// Strips credentials, bearer tokens, and control characters from a log snippet.
-pub(crate) fn redact_secrets(raw: &str) -> String {
+/// Strips credentials, bearer tokens, `ai-provider:v1:` share codes, home paths, and control
+/// characters from a log snippet (aligned with `crash_recorder.dart` [`D4-04`, `A-146`]).
+pub fn redact_secrets(raw: &str) -> String {
     let mut out = raw.to_owned();
     for rule in REDACTION_RULES.iter() {
-        out = if rule.keep_group_1 {
-            rule.regex.replace_all(&out, "${1}[REDACTED]").into_owned()
-        } else {
-            rule.regex.replace_all(&out, "[REDACTED]").into_owned()
-        };
+        out = rule.regex.replace_all(&out, rule.replacement).into_owned();
     }
     out.chars()
         .map(|c| match c {

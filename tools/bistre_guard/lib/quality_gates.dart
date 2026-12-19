@@ -4,7 +4,7 @@ import 'generated_files.dart';
 import 'static_gates.dart'
     show isRustTestModule, readCachedRustProd, readCachedText;
 
-/// Structural engineering gates enforcing Ponytail minimalism, anti-God-Object
+/// Structural engineering gates enforcing minimalism, anti-God-Object
 /// boundaries, non-vacuous tests, `shortcut:` format, and UI craft invariants.
 
 /// Current Dart `part of` allowlist under `apps/bistre_app/lib/` (strictly shrinking;
@@ -150,7 +150,7 @@ void checkTestStrength(
   }
 }
 
-/// 3. Ponytail `shortcut:` comment contract: every `shortcut:` marker must state
+/// 3. `shortcut:` comment contract: every `shortcut:` marker must state
 /// both a limit and an upgrade trigger (`shortcut: <limit>, <when to upgrade>`).
 void checkShortcutComments(
   Directory root,

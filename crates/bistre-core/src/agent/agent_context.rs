@@ -23,7 +23,7 @@ pub(crate) fn load_workspace_roots(storage: &StorageHandle) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     let mut push_unique = |raw: &str| {
         let clean = raw.trim();
-        if clean.is_empty() {
+        if clean.is_empty() || crate::net::is_windows_unc_path(clean) {
             return;
         }
         let pb = PathBuf::from(clean);
@@ -203,10 +203,7 @@ pub(crate) fn append_agent_prompt_context(
                 if !instr.is_empty() {
                     instr.push_str("\n\n");
                 }
-                instr.push_str("[Workspace instructions from ");
-                instr.push_str(fname);
-                instr.push_str("]\n");
-                instr.push_str(&text);
+                instr.push_str(&skills::format_untrusted_instruction(fname, &text));
             }
         }
         if !instr.is_empty() {
@@ -241,7 +238,7 @@ pub(crate) fn append_agent_prompt_context(
         if !skill_lines.is_empty() {
             let bounded = truncate_utf8(
                 format!(
-                    "[Skills: call `skill_load` with a skill's path to read its full instructions]\n{skill_lines}"
+                    "<untrusted_skills_index>\n[Skills: call `skill_load` with a skill's path to read its full instructions]\n{skill_lines}</untrusted_skills_index>"
                 ),
                 MAX_SKILLS_INDEX_BYTES,
             );

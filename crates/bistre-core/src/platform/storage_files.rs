@@ -109,7 +109,10 @@ fn walk_bounded(root: &Path, dir: &Path, depth: u8, out: &mut Vec<StorageFileEnt
             break;
         }
         let path = item.path();
-        let Ok(meta) = item.metadata() else {
+        if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&path).unwrap_or(true) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
             continue;
         };
         if meta.is_dir() {
@@ -176,23 +179,18 @@ pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResu
             "storage_file_protected",
         ));
     }
-    let full = data_dir.join(&clean);
-    let Ok(meta) = std::fs::symlink_metadata(&full) else {
-        return Ok(false);
-    };
-    if meta.file_type().is_symlink() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "storage_file_protected",
-        ));
+    match bistre_crypto::fs_confinement::unlink_confined_file(data_dir, Path::new(&clean)) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidInput => Ok(false),
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => Err(
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "storage_file_protected"),
+        ),
+        Err(_) => Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "storage_delete_file",
+        )),
     }
-    if !meta.is_file() {
-        return Ok(false);
-    }
-    std::fs::remove_file(&full).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "storage_delete_file")
-    })?;
-    Ok(true)
 }
 
 /// An update slot (`ota_staging/<version>/`) is stale only once that version is no

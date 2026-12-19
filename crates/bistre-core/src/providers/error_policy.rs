@@ -175,7 +175,7 @@ pub(crate) fn may_retry_stream(full_text: &str, tool_calls_emitted: usize) -> bo
 
 /// Ordered HTTP 400 heal steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Http400Heal {
+pub enum Http400Heal {
     ConvertGeminiTurnsToSteps,
     ConvertGeminiStepsToTurns,
     StripOpaqueThoughtSignatures,
@@ -195,7 +195,6 @@ pub(crate) enum Http400Heal {
     StripBuiltinTools,
     StripSamplingParams,
     StripServiceTier,
-    StripOpenRouterZdr,
     DropReasoning,
 }
 
@@ -232,7 +231,6 @@ impl Http400Heal {
             Self::StripBuiltinTools => "heal_strip_builtin_tools",
             Self::StripSamplingParams => "heal_strip_sampling_params",
             Self::StripServiceTier => "heal_strip_service_tier",
-            Self::StripOpenRouterZdr => "heal_strip_openrouter_zdr",
             Self::DropReasoning => "heal_drop_reasoning",
         }
     }
@@ -399,10 +397,6 @@ impl Http400Heal {
                         &["service_tier", "serviceTier"],
                     )
             }
-            Self::StripOpenRouterZdr => obj
-                .get_mut("provider")
-                .and_then(Value::as_object_mut)
-                .is_some_and(|p| p.remove("zdr").is_some()),
             Self::DropReasoning => {
                 remove_keys(
                     obj,
@@ -627,18 +621,11 @@ pub(crate) fn apply_next_heal_for_dialect(
     apply_next_heal_with_extracted(dialect, body, cursor, error_body, &empty)
 }
 
-fn apply_next_heal_with_extracted<S: BuildHasher>(
-    dialect: ProviderDialect,
-    body: &mut Value,
-    cursor: &mut usize,
-    error_body: &str,
-    extracted_files: &HashMap<String, String, S>,
-) -> Option<Http400Heal> {
-    let lower = scan(error_body);
+fn targeted_http_400_heals(dialect: ProviderDialect, lower: &str) -> [(bool, Http400Heal); 15] {
     let has = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
     let gemini = dialect == ProviderDialect::GoogleGemini;
     let anthropic = dialect == ProviderDialect::Anthropic;
-    let targeted: [(bool, Http400Heal); 16] = [
+    [
         (
             gemini && has(&["step_list", "steps-based"]) && !lower.contains("use turn_list"),
             Http400Heal::ConvertGeminiTurnsToSteps,
@@ -678,10 +665,6 @@ fn apply_next_heal_with_extracted<S: BuildHasher>(
             Http400Heal::StripServiceTier,
         ),
         (
-            has(&["zdr", "zero data retention"]),
-            Http400Heal::StripOpenRouterZdr,
-        ),
-        (
             has(&["temperature", "top_p", "topp"]),
             Http400Heal::StripSamplingParams,
         ),
@@ -705,11 +688,23 @@ fn apply_next_heal_with_extracted<S: BuildHasher>(
         ),
         (
             has(&["reasoning", "thinking", "output_config", "thinking_config"])
-                && !is_effort_value_rejection(&lower),
+                && !is_effort_value_rejection(lower),
             Http400Heal::DropReasoning,
         ),
-    ];
-    for (matched, heal) in targeted {
+    ]
+}
+
+pub fn apply_next_heal_with_extracted<S: BuildHasher>(
+    dialect: ProviderDialect,
+    body: &mut Value,
+    cursor: &mut usize,
+    error_body: &str,
+    extracted_files: &HashMap<String, String, S>,
+) -> Option<Http400Heal> {
+    let lower = scan(error_body);
+    let gemini = dialect == ProviderDialect::GoogleGemini;
+    let anthropic = dialect == ProviderDialect::Anthropic;
+    for (matched, heal) in targeted_http_400_heals(dialect, &lower) {
         if !matched {
             continue;
         }

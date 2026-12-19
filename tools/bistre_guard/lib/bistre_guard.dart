@@ -68,7 +68,11 @@ const Set<String> _forbiddenFlutterDeps = <String>{
 const Set<String> auditedUnsafeFiles = <String>{
   'crates/bistre-crypto/src/lib.rs',
   'crates/bistre-crypto/src/containment.rs',
+  // Audited Win32/POSIX handle verification and no-follow confinement shims.
+  'crates/bistre-crypto/src/fs_confinement.rs',
   'crates/bistre-crypto/src/pipe_identity.rs',
+  // Isolated integration-test counting #[global_allocator] for office text heap-cap tests.
+  'crates/bistre-core/tests/office_text_alloc.rs',
   'crates/bistre-daemon/src/main.rs',
   'crates/bistre-daemon/src/power_win32.rs',
   'crates/bistre-ffi/src/lib.rs',

@@ -2,29 +2,26 @@
 //! A skill is installed from a folder, a `SKILL.md` file, a zip, or a GitHub link, or saved
 //! from a reply. Installing a skill whose name is taken replaces it; saving a reply never does.
 
-use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
+use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, open_file_nofollow};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 use uuid::Uuid;
 
 use crate::skills::{self, SkillIndexEntry};
+use crate::tools::secret_paths::{is_forbidden_secret_path, read_open_file_bounded};
+use crate::tools::skill_archive::{
+    MAX_SKILL_BYTES, MAX_SKILL_FILES, MAX_SKILL_NAME_CHARS, SKILL_FILE, SkillFiles,
+    parse_skill_zip, validate_skill_slug,
+};
 
-/// Most files one skill folder may hold.
-pub(crate) const MAX_SKILL_FILES: usize = 200;
-/// Most bytes one skill folder may hold.
-pub(crate) const MAX_SKILL_BYTES: u64 = 8 * 1024 * 1024;
 /// Largest zip (a file or a GitHub download) read for a skill.
 pub(crate) const MAX_SKILL_ZIP_BYTES: usize = 32 * 1024 * 1024;
-/// Longest skill folder name, in characters.
-const MAX_SKILL_NAME_CHARS: usize = 64;
 /// Longest description a saved reply gets, in characters.
 const MAX_SAVED_DESCRIPTION_CHARS: usize = 200;
 /// Most numbered names tried for a saved reply whose name is taken.
 const MAX_NAME_SUFFIX: u32 = 99;
-
-const SKILL_FILE: &str = "SKILL.md";
 
 fn invalid(detail: &str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
@@ -88,13 +85,16 @@ pub(crate) fn list_skill_sources(
             continue;
         }
         let skill_md = entry.path().join(SKILL_FILE);
-        let Ok(meta) = std::fs::metadata(&skill_md) else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() > u64::try_from(max_bytes_each).unwrap_or(u64::MAX) {
+        if !matches!(is_path_reparse_or_symlink(&skill_md), Ok(false)) {
             continue;
         }
-        if let Ok(text) = std::fs::read_to_string(&skill_md) {
+        let Ok(file) = open_file_nofollow(&skill_md, false) else {
+            continue;
+        };
+        let cap = u64::try_from(max_bytes_each).unwrap_or(u64::MAX);
+        if let Ok(raw) = read_open_file_bounded(file, cap)
+            && let Ok(text) = String::from_utf8(raw)
+        {
             out.push((name, text));
         }
         if out.len() >= max_skills {
@@ -106,6 +106,7 @@ pub(crate) fn list_skill_sources(
 }
 
 /// Installs one portable `SKILL.md` text under `fallback_name` (replacing same slug).
+#[cfg(test)]
 pub(crate) fn install_skill_markdown(
     data_dir: &Path,
     fallback_name: &str,
@@ -126,71 +127,10 @@ pub(crate) fn clear_all_app_skills(data_dir: &Path) -> BistreResult<()> {
     }
 }
 
-/// A folder name from a skill name: lowercase letters, digits, and single hyphens.
+/// A folder name from a skill name: lowercase letters, digits, and single hyphens, rejecting
+/// Windows reserved DOS device names (`D2-08`).
 fn slug(name: &str) -> BistreResult<String> {
-    let mut out = String::new();
-    for ch in name.trim().chars().flat_map(char::to_lowercase) {
-        if ch.is_alphanumeric() {
-            out.push(ch);
-        } else if !out.is_empty() && !out.ends_with('-') {
-            out.push('-');
-        }
-        if out.chars().count() >= MAX_SKILL_NAME_CHARS {
-            break;
-        }
-    }
-    let clean = out.trim_matches('-').to_owned();
-    if clean.is_empty() {
-        return Err(invalid("skill_name_empty"));
-    }
-    Ok(clean)
-}
-
-/// The files of one skill, relative to its folder, with `SKILL.md` among them.
-struct SkillFiles {
-    files: Vec<(PathBuf, Vec<u8>)>,
-    total_bytes: u64,
-}
-
-impl SkillFiles {
-    fn new() -> Self {
-        Self {
-            files: Vec::new(),
-            total_bytes: 0,
-        }
-    }
-
-    fn add(&mut self, rel: PathBuf, bytes: Vec<u8>) -> BistreResult<()> {
-        let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        self.total_bytes = self.total_bytes.saturating_add(len);
-        if self.files.len() >= MAX_SKILL_FILES || self.total_bytes > MAX_SKILL_BYTES {
-            return Err(invalid("skill_too_large"));
-        }
-        self.files.push((rel, bytes));
-        Ok(())
-    }
-
-    fn skill_text(&self) -> BistreResult<String> {
-        let (_, bytes) = self
-            .files
-            .iter()
-            .find(|(rel, _)| rel.as_os_str() == SKILL_FILE)
-            .ok_or_else(|| invalid("skill_file_missing"))?;
-        String::from_utf8(bytes.clone()).map_err(|_| invalid("skill_file_not_text"))
-    }
-}
-
-/// A relative path made only of plain parts (no `..`, root, or drive), else `None`.
-fn plain_relative(path: &Path) -> Option<PathBuf> {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::Normal(p) => out.push(p),
-            Component::CurDir => {}
-            _ => return None,
-        }
-    }
-    (!out.as_os_str().is_empty()).then_some(out)
+    validate_skill_slug(name)
 }
 
 /// Writes `files` as the skill named in its `SKILL.md` (else `fallback_name`). The folder is
@@ -272,107 +212,71 @@ fn write_skill(
     })
 }
 
-/// Every file under `dir` (symlinks and `.git` skipped), within the skill bounds.
+/// Every file under `dir` (symlinks, `.git`, and secret files skipped case-insensitively),
+/// bounded via `Read::take` on no-follow handles (`A-132`).
 fn read_folder(dir: &Path) -> BistreResult<SkillFiles> {
     let mut files = SkillFiles::new();
     let mut pending = vec![PathBuf::new()];
     while let Some(rel) = pending.pop() {
-        let entries = std::fs::read_dir(dir.join(&rel)).map_err(io_err("skill_folder_read"))?;
+        let cur_dir = dir.join(&rel);
+        if !matches!(is_path_reparse_or_symlink(&cur_dir), Ok(false)) {
+            continue;
+        }
+        let entries = std::fs::read_dir(&cur_dir).map_err(io_err("skill_folder_read"))?;
         for entry in entries {
             let entry = entry.map_err(io_err("skill_folder_read"))?;
             let kind = entry.file_type().map_err(io_err("skill_folder_read"))?;
             let name = entry.file_name();
-            if kind.is_symlink() || name == ".git" {
+            let name_str = name.to_string_lossy();
+            let entry_path = entry.path();
+            if kind.is_symlink()
+                || !matches!(is_path_reparse_or_symlink(&entry_path), Ok(false))
+                || name_str.eq_ignore_ascii_case(".git")
+            {
                 continue;
             }
             let child = rel.join(&name);
+            let child_str = child.to_string_lossy().replace('\\', "/");
+            if is_forbidden_secret_path(&child_str) {
+                continue;
+            }
             if kind.is_dir() {
                 if pending.len() + files.files.len() >= MAX_SKILL_FILES {
                     return Err(invalid("skill_too_large"));
                 }
                 pending.push(child);
             } else {
-                let meta = entry.metadata().map_err(io_err("skill_folder_read"))?;
-                if meta.is_file() {
-                    if meta.len() > MAX_SKILL_BYTES {
-                        return Err(invalid("skill_too_large"));
-                    }
-                    let bytes = std::fs::read(entry.path()).map_err(io_err("skill_folder_read"))?;
-                    files.add(child, bytes)?;
+                let remaining = MAX_SKILL_BYTES.saturating_sub(files.total_bytes);
+                let file =
+                    open_file_nofollow(&entry_path, false).map_err(io_err("skill_folder_read"))?;
+                if !file.metadata().is_ok_and(|m| m.is_file()) {
+                    continue;
                 }
+                let bytes = read_open_file_bounded(file, remaining).map_err(|err| {
+                    if err.kind() == std::io::ErrorKind::InvalidData {
+                        invalid("skill_too_large")
+                    } else {
+                        io_err("skill_folder_read")(err)
+                    }
+                })?;
+                files.add(child, bytes)?;
             }
         }
     }
     Ok(files)
 }
 
-/// The skill inside a zip: the folder holding the `SKILL.md` closest to the top, or, with
-/// `subdir`, the folder at that path under the zip's single top folder (a GitHub download).
+/// The skill inside a zip: delegated to [`parse_skill_zip`] (`D2-08`, `A-132`).
 fn read_zip(bytes: &[u8], subdir: Option<&Path>) -> BistreResult<SkillFiles> {
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-        .map_err(|_| invalid("skill_zip_unreadable"))?;
-    let mut names: Vec<PathBuf> = Vec::new();
-    for i in 0..archive.len() {
-        let entry = archive
-            .by_index(i)
-            .map_err(|_| invalid("skill_zip_unreadable"))?;
-        if entry.is_file()
-            && let Some(path) = entry.enclosed_name()
-        {
-            names.push(path);
-        }
-    }
-    let root: PathBuf = match subdir {
-        Some(sub) => {
-            let top = names
-                .first()
-                .and_then(|p| p.components().next())
-                .ok_or_else(|| invalid("skill_file_missing"))?;
-            PathBuf::from(top.as_os_str()).join(sub)
-        }
-        None => names
-            .iter()
-            .filter(|p| p.file_name().is_some_and(|n| n == SKILL_FILE))
-            .min_by_key(|p| p.components().count())
-            .and_then(|p| p.parent().map(Path::to_path_buf))
-            .ok_or_else(|| invalid("skill_file_missing"))?,
-    };
-    let mut files = SkillFiles::new();
-    for i in 0..archive.len() {
-        let mut entry = archive
-            .by_index(i)
-            .map_err(|_| invalid("skill_zip_unreadable"))?;
-        let Some(path) = entry.enclosed_name() else {
-            continue;
-        };
-        let Ok(stripped) = path.strip_prefix(&root) else {
-            continue;
-        };
-        let Some(rel) =
-            plain_relative(stripped).filter(|r| r.components().all(|c| c.as_os_str() != ".git"))
-        else {
-            continue;
-        };
-        if !entry.is_file() {
-            continue;
-        }
-        if entry.size() > MAX_SKILL_BYTES {
-            return Err(invalid("skill_too_large"));
-        }
-        let mut buf = Vec::new();
-        entry
-            .by_ref()
-            .take(MAX_SKILL_BYTES + 1)
-            .read_to_end(&mut buf)
-            .map_err(|_| invalid("skill_zip_unreadable"))?;
-        files.add(rel, buf)?;
-    }
-    Ok(files)
+    parse_skill_zip(bytes, subdir)
 }
 
 /// Installs the skill at `source`: a folder with `SKILL.md`, a `SKILL.md` file, or a zip.
 pub(crate) fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<SkillIndexEntry> {
-    let meta = std::fs::metadata(source).map_err(io_err("skill_source_read"))?;
+    if !matches!(is_path_reparse_or_symlink(source), Ok(false)) {
+        return Err(invalid("skill_source_symlink"));
+    }
+    let meta = std::fs::symlink_metadata(source).map_err(io_err("skill_source_read"))?;
     let fallback = source
         .file_stem()
         .map_or_default(|s| s.to_string_lossy().into_owned());
@@ -388,14 +292,16 @@ pub(crate) fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
     if is_named(SKILL_FILE) {
-        if meta.len() > MAX_SKILL_BYTES {
-            return Err(invalid("skill_too_large"));
-        }
+        let file = open_file_nofollow(source, false).map_err(io_err("skill_source_read"))?;
+        let bytes = read_open_file_bounded(file, MAX_SKILL_BYTES).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::InvalidData {
+                invalid("skill_too_large")
+            } else {
+                io_err("skill_source_read")(err)
+            }
+        })?;
         let mut files = SkillFiles::new();
-        files.add(
-            PathBuf::from(SKILL_FILE),
-            std::fs::read(source).map_err(io_err("skill_source_read"))?,
-        )?;
+        files.add(PathBuf::from(SKILL_FILE), bytes)?;
         let parent = source
             .parent()
             .and_then(Path::file_name)
@@ -403,10 +309,15 @@ pub(crate) fn install_from_path(data_dir: &Path, source: &Path) -> BistreResult<
         return write_skill(data_dir, &files, &parent, true);
     }
     if is_zip {
-        if meta.len() > u64::try_from(MAX_SKILL_ZIP_BYTES).unwrap_or(u64::MAX) {
-            return Err(invalid("skill_too_large"));
-        }
-        let bytes = std::fs::read(source).map_err(io_err("skill_source_read"))?;
+        let cap = u64::try_from(MAX_SKILL_ZIP_BYTES).unwrap_or(u64::MAX);
+        let file = open_file_nofollow(source, false).map_err(io_err("skill_source_read"))?;
+        let bytes = read_open_file_bounded(file, cap).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::InvalidData {
+                invalid("skill_too_large")
+            } else {
+                io_err("skill_source_read")(err)
+            }
+        })?;
         return write_skill(data_dir, &read_zip(&bytes, None)?, &fallback, true);
     }
     Err(invalid("skill_source_kind"))
@@ -584,7 +495,7 @@ mod tests {
         Ok(())
     }
 
-    /// A zip entry that climbs out of its folder is never written, and a zip without a
+    /// A zip entry that climbs out of its folder is rejected fail-closed, and a zip without a
     /// `SKILL.md` installs nothing.
     #[test]
     fn a_zip_never_writes_outside_its_skill() -> TestResult {
@@ -593,13 +504,7 @@ mod tests {
             ("s/SKILL.md", "---\nname: s\n---\nb"),
             ("s/../../evil.txt", "x"),
         ])?;
-        let files = read_zip(&bytes, None)?;
-        assert!(
-            files
-                .files
-                .iter()
-                .all(|(rel, _)| !rel.to_string_lossy().contains("evil"))
-        );
+        assert!(read_zip(&bytes, None).is_err());
         assert!(read_zip(&zip_of(&[("a/readme.md", "x")])?, None).is_err());
         assert_eq!(list(data.path()), Vec::<SkillIndexEntry>::new());
         Ok(())

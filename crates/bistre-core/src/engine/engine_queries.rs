@@ -24,12 +24,15 @@ use crate::{
 };
 
 /// Performs non-fatal startup housekeeping (wallet reservation release, cut-off video billing,
-/// power policy hydration, finished OTA cleanup, and conditional pricing sync).
+/// power policy hydration, finished OTA cleanup, startup drain of `pending_remote_deletions`,
+/// and conditional pricing sync).
 pub(crate) fn run_boot_housekeeping(
     dir: &Path,
     storage: &Arc<StorageHandle>,
+    vault: &Arc<bistre_crypto::LocalSecretVault>,
     power: &PowerCoordinator,
     web: &ssrf::PublicWebTransport,
+    preseeded_http: Option<&reqwest::Client>,
 ) -> BistreResult<Arc<registry::PricingRegistry>> {
     storage.release_all_wallet_reservations()?;
     if let Err(err) = media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()) {
@@ -58,6 +61,11 @@ pub(crate) fn run_boot_housekeeping(
             "finished update files not cleared"
         );
     }
+    crate::remote_cleanup::spawn_startup_drain(
+        Arc::clone(storage),
+        Arc::clone(vault),
+        preseeded_http.cloned(),
+    );
     let pricing = Arc::new(registry::PricingRegistry::with_cache(
         dir.join("pricing_cache.json"),
     ));
@@ -68,6 +76,32 @@ pub(crate) fn run_boot_housekeeping(
         pricing.ensure_fresh(web);
     }
     Ok(pricing)
+}
+
+/// Initializes the lazily populated provider HTTP client slot, pre-seeding a test client if given.
+pub(crate) fn init_http_lock(
+    preseeded: Option<reqwest::Client>,
+) -> std::sync::OnceLock<BistreResult<reqwest::Client>> {
+    let lock = std::sync::OnceLock::new();
+    if let Some(client) = preseeded
+        && lock.set(Ok(client)).is_err()
+    {
+        tracing::debug!("preseeded HTTP client lock already populated");
+    }
+    lock
+}
+
+/// Runs interrupted-run recovery during engine open, logging any non-fatal failure.
+pub(crate) fn recover_interrupted_on_boot(
+    storage: &StorageHandle,
+    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+) {
+    if let Err(err) = crate::durability::recover_interrupted_runs(storage, events_tx) {
+        tracing::warn!(
+            key = err.key.as_key(),
+            "boot recovery of interrupted agent runs failed"
+        );
+    }
 }
 
 impl InProcessEngine {

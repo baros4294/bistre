@@ -81,12 +81,12 @@ fn collect_gc_candidates_paginated(
                 break;
             }
             let path = item.path();
+            if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&path).unwrap_or(true) {
+                continue;
+            }
             let Ok(meta) = std::fs::symlink_metadata(&path) else {
                 continue;
             };
-            if meta.file_type().is_symlink() {
-                continue;
-            }
             if meta.is_dir() {
                 stack.push((path, depth + 1));
                 continue;
@@ -128,8 +128,9 @@ pub(crate) fn clean_unused_storage_files(
     let mut freed = 0_u64;
     for batch in doomed.chunks(GC_BATCH_SIZE) {
         for (rel_path, size_bytes) in batch {
-            let full = data_dir.join(rel_path);
-            if std::fs::remove_file(&full).is_ok() {
+            if bistre_crypto::fs_confinement::unlink_confined_file(data_dir, Path::new(rel_path))
+                .is_ok()
+            {
                 freed = freed.saturating_add(*size_bytes);
             }
         }
@@ -152,17 +153,16 @@ pub(crate) fn open_regular_bounded_file(
     path: &Path,
     max_bytes: u64,
 ) -> BistreResult<(std::fs::File, u64)> {
-    let sym = std::fs::symlink_metadata(path).map_err(|err| {
-        if err.kind() == std::io::ErrorKind::NotFound {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "attachment_missing")
-        } else {
-            read_file_err()
-        }
-    })?;
-    if sym.file_type().is_symlink() || !sym.is_file() {
-        return Err(invalid_file_err("attachment_not_file"));
-    }
-    let file = std::fs::File::open(path).map_err(|_| read_file_err())?;
+    let file =
+        bistre_crypto::fs_confinement::open_file_nofollow(path, false).map_err(|err| match err
+            .kind()
+        {
+            std::io::ErrorKind::NotFound => {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "attachment_missing")
+            }
+            std::io::ErrorKind::PermissionDenied => invalid_file_err("attachment_not_file"),
+            _ => read_file_err(),
+        })?;
     let meta = file.metadata().map_err(|_| read_file_err())?;
     if !meta.is_file() {
         return Err(invalid_file_err("attachment_not_file"));

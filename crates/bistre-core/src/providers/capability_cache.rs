@@ -20,7 +20,7 @@ const MAX_CACHE_ENTRIES: usize = 256;
 
 /// Wire capability quirk cached after a provider rejects a field or format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum CachedCapability {
+pub enum CachedCapability {
     GeminiStepList,
     GeminiTurnList,
     NoStreamOptions,
@@ -30,7 +30,6 @@ pub(crate) enum CachedCapability {
     GeminiThinkingBudget,
     NoReasoning,
     NoServiceTier,
-    NoOpenRouterZdr,
     NoAnthropicAdaptiveThinking,
     NoAnthropicTopLevelCache,
     NoAnthropicApiVersion2026,
@@ -39,7 +38,7 @@ pub(crate) enum CachedCapability {
 
 impl CachedCapability {
     #[must_use]
-    pub(crate) const fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::GeminiStepList => "gemini_step_list",
             Self::GeminiTurnList => "gemini_turn_list",
@@ -50,7 +49,6 @@ impl CachedCapability {
             Self::GeminiThinkingBudget => "gemini_thinking_budget",
             Self::NoReasoning => "no_reasoning",
             Self::NoServiceTier => "no_service_tier",
-            Self::NoOpenRouterZdr => "no_openrouter_zdr",
             Self::NoAnthropicAdaptiveThinking => "no_anthropic_adaptive_thinking",
             Self::NoAnthropicTopLevelCache => "no_anthropic_top_level_cache",
             Self::NoAnthropicApiVersion2026 => "no_anthropic_api_version_2026",
@@ -71,7 +69,6 @@ impl CachedCapability {
             "heal_thinking_level_to_budget" => Some(Self::GeminiThinkingBudget),
             "heal_drop_reasoning" => Some(Self::NoReasoning),
             "heal_strip_service_tier" => Some(Self::NoServiceTier),
-            "heal_strip_openrouter_zdr" => Some(Self::NoOpenRouterZdr),
             "heal_strip_adaptive_thinking" => Some(Self::NoAnthropicAdaptiveThinking),
             "heal_downgrade_anthropic_top_cache" => Some(Self::NoAnthropicTopLevelCache),
             "heal_anthropic_api_version_legacy" => Some(Self::NoAnthropicApiVersion2026),
@@ -89,7 +86,7 @@ struct PersistedCache {
 
 /// Deterministic 16-hex hash of `(dialect, normalized_base_url)`.
 #[must_use]
-pub(crate) fn endpoint_hash(dialect: bistre_protocol::ProviderDialect, base_url: &str) -> String {
+pub fn endpoint_hash(dialect: bistre_protocol::ProviderDialect, base_url: &str) -> String {
     let clean = dialect.api_root(base_url).trim_end_matches('/');
     let mut h = blake3::Hasher::new();
     h.update(dialect.as_str().as_bytes());
@@ -116,13 +113,13 @@ fn load_map(storage: &StorageHandle, now_ms: i64) -> HashMap<String, i64> {
     parsed
         .entries
         .into_iter()
-        .filter(|(_, exp)| *exp > now_ms)
+        .filter(|(k, exp)| *exp > now_ms && !k.ends_with(":no_openrouter_zdr"))
         .collect()
 }
 
 /// Returns all non-expired negative capabilities for `(dialect, base_url, model_id)`.
 #[must_use]
-pub(crate) fn active_capabilities(
+pub fn active_capabilities(
     storage: &StorageHandle,
     dialect: bistre_protocol::ProviderDialect,
     base_url: &str,
@@ -141,7 +138,6 @@ pub(crate) fn active_capabilities(
         CachedCapability::GeminiThinkingBudget,
         CachedCapability::NoReasoning,
         CachedCapability::NoServiceTier,
-        CachedCapability::NoOpenRouterZdr,
         CachedCapability::NoAnthropicAdaptiveThinking,
         CachedCapability::NoAnthropicTopLevelCache,
         CachedCapability::NoAnthropicApiVersion2026,
@@ -193,7 +189,7 @@ pub(crate) fn record_capability(
 
 /// Applies cached negative capabilities proactively to an outbound JSON request body so
 /// subsequent turns skip known HTTP 400 round-trips. Returns `true` if any field changed.
-pub(crate) fn apply_cached_capabilities(caps: &[CachedCapability], body: &mut Value) -> bool {
+pub fn apply_cached_capabilities(caps: &[CachedCapability], body: &mut Value) -> bool {
     use crate::error_policy::Http400Heal;
     let mut changed = false;
     for &cap in caps {
@@ -229,9 +225,6 @@ pub(crate) fn apply_cached_capabilities(caps: &[CachedCapability], body: &mut Va
             }
             CachedCapability::NoServiceTier => {
                 changed |= Http400Heal::StripServiceTier.apply(body);
-            }
-            CachedCapability::NoOpenRouterZdr => {
-                changed |= Http400Heal::StripOpenRouterZdr.apply(body);
             }
             CachedCapability::NoAnthropicAdaptiveThinking => {
                 changed |= Http400Heal::StripAnthropicAdaptiveThinking.apply(body);

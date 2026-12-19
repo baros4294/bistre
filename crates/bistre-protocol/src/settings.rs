@@ -193,6 +193,9 @@ pub struct AppSettings {
     /// Saved prompt presets JSON array.
     #[serde(default)]
     pub prompt_presets_json: String,
+    /// Masks active chat titles from desktop window titles and notification bodies (off by default).
+    #[serde(default)]
+    pub mask_window_title_and_notifications: bool,
 }
 
 pub(crate) const fn default_auto_compact_at_percent() -> u8 {
@@ -251,6 +254,7 @@ impl Default for AppSettings {
             android_keep_ready: false,
             disabled_thinking_levels: Vec::new(),
             prompt_presets_json: String::new(),
+            mask_window_title_and_notifications: false,
         }
     }
 }

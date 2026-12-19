@@ -8,7 +8,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::process_util::{no_window_command, run_bounded};
+use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
 
 /// Upper bound for one `git worktree` call before the whole tree is killed.
 const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -47,8 +47,8 @@ pub(crate) async fn prepare_worktree_sandbox(
 
     let sandbox_id = Uuid::now_v7().to_string();
     let target_dir = scratch_parent.join(format!("wt-{sandbox_id}"));
-    if is_git_repo {
-        let mut cmd = no_window_command("git");
+    if is_git_repo && let Some(git_exe) = resolve_trusted_system_exe("git") {
+        let mut cmd = no_window_command(git_exe);
         cmd.arg("-C")
             .arg(source_root)
             .args(["worktree", "add", "--detach"])
@@ -81,8 +81,10 @@ pub(crate) async fn prepare_worktree_sandbox(
 /// Cleans up a subagent sandbox cleanly (pruning `git worktree` registration if used).
 pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> BistreResult<()> {
     let target = PathBuf::from(&sandbox.sandbox_path);
-    if sandbox.used_git_worktree {
-        let mut cmd = no_window_command("git");
+    if sandbox.used_git_worktree
+        && let Some(git_exe) = resolve_trusted_system_exe("git")
+    {
+        let mut cmd = no_window_command(git_exe);
         cmd.arg("-C")
             .arg(&sandbox.source_root)
             .args(["worktree", "remove", "--force"])

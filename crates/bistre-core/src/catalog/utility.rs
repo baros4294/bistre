@@ -389,7 +389,7 @@ impl InProcessEngine {
             utc_now_unix_ms(),
         );
         let opts = providers::StreamRequestOptions {
-            store: false,
+            allow_insecure_http: adv.allow_insecure_http,
             endpoint_path: adv.endpoint_path.as_deref(),
             auth_mode: adv.auth_mode,
             disable_legacy_fallback: !adv.use_legacy_fallback,

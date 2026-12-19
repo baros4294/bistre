@@ -45,6 +45,12 @@ pub(crate) async fn paid_chat(
             Some("sk-test".to_owned()),
         )
         .await?;
+    engine
+        .set_kv_meta(
+            format!("provider.adv:{}", provider.id),
+            r#"{"allowInsecureHttp":true}"#.to_owned(),
+        )
+        .await?;
     let thread = engine
         .create_thread(None, "paid".to_owned(), ThreadMode::Act, None, None)
         .await?;

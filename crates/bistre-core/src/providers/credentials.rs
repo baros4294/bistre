@@ -8,6 +8,7 @@
 //!   `403` / `429` fail over to the remaining keys immediately, before any backoff.
 //! - Keys only ever travel in headers; request URLs stay credential-free so they can be logged.
 
+use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use zeroize::Zeroizing;
@@ -92,9 +93,18 @@ pub fn key_hint_for(keys: &[Zeroizing<String>]) -> String {
 }
 
 /// Keys for one request, ordered for round-robin start + failover.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct KeyRing {
     keys: Vec<Zeroizing<String>>,
+}
+
+impl fmt::Debug for KeyRing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeyRing")
+            .field("count", &self.keys.len())
+            .field("keys", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl KeyRing {

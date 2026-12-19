@@ -517,13 +517,14 @@ impl crate::InProcessEngine {
             previous_server_id: chain.as_ref().map(|c| c.previous_id.as_str()),
             chain_first_new_index: chain.as_ref().map_or(0, |c| c.first_new_index),
             store: store_enabled,
+            private_requests: settings.provider_stateless_default,
+            allow_insecure_http: prov_adv.allow_insecure_http,
             anthropic_cache_1h: prov_adv.anthropic_cache_1h,
             anthropic_server_compaction: prov_adv.enable_server_compaction,
             endpoint_path: prov_adv.endpoint_path.as_deref(),
             auth_mode: prov_adv.auth_mode,
             disable_legacy_fallback: !prov_adv.use_legacy_fallback,
             reply_prefill,
-            anthropic_beta_headers: Vec::new(),
             extra_headers: overrides.headers,
             extra_body_fields: overrides.body_fields,
             media_out: prov_adv
@@ -551,8 +552,7 @@ impl crate::InProcessEngine {
             ),
             ..crate::providers::StreamRequestOptions::default()
         };
-        let empty_uploads: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
+        let empty_uploads = std::collections::HashMap::new();
         let wire = crate::providers::build_stream_request_full(
             wired.dialect,
             wired.base_url.trim_end_matches('/'),

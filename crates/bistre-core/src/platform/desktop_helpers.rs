@@ -5,14 +5,15 @@
 //! whole-tree kill on timeout), with arguments built here so text from a chat is never read as
 //! an option.
 
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use bistre_crypto::fs_confinement::{random_hex, unlink_confined_file};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 
-use crate::process_util::{find_on_path, no_window_command, run_bounded, spawn_contained};
+use crate::platform::path_policy::{checked_open_file_path, write_private_chime_wav};
+use crate::process_util::{desktop_host_command, find_on_path, run_bounded, spawn_contained};
 
 /// The folder picker waits for the user, but never forever.
 pub const PICKER_TIMEOUT: Duration = Duration::from_secs(600);
@@ -78,7 +79,7 @@ pub async fn pick_folder(title: &str) -> BistreResult<Option<String>> {
         if find_on_path(program).is_none() {
             continue;
         }
-        let mut cmd = no_window_command(program);
+        let mut cmd = desktop_host_command(program);
         cmd.args(&args);
         let out = run_bounded(cmd, PICKER_TIMEOUT).await?;
         if !out.status.success() {
@@ -96,7 +97,7 @@ pub async fn pick_folder(title: &str) -> BistreResult<Option<String>> {
 
 /// Shows a desktop notification through `notify-send`.
 pub async fn notify(title: &str, body: &str, play_sound: bool) -> BistreResult<()> {
-    let mut cmd = no_window_command("notify-send");
+    let mut cmd = desktop_host_command("notify-send");
     cmd.args(notification_args(title, body, play_sound));
     finished_ok(
         &run_bounded(cmd, HANDOFF_TIMEOUT).await?,
@@ -113,7 +114,7 @@ pub async fn open_folder(path: &str) -> BistreResult<()> {
             "open_folder_not_a_directory",
         ));
     }
-    let mut cmd = no_window_command("xdg-open");
+    let mut cmd = desktop_host_command("xdg-open");
     cmd.arg(dir);
     finished_ok(&run_bounded(cmd, HANDOFF_TIMEOUT).await?, "xdg_open_failed")
 }
@@ -122,31 +123,21 @@ pub async fn open_folder(path: &str) -> BistreResult<()> {
 /// shortcuts, and network paths are refused (`process_util::is_blocked_open_path`).
 pub async fn open_file(path: &str) -> BistreResult<()> {
     let file = checked_open_file(path)?;
-    let mut cmd = no_window_command("xdg-open");
-    cmd.arg(file);
+    let mut cmd = desktop_host_command("xdg-open");
+    cmd.arg(&file);
     finished_ok(&run_bounded(cmd, HANDOFF_TIMEOUT).await?, "xdg_open_failed")
 }
 
 /// Opens a web page in the default browser through `xdg-open`.
 pub async fn open_web_link(url: &str) -> BistreResult<()> {
     let link = crate::process_util::validate_web_link(url)?;
-    let mut cmd = no_window_command("xdg-open");
+    let mut cmd = desktop_host_command("xdg-open");
     cmd.arg(link.as_str());
     finished_ok(&run_bounded(cmd, HANDOFF_TIMEOUT).await?, "xdg_open_failed")
 }
 
-fn checked_open_file(path: &str) -> BistreResult<&Path> {
-    let file = Path::new(path);
-    if crate::process_util::is_blocked_open_path(path)
-        || !file.is_absolute()
-        || !std::fs::metadata(file).is_ok_and(|m| m.is_file())
-    {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "open_file_refused",
-        ));
-    }
-    Ok(file)
+fn checked_open_file(path: &str) -> BistreResult<PathBuf> {
+    checked_open_file_path(path)
 }
 
 fn finished_ok(out: &std::process::Output, detail: &'static str) -> BistreResult<()> {
@@ -241,7 +232,7 @@ fn percent_decode(text: &str) -> Option<String> {
 /// Reads one clipboard type; `None` when the tool reports nothing of that type.
 async fn read_clipboard(wayland: bool, mime: Option<&str>) -> BistreResult<Option<Vec<u8>>> {
     let (program, args) = clipboard_command(wayland, mime);
-    let mut cmd = no_window_command(program);
+    let mut cmd = desktop_host_command(program);
     cmd.args(&args);
     let out = run_bounded(cmd, CLIPBOARD_TIMEOUT).await?;
     Ok(out.status.success().then_some(out.stdout))
@@ -353,7 +344,7 @@ pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
     {
         tracing::debug!("prior linux speech process already finished");
     }
-    let mut cmd = no_window_command(program);
+    let mut cmd = desktop_host_command(program);
     cmd.args(&args);
     let (mut child, guard) = spawn_contained(&mut cmd).map_err(|err| {
         BistreError::with_detail(
@@ -397,8 +388,6 @@ pub const MAX_SOUND_CLIP_BYTES: usize = 1024 * 1024;
 /// Hard ceiling on one short WAV notification chime playback.
 pub const SOUND_PLAY_TIMEOUT: Duration = Duration::from_secs(5);
 
-static TEMP_WAV_SEQ: AtomicU64 = AtomicU64::new(0);
-
 /// Linux short-clip WAV players tried in order (`PipeWire`, `PulseAudio`, ALSA).
 #[must_use]
 pub fn wav_player_commands(path: &Path) -> [(&'static str, Vec<String>); 3] {
@@ -410,11 +399,11 @@ pub fn wav_player_commands(path: &Path) -> [(&'static str, Vec<String>); 3] {
     ]
 }
 
-fn private_runtime_dir() -> Option<std::path::PathBuf> {
+fn private_runtime_dir() -> Option<PathBuf> {
     let env_dir = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())
-            .map(std::path::PathBuf::from)
+            .map(PathBuf::from)
     };
     env_dir("XDG_RUNTIME_DIR")
         .or_else(|| env_dir("XDG_CACHE_HOME"))
@@ -439,8 +428,10 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
         tracing::info!("no private user runtime/cache dir for chime wav");
         return Ok(false);
     };
-    let seq = TEMP_WAV_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = base_dir.join(format!("bistre_chime_{}_{seq}.wav", std::process::id()));
+    let nonce = random_hex(16)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "chime_rng"))?;
+    let file_name = format!("bistre_chime_{nonce}.wav");
+    let tmp_path = base_dir.join(&file_name);
     let Some((program, args)) = wav_player_commands(&tmp_path)
         .into_iter()
         .find(|(prog, _)| find_on_path(prog).is_some())
@@ -448,21 +439,17 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
         tracing::info!("no linux wav player (pw-play, paplay, aplay) on PATH");
         return Ok(false);
     };
-    let (write_path, wav_owned) = (tmp_path.clone(), wav.to_vec());
+    let (dir_for_write, name_for_write, wav_owned) =
+        (base_dir.clone(), file_name.clone(), wav.to_vec());
     crate::off_worker::blocking(move || {
-        bistre_protocol::atomic_write_bytes(&write_path, &wav_owned).map_err(|err| {
-            BistreError::with_detail(
-                DiagnosticKey::StorageIoError,
-                format!("chime_write_failed:{err}"),
-            )
-        })
+        write_private_chime_wav(&dir_for_write, &name_for_write, &wav_owned)
     })
     .await?;
-    let mut cmd = no_window_command(program);
+    let mut cmd = desktop_host_command(program);
     cmd.args(&args);
     let run_result = run_bounded(cmd, SOUND_PLAY_TIMEOUT).await;
     if let Err(err) = crate::off_worker::blocking(move || {
-        std::fs::remove_file(&tmp_path)
+        unlink_confined_file(&base_dir, Path::new(&file_name))
             .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "chime_cleanup"))
     })
     .await

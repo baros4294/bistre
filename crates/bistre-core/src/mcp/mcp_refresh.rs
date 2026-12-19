@@ -32,14 +32,30 @@ static REFRESHING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::ne
 /// Servers that reported a changed tool list since they were last listed.
 static CHANGED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
-/// The authorization context of `bearer`: a keyed hash of the token (never the token), empty
-/// for none.
+/// Process-local 256-bit cryptographic salt keying [`auth_context`] (`A-144`).
+static AUTH_CONTEXT_KEY: LazyLock<zeroize::Zeroizing<[u8; 32]>> =
+    LazyLock::new(|| match bistre_crypto::VaultKey::generate() {
+        Ok(key) => zeroize::Zeroizing::new(*key.as_bytes()),
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "CSPRNG unavailable for MCP auth_context salt; deriving fallback process salt"
+            );
+            let mut seed = Vec::with_capacity(48);
+            seed.extend_from_slice(uuid::Uuid::now_v7().as_bytes());
+            seed.extend_from_slice(&std::process::id().to_le_bytes());
+            zeroize::Zeroizing::new(blake3::derive_key(AUTH_CONTEXT, &seed))
+        }
+    });
+
+/// The authorization context of `bearer`: a keyed BLAKE3 MAC of the token using a process-local
+/// 256-bit cryptographic key (never the raw token or an unsalted hash), empty for none (`A-144`).
 pub(crate) fn auth_context(bearer: Option<&str>) -> String {
     bearer
         .map(str::trim)
         .filter(|t| !t.is_empty())
         .map_or_else(String::new, |t| {
-            blake3::Hash::from(blake3::derive_key(AUTH_CONTEXT, t.as_bytes()))
+            blake3::keyed_hash(&AUTH_CONTEXT_KEY, t.as_bytes())
                 .to_hex()
                 .to_string()
         })

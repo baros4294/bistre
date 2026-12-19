@@ -12,7 +12,7 @@ writes:
 
 # Skill: Implement and Refactor
 
-## Reuse and Minimalism Hierarchy (Ponytail)
+## Reuse and Minimalism Hierarchy
 
 Take the first option that completely solves the root requirement:
 1. Eliminate: omit unrequested features, toggles, or wrappers; state omissions in 1 line.

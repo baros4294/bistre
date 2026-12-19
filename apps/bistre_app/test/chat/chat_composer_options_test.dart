@@ -8,6 +8,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
+import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
@@ -46,6 +47,113 @@ void main() {
     final tr = base.copyWith(background: 'transparent');
     expect((tr.background, tr.outputFormat), ('transparent', 'png'));
   });
+
+  test('media numeric parsers reject non-finite and non-positive values', () {
+    const badSpeeds = <String>[
+      'Infinity',
+      '-Infinity',
+      'NaN',
+      '1e309',
+      '-1e309',
+      '0',
+      '-5',
+      '',
+    ];
+    for (final raw in badSpeeds) {
+      expect(parseAudioSpeedMilli(raw), isNull, reason: 'speed "$raw"');
+    }
+    expect(parseAudioSpeedMilli('1.25'), 1250);
+    expect(parseAudioSpeedMilli('0.1'), 250);
+    expect(parseAudioSpeedMilli('8'), 4000);
+
+    const badShapes = <String>[
+      'Infinity:1',
+      '1:Infinity',
+      'Infinity:Infinity',
+      '-Infinity:9',
+      'NaN:9',
+      '16:NaN',
+      '1e309:1',
+      '-1e309:1',
+      '1e308:1e-308',
+      '0:9',
+      '-5:9',
+    ];
+    for (final shape in badShapes) {
+      expect(aspectOf(shape), isNull, reason: 'shape "$shape"');
+    }
+    final opts = AudioMediaOptions.fromJson(const <String, Object?>{
+      'speed_milli': double.infinity,
+      'duration_s': double.nan,
+    });
+    expect(opts.speedMilli, isNull);
+    expect(opts.durationS, isNull);
+  });
+
+  testWidgets(
+    'MediaShapeGlyph and audio custom speed ignore non-finite inputs safely',
+    (t) async {
+      await pumpThemed(
+        t,
+        const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            MediaShapeGlyph(aspect: double.infinity),
+            MediaShapeGlyph(aspect: double.negativeInfinity),
+            MediaShapeGlyph(aspect: double.nan),
+            MediaShapeGlyph(aspect: 0),
+            MediaShapeGlyph(aspect: -5),
+          ],
+        ),
+        withOverlay: false,
+      );
+      expect(t.takeException(), isNull);
+      for (final finder in find.byType(MediaShapeGlyph).evaluate()) {
+        final sz = finder.size!;
+        expect(sz.width.isFinite && sz.height.isFinite, isTrue);
+      }
+
+      var current = const MediaOptions(
+        audio: AudioMediaOptions(speedMilli: 1250),
+      );
+      var emissions = 0;
+      final l10n = await pumpThemed(
+        t,
+        SizedBox(
+          width: 360,
+          height: 600,
+          child: MediaOptionsPopoverBody(
+            info: const EngineModelCatalogInfo(
+              writesText: false,
+              writesAudio: true,
+            ),
+            value: current,
+            onChanged: (next) {
+              emissions++;
+              current = next;
+            },
+          ),
+        ),
+        settle: true,
+      );
+      final speedField = find.byType(EditableText).at(1);
+      final applyButtons = find.text(l10n.t(L10nKey.chatThinkingCustomApply));
+      for (final bad in const <String>[
+        'Infinity',
+        '-Infinity',
+        'NaN',
+        '1e309',
+      ]) {
+        final before = emissions;
+        await t.enterText(speedField, bad);
+        await t.tap(applyButtons.at(1));
+        await t.pump();
+        expect(t.takeException(), isNull);
+        expect(emissions, greaterThan(before));
+        expect(current.audio.speedMilli, isNull);
+      }
+    },
+  );
 
   testWidgets('image and video media format controls persist selections', (
     t,

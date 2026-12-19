@@ -7,7 +7,6 @@ use std::collections::HashMap;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, MoneyMicros, ReasoningEffort};
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::providers::AuthMode;
@@ -161,6 +160,8 @@ pub(crate) struct ProviderAdvancedPrefs {
     /// Opt-in server-side `background: true` long decode with stream resume (only active when
     /// server storage is enabled, never under `Private requests`).
     pub background_long_decode: bool,
+    /// Explicit per-provider opt-in allowing non-loopback `http://` endpoints (`A-029`, default `false`).
+    pub allow_insecure_http: bool,
     pub model_overrides: HashMap<String, ModelOverride>,
 }
 
@@ -179,6 +180,7 @@ impl Default for ProviderAdvancedPrefs {
             paid_provider_tools: false,
             service_tier: bistre_protocol::ServiceTier::Auto,
             background_long_decode: false,
+            allow_insecure_http: false,
             model_overrides: HashMap::new(),
         }
     }
@@ -312,7 +314,7 @@ impl Default for DefaultModelsPrefs {
 
 /// The API formats a Custom provider can speak, as saved under `customDialect` (any other value,
 /// including the default `openai_chat`, means Chat Completions).
-const CUSTOM_DIALECTS: [(&str, bistre_protocol::ProviderDialect); 3] = [
+pub(crate) const CUSTOM_DIALECTS: [(&str, bistre_protocol::ProviderDialect); 3] = [
     ("openai_responses", bistre_protocol::ProviderDialect::OpenAi),
     (
         "anthropic_messages",
@@ -388,6 +390,11 @@ pub(crate) fn load_provider_advanced(
         service_tier: bistre_protocol::ServiceTier::parse(text("serviceTier")),
         background_long_decode: val
             .get("backgroundLongDecode")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        allow_insecure_http: val
+            .get("allowInsecureHttp")
+            .or_else(|| val.get("allow_insecure_http"))
             .and_then(Value::as_bool)
             .unwrap_or(false),
         model_overrides,
@@ -562,100 +569,11 @@ pub(crate) fn load_thread_reply_prefill(
     }
 }
 
-/// Prefix for portable provider share codes (`ai-provider:v1:<base64url JSON>`).
-pub(crate) const PROVIDER_SHARE_PREFIX: &str = "ai-provider:v1:";
-const MAX_PROVIDER_SHARE_BYTES: usize = 16 * 1024;
-
-/// Portable provider configuration payload for `ai-provider:v1:` import/export.
-/// API keys are excluded by default (`api_key: None`) unless explicitly opted in by the user.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ProviderSharePayload {
-    pub name: String,
-    pub dialect: String,
-    pub base_url: String,
-    #[serde(default)]
-    pub default_model: String,
-    #[serde(default)]
-    pub custom_dialect: String,
-    #[serde(default)]
-    pub endpoint_path: String,
-    #[serde(default)]
-    pub auth_mode: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub api_key: Option<String>,
-}
-
-/// Encodes a provider profile and its advanced settings as an `ai-provider:v1:` share code.
-/// Pass `include_api_key = None` (default) to exclude credentials.
-pub(crate) fn export_provider_share_code(
-    profile: &bistre_protocol::ProviderProfile,
-    adv: &ProviderAdvancedPrefs,
-    include_api_key: Option<&str>,
-) -> BistreResult<String> {
-    use base64::Engine as _;
-    let payload = ProviderSharePayload {
-        name: profile.name.clone(),
-        dialect: profile.dialect.as_str().to_owned(),
-        base_url: profile.base_url.clone(),
-        default_model: profile.default_model.clone(),
-        custom_dialect: CUSTOM_DIALECTS
-            .iter()
-            .find(|(_, d)| Some(*d) == adv.custom_dialect)
-            .map_or_else(String::new, |(id, _)| (*id).to_owned()),
-        endpoint_path: adv.endpoint_path.clone().unwrap_or_default(),
-        auth_mode: match adv.auth_mode {
-            AuthMode::Native => "native",
-            AuthMode::Bearer => "bearer",
-            AuthMode::Query => "query",
-        }
-        .to_owned(),
-        api_key: include_api_key
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned),
-    };
-    let json_bytes = serde_json::to_vec(&payload)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "share_encode"))?;
-    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json_bytes);
-    Ok(format!("{PROVIDER_SHARE_PREFIX}{b64}"))
-}
-
-/// Decodes and validates an `ai-provider:v1:` share code (fail closed on bad prefix, oversized
-/// payload, or non-HTTP(S) base URL).
-pub(crate) fn import_provider_share_code(raw: &str) -> BistreResult<ProviderSharePayload> {
-    use base64::Engine as _;
-    let clean = raw.trim();
-    if clean.len() > MAX_PROVIDER_SHARE_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "share_code_too_large",
-        ));
-    }
-    let body = clean.strip_prefix(PROVIDER_SHARE_PREFIX).ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_prefix")
-    })?;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(body)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_b64"))?;
-    let payload: ProviderSharePayload = serde_json::from_slice(&bytes)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_json"))?;
-    let parsed_url = reqwest::Url::parse(payload.base_url.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_url"))?;
-    if !matches!(parsed_url.scheme(), "http" | "https") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_share_url",
-        ));
-    }
-    if payload.name.trim().is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_share_name",
-        ));
-    }
-    Ok(payload)
-}
+#[cfg(test)]
+pub(crate) use crate::providers::provider_share::PROVIDER_SHARE_PREFIX;
+pub(crate) use crate::providers::provider_share::{
+    export_provider_share_code, import_provider_share_code,
+};
 
 #[cfg(test)]
 mod tests {

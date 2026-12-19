@@ -296,6 +296,7 @@ mod tests {
             args: Vec::new(),
             url,
             enabled: true,
+            env: std::collections::BTreeMap::new(),
         }
     }
 

@@ -3,6 +3,9 @@
 /// and a CommonMark flanking delimiter stack for arbitrary emphasis nesting.
 library;
 
+import 'package:flutter/widgets.dart' show visibleForTesting;
+
+import 'markdown_inline_delimiters.dart';
 import 'markdown_inline_helpers.dart';
 import 'markdown_streaming.dart';
 
@@ -88,35 +91,50 @@ final class MdSuperscript extends MdInline {
   final String text;
 }
 
+/// Deterministic step count recorded by the most recent top-level [parseMarkdownInlines] call.
+@visibleForTesting
+int get debugLastInlineParseWorkSteps => lastInlineParseWorkSteps;
+
 /// Parses [text] into a recursive CommonMark + GFM + TeX inline AST.
 List<MdInline> parseMarkdownInlines(
   String text, {
   Map<String, MdLinkDef> refs = const <String, MdLinkDef>{},
   bool renderMath = true,
   int depth = 0,
+  MdInlineWorkCounter? work,
 }) {
-  if (text.isEmpty) return const <MdInline>[];
-  if (depth >= kMaxInlineDepth) return <MdInline>[MdText(text)];
+  final counter = work ?? MdInlineWorkCounter();
+  if (text.isEmpty) {
+    if (depth == 0) recordInlineParseWorkSteps(counter.steps);
+    return const <MdInline>[];
+  }
+  if (depth >= kMaxInlineDepth) {
+    counter.steps += text.length;
+    if (depth == 0) recordInlineParseWorkSteps(counter.steps);
+    return <MdInline>[MdText(text)];
+  }
 
-  final tokens = <_InlineToken>[];
+  final memo = MdInlineScanMemo();
+  final chain = MdInlineTokenChain();
   final textBuf = StringBuffer();
   final len = text.length;
   var i = 0;
 
   void flushText() {
     if (textBuf.isNotEmpty) {
-      tokens.add(_NodeToken(MdText(textBuf.toString())));
+      chain.addNode(MdText(textBuf.toString()));
       textBuf.clear();
     }
   }
 
   while (i < len) {
+    counter.steps++;
     final cu = text.codeUnitAt(i);
 
     // 1. Hard newline (produced by block parser for `  \n`, `\\\n`, or `<br>`).
     if (cu == 0x0A) {
       flushText();
-      tokens.add(const _NodeToken(MdLineBreak()));
+      chain.addNode(const MdLineBreak());
       i++;
       continue;
     }
@@ -124,20 +142,18 @@ List<MdInline> parseMarkdownInlines(
     // 2. Backslash escape or inline `\(...\)` TeX math.
     if (cu == 0x5C /* \ */ ) {
       if (renderMath &&
+          !memo.noCloseParenMath &&
           i + 1 < len &&
           text.codeUnitAt(i + 1) == 0x28 /* ( */ ) {
-        final closeIdx = findUnescapedClose(text, i + 2, r'\)');
-        if (closeIdx > i + 2) {
+        final closeIdx = findUnescapedClose(text, i + 2, r'\)', work: counter);
+        if (closeIdx < 0) {
+          memo.noCloseParenMath = true;
+        } else if (closeIdx > i + 2) {
           final inner = text.substring(i + 2, closeIdx).trim();
           if (inner.isNotEmpty) {
             flushText();
-            tokens.add(
-              _NodeToken(
-                MdInlineMath(
-                  latex: inner,
-                  raw: text.substring(i, closeIdx + 2),
-                ),
-              ),
+            chain.addNode(
+              MdInlineMath(latex: inner, raw: text.substring(i, closeIdx + 2)),
             );
             i = closeIdx + 2;
             continue;
@@ -148,7 +164,7 @@ List<MdInline> parseMarkdownInlines(
         final next = text.codeUnitAt(i + 1);
         if (next == 0x0A) {
           flushText();
-          tokens.add(const _NodeToken(MdLineBreak()));
+          chain.addNode(const MdLineBreak());
           i += 2;
           continue;
         }
@@ -169,7 +185,13 @@ List<MdInline> parseMarkdownInlines(
       while (i + ticks < len && text.codeUnitAt(i + ticks) == 0x60) {
         ticks++;
       }
-      final closeStart = findClosingBackticks(text, i + ticks, ticks);
+      final closeStart = findClosingBackticks(
+        text,
+        i + ticks,
+        ticks,
+        memo: memo,
+        work: counter,
+      );
       if (closeStart >= 0) {
         flushText();
         var code = text.substring(i + ticks, closeStart).replaceAll('\n', ' ');
@@ -179,7 +201,7 @@ List<MdInline> parseMarkdownInlines(
             code.trim().isNotEmpty) {
           code = code.substring(1, code.length - 1);
         }
-        tokens.add(_NodeToken(MdCodeSpan(code)));
+        chain.addNode(MdCodeSpan(code));
         i = closeStart + ticks;
         continue;
       }
@@ -192,32 +214,37 @@ List<MdInline> parseMarkdownInlines(
     if (cu == 0x24 /* $ */ && renderMath) {
       final isDouble = i + 1 < len && text.codeUnitAt(i + 1) == 0x24;
       if (isDouble) {
-        final closeIdx = findUnescapedClose(text, i + 2, r'$$');
-        if (closeIdx > i + 2) {
-          final inner = text.substring(i + 2, closeIdx).trim();
-          if (inner.isNotEmpty) {
-            flushText();
-            tokens.add(
-              _NodeToken(
+        if (!memo.noDoubleDollarClose) {
+          final closeIdx = findUnescapedClose(
+            text,
+            i + 2,
+            r'$$',
+            work: counter,
+          );
+          if (closeIdx < 0) {
+            memo.noDoubleDollarClose = true;
+          } else if (closeIdx > i + 2) {
+            final inner = text.substring(i + 2, closeIdx).trim();
+            if (inner.isNotEmpty) {
+              flushText();
+              chain.addNode(
                 MdInlineMath(
                   latex: inner,
                   raw: text.substring(i, closeIdx + 2),
                 ),
-              ),
-            );
-            i = closeIdx + 2;
-            continue;
+              );
+              i = closeIdx + 2;
+              continue;
+            }
           }
         }
       } else {
-        final mathEnd = matchSingleDollarMath(text, i);
+        final mathEnd = matchSingleDollarMath(text, i, work: counter);
         if (mathEnd > i + 1) {
           flushText();
           final inner = text.substring(i + 1, mathEnd);
-          tokens.add(
-            _NodeToken(
-              MdInlineMath(latex: inner, raw: text.substring(i, mathEnd + 1)),
-            ),
+          chain.addNode(
+            MdInlineMath(latex: inner, raw: text.substring(i, mathEnd + 1)),
           );
           i = mathEnd + 1;
           continue;
@@ -230,10 +257,17 @@ List<MdInline> parseMarkdownInlines(
 
     // 5. Inline images (`![alt](url)`).
     if (cu == 0x21 /* ! */ && i + 1 < len && text.codeUnitAt(i + 1) == 0x5B) {
-      final parsed = tryParseLinkOrImage(text, i + 1, refs, depth);
+      final parsed = tryParseLinkOrImage(
+        text,
+        i + 1,
+        refs,
+        depth,
+        memo: memo,
+        work: counter,
+      );
       if (parsed != null) {
         flushText();
-        tokens.add(_NodeToken(MdImage(alt: parsed.rawLabel, url: parsed.url)));
+        chain.addNode(MdImage(alt: parsed.rawLabel, url: parsed.url));
         i = parsed.nextIndex;
         continue;
       }
@@ -241,7 +275,14 @@ List<MdInline> parseMarkdownInlines(
 
     // 6. Inline & reference links (`[label](url "title")`, `[label][ref]`, `[label]`).
     if (cu == 0x5B /* [ */ ) {
-      final parsed = tryParseLinkOrImage(text, i, refs, depth);
+      final parsed = tryParseLinkOrImage(
+        text,
+        i,
+        refs,
+        depth,
+        memo: memo,
+        work: counter,
+      );
       if (parsed != null) {
         flushText();
         final children = parseMarkdownInlines(
@@ -249,15 +290,14 @@ List<MdInline> parseMarkdownInlines(
           refs: refs,
           renderMath: renderMath,
           depth: depth + 1,
+          work: counter,
         );
-        tokens.add(
-          _NodeToken(
-            MdLink(
-              children: children,
-              url: parsed.url,
-              raw: text.substring(i, parsed.nextIndex),
-              title: parsed.title,
-            ),
+        chain.addNode(
+          MdLink(
+            children: children,
+            url: parsed.url,
+            raw: text.substring(i, parsed.nextIndex),
+            title: parsed.title,
           ),
         );
         i = parsed.nextIndex;
@@ -267,11 +307,19 @@ List<MdInline> parseMarkdownInlines(
 
     // 7. Inline HTML tags, comments, and angle-bracket autolinks (`<https://...>`).
     if (cu == 0x3C /* < */ ) {
-      final html = tryParseAngleConstruct(text, i, refs, renderMath, depth);
+      final html = tryParseAngleConstructLinear(
+        text,
+        i,
+        refs: refs,
+        renderMath: renderMath,
+        depth: depth,
+        memo: memo,
+        work: counter,
+      );
       if (html != null) {
         flushText();
         if (html.node != null) {
-          tokens.add(_NodeToken(html.node!));
+          chain.addNode(html.node!);
         }
         i = html.nextIndex;
         continue;
@@ -292,14 +340,12 @@ List<MdInline> parseMarkdownInlines(
     if ((cu == 0x68 || cu == 0x48) &&
         (text.startsWith('https://', i) || text.startsWith('http://', i)) &&
         canStartBareUrl(text, i)) {
-      final urlEnd = scanBareUrlEnd(text, i);
+      final urlEnd = scanBareUrlEnd(text, i, work: counter);
       if (urlEnd > i + 8) {
         flushText();
         final url = text.substring(i, urlEnd);
-        tokens.add(
-          _NodeToken(
-            MdLink(children: <MdInline>[MdText(url)], url: url, raw: url),
-          ),
+        chain.addNode(
+          MdLink(children: <MdInline>[MdText(url)], url: url, raw: url),
         );
         i = urlEnd;
         continue;
@@ -321,8 +367,8 @@ List<MdInline> parseMarkdownInlines(
       final leftFlanking = !nextWs && (!nextPunct || prevWs || prevPunct);
       final rightFlanking = !prevWs && (!prevPunct || nextWs || nextPunct);
 
-      bool canOpen;
-      bool canClose;
+      final bool canOpen;
+      final bool canClose;
       if (cu == 0x5F /* _ */ ) {
         // CommonMark intraword underscore rule: `foo_bar_baz` never opens/closes emphasis.
         canOpen = leftFlanking && (!rightFlanking || prevPunct);
@@ -337,14 +383,11 @@ List<MdInline> parseMarkdownInlines(
 
       if (canOpen || canClose) {
         flushText();
-        tokens.add(
-          _DelimToken(
-            charCode: cu,
-            origLen: run,
-            remaining: run,
-            canOpen: canOpen,
-            canClose: canClose,
-          ),
+        chain.addDelim(
+          charCode: cu,
+          origLen: run,
+          canOpen: canOpen,
+          canClose: canClose,
         );
       } else {
         textBuf.write(text.substring(i, i + run));
@@ -358,7 +401,9 @@ List<MdInline> parseMarkdownInlines(
   }
 
   flushText();
-  return _resolveDelimiters(tokens);
+  final resolved = resolveInlineDelimiters(chain, counter);
+  if (depth == 0) recordInlineParseWorkSteps(counter.steps);
+  return resolved;
 }
 
 /// Stabilizes unclosed inline syntax at the tail of an actively streaming message so
@@ -383,134 +428,4 @@ String decodeHtmlEntities(String input) {
     i++;
   }
   return buf.toString();
-}
-
-sealed class _InlineToken {
-  const _InlineToken();
-}
-
-final class _NodeToken extends _InlineToken {
-  const _NodeToken(this.node);
-  final MdInline node;
-}
-
-final class _DelimToken extends _InlineToken {
-  _DelimToken({
-    required this.charCode,
-    required this.origLen,
-    required this.remaining,
-    required this.canOpen,
-    required this.canClose,
-  });
-
-  final int charCode;
-  final int origLen;
-  int remaining;
-  final bool canOpen;
-  final bool canClose;
-}
-
-List<MdInline> _resolveDelimiters(List<_InlineToken> tokens) {
-  // Resolve closers left-to-right against the nearest compatible opener (CommonMark §6.2).
-  final work = List<_InlineToken>.of(tokens);
-  var closerIdx = 0;
-
-  while (closerIdx < work.length) {
-    final closer = work[closerIdx];
-    if (closer is! _DelimToken || !closer.canClose || closer.remaining == 0) {
-      closerIdx++;
-      continue;
-    }
-
-    var openerIdx = -1;
-    for (var k = closerIdx - 1; k >= 0; k--) {
-      final cand = work[k];
-      if (cand is! _DelimToken ||
-          cand.charCode != closer.charCode ||
-          !cand.canOpen ||
-          cand.remaining == 0) {
-        continue;
-      }
-      // CommonMark rule of 3 for delimiters that can both open and close.
-      if ((cand.canClose || closer.canOpen) &&
-          closer.origLen % 3 != 0 &&
-          (cand.origLen + closer.origLen) % 3 == 0) {
-        continue;
-      }
-      if (cand.charCode == 0x7E &&
-          (cand.remaining < 2 || closer.remaining < 2)) {
-        continue;
-      }
-      openerIdx = k;
-      break;
-    }
-
-    if (openerIdx < 0) {
-      closerIdx++;
-      continue;
-    }
-
-    final opener = work[openerIdx] as _DelimToken;
-    final useTwo = opener.remaining >= 2 && closer.remaining >= 2;
-    final consumed = useTwo ? 2 : 1;
-    opener.remaining -= consumed;
-    closer.remaining -= consumed;
-
-    // Collect children between opener and closer, turning any unmatched inner delimiters to text.
-    final inner = <MdInline>[];
-    for (var j = openerIdx + 1; j < closerIdx; j++) {
-      final t = work[j];
-      if (t is _NodeToken) {
-        inner.add(t.node);
-      } else if (t is _DelimToken && t.remaining > 0) {
-        inner.add(MdText(String.fromCharCode(t.charCode) * t.remaining));
-      }
-    }
-
-    final wrapped = switch ((opener.charCode, useTwo)) {
-      (0x7E, _) => MdStrikethrough(_mergeAdjacentText(inner)),
-      (_, true) => MdStrong(_mergeAdjacentText(inner)),
-      (_, false) => MdEmphasis(_mergeAdjacentText(inner)),
-    };
-
-    // Replace everything strictly between opener and closer with the wrapped node.
-    work.replaceRange(openerIdx + 1, closerIdx, <_InlineToken>[
-      _NodeToken(wrapped),
-    ]);
-    closerIdx = openerIdx + 2;
-    if (closer.remaining == 0) {
-      closerIdx++;
-    }
-  }
-
-  final result = <MdInline>[];
-  for (final t in work) {
-    if (t is _NodeToken) {
-      result.add(t.node);
-    } else if (t is _DelimToken && t.remaining > 0) {
-      result.add(MdText(String.fromCharCode(t.charCode) * t.remaining));
-    }
-  }
-  return _mergeAdjacentText(result);
-}
-
-List<MdInline> _mergeAdjacentText(List<MdInline> nodes) {
-  if (nodes.length <= 1) return nodes;
-  final out = <MdInline>[];
-  StringBuffer? pending;
-  for (final n in nodes) {
-    if (n is MdText) {
-      (pending ??= StringBuffer()).write(n.text);
-    } else {
-      if (pending != null) {
-        out.add(MdText(pending.toString()));
-        pending = null;
-      }
-      out.add(n);
-    }
-  }
-  if (pending != null) {
-    out.add(MdText(pending.toString()));
-  }
-  return out;
 }

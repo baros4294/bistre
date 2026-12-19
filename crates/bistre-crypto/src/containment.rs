@@ -15,6 +15,81 @@
 #[cfg(windows)]
 pub const JOB_TERMINATED_EXIT_CODE: u32 = 1;
 
+/// Win32 `CREATE_SUSPENDED` flag so children join a Job Object before executing user code (`A-131`).
+#[cfg(windows)]
+pub const CREATE_SUSPENDED: u32 = windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
+
+/// Owned Win32 `HANDLE` closed exactly once on drop.
+#[cfg(windows)]
+struct OwnedWinHandle(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 CloseHandle for ToolHelp snapshot and thread handles (A-131)."
+)]
+impl Drop for OwnedWinHandle {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        // SAFETY: `self.0` is a valid non-null owned Win32 handle closed once here.
+        let closed = unsafe { CloseHandle(self.0) };
+        debug_assert_ne!(closed, 0, "CloseHandle failed for owned containment handle");
+    }
+}
+
+/// Resumes every suspended thread owned by `pid` after Job Object assignment (`A-131`).
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 ToolHelp/ResumeThread FFI to release CREATE_SUSPENDED children after Job assignment (A-131)."
+)]
+pub fn resume_process_threads(pid: u32) -> std::io::Result<usize> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+
+    // SAFETY: `TH32CS_SNAPTHREAD` with pid 0 enumerates system threads; handle owned by RAII guard.
+    let raw_snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if raw_snap.is_null() || raw_snap == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error());
+    }
+    let snap = OwnedWinHandle(raw_snap);
+    // SAFETY: zeroed `THREADENTRY32` is valid POD with `dwSize` set before calling `Thread32First`.
+    let mut entry: THREADENTRY32 = unsafe { core::mem::zeroed() };
+    entry.dwSize = u32::try_from(size_of::<THREADENTRY32>()).unwrap_or(0);
+    // SAFETY: `snap.0` is a live snapshot handle and `entry` has `dwSize` initialized.
+    if unsafe { Thread32First(snap.0, &raw mut entry) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut resumed = 0_usize;
+    loop {
+        if entry.th32OwnerProcessID == pid {
+            // SAFETY: opens the target child's thread solely for suspend/resume; closed via RAII.
+            let raw_thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+            if !raw_thread.is_null() {
+                let thread = OwnedWinHandle(raw_thread);
+                // SAFETY: `thread.0` is an open handle with `THREAD_SUSPEND_RESUME`.
+                if unsafe { ResumeThread(thread.0) } != u32::MAX {
+                    resumed = resumed.saturating_add(1);
+                }
+            }
+        }
+        // SAFETY: `snap.0` and `entry` remain valid across iteration.
+        if unsafe { Thread32Next(snap.0, &raw mut entry) } == 0 {
+            break;
+        }
+    }
+    if resumed == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "no_suspended_child_threads",
+        ));
+    }
+    Ok(resumed)
+}
+
 /// An owned anonymous Win32 Job Object whose members die when it is terminated or dropped.
 #[cfg(windows)]
 #[derive(Debug)]
@@ -151,8 +226,22 @@ impl Drop for KillOnCloseJob {
     }
 }
 
-/// Installs `PR_SET_PDEATHSIG(SIGKILL)` on `cmd` so the child is killed when the spawning thread
-/// (and therefore Bistre) dies, and refuses to `exec` if the parent already exited.
+/// Returns `true` when executing on the process main thread (`tid == pid`) so `PR_SET_PDEATHSIG`
+/// is never bound to an ephemeral worker thread whose exit would prematurely SIGKILL children (`A-131`).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX getpid/SYS_gettid comparison to avoid worker-thread PDEATHSIG traps (A-131)."
+)]
+fn is_main_thread() -> bool {
+    // SAFETY: `SYS_gettid` and `getpid` take no pointers and cannot fail.
+    let tid = unsafe { libc::syscall(libc::SYS_gettid) };
+    let pid = libc::c_long::from(unsafe { libc::getpid() });
+    tid == pid
+}
+
+/// Installs `PR_SET_PDEATHSIG(SIGKILL)` on `cmd` only when spawning from the process main thread;
+/// worker-thread spawns rely on `process_group(0)` + `ChildContainment` tree-kill (`A-131`).
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[expect(
     unsafe_code,
@@ -161,6 +250,9 @@ impl Drop for KillOnCloseJob {
 pub fn kill_with_parent(cmd: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
 
+    if !is_main_thread() {
+        return;
+    }
     let Ok(parent) = libc::pid_t::try_from(std::process::id()) else {
         return;
     };

@@ -203,17 +203,7 @@ impl InProcessEngine {
     }
 
     pub fn delete_provider(&self, provider_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.storage.delete_provider(provider_id.clone())?;
-            self.vault.delete(&Self::vault_key(&provider_id))?;
-            let mut settings = self.storage.load_settings()?;
-            if settings.active_provider_id == provider_id {
-                settings.active_provider_id.clear();
-                settings.active_model_id.clear();
-                self.storage.save_settings(settings)?;
-            }
-            Ok(())
-        })
+        Box::pin(async move { self.delete_provider_inner(provider_id).await })
     }
 
     pub fn fetch_provider_models(
@@ -228,7 +218,14 @@ impl InProcessEngine {
             let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
             let profile = adv.speaking(&self.hydrate_provider(raw));
             let keys = self.load_key_ring(&provider_id)?;
-            fetch_models_with_auth(self.http_client()?, &profile, &keys, adv.auth_mode).await
+            fetch_models_with_auth(
+                self.http_client()?,
+                &profile,
+                &keys,
+                adv.auth_mode,
+                adv.allow_insecure_http,
+            )
+            .await
         })
     }
 
@@ -302,13 +299,7 @@ impl InProcessEngine {
     }
 
     pub fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.stop_previous_run(&thread_id).await;
-            self.bg_tasks.kill_thread_tasks(&thread_id);
-            lock_or_recover(&self.thread_auto_approvals, "approval_memory")
-                .forget_thread(&thread_id);
-            self.storage.delete_thread(thread_id)
-        })
+        Box::pin(async move { self.delete_thread_inner(thread_id).await })
     }
 
     pub fn list_threads(
@@ -860,8 +851,8 @@ impl InProcessEngine {
     pub fn save_settings(&self, settings: AppSettings) -> BoxFuture<'_, BistreResult<AppSettings>> {
         Box::pin(async move {
             let saved = self.storage.save_settings(settings)?;
-            // Any settings change may alter tool permissions: revoke outstanding permits now.
-            self.broker.invalidate();
+            // Any settings change may alter tool permissions: revoke permits and chat grants now.
+            self.revoke_approvals();
             let status = self.power.update_policy(PowerLeasePolicy {
                 keep_awake_while_running: saved.keep_awake_while_running,
                 windows_keep_awake_on_battery: saved.windows_keep_awake_on_battery,

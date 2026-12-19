@@ -43,10 +43,10 @@ impl AssistantToolOverrides {
     }
 }
 
-/// Rejects empty paths and Windows UNC paths (`\\server\share` or `//server/share`).
+/// Rejects empty paths, Windows UNC paths, and NT device prefixes (`A-130`).
 pub(crate) fn sanitize_workspace_root(raw: Option<&str>) -> Option<PathBuf> {
     let clean = raw?.trim();
-    if clean.is_empty() || clean.starts_with(r"\\") || clean.starts_with("//") {
+    if clean.is_empty() || crate::net::is_windows_unc_path(clean) {
         return None;
     }
     Some(PathBuf::from(clean))

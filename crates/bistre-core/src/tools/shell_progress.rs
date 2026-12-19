@@ -85,26 +85,23 @@ pub(crate) async fn tool_shell_with_progress(
     }
 
     let clamped_timeout = Duration::from_secs(timeout_secs.clamp(1, 3_600));
-    let shell = crate::process_util::preferred_shell();
-    let output = crate::process_util::run_bounded_with_progress(
-        crate::process_util::shell_command(shell, command_str, workspace_root),
-        clamped_timeout,
-        progress,
-    )
-    .await
-    .map_err(|err| {
-        if err.detail_code.as_deref() == Some("process_timeout") {
-            bistre_protocol::BistreError::with_detail(
-                bistre_protocol::DiagnosticKey::ProviderRequestFailed,
-                "shell_timeout",
-            )
-        } else {
-            bistre_protocol::BistreError::with_detail(
-                bistre_protocol::DiagnosticKey::InternalError,
-                "shell_spawn",
-            )
-        }
-    })?;
+    let (cmd, shell_kind) =
+        crate::agent::shell_exec::build_shell_or_direct_command(command_str, workspace_root);
+    let output = crate::process_util::run_bounded_with_progress(cmd, clamped_timeout, progress)
+        .await
+        .map_err(|err| {
+            if err.detail_code.as_deref() == Some("process_timeout") {
+                bistre_protocol::BistreError::with_detail(
+                    bistre_protocol::DiagnosticKey::ProviderRequestFailed,
+                    "shell_timeout",
+                )
+            } else {
+                bistre_protocol::BistreError::with_detail(
+                    bistre_protocol::DiagnosticKey::InternalError,
+                    "shell_spawn",
+                )
+            }
+        })?;
 
     let ok = output.status.success();
     let code = output.status.code().unwrap_or(-1);
@@ -112,7 +109,7 @@ pub(crate) async fn tool_shell_with_progress(
     let raw_stdout = String::from_utf8_lossy(&output.stdout);
     let clean_stdout = sanitize_terminal_output(&raw_stdout);
     let raw_stderr = String::from_utf8_lossy(&output.stderr);
-    let decoded_stderr = if shell.is_powershell() {
+    let decoded_stderr = if shell_kind.is_some_and(crate::process_util::ShellKind::is_powershell) {
         crate::process_util::decode_clixml(&raw_stderr)
     } else {
         raw_stderr.into_owned()

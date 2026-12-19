@@ -6,15 +6,20 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, unlink_confined_file};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use serde_json::{Value, json};
 
+use crate::tools::secret_paths::{
+    atomic_write_in_workspace, ensure_target_absent, read_workspace_file_confined,
+    rename_with_rollback, verify_no_reparse_ancestors, verify_workspace_target_writable,
+};
 use crate::tools::{
-    MAX_READ_FILE_BYTES, ReadLedger, ToolExecutionOutput, apply_replacement, atomic_write_in_dir,
-    bytes_blake3, compute_unified_diff, is_forbidden_secret_path,
+    MAX_READ_FILE_BYTES, ReadLedger, ToolExecutionOutput, apply_replacement, bytes_blake3,
+    compute_unified_diff, is_forbidden_secret_path,
 };
 
 /// Checkpoint digest for "no file was here": rewinding such a checkpoint removes the file.
@@ -89,7 +94,7 @@ pub(crate) fn list_dir_at(workspace_root: &Path, rel: &str) -> BistreResult<Tool
             "tier3_secret_path_blocked",
         ));
     }
-    list(&dir, clean)
+    list(workspace_root, &dir, clean)
 }
 
 /// Runs one `fs_*` tool against the workspace root its path names.
@@ -112,7 +117,7 @@ pub(crate) fn run(
         "fs_list" => {
             let raw = args.get("path").and_then(Value::as_str).unwrap_or("");
             let (root, rel) = resolve(roots, raw)?;
-            list(&open_root(&root)?, &rel)?
+            list(&root, &open_root(&root)?, &rel)?
         }
         "write" | "fs_write" => {
             let raw = arg("path")?;
@@ -125,20 +130,19 @@ pub(crate) fn run(
                 ));
             }
             let dir = open_root(&root)?;
-            let before = read_existing(&dir, &rel)?;
+            let before = read_existing(&root, &rel)?;
             if before.is_some() {
-                // Overwriting what the model never saw (or saw truncated and then changed) loses
-                // text, so a whole-file replace needs this run's own fresh read.
                 if !read_ledger.has_read(thread_id, raw) {
                     return Err(BistreError::with_detail(
                         DiagnosticKey::ToolStaleRead,
                         "read_before_overwrite",
                     ));
                 }
-                fresh(read_ledger, thread_id, raw, &dir, &rel)?;
+                fresh(read_ledger, thread_id, raw, &root, &dir, &rel)?;
             }
             let after = write_with_checkpoint(
                 storage,
+                &root,
                 &dir,
                 (thread_id, run_id),
                 tool_name,
@@ -160,13 +164,14 @@ pub(crate) fn run(
                     BistreError::with_detail(DiagnosticKey::InvalidInput, "edits_count")
                 })?;
             let dir = open_root(&root)?;
-            fresh(read_ledger, thread_id, raw, &dir, &rel)?;
-            let before = read_existing(&dir, &rel)?.ok_or_else(|| {
+            fresh(read_ledger, thread_id, raw, &root, &dir, &rel)?;
+            let before = read_existing(&root, &rel)?.ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::StorageNotFound, "edit_not_found")
             })?;
             let text = apply_edits(&before, edits)?;
             let after = write_with_checkpoint(
                 storage,
+                &root,
                 &dir,
                 (thread_id, run_id),
                 tool_name,
@@ -188,15 +193,15 @@ pub(crate) fn run(
                 ));
             }
             let dir = open_root(&root)?;
-            fresh(read_ledger, thread_id, raw_from, &dir, &from)?;
-            move_file(storage, &dir, thread_id, run_id, &from, &to)?
+            fresh(read_ledger, thread_id, raw_from, &root, &dir, &from)?;
+            move_file(storage, &root, &dir, (thread_id, run_id), &from, &to)?
         }
         "fs_delete" => {
             let raw = arg("path")?;
             let (root, rel) = resolve(roots, raw)?;
             let dir = open_root(&root)?;
-            fresh(read_ledger, thread_id, raw, &dir, &rel)?;
-            delete_file(storage, &dir, thread_id, run_id, &rel)?
+            fresh(read_ledger, thread_id, raw, &root, &dir, &rel)?;
+            delete_file(storage, &root, &dir, thread_id, run_id, &rel)?
         }
         _ => {
             return Err(BistreError::with_detail(
@@ -230,51 +235,39 @@ fn resolve(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf, String)> {
     Ok((root.to_path_buf(), rel))
 }
 
-/// `Err` when `rel` is a file larger than `MAX_READ_FILE_BYTES`, so no tool loads a huge file
-/// into memory and its rewind checkpoint. A missing path or folder is left to the read that
-/// follows, which reports it.
-fn within_read_cap(dir: &Dir, rel: &str) -> BistreResult<()> {
-    match dir.metadata(rel) {
-        Ok(meta) if meta.is_file() && meta.len() > MAX_READ_FILE_BYTES => Err(
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "file_too_large"),
-        ),
-        _ => Ok(()),
-    }
-}
-
 fn open_root(root: &Path) -> BistreResult<Dir> {
     Dir::open_ambient_dir(root, ambient_authority())
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))
 }
 
 /// `Err(ToolStaleRead)` when this run read the file and it changed since.
-fn fresh(ledger: &ReadLedger, scope: &str, raw: &str, dir: &Dir, rel: &str) -> BistreResult<()> {
-    // A missing path or a folder is reported by the tool itself.
-    if !dir.symlink_metadata(rel).is_ok_and(|m| m.is_file()) {
+fn fresh(
+    ledger: &ReadLedger,
+    scope: &str,
+    raw: &str,
+    root: &Path,
+    dir: &Dir,
+    rel: &str,
+) -> BistreResult<()> {
+    if !dir
+        .symlink_metadata(rel)
+        .is_ok_and(|m| m.is_file() && !m.is_symlink())
+    {
         return Ok(());
     }
-    within_read_cap(dir, rel)?;
-    match dir.read(rel) {
-        Ok(bytes) => ledger.check_fresh(scope, raw, &bytes_blake3(&bytes)),
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "file_read",
-        )),
-    }
+    let bytes = read_workspace_file_confined(root, rel, MAX_READ_FILE_BYTES, "file_read")?;
+    ledger.check_fresh(scope, raw, &bytes_blake3(&bytes))
 }
 
-/// The file's UTF-8 text, `None` when it does not exist; a folder or binary file is an error.
-fn read_existing(dir: &Dir, rel: &str) -> BistreResult<Option<String>> {
-    within_read_cap(dir, rel)?;
-    match dir.read(rel) {
+/// The file's UTF-8 text, `None` when it does not exist; a folder, symlink, hardlink, or binary
+/// file is an error.
+fn read_existing(root: &Path, rel: &str) -> BistreResult<Option<String>> {
+    match read_workspace_file_confined(root, rel, MAX_READ_FILE_BYTES, "missing") {
         Ok(bytes) => String::from_utf8(bytes)
             .map(Some)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_utf8")),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "not_a_file",
-        )),
+        Err(err) if err.key == DiagnosticKey::StorageNotFound => Ok(None),
+        Err(err) => Err(err),
     }
 }
 
@@ -298,7 +291,12 @@ fn output(
     }
 }
 
-fn list(dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> {
+fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> {
+    let canon_root = if rel.is_empty() || rel == "." {
+        verify_no_reparse_ancestors(root, "")?
+    } else {
+        verify_no_reparse_ancestors(root, rel)?
+    };
     let entries = if rel.is_empty() || rel == "." {
         dir.entries()
     } else {
@@ -328,7 +326,13 @@ fn list(dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> {
         let kind = entry
             .file_type()
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "entry_type"))?;
-        rows.push(if kind.is_dir() {
+        let is_reparse = !matches!(
+            is_path_reparse_or_symlink(&canon_root.join(&child)),
+            Ok(false)
+        );
+        rows.push(if is_reparse || kind.is_symlink() {
+            format!("{name}\t(link)")
+        } else if kind.is_dir() {
             format!("{name}/")
         } else if kind.is_file() {
             let size = entry.metadata().map(|m| m.len()).map_err(|_| {
@@ -388,8 +392,13 @@ fn apply_edits(before: &str, edits: &[Value]) -> BistreResult<String> {
     Ok(text)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit workspace root, dir handle, thread/run ids, and before/after payloads for atomic checkpointed write."
+)]
 fn write_with_checkpoint(
     storage: &StorageHandle,
+    root: &Path,
     dir: &Dir,
     (thread_id, run_id): (&str, Option<&str>),
     tool_name: &str,
@@ -397,6 +406,7 @@ fn write_with_checkpoint(
     before: Option<&str>,
     after: &str,
 ) -> BistreResult<ToolExecutionOutput> {
+    verify_workspace_target_writable(root, rel)?;
     let (before_digest, before_text) = match before {
         Some(text) => (bytes_blake3(text.as_bytes()), text),
         None => (ABSENT_FILE_DIGEST.to_owned(), ""),
@@ -412,7 +422,7 @@ fn write_with_checkpoint(
         before_text.as_bytes().to_vec(),
     )?;
     create_parent(dir, rel)?;
-    atomic_write_in_dir(dir, rel, after.as_bytes())?;
+    atomic_write_in_workspace(root, dir, rel, after.as_bytes())?;
     let verb = if before.is_some() { "wrote" } else { "created" };
     Ok(output(
         tool_name,
@@ -425,9 +435,9 @@ fn write_with_checkpoint(
 
 fn move_file(
     storage: &StorageHandle,
+    root: &Path,
     dir: &Dir,
-    thread_id: &str,
-    run_id: Option<&str>,
+    (thread_id, run_id): (&str, Option<&str>),
     from: &str,
     to: &str,
 ) -> BistreResult<ToolExecutionOutput> {
@@ -440,27 +450,11 @@ fn move_file(
             "move_not_a_file",
         ));
     }
-    within_read_cap(dir, from)?;
-    let bytes = dir
-        .read(from)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "move_not_a_file"))?;
-    match dir.symlink_metadata(to) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Ok(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "move_target_exists",
-            ));
-        }
-        Err(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "move_target",
-            ));
-        }
-    }
+    let bytes = read_workspace_file_confined(root, from, MAX_READ_FILE_BYTES, "move_not_a_file")?;
+    let canon_root = verify_no_reparse_ancestors(root, to)?;
+    verify_workspace_target_writable(root, to)?;
+    ensure_target_absent(dir, to)?;
     let digest = bytes_blake3(&bytes);
-    // The source checkpoint brings the file back; the target one removes the moved copy.
     let source_cp = storage.save_workspace_checkpoint(
         thread_id.to_owned(),
         run_id.map(str::to_owned),
@@ -479,9 +473,7 @@ fn move_file(
         digest,
         Vec::new(),
     )?;
-    create_parent(dir, to)?;
-    dir.rename(from, dir, to)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "move_failed"))?;
+    rename_with_rollback(&canon_root, dir, from, to)?;
     Ok(output(
         "fs_move",
         ToolRiskTier::Tier1ReversibleEdit,
@@ -493,25 +485,22 @@ fn move_file(
 
 fn delete_file(
     storage: &StorageHandle,
+    root: &Path,
     dir: &Dir,
     thread_id: &str,
     run_id: Option<&str>,
     rel: &str,
 ) -> BistreResult<ToolExecutionOutput> {
-    let is_file = dir
-        .symlink_metadata(rel)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "delete_not_found"))?
-        .is_file();
-    if !is_file {
+    let meta = dir.symlink_metadata(rel).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::StorageNotFound, "delete_not_found")
+    })?;
+    if meta.is_symlink() || !meta.is_file() {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "delete_not_a_file",
         ));
     }
-    within_read_cap(dir, rel)?;
-    let bytes = dir
-        .read(rel)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "file_read"))?;
+    let bytes = read_workspace_file_confined(root, rel, MAX_READ_FILE_BYTES, "file_read")?;
     let cp = storage.save_workspace_checkpoint(
         thread_id.to_owned(),
         run_id.map(str::to_owned),
@@ -521,7 +510,7 @@ fn delete_file(
         ABSENT_FILE_DIGEST.to_owned(),
         bytes,
     )?;
-    dir.remove_file(rel)
+    unlink_confined_file(root, Path::new(rel))
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "delete_failed"))?;
     Ok(output(
         "fs_delete",

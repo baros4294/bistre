@@ -46,7 +46,7 @@ void main() {
     expect(errors, hasLength(3), reason: joined);
   });
 
-  test('enforces Ponytail shortcut comment format', () {
+  test('enforces shortcut comment format', () {
     final errors = _run(checkShortcutComments, <String, String>{
       'crates/a/src/lib.rs': '// shortcut: linear scan <= 50 items, switch to HashMap if > 50\n// shortcut: temporary\n',
       'apps/bistre_app/lib/a.dart': '// shortcut: missing upgrade trigger,\n',

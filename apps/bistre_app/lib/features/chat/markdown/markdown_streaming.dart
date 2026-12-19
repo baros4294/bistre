@@ -5,11 +5,9 @@ import 'markdown_inline_parser.dart';
 import 'markdown_streaming_fast_paths.dart';
 
 final RegExp _reCurrencyStart = RegExp(
-  r'^\d[\d.,]*(?:[kKmMbBtT])?(?:$|[\s,;:\(\)\[\]\-\u2013\u2014]|[/.][A-Za-z])',
+  r'\d[\d.,]*(?:[kKmMbBtT])?(?:$|[\s,;:\(\)\[\]\-\u2013\u2014]|[/.][A-Za-z])',
 );
-final RegExp _reMathArith = RegExp(r'^\d[\d.,]*\s*[+*/]\s*\d');
-final RegExp _reTrailingIncompleteLink = RegExp(r'!?\[([^\[\]]+)\]\([^\)\n]*$');
-final RegExp _reTrailingDanglingTag = RegExp(r'<[A-Za-z/!][^>\n]*$');
+final RegExp _reMathArith = RegExp(r'\d[\d.,]*\s*[+*/]\s*\d');
 
 /// Cached parsed Markdown AST paired with reference link definitions and direction.
 final class ParsedMarkdownDoc {
@@ -183,11 +181,8 @@ bool _listItemsEq(List<MdListItem> a, List<MdListItem> b) {
 /// dangling `**`, `*`, `~~`, `` ` ``, `$`, `<tag`, or `[label](partial-url` never flash raw marks.
 String stabilizeStreamingTailImpl(String text) {
   if (text.isEmpty) return text;
-  var out = text.replaceFirstMapped(
-    _reTrailingIncompleteLink,
-    (m) => m.group(1)!,
-  );
-  out = out.replaceFirst(_reTrailingDanglingTag, '');
+  var out = _stripTrailingIncompleteLink(text);
+  out = _stripTrailingDanglingTag(out);
   var openTicks = 0;
   String? openMath;
   var mathStart = -1;
@@ -233,11 +228,11 @@ String stabilizeStreamingTailImpl(String text) {
         continue;
       }
       if (openMath == null) {
-        final rest = out.substring(i + tok.length);
+        final afterTok = i + tok.length;
         final isCurrency =
             !isDouble &&
-            _reCurrencyStart.hasMatch(rest) &&
-            !_reMathArith.hasMatch(rest);
+            _reCurrencyStart.matchAsPrefix(out, afterTok) != null &&
+            _reMathArith.matchAsPrefix(out, afterTok) == null;
         if (!isCurrency) {
           openMath = tok;
           mathStart = i;
@@ -300,6 +295,41 @@ String stabilizeStreamingTailImpl(String text) {
     out = buf.toString();
   }
   return out;
+}
+
+String _stripTrailingIncompleteLink(String text) {
+  final lineStart = text.lastIndexOf('\n') + 1;
+  final sep = text.lastIndexOf('](');
+  if (sep < lineStart) return text;
+  if (text.indexOf(')', sep + 2) >= 0) return text;
+  var open = sep - 1;
+  while (open >= lineStart) {
+    final cu = text.codeUnitAt(open);
+    if (cu == 0x5D) return text;
+    if (cu == 0x5B) {
+      if (open + 1 == sep) return text;
+      final cutStart = open > lineStart && text.codeUnitAt(open - 1) == 0x21
+          ? open - 1
+          : open;
+      return text.substring(0, cutStart) + text.substring(open + 1, sep);
+    }
+    open--;
+  }
+  return text;
+}
+
+String _stripTrailingDanglingTag(String text) {
+  final lineStart = text.lastIndexOf('\n') + 1;
+  final lt = text.lastIndexOf('<');
+  if (lt < lineStart || lt + 1 >= text.length) return text;
+  if (text.indexOf('>', lt + 1) >= 0) return text;
+  final nxt = text.codeUnitAt(lt + 1);
+  final startsTag =
+      (nxt >= 0x41 && nxt <= 0x5A) ||
+      (nxt >= 0x61 && nxt <= 0x7A) ||
+      nxt == 0x2F ||
+      nxt == 0x21;
+  return startsTag ? text.substring(0, lt) : text;
 }
 
 /// Stabilizes the trailing in-flight block during streaming (e.g. open `$$` math blocks).

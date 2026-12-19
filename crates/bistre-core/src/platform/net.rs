@@ -2,15 +2,20 @@
 
 pub use bistre_protocol::is_loopback_url;
 
-/// Returns `true` for Windows UNC / device network paths in either or mixed slash styles.
-pub(crate) fn is_windows_unc_path(raw: &str) -> bool {
+/// Returns `true` for Windows UNC shares, mixed-slash network paths, and NT device/object-manager
+/// prefixes (`\\server\share`, `//server/share`, `/\server\share`, `\??\`, `\\?\`, `\\.\`,
+/// `GLOBALROOT`, `Global\UNC`, case-insensitive) (`A-130`).
+pub fn is_windows_unc_path(raw: &str) -> bool {
     let normalized = raw.trim().replace('\\', "/").to_ascii_lowercase();
-    if normalized.starts_with("//?/unc/") || normalized.starts_with("//./unc/") {
+    if normalized.starts_with("/??/")
+        || normalized.starts_with("//?/")
+        || normalized.starts_with("//./")
+        || normalized.contains("/globalroot/")
+        || normalized.ends_with("/globalroot")
+        || normalized.contains("/global/unc/")
+        || normalized.ends_with("/global/unc")
+    {
         return true;
-    }
-    if normalized.starts_with("//?/") || normalized.starts_with("//./") {
-        // Local device namespace (`\\?\C:\...`) is not a network share.
-        return false;
     }
     let bytes = normalized.as_bytes();
     matches!(bytes, [b'/', b'/', third, ..] if *third != b'/')
@@ -22,15 +27,29 @@ mod tests {
 
     #[test]
     fn unc_detection_covers_both_slash_styles() {
-        assert!(is_windows_unc_path(r"\\attacker\share\font.ttf"));
-        assert!(is_windows_unc_path("//attacker/share/font.ttf"));
-        assert!(is_windows_unc_path(r"\\?\UNC\attacker\share"));
-        assert!(is_windows_unc_path(r"\\.\UNC\attacker\share"));
-        assert!(is_windows_unc_path(r"\\?\UNC/attacker/share"));
-        assert!(!is_windows_unc_path(r"\\?\C:\Users\me"));
-        assert!(!is_windows_unc_path(r"C:\Users\me\font.ttf"));
-        assert!(!is_windows_unc_path("media/avatar.png"));
-        assert!(!is_windows_unc_path("/usr/share/fonts"));
+        for blocked in [
+            r"\\attacker\share\font.ttf",
+            "//attacker/share/font.ttf",
+            r"/\attacker\share\font.ttf",
+            r"\/attacker/share/font.ttf",
+            r"\\?\UNC\attacker\share",
+            r"\\.\UNC\attacker\share",
+            r"\\?\UNC/attacker/share",
+            r"\??\UNC\attacker\share",
+            r"\??\C:\Windows\System32",
+            r"\\?\GLOBALROOT\Device\Mup\attacker\share",
+            r"\\.\Global\UNC\attacker\share",
+            r"\\?\C:\Users\me",
+        ] {
+            assert!(is_windows_unc_path(blocked), "{blocked}");
+        }
+        for allowed in [
+            r"C:\Users\me\font.ttf",
+            "media/avatar.png",
+            "/usr/share/fonts",
+        ] {
+            assert!(!is_windows_unc_path(allowed), "{allowed}");
+        }
     }
 
     #[test]

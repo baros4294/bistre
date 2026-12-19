@@ -546,26 +546,12 @@ impl Helper<'_> {
                 replay_ctx: Some(&replay_ctx),
                 // Keep tools_wire intact on the final step so KV-cache prefix & ReplayContext stay stable.
                 tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
-                previous_server_id: None,
-                chain_first_new_index: 0,
-                store: false,
-                anthropic_cache_1h: false,
-                anthropic_server_compaction: false,
+                allow_insecure_http: adv.allow_insecure_http,
                 endpoint_path: adv.endpoint_path.as_deref(),
                 auth_mode: adv.auth_mode,
                 disable_legacy_fallback: !adv.use_legacy_fallback,
-                reply_prefill: None,
-                anthropic_beta_headers: Vec::new(),
                 extra_headers: overrides.headers.clone(),
                 extra_body_fields: overrides.body_fields.clone(),
-                media_out: crate::registry::ModalitySet::default(),
-                reads: None,
-                voice: None,
-                media_pick: crate::media_wire::MediaPick::default(),
-                provider_tools: false,
-                paid_tools: crate::paid_tools::PaidTools::default(),
-                raw_request_id: None,
-                transient_images_b64: &[],
                 ..crate::providers::StreamRequestOptions::default()
             };
             let helper_gen = GenerationParams {

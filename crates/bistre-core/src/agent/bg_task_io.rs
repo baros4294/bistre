@@ -1,0 +1,210 @@
+//! Stream capture, bounded ring-buffer accumulation, overflow-log spilling, and confined log
+//! reads for background shell tasks (`A-053`, `A-132`).
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bistre_crypto::fs_confinement::{ConfinedOpen, normalize_windows_verbatim, open_confined};
+use bistre_protocol::{
+    BackgroundTaskRecord, BistreError, DiagnosticKey, EngineEvent, lock_or_recover,
+};
+use bistre_storage::StorageHandle;
+use tokio::io::AsyncReadExt as _;
+use tokio::sync::{broadcast, mpsc};
+
+use crate::events::{emit, note_write};
+
+/// Maximum UTF-8 bytes kept in the live `output_tail` column and event payload.
+pub(crate) const MAX_TAIL_BYTES: usize = 16 * 1024;
+/// Maximum total bytes captured to the task's overflow log file on disk.
+pub(crate) const MAX_LOG_FILE_BYTES: usize = 2 * 1024 * 1024;
+/// Minimum interval between progress broadcasts while a background task streams output.
+const PROGRESS_THROTTLE: Duration = Duration::from_millis(500);
+
+pub(crate) struct OutputAccumulator {
+    pub(crate) full_log: Vec<u8>,
+    pub(crate) ring: String,
+    last_broadcast: Instant,
+}
+
+impl OutputAccumulator {
+    pub(crate) fn new() -> Self {
+        Self {
+            full_log: Vec::new(),
+            ring: String::new(),
+            last_broadcast: Instant::now(),
+        }
+    }
+
+    pub(crate) fn ingest(
+        &mut self,
+        bytes: &[u8],
+        snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
+        promoted: &Arc<AtomicBool>,
+        storage: &Arc<StorageHandle>,
+        events_tx: &broadcast::Sender<EngineEvent>,
+    ) {
+        if self.full_log.len() < MAX_LOG_FILE_BYTES {
+            let avail = MAX_LOG_FILE_BYTES.saturating_sub(self.full_log.len());
+            let take = bytes.len().min(avail);
+            if let Some(chunk) = bytes.get(..take) {
+                self.full_log.extend_from_slice(chunk);
+            }
+        }
+        self.ring.push_str(&String::from_utf8_lossy(bytes));
+        if self.ring.len() > MAX_TAIL_BYTES {
+            self.ring = tail_utf8(&self.ring, MAX_TAIL_BYTES);
+        }
+        if promoted.load(Ordering::Relaxed) && self.last_broadcast.elapsed() >= PROGRESS_THROTTLE {
+            self.last_broadcast = Instant::now();
+            let updated = {
+                let mut rec = lock_or_recover(snapshot, "bg_task_progress");
+                rec.output_tail.clone_from(&self.ring);
+                rec.clone()
+            };
+            note_write(
+                "bg_task_progress",
+                storage.upsert_background_task(updated.clone()),
+            );
+            emit(
+                events_tx,
+                EngineEvent::BackgroundTaskUpdated { task: updated },
+            );
+        }
+    }
+}
+
+pub(crate) async fn spill_overflow_log(
+    full_log: Vec<u8>,
+    promoted: bool,
+    log_path: &Path,
+) -> Option<String> {
+    if full_log.len() <= MAX_TAIL_BYTES || !promoted {
+        return None;
+    }
+    let path_owned = log_path.to_path_buf();
+    let written = crate::off_worker::blocking(move || {
+        bistre_protocol::atomic_write_bytes(&path_owned, &full_log)
+            .map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
+        Ok(path_owned.to_string_lossy().into_owned())
+    })
+    .await;
+    match written {
+        Ok(p) => Some(p),
+        Err(err) => {
+            tracing::debug!(key = err.key.as_key(), "overflow log spill skipped");
+            None
+        }
+    }
+}
+
+/// Captures up to [`MAX_LOG_FILE_BYTES`] from a child pipe and then drains remaining output to
+/// sink without closing the pipe so chatty children never die from spurious `SIGPIPE` (`A-132`).
+pub(crate) async fn pump_pipe<R: tokio::io::AsyncRead + Unpin>(
+    mut reader: Option<R>,
+    tx: mpsc::Sender<Vec<u8>>,
+) {
+    let Some(ref mut pipe) = reader else {
+        return;
+    };
+    let mut buf = [0_u8; 4096];
+    let mut total = 0_usize;
+    let mut hit_eof = false;
+    while total < MAX_LOG_FILE_BYTES {
+        match pipe.read(&mut buf).await {
+            Ok(0) | Err(_) => {
+                hit_eof = true;
+                break;
+            }
+            Ok(n) => {
+                total = total.saturating_add(n);
+                let Some(slice) = buf.get(..n) else {
+                    break;
+                };
+                if tx.send(slice.to_vec()).await.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+    drop(tx);
+    if !hit_eof && tokio::io::copy(pipe, &mut tokio::io::sink()).await.is_err() {
+        tracing::debug!("background task pipe sink drain ended early");
+    }
+}
+
+/// Reads a task overflow log strictly confined to `<data_dir>/task_logs` with `O_NOFOLLOW` and a
+/// bounded `Read::take` cap (`A-053`).
+pub(crate) fn read_confined_task_log(data_dir: &Path, raw_path: &str) -> Option<Vec<u8>> {
+    let log_dir = data_dir.join("task_logs");
+    let Ok(canon_dir) = std::fs::canonicalize(&log_dir).map(normalize_windows_verbatim) else {
+        return None;
+    };
+    let Ok(canon_target) = std::fs::canonicalize(raw_path).map(normalize_windows_verbatim) else {
+        return None;
+    };
+    let Ok(rel) = canon_target.strip_prefix(&canon_dir) else {
+        tracing::warn!("rejected out-of-root background task overflow log path");
+        return None;
+    };
+    let Ok((file, _)) = open_confined(&canon_dir, rel, ConfinedOpen::Read) else {
+        return None;
+    };
+    match crate::tools::secret_paths::read_open_file_bounded(file, MAX_LOG_FILE_BYTES as u64) {
+        Ok(bytes) => Some(bytes),
+        Err(err) => {
+            tracing::debug!(%err, "skipped oversized or unreadable background task log");
+            None
+        }
+    }
+}
+
+pub(crate) fn tail_utf8(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let start = text.ceil_char_boundary(text.len().saturating_sub(max_bytes));
+    text.get(start..).unwrap_or_default().to_owned()
+}
+
+pub(crate) fn compact_label(command: &str) -> String {
+    let single = command.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut label: String = single.chars().take(64).collect();
+    if single.chars().count() > 64 {
+        label.push_str("...");
+    }
+    label
+}
+
+pub(crate) fn format_task_list(tasks: &[BackgroundTaskRecord]) -> String {
+    if tasks.is_empty() {
+        return "No background tasks in this chat.".to_owned();
+    }
+    tasks
+        .iter()
+        .map(|t| {
+            format!(
+                "- {} [{}] {}{}",
+                t.id,
+                t.status.as_str(),
+                t.label,
+                if t.is_daemon { " (daemon)" } else { "" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(crate) fn format_task_status(rec: &BackgroundTaskRecord) -> String {
+    format!(
+        "Task {} ({})\nStatus: {}\nExit code: {}\n\n{}",
+        rec.id,
+        rec.label,
+        rec.status.as_str(),
+        rec.exit_code
+            .map_or_else(|| "-".to_owned(), |c| c.to_string()),
+        rec.output_tail
+    )
+}

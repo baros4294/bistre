@@ -22,15 +22,15 @@ use bistre_protocol::{
     ProviderProfile, RunStepKind, SpendPurpose, StoredAttachment, ToolRiskTier,
 };
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::broadcast;
 
-use crate::credentials::{KeyRing, apply_auth_header, resolve_base_url};
+use super::media_gen_http::{download_all, is_official_openai_base, send_json, send_multipart};
+use crate::credentials::{KeyRing, resolve_base_url};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, emit_logged, note_write};
 use crate::media_wire::{
-    GeneratedMedia, ImageApi, JobState, MAX_MEDIA_BYTES, MediaPick, MediaRef, PickWire, VideoApi,
-    extension_for,
+    GeneratedMedia, ImageApi, JobState, MediaPick, MediaRef, PickWire, VideoApi, extension_for,
 };
 use crate::registry::{Modality, ModelRates};
 
@@ -39,7 +39,7 @@ const VIDEO_POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// Longest a video job may run before the turn gives up on it.
 const VIDEO_JOB_DEADLINE: Duration = Duration::from_mins(30);
 /// Longest one image, speech, or status request may take.
-const MEDIA_REQUEST_TIMEOUT: Duration = Duration::from_mins(5);
+pub(super) const MEDIA_REQUEST_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// Which media API answers a model that writes no text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,6 +435,10 @@ async fn generate(
     let provider = turn.provider;
     let base = resolve_base_url(provider.dialect, &provider.base_url);
     let openrouter = bistre_protocol::dialect::is_openrouter_base(&base);
+    let private_requests = crate::privacy_policy::load_private_requests_fail_closed(turn.storage);
+    let allow_insecure_http =
+        crate::provider_prefs::load_provider_advanced(turn.storage, &provider.id)
+            .allow_insecure_http;
     let refs: Vec<MediaRef> = match (route, provider.dialect) {
         (MediaRoute::Speech, _) => {
             let voice = turn
@@ -444,14 +448,19 @@ async fn generate(
                 .voice(turn.model)
                 .map(ToOwned::to_owned);
             sent.store(true, Ordering::SeqCst);
-            let audio = crate::voice::synthesize_speech_with_options(
+            let speech_opts = crate::voice::SpeechOptions {
+                voice: voice.as_deref(),
+                audio: Some(&request.pick.audio),
+                private_requests,
+                allow_insecure_http,
+            };
+            let audio = crate::voice::synthesize_speech_with_privacy(
                 &turn.services.http,
                 provider,
                 turn.keys,
                 turn.model,
                 &request.prompt,
-                voice.as_deref(),
-                Some(&request.pick.audio),
+                &speech_opts,
             )
             .await?;
             vec![MediaRef::Inline(GeneratedMedia {
@@ -469,6 +478,12 @@ async fn generate(
                 &request.images,
             );
             request.pick.apply(PickWire::GeminiVideo, &mut body);
+            crate::privacy_policy::enforce_privacy_invariants(
+                &mut body,
+                ProviderDialect::GoogleGemini,
+                root,
+                private_requests,
+            );
             sent.store(true, Ordering::SeqCst);
             let reply = send_json(
                 turn,
@@ -528,6 +543,11 @@ async fn generate(
                 let (path, mut body) =
                     crate::media_wire::image_request(api, turn.model, &request.prompt, &references);
                 request.pick.apply(wire, &mut body);
+                crate::privacy_policy::apply_openrouter_media_privacy(
+                    &mut body,
+                    &base,
+                    private_requests,
+                );
                 sent.store(true, Ordering::SeqCst);
                 let reply = send_json(
                     turn,
@@ -561,6 +581,7 @@ async fn submit_video_job(
     } else {
         &VideoApi::ORDER
     };
+    let private_requests = crate::privacy_policy::load_private_requests_fail_closed(turn.storage);
     let mut started = None;
     for api in apis {
         let (path, mut body) = api.submit(turn.model, &request.prompt, &frame_refs);
@@ -569,6 +590,7 @@ async fn submit_video_job(
             VideoApi::Tasks => PickWire::Tasks,
         };
         request.pick.apply(wire, &mut body);
+        crate::privacy_policy::apply_openrouter_media_privacy(&mut body, base, private_requests);
         sent.store(true, Ordering::SeqCst);
         match send_json(
             turn,
@@ -681,190 +703,6 @@ async fn await_video_job(
             "media_job_timeout",
         )),
     }
-}
-
-fn is_official_openai_base(base: &str) -> bool {
-    reqwest::Url::parse(base).is_ok_and(|u| {
-        u.host_str()
-            .is_some_and(|h| h.eq_ignore_ascii_case("api.openai.com"))
-    })
-}
-
-fn provider_headers(turn: &MediaTurn<'_>, key: &str) -> BistreResult<reqwest::header::HeaderMap> {
-    let mut headers = reqwest::header::HeaderMap::new();
-    apply_auth_header(turn.provider.dialect, key, &mut headers)?;
-    Ok(headers)
-}
-
-async fn parse_json_response(resp: reqwest::Response) -> BistreResult<Value> {
-    let status = resp.status().as_u16();
-    let bytes = read_bounded(resp).await?;
-    if !(200..300).contains(&status) {
-        let words = crate::finish::provider_reason(&String::from_utf8_lossy(&bytes));
-        let detail = match words {
-            Some(w) => format!("media_http_{status};reason={w}"),
-            None => format!("media_http_{status}"),
-        };
-        // The 404/405 API probe matches the bare code.
-        let detail = if matches!(status, 404 | 405) {
-            format!("media_http_{status}")
-        } else {
-            detail
-        };
-        return Err(fail(DiagnosticKey::ProviderRequestFailed, detail));
-    }
-    serde_json::from_slice(&bytes).map_err(|err| {
-        tracing::debug!(%err, "media reply is not JSON");
-        fail(
-            DiagnosticKey::ProviderRequestFailed,
-            "media_reply_unreadable",
-        )
-    })
-}
-
-/// One multipart/form-data POST to the provider (used for official `OpenAI` `/images/edits`).
-async fn send_multipart(
-    turn: &MediaTurn<'_>,
-    key: &str,
-    url: &str,
-    content_type: &str,
-    body: Vec<u8>,
-    timeout: Duration,
-) -> BistreResult<Value> {
-    let mut headers = provider_headers(turn, key)?;
-    let ct = reqwest::header::HeaderValue::from_str(content_type)
-        .map_err(|_| fail(DiagnosticKey::InvalidInput, "media_content_type_invalid"))?;
-    headers.insert(reqwest::header::CONTENT_TYPE, ct);
-    let resp = turn
-        .services
-        .http
-        .post(url)
-        .headers(headers)
-        .body(body)
-        .timeout(timeout)
-        .send()
-        .await
-        .map_err(|err| {
-            tracing::debug!(%err, "media multipart request failed to send");
-            fail(DiagnosticKey::ProviderRequestFailed, "connect")
-        })?;
-    parse_json_response(resp).await
-}
-
-/// One JSON request to the provider (POST with a body, else GET); a non-2xx status is an
-/// error named `media_http_<status>` with the provider's own words.
-async fn send_json(
-    turn: &MediaTurn<'_>,
-    key: &str,
-    url: &str,
-    body: Option<&Value>,
-    timeout: Duration,
-) -> BistreResult<Value> {
-    let http = &turn.services.http;
-    let builder = match body {
-        Some(b) => http.post(url).json(b),
-        None => http.get(url),
-    };
-    let resp = builder
-        .headers(provider_headers(turn, key)?)
-        .timeout(timeout)
-        .send()
-        .await
-        .map_err(|err| {
-            tracing::debug!(%err, "media request failed to send");
-            fail(DiagnosticKey::ProviderRequestFailed, "connect")
-        })?;
-    parse_json_response(resp).await
-}
-
-async fn read_bounded(resp: reqwest::Response) -> BistreResult<Vec<u8>> {
-    crate::http_clients::read_body_capped(
-        resp,
-        MAX_MEDIA_BYTES,
-        fail(DiagnosticKey::ProviderStreamInterrupted, "media_read"),
-        fail(DiagnosticKey::InvalidInput, "media_too_large"),
-    )
-    .await
-}
-
-fn same_origin(a: &str, b: &str) -> bool {
-    let origin = |u: &str| {
-        let Ok(parsed) = reqwest::Url::parse(u) else {
-            return None;
-        };
-        let host = parsed.host_str()?.to_ascii_lowercase();
-        let port = parsed.port_or_known_default()?;
-        Some((parsed.scheme().to_ascii_lowercase(), host, port))
-    };
-    origin(a).is_some_and(|o| Some(o) == origin(b))
-}
-
-async fn download_all(
-    turn: &MediaTurn<'_>,
-    base: &str,
-    key: &str,
-    refs: Vec<MediaRef>,
-) -> BistreResult<Vec<GeneratedMedia>> {
-    let mut files = Vec::with_capacity(refs.len());
-    let mut total = 0_usize;
-    for r in refs {
-        let file = match r {
-            MediaRef::Inline(media) => media,
-            MediaRef::Url { url, mime_type } => {
-                let (bytes, served_type) = if same_origin(&url, base) {
-                    let resp = turn
-                        .services
-                        .http
-                        .get(&url)
-                        .headers(provider_headers(turn, key)?)
-                        .timeout(MEDIA_REQUEST_TIMEOUT)
-                        .send()
-                        .await
-                        .map_err(|_| {
-                            fail(DiagnosticKey::ProviderRequestFailed, "media_download")
-                        })?;
-                    if !resp.status().is_success() {
-                        return Err(fail(
-                            DiagnosticKey::ProviderRequestFailed,
-                            format!("media_download_http_{}", resp.status().as_u16()),
-                        ));
-                    }
-                    let served = resp
-                        .headers()
-                        .get(reqwest::header::CONTENT_TYPE)
-                        .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())));
-                    (read_bounded(resp).await?, served)
-                } else {
-                    let fetched = turn.services.web.get(&url, MAX_MEDIA_BYTES).await?;
-                    if fetched.truncated || !(200..300).contains(&fetched.status) {
-                        return Err(fail(
-                            DiagnosticKey::ProviderRequestFailed,
-                            format!("media_download_http_{}", fetched.status),
-                        ));
-                    }
-                    (fetched.body, Some(fetched.content_type))
-                };
-                let sniffed = crate::mime_sniff::sniff(&bytes).map(ToOwned::to_owned);
-                let mime_type = sniffed
-                    .or(mime_type)
-                    .or(served_type.filter(|t| !t.starts_with("application/")))
-                    .unwrap_or_else(|| "application/octet-stream".to_owned());
-                GeneratedMedia { mime_type, bytes }
-            }
-        };
-        total = total.saturating_add(file.bytes.len());
-        if total > MAX_MEDIA_BYTES {
-            return Err(fail(DiagnosticKey::InvalidInput, "media_too_large"));
-        }
-        files.push(file);
-    }
-    if files.is_empty() {
-        return Err(fail(
-            DiagnosticKey::ProviderRequestFailed,
-            "media_reply_empty",
-        ));
-    }
-    Ok(files)
 }
 
 /// Stores generated files as attachments named by their content hash.

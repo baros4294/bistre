@@ -27,7 +27,11 @@ class MermaidCanvasView extends StatefulWidget {
 
   @visibleForTesting
   static Size debugComputeCanvasSize(String source) =>
-      _parseMermaid(source).computeCanvasSize();
+      parseMermaidDiagram(source).computeCanvasSize();
+
+  @visibleForTesting
+  static ParsedMermaidDiagram debugParse(String source) =>
+      parseMermaidDiagram(source);
 
   final String source;
   final ValueChanged<String> onCopySource;
@@ -56,7 +60,7 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
   }
 
   void _syncDiagram() {
-    _diagram = _parseMermaid(widget.source);
+    _diagram = parseMermaidDiagram(widget.source);
     _canvasSize = _diagram.computeCanvasSize();
   }
 
@@ -177,119 +181,6 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
       ),
     );
   }
-}
-
-final RegExp _reNodeToken = RegExp(
-  r'^([A-Za-z0-9_.-]+)\s*(?:\[\"?([^\]]+)\"?\]|\(\"?([^\)]+)\"?\)|\{\"?([^\}]+)\"?\})?',
-);
-final RegExp _reSeqParticipant = RegExp(
-  r'^(?:participant|actor)\s+([A-Za-z0-9_.-]+)(?:\s+as\s+(.+))?$',
-);
-final RegExp _reSeqMsg = RegExp(
-  r'^([A-Za-z0-9_.-]+)\s*(->>|-->>|->|-->)\s*([A-Za-z0-9_.-]+)\s*:\s*(.*)$',
-);
-final RegExp _reGraphEdge = RegExp(
-  r'^(.+?)\s*(-->|\-\.\->|===|-->\|([^|]+)\||--\s*([^-]+)\s*-->|\|\|--o\{|\|\|--\|\|)\s*(.+)$',
-);
-
-ParsedMermaidDiagram _parseMermaid(String raw) {
-  final lines = raw
-      .replaceAll('\r\n', '\n')
-      .split('\n')
-      .map((l) => l.trim())
-      .where((l) => l.isNotEmpty && !l.startsWith('%%'))
-      .toList(growable: false);
-  if (lines.isEmpty) {
-    return const ParsedMermaidDiagram(
-      kind: 'flowchart',
-      horizontal: false,
-      nodes: <MermaidDiagramNode>[],
-      edges: <MermaidDiagramEdge>[],
-    );
-  }
-  final header = lines.first.toLowerCase();
-  final isSeq = header.startsWith('sequencediagram');
-  final isState = header.startsWith('statediagram');
-  final isEr = header.startsWith('erdiagram');
-  final horizontal = header.contains(' lr') || header.contains(' rl') || isEr;
-  final kind = isSeq
-      ? 'sequence'
-      : (isState ? 'state' : (isEr ? 'er' : 'flowchart'));
-  final nodeMap = <String, MermaidDiagramNode>{};
-  final edges = <MermaidDiagramEdge>[];
-
-  String registerNode(String rawToken) {
-    final cleaned = rawToken.trim();
-    final bracket = _reNodeToken.firstMatch(cleaned);
-    if (bracket != null) {
-      final id = bracket.group(1)!;
-      final lbl =
-          (bracket.group(2) ?? bracket.group(3) ?? bracket.group(4) ?? id)
-              .replaceAll('"', '')
-              .trim();
-      nodeMap.putIfAbsent(id, () => MermaidDiagramNode(id: id, label: lbl));
-      return id;
-    }
-    nodeMap.putIfAbsent(
-      cleaned,
-      () => MermaidDiagramNode(id: cleaned, label: cleaned),
-    );
-    return cleaned;
-  }
-
-  for (var idx = 1; idx < lines.length; idx++) {
-    final line = lines[idx];
-    if (isSeq) {
-      final pMatch = _reSeqParticipant.firstMatch(line);
-      if (pMatch != null) {
-        final id = pMatch.group(1)!;
-        nodeMap[id] = MermaidDiagramNode(
-          id: id,
-          label: (pMatch.group(2) ?? id).trim(),
-        );
-        continue;
-      }
-      final msgMatch = _reSeqMsg.firstMatch(line);
-      if (msgMatch != null) {
-        edges.add(
-          MermaidDiagramEdge(
-            from: registerNode(msgMatch.group(1)!),
-            to: registerNode(msgMatch.group(3)!),
-            label: msgMatch.group(4)!.trim(),
-            dashed: msgMatch.group(2)!.startsWith('--'),
-          ),
-        );
-      }
-      continue;
-    }
-    final edgeMatch = _reGraphEdge.firstMatch(line);
-    if (edgeMatch == null) continue;
-    final fromId = registerNode(edgeMatch.group(1)!);
-    final arrow = edgeMatch.group(2)!;
-    var rhs = edgeMatch.group(5)!.trim();
-    var finalLabel = (edgeMatch.group(3) ?? edgeMatch.group(4) ?? '').trim();
-    if (rhs.startsWith('|')) {
-      final pipeEnd = rhs.indexOf('|', 1);
-      if (pipeEnd > 1) {
-        finalLabel = rhs.substring(1, pipeEnd).trim();
-        rhs = rhs.substring(pipeEnd + 1).trim();
-      }
-    }
-    edges.add(
-      MermaidDiagramEdge(
-        from: fromId,
-        to: registerNode(rhs),
-        label: finalLabel,
-        dashed: arrow.contains('.'),
-      ),
-    );
-  }
-  return ParsedMermaidDiagram(
-    kind: kind,
-    horizontal: horizontal,
-    nodes: nodeMap.values.toList(growable: false),
-    edges: edges,
-  );
 }
 
 class _MermaidPainter extends CustomPainter {

@@ -19,6 +19,7 @@ mod project_repo;
 mod read_pool;
 mod schema;
 mod schema_v16;
+mod schema_v17;
 mod search;
 mod story;
 #[cfg(test)]
@@ -65,12 +66,13 @@ pub use durability::{
 pub use harness::{AgentRunUpdate, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use read_pool::ReadPoolQuiesceGuard;
+pub use schema_v17::PendingRemoteDeletion;
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 16;
+pub const CURRENT_SCHEMA_VERSION: u32 = 17;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";

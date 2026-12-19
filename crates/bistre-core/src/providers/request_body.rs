@@ -50,6 +50,7 @@ pub(crate) fn stream_headers(
             HeaderValue::from_static(bistre_protocol::dialect::GEMINI_API_REVISION),
         );
     } else if dialect == ProviderDialect::CustomOpenAi
+        && !options.private_requests
         && bistre_protocol::dialect::is_openrouter_base(url)
         && let Some(ctx) = options.replay_ctx
         && let Ok(val) = HeaderValue::from_str(&ctx.openai_prompt_cache_key())
@@ -73,17 +74,7 @@ pub(crate) fn wire(
     options: &StreamRequestOptions<'_>,
     fallback: Option<Box<WireRequest>>,
 ) -> WireRequest {
-    if let (Some(extra), Some(obj)) = (&options.extra_body_fields, body.as_object_mut()) {
-        for (k, v) in extra {
-            if !matches!(k.as_str(), "stream" | "messages" | "input" | "contents") {
-                obj.insert(k.clone(), v.clone());
-            }
-        }
-    }
-    if !options.cached_caps.is_empty() {
-        let _applied =
-            crate::capability_cache::apply_cached_capabilities(&options.cached_caps, &mut body);
-    }
+    crate::privacy_policy::finalize_wire_body(&mut body, dialect, &url, options);
     let headers = stream_headers(dialect, &url, options);
     WireRequest {
         dialect,
@@ -92,6 +83,7 @@ pub(crate) fn wire(
         headers,
         body: Some(body),
         auth: options.auth_mode,
+        allow_insecure_http: options.allow_insecure_http,
         fallback,
     }
 }
@@ -107,7 +99,11 @@ pub(crate) fn build_stream_request(
     gen_params: GenerationParams,
     store: bool,
 ) -> WireRequest {
-    let opts = StreamRequestOptions::default();
+    let opts = StreamRequestOptions {
+        store,
+        private_requests: !store,
+        ..StreamRequestOptions::default()
+    };
     build_stream_request_full(
         dialect,
         base,
@@ -341,7 +337,9 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
             "prompt_cache_options".to_owned(),
             json!({ "mode": "explicit" }),
         );
-    } else if let Some(ctx) = options.replay_ctx {
+    } else if !options.private_requests
+        && let Some(ctx) = options.replay_ctx
+    {
         obj.insert(
             "prompt_cache_key".to_owned(),
             Value::String(ctx.openai_prompt_cache_key()),
@@ -863,16 +861,6 @@ fn apply_anthropic_thinking_and_tier(
     }
 }
 
-/// `OpenRouter` routing preference: deny data collection everywhere, and request zero data
-/// retention (`zdr: true`) when `store == false` (`Private requests` on).
-fn openrouter_privacy_preference(store: bool) -> Value {
-    if store {
-        json!({ "data_collection": "deny" })
-    } else {
-        json!({ "data_collection": "deny", "zdr": true })
-    }
-}
-
 /// An `OpenAI`-compatible Chat Completions body; `openrouter` adds the `OpenRouter`-only fields
 /// (`provider` and replayed `reasoning_details`), which no other target ever gets.
 pub(crate) fn openai_compat_chat_body(
@@ -917,18 +905,25 @@ pub(crate) fn openai_compat_chat_body(
     obj.insert("model".to_owned(), Value::String(model.to_owned()));
     obj.insert("messages".to_owned(), Value::Array(messages));
     obj.insert("stream".to_owned(), Value::Bool(true));
+    if options.private_requests {
+        obj.insert("store".to_owned(), Value::Bool(false));
+    }
     obj.insert(
         "stream_options".to_owned(),
         json!({ "include_usage": true }),
     );
     if openrouter {
-        obj.insert(
-            "provider".to_owned(),
-            openrouter_privacy_preference(options.store),
-        );
+        let provider_pref = if !options.private_requests && options.store {
+            json!({ "data_collection": "deny" })
+        } else {
+            json!({ "data_collection": "deny", "zdr": true })
+        };
+        obj.insert("provider".to_owned(), provider_pref);
         if !options.disable_prompt_cache {
             obj.insert("cache_control".to_owned(), json!({ "type": "ephemeral" }));
-            if let Some(ctx) = options.replay_ctx {
+            if !options.private_requests
+                && let Some(ctx) = options.replay_ctx
+            {
                 obj.insert(
                     "session_id".to_owned(),
                     Value::String(ctx.openai_prompt_cache_key()),

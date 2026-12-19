@@ -37,7 +37,6 @@ const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
 /// Per-server MCP protocol state: the era, and for a legacy server its `Mcp-Session-Id`
 /// with a single renewal on HTTP `404`.
-#[derive(Debug)]
 struct McpSession<'a> {
     transport: &'a McpHttpTransport,
     url: &'a str,
@@ -47,6 +46,22 @@ struct McpSession<'a> {
     renewed: bool,
     /// `2026-07-28`: `_meta` on every request, no session.
     modern: bool,
+}
+
+impl std::fmt::Debug for McpSession<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpSession")
+            .field("url", &self.url)
+            .field("bearer_token", &self.bearer_token.map(|_| "[REDACTED]"))
+            .field(
+                "session_id",
+                &self.session_id.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("protocol_version", &self.protocol_version)
+            .field("renewed", &self.renewed)
+            .field("modern", &self.modern)
+            .finish()
+    }
 }
 
 fn header_str<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
@@ -78,6 +93,9 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     pub url: String,
     pub enabled: bool,
+    /// Explicit user-configured environment overlay for `stdio` servers (`A-021` Stage 2).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 /// Discovered MCP tool descriptor (the MCP `Tool` fields Bistre uses).
@@ -102,46 +120,14 @@ pub struct McpDiscoveryReport {
     pub quarantined_stdout_lines: Vec<String>,
 }
 
-/// The subset of an MCP `Tool` object Bistre reads (spec field names).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WireTool {
-    name: String,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    input_schema: Option<Value>,
-}
-
 /// Normalizes and deterministically sorts MCP tools so LLM prompt-cache prefixes never churn
-/// across reconnects. Entries without a string `name` are skipped; each tool carries the
-/// list's `cache` fields.
+/// across reconnects. Entries without a string `name` are skipped; metadata is bounded (`D1-04`).
 pub fn normalize_and_sort_tools(
     server_id: &str,
     raw_tools: &[Value],
     cache: crate::mcp_era::ListCache,
 ) -> Vec<McpDiscoveredTool> {
-    let mut out: Vec<McpDiscoveredTool> = raw_tools
-        .iter()
-        .filter_map(|raw| {
-            let Ok(tool) = serde_json::from_value::<WireTool>(raw.clone()) else {
-                return None;
-            };
-            Some(McpDiscoveredTool {
-                server_id: server_id.to_owned(),
-                cache_ttl_ms: cache.ttl_ms,
-                cache_private: cache.private,
-                name: tool.name,
-                description: tool.description.unwrap_or_default(),
-                input_schema: tool
-                    .input_schema
-                    .unwrap_or_else(|| json!({ "type": "object" })),
-            })
-        })
-        .collect();
-    out.sort_by(|a, b| a.name.cmp(&b.name));
-    out.dedup_by(|a, b| a.name == b.name);
-    out
+    crate::mcp_era::normalize_and_sort_tools_bounded(server_id, raw_tools, cache)
 }
 
 impl<'a> McpSession<'a> {

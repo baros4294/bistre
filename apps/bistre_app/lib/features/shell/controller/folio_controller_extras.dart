@@ -9,6 +9,7 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
+import '../../../platform/pasted_file_staging.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/composer/media_options_control.dart';
 import 'folio_controller_base.dart';
@@ -131,6 +132,12 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
+  Map<String, Object?>? _decodeKvMap(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final decoded = jsonDecode(raw);
+    return decoded is Map<String, Object?> ? decoded : null;
+  }
+
   Future<void> loadExtendedKvPrefs() async {
     try {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
@@ -141,11 +148,9 @@ mixin FolioExtrasMixin on FolioControllerBase {
         gateway.getKvMeta('agent.workspace_folders'),
         loadProjects(),
       ).wait;
-      if (rawDm != null && rawDm.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawDm);
-        if (decoded is Map<String, Object?>) {
-          catalog.defaultModels = DefaultModelsConfig.fromJson(decoded);
-        }
+      final dmMap = _decodeKvMap(rawDm);
+      if (dmMap != null) {
+        catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
       }
       final limit = int.tryParse(rawLimit ?? '') ?? 0;
       prefs.historyMessageLimit = kHistoryLimits.contains(limit) ? limit : 0;
@@ -160,11 +165,9 @@ mixin FolioExtrasMixin on FolioControllerBase {
       unawaited(
         BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
       );
-      if (rawMedia != null && rawMedia.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawMedia);
-        if (decoded is Map<String, Object?>) {
-          prefs.mediaOptions = MediaOptions.fromJson(decoded);
-        }
+      final mediaMap = _decodeKvMap(rawMedia);
+      if (mediaMap != null) {
+        prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
       }
       prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
           .toSet();
@@ -235,13 +238,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
     try {
-      final raw = await gateway.getKvMeta('provider.adv:$providerId');
-      if (raw != null && raw.trim().isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, Object?>) {
-          return ProviderAdvancedConfig.fromJson(decoded);
-        }
-      }
+      final decoded = _decodeKvMap(
+        await gateway.getKvMeta('provider.adv:$providerId'),
+      );
+      if (decoded != null) return ProviderAdvancedConfig.fromJson(decoded);
     } catch (e) {
       noteNonFatal('load_provider_adv', e);
     }
@@ -294,6 +294,24 @@ mixin FolioExtrasMixin on FolioControllerBase {
     }
   }
 
+  Future<void> _syncWorkspaceFolders() async {
+    await gateway.setKvMeta(
+      'agent.workspace_folders',
+      jsonEncode(threadStore.workspaceFolders),
+    );
+    final first = threadStore.workspaceFolders.isEmpty
+        ? ''
+        : threadStore.workspaceFolders.first;
+    await setWorkspaceRootPath(first);
+    unawaited(refreshGitBranch());
+  }
+
+  void _clearActiveGitBranch() {
+    if (threadStore.activeGitBranch.isEmpty) return;
+    threadStore.activeGitBranch = '';
+    notify();
+  }
+
   Future<void> addWorkspaceFolder(String path) async {
     final clean = path.trim();
     if (clean.isEmpty) return;
@@ -303,49 +321,32 @@ mixin FolioExtrasMixin on FolioControllerBase {
         clean,
       ];
     }
-    await gateway.setKvMeta(
-      'agent.workspace_folders',
-      jsonEncode(threadStore.workspaceFolders),
-    );
-    await setWorkspaceRootPath(threadStore.workspaceFolders.first);
-    unawaited(refreshGitBranch());
+    await _syncWorkspaceFolders();
   }
 
   Future<void> removeWorkspaceFolder(String path) async {
     threadStore.workspaceFolders = threadStore.workspaceFolders
         .where((f) => f != path)
         .toList();
-    await gateway.setKvMeta(
-      'agent.workspace_folders',
-      jsonEncode(threadStore.workspaceFolders),
-    );
-    await setWorkspaceRootPath(
-      threadStore.workspaceFolders.isEmpty
-          ? ''
-          : threadStore.workspaceFolders.first,
-    );
-    unawaited(refreshGitBranch());
+    await _syncWorkspaceFolders();
   }
 
   Future<void> clearWorkspaceFolders() async {
     threadStore.workspaceFolders = const <String>[];
     threadStore.activeGitBranch = '';
-    await gateway.setKvMeta('agent.workspace_folders', '[]');
-    await setWorkspaceRootPath('');
+    await _syncWorkspaceFolders();
   }
 
   Future<void> refreshGitBranch() async {
     final root = workspaceRootPath.trim();
     threadStore.branchRoot = root;
     if (root.isEmpty || !BistreDesktopHost.isSafeLocalFolder(root)) {
-      if (threadStore.activeGitBranch.isNotEmpty) {
-        threadStore.activeGitBranch = '';
-        notify();
-      }
+      _clearActiveGitBranch();
       return;
     }
     try {
-      final raw = (await File('$root/.git/HEAD').readAsString()).trim();
+      final head = File('$root/.git/HEAD');
+      final raw = (await readFileStringCapped(head, kMaxGitHeadBytes)).trim();
       if (session.disposed || threadStore.branchRoot != root) return;
       const prefix = 'ref: refs/heads/';
       threadStore.activeGitBranch = raw.startsWith(prefix)
@@ -354,17 +355,15 @@ mixin FolioExtrasMixin on FolioControllerBase {
       notify();
     } on FileSystemException {
       if (session.disposed || threadStore.branchRoot != root) return;
-      if (threadStore.activeGitBranch.isNotEmpty) {
-        threadStore.activeGitBranch = '';
-        notify();
-      }
+      _clearActiveGitBranch();
     }
   }
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
   Future<int> importMcpJsonFile(String filePath) async {
     try {
-      final raw = await File(filePath).readAsString();
+      final file = File(filePath);
+      final raw = await readFileStringCapped(file, kMaxMcpConfigBytes);
       final decoded = jsonDecode(raw);
       final imported = <EngineMcpServerConfig>[];
       void parseEntry(String name, Map<String, Object?> obj) {

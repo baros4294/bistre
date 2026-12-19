@@ -136,7 +136,7 @@ pub(crate) fn open_readonly_connection(db_path: &Path) -> BistreResult<Connectio
     clippy::needless_pass_by_value,
     reason = "Passed directly as Result::map_err callback."
 )]
-pub(crate) fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
+pub fn map_sqlite_err(err: rusqlite::Error) -> BistreError {
     if let rusqlite::Error::SqliteFailure(ffi_err, _) = &err {
         return match ffi_err.code {
             ErrorCode::DiskFull => {
@@ -305,7 +305,7 @@ pub(crate) fn checkpoint_truncate_checked(
 /// Verifies foreign-key integrity and database structural/index integrity (`D3-02`, `A-172`).
 /// Runs full `PRAGMA integrity_check` for databases `<= 256 MiB`, falling back to
 /// `PRAGMA quick_check` for multi-GB databases.
-pub(crate) fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {
+pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {
     let fk_violations: i64 = conn
         .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
             r.get(0)

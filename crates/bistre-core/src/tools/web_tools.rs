@@ -25,7 +25,7 @@ static RE_MAIN_REGION: LazyLock<Option<Regex>> = web_re!(r"(?is)<main\b[^>]*>(.*
 static RE_ARTICLE_REGION: LazyLock<Option<Regex>> =
     web_re!(r"(?is)<article\b[^>]*>(.*?)</article>");
 static RE_BOILERPLATE: LazyLock<Option<Regex>> = web_re!(
-    r"(?is)<(?:script|style|noscript|svg|nav|header|footer|aside|form)\b[^>]*>.*?</(?:script|style|noscript|svg|nav|header|footer|aside|form)>|<!--.*?-->"
+    r"(?is)<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<noscript\b[^>]*>.*?</noscript>|<svg\b[^>]*>.*?</svg>|<nav\b[^>]*>.*?</nav>|<header\b[^>]*>.*?</header>|<footer\b[^>]*>.*?</footer>|<aside\b[^>]*>.*?</aside>|<form\b[^>]*>.*?</form>|<!--.*?-->"
 );
 static RE_PRE_CODE: LazyLock<Option<Regex>> =
     web_re!(r"(?is)<pre\b[^>]*>\s*(?:<code\b[^>]*>)?(.*?)(?:</code>)?\s*</pre>");
@@ -42,6 +42,8 @@ static RE_INLINE_CODE: LazyLock<Option<Regex>> = web_re!(r"(?is)<code\b[^>]*>(.*
 pub(crate) const MAX_WEB_FETCH_NETWORK_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum readable text returned directly to the model from one `web_fetch` (24 KiB).
 pub(crate) const MAX_WEB_FETCH_TEXT_BYTES: usize = 24 * 1024;
+/// Maximum raw HTML bytes scanned by regex boilerplate cleanup (`A-178`).
+const MAX_HTML_PROCESS_BYTES: usize = 512 * 1024;
 
 fn fetch_headers() -> HeaderMap {
     let mut h = HeaderMap::new();
@@ -72,8 +74,11 @@ pub(crate) async fn tool_web_fetch(
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase();
-    let output_text =
-        format_fetched_body(&mime, &fetched.final_url, &fetched.body, fetched.truncated);
+    let rendered = format_fetched_body(&mime, &fetched.final_url, &fetched.body, fetched.truncated);
+    let output_text = format!(
+        "<untrusted_web_content url=\"{}\">\n{rendered}\n</untrusted_web_content>",
+        fetched.final_url
+    );
 
     Ok(ToolExecutionOutput {
         tool_name: "web_fetch".to_owned(),
@@ -259,7 +264,13 @@ fn decode_one_entity(entity: &str) -> Option<String> {
 /// prefers `<main>` or `<article>`, preserves headings, code blocks, lists, and resolved links.
 #[must_use]
 pub(crate) fn html_to_markdown(raw_html: &str, base_url: &str) -> String {
-    let focused = extract_main_region(raw_html).unwrap_or(raw_html);
+    let bounded = if raw_html.len() > MAX_HTML_PROCESS_BYTES {
+        let cut = raw_html.floor_char_boundary(MAX_HTML_PROCESS_BYTES);
+        raw_html.get(..cut).unwrap_or(raw_html)
+    } else {
+        raw_html
+    };
+    let focused = extract_main_region(bounded).unwrap_or(bounded);
     let mut text = strip_boilerplate_blocks(focused);
     text = convert_pre_code_blocks(&text);
     text = convert_headings(&text);
@@ -335,23 +346,21 @@ fn convert_links(html: &str, base_url: &str) -> String {
     };
     let parsed_base = reqwest::Url::parse(base_url);
     re.replace_all(html, |caps: &regex::Captures<'_>| {
-        let href = caps.get(1).map_or("", |m| m.as_str()).trim();
+        let raw_href = caps.get(1).map_or("", |m| m.as_str());
+        let clean_href: String = raw_href.chars().filter(|c| !c.is_ascii_control()).collect();
+        let href = clean_href.trim();
         let label = strip_html_tags(caps.get(2).map_or("", |m| m.as_str()));
-        if label.is_empty()
-            || href.is_empty()
-            || href.starts_with('#')
-            || href.starts_with("javascript:")
-        {
+        if label.is_empty() || href.is_empty() || href.starts_with('#') {
             return label;
         }
-        let resolved = if let Ok(base) = parsed_base.as_ref()
-            && let Ok(u) = base.join(href)
-        {
-            u.to_string()
-        } else {
-            href.to_owned()
+        let parsed = match parsed_base.as_ref() {
+            Ok(base) => base.join(href),
+            Err(_) => reqwest::Url::parse(href),
         };
-        format!("[{label}]({resolved})")
+        match parsed {
+            Ok(u) if matches!(u.scheme(), "http" | "https") => format!("[{label}]({u})"),
+            Ok(_) | Err(_) => label,
+        }
     })
     .into_owned()
 }

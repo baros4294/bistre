@@ -2,12 +2,15 @@
 
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 namespace {
 
-// Most pixels of a copied picture (Dart scales a larger one down first).
-constexpr int64_t kMaxCopiedPixels = 4096LL * 4096;
+// Most pixels and largest side of a copied picture (Dart scales larger ones down first).
+constexpr uint64_t kMaxCopiedDimension = 16384;
+constexpr uint64_t kMaxCopiedPixels = 4096ULL * 4096ULL;
+constexpr uint64_t kMaxCopiedBytes = kMaxCopiedPixels * 4ULL;
 
 const std::vector<uint8_t>* BytesArg(const flutter::EncodableMap& args, const char* key) {
   const auto it = args.find(flutter::EncodableValue(key));
@@ -82,8 +85,26 @@ bool CopyPictureToClipboard(HWND owner, const flutter::EncodableMap& args) {
   const auto* png = BytesArg(args, "png");
   const int64_t width = IntArg(args, "width");
   const int64_t height = IntArg(args, "height");
-  if (rgba == nullptr || width <= 0 || height <= 0 || width * height > kMaxCopiedPixels ||
-      rgba->size() != static_cast<size_t>(width * height * 4)) {
+  if (rgba == nullptr || width <= 0 || height <= 0) {
+    return false;
+  }
+  const uint64_t w = static_cast<uint64_t>(width);
+  const uint64_t h = static_cast<uint64_t>(height);
+  if (w > kMaxCopiedDimension || h > kMaxCopiedDimension ||
+      h > kMaxCopiedPixels / w) {
+    return false;
+  }
+  const uint64_t stride = w * 4ULL;
+  if (stride > std::numeric_limits<size_t>::max() / h) {
+    return false;
+  }
+  const uint64_t expected_bytes = stride * h;
+  if (expected_bytes > kMaxCopiedBytes ||
+      expected_bytes >
+          std::numeric_limits<DWORD>::max() - sizeof(BITMAPV5HEADER) ||
+      expected_bytes >
+          std::numeric_limits<size_t>::max() - sizeof(BITMAPV5HEADER) ||
+      rgba->size() != static_cast<size_t>(expected_bytes)) {
     return false;
   }
   HGLOBAL dib = DibV5(*rgba, width, height);

@@ -17,10 +17,12 @@ use std::time::Duration;
 use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect, ProviderProfile, StoredAttachment};
 use serde_json::{Value, json};
 
+use super::media_gen_http::{transcribe_gemini_audio, transcribe_openai_audio};
 use crate::attachments::{
     MAX_ATTACHMENT_BYTES, dialect_supports_attachment_natively, parse_node_attachments,
     read_attachment_bytes, resolve_blob_path,
 };
+use crate::privacy_policy::FallbackPolicy;
 use crate::process_util::{no_window_command, run_bounded};
 use crate::registry::{Modality, ModalitySet};
 
@@ -42,7 +44,13 @@ pub(crate) struct MediaFallbackOutcome {
 
 /// Applies audio transcription and video keyframe extraction fallbacks to `history` in place
 /// (ephemeral outbound copy only) for attachments unsupported natively by `(dialect, reads)`.
+/// When `policy.private_requests` is `true`, skips disk transcript/keyframe caches (`A-071`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable fallback inputs avoid bundling unrelated transport state."
+)]
 pub(crate) async fn prepare_history_media_fallbacks(
+    storage: &bistre_storage::StorageHandle,
     client: &reqwest::Client,
     data_dir: &Path,
     dialect: ProviderDialect,
@@ -51,6 +59,7 @@ pub(crate) async fn prepare_history_media_fallbacks(
     fallback_audio_provider: Option<(&ProviderProfile, &str)>,
     history: &mut [NodeRecord],
 ) -> MediaFallbackOutcome {
+    let policy = FallbackPolicy::load(storage, fallback_audio_provider.map(|(p, _)| p.id.as_str()));
     let mut out = MediaFallbackOutcome::default();
     let openrouter = bistre_protocol::dialect::is_openrouter_base(base_url);
     let accepts_images = reads.is_none_or(|m| m.contains(Modality::Image));
@@ -74,26 +83,33 @@ pub(crate) async fn prepare_history_media_fallbacks(
             }
             if att.mime_type.starts_with("audio/") {
                 if let Some(transcript) =
-                    transcribe_audio_cached(client, data_dir, &att, fallback_audio_provider).await
+                    transcribe_audio_cached(client, data_dir, &att, fallback_audio_provider, policy)
+                        .await
                 {
-                    appended_notes.push(format!(
-                        "[Audio transcript of {}]\n{}",
-                        att.name, transcript
-                    ));
+                    appended_notes
+                        .push(format!("[Audio transcript of {}]\n{transcript}", att.name));
                     out.handled_hashes.insert(att.blake3_hex.clone());
                     continue;
                 }
                 kept_atts.push(att);
-            } else if att.mime_type.starts_with("video/") && accepts_images {
+            } else if att.mime_type.starts_with("video/")
+                && accepts_images
+                && !policy.private_requests
+            {
                 let frames = extract_video_keyframes_cached(data_dir, &att).await;
-                let audio_transcript = if let Some(audio_att) =
-                    extract_video_audio_cached(data_dir, &att).await
-                {
-                    transcribe_audio_cached(client, data_dir, &audio_att, fallback_audio_provider)
+                let audio_transcript =
+                    if let Some(audio_att) = extract_video_audio_cached(data_dir, &att).await {
+                        transcribe_audio_cached(
+                            client,
+                            data_dir,
+                            &audio_att,
+                            fallback_audio_provider,
+                            policy,
+                        )
                         .await
-                } else {
-                    None
-                };
+                    } else {
+                        None
+                    };
                 if !frames.is_empty() || audio_transcript.is_some() {
                     let frame_count = frames.len();
                     extra_atts.extend(frames);
@@ -115,30 +131,39 @@ pub(crate) async fn prepare_history_media_fallbacks(
             }
         }
 
-        if !appended_notes.is_empty() || !extra_atts.is_empty() {
-            kept_atts.extend(extra_atts);
-            if !appended_notes.is_empty() {
-                if !node.content.trim().is_empty() {
-                    node.content.push_str("\n\n");
-                }
-                node.content.push_str(&appended_notes.join("\n\n"));
-            }
-            let mut meta: Value = match node.provider_meta_json.as_deref().map(serde_json::from_str)
-            {
-                Some(Ok(v)) => v,
-                Some(Err(err)) => {
-                    tracing::debug!(error = %err, "fallback meta parse failed");
-                    json!({})
-                }
-                None => json!({}),
-            };
-            if let Some(obj) = meta.as_object_mut() {
-                obj.insert("attachments".to_owned(), json!(kept_atts));
-                node.provider_meta_json = Some(meta.to_string());
-            }
-        }
+        apply_node_fallback_updates(node, kept_atts, extra_atts, &appended_notes);
     }
     out
+}
+
+fn apply_node_fallback_updates(
+    node: &mut NodeRecord,
+    mut kept_atts: Vec<StoredAttachment>,
+    extra_atts: Vec<StoredAttachment>,
+    appended_notes: &[String],
+) {
+    if appended_notes.is_empty() && extra_atts.is_empty() {
+        return;
+    }
+    kept_atts.extend(extra_atts);
+    if !appended_notes.is_empty() {
+        if !node.content.trim().is_empty() {
+            node.content.push_str("\n\n");
+        }
+        node.content.push_str(&appended_notes.join("\n\n"));
+    }
+    let mut meta: Value = match node.provider_meta_json.as_deref().map(serde_json::from_str) {
+        Some(Ok(v)) => v,
+        Some(Err(err)) => {
+            tracing::debug!(error = %err, "fallback meta parse failed");
+            json!({})
+        }
+        None => json!({}),
+    };
+    if let Some(obj) = meta.as_object_mut() {
+        obj.insert("attachments".to_owned(), json!(kept_atts));
+        node.provider_meta_json = Some(meta.to_string());
+    }
 }
 
 fn cache_dir_for(data_dir: &Path, blake3_hex: &str) -> PathBuf {
@@ -152,10 +177,12 @@ async fn transcribe_audio_cached(
     data_dir: &Path,
     att: &StoredAttachment,
     provider_and_key: Option<(&ProviderProfile, &str)>,
+    policy: FallbackPolicy,
 ) -> Option<String> {
     let dir = cache_dir_for(data_dir, &att.blake3_hex);
     let cache_path = dir.join("transcript.txt");
-    if let Ok(cached) = std::fs::read_to_string(&cache_path)
+    if !policy.private_requests
+        && let Ok(cached) = std::fs::read_to_string(&cache_path)
         && !cached.trim().is_empty()
     {
         return Some(cached);
@@ -173,41 +200,59 @@ async fn transcribe_audio_cached(
     })?;
     let transcript = match provider.dialect {
         ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
-            transcribe_openai_audio(client, provider, api_key, att, &bytes).await
+            transcribe_openai_audio(
+                client,
+                provider,
+                api_key,
+                att,
+                &bytes,
+                policy.allow_insecure_http,
+            )
+            .await
         }
         ProviderDialect::GoogleGemini => {
-            transcribe_gemini_audio(client, provider, api_key, att, &bytes).await
+            transcribe_gemini_audio(
+                client,
+                provider,
+                api_key,
+                att,
+                &bytes,
+                policy.allow_insecure_http,
+            )
+            .await
         }
         ProviderDialect::Anthropic => None,
     }?;
-    let trimmed: String = transcript
-        .trim()
-        .chars()
-        .take(MAX_TRANSCRIPT_BYTES)
-        .collect();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Err(err) = bistre_protocol::atomic_write_bytes(&cache_path, trimmed.as_bytes()) {
+    let trimmed = trim_transcript(&transcript)?;
+    if !policy.private_requests
+        && let Err(err) = bistre_protocol::atomic_write_bytes(&cache_path, trimmed.as_bytes())
+    {
         tracing::debug!(%err, "audio transcript cache write skipped");
     }
     Some(trimmed)
 }
 
+fn trim_transcript(raw: &str) -> Option<String> {
+    let trimmed: String = raw.trim().chars().take(MAX_TRANSCRIPT_BYTES).collect();
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
 /// Transcribes an ephemeral in-memory WAV clip (desktop dictation fallback) through an
 /// audio-capable provider with zero disk persistence.
 pub(crate) async fn transcribe_ephemeral_wav(
+    storage: &bistre_storage::StorageHandle,
     client: &reqwest::Client,
     provider: &ProviderProfile,
     api_key: &str,
     wav_bytes: &[u8],
 ) -> Option<String> {
+    let allow_insecure_http =
+        crate::provider_prefs::load_provider_advanced(storage, &provider.id).allow_insecure_http;
+    let len = u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX);
     if wav_bytes.is_empty()
-        || u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX) > MAX_ATTACHMENT_BYTES
+        || len > MAX_ATTACHMENT_BYTES
+        || (api_key.trim().is_empty() && provider.requires_api_key())
     {
-        return None;
-    }
-    if api_key.trim().is_empty() && provider.requires_api_key() {
         return None;
     }
     let att = StoredAttachment {
@@ -216,174 +261,34 @@ pub(crate) async fn transcribe_ephemeral_wav(
         mime_type: "audio/wav".to_owned(),
         blake3_hex: String::new(),
         blob_rel_path: String::new(),
-        size_bytes: u64::try_from(wav_bytes.len()).unwrap_or(0),
+        size_bytes: len,
     };
     let transcript = match provider.dialect {
         ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
-            transcribe_openai_audio(client, provider, api_key, &att, wav_bytes).await
+            transcribe_openai_audio(
+                client,
+                provider,
+                api_key,
+                &att,
+                wav_bytes,
+                allow_insecure_http,
+            )
+            .await
         }
         ProviderDialect::GoogleGemini => {
-            transcribe_gemini_audio(client, provider, api_key, &att, wav_bytes).await
+            transcribe_gemini_audio(
+                client,
+                provider,
+                api_key,
+                &att,
+                wav_bytes,
+                allow_insecure_http,
+            )
+            .await
         }
         ProviderDialect::Anthropic => None,
     }?;
-    let trimmed: String = transcript
-        .trim()
-        .chars()
-        .take(MAX_TRANSCRIPT_BYTES)
-        .collect();
-    (!trimmed.is_empty()).then_some(trimmed)
-}
-
-async fn transcribe_openai_audio(
-    client: &reqwest::Client,
-    provider: &ProviderProfile,
-    api_key: &str,
-    att: &StoredAttachment,
-    bytes: &[u8],
-) -> Option<String> {
-    let base = provider.dialect.api_root(&provider.base_url);
-    let url = format!("{}/audio/transcriptions", base.trim_end_matches('/'));
-    let model = provider.default_model.trim();
-    if model.is_empty() {
-        return None;
-    }
-    let boundary = format!("bistre_stt_{}", uuid::Uuid::now_v7().simple());
-    let mut body = Vec::with_capacity(bytes.len() + 512);
-    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
-    body.extend_from_slice(
-        format!(
-            "Content-Disposition: form-data; name=\"model\"\r\n\r\n{model}\r\n--{boundary}\r\n"
-        )
-        .as_bytes(),
-    );
-    let safe_name: String = att
-        .name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        .take(64)
-        .collect();
-    let filename = if safe_name.is_empty() {
-        "audio.mp3".to_owned()
-    } else {
-        safe_name
-    };
-    body.extend_from_slice(
-        format!("Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n")
-            .as_bytes(),
-    );
-    body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", att.mime_type).as_bytes());
-    body.extend_from_slice(bytes);
-    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-
-    let mut headers = reqwest::header::HeaderMap::new();
-    let ct = match reqwest::header::HeaderValue::from_str(&format!(
-        "multipart/form-data; boundary={boundary}"
-    )) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(%err, "stt multipart content-type invalid");
-            return None;
-        }
-    };
-    headers.insert(reqwest::header::CONTENT_TYPE, ct);
-    if !api_key.is_empty()
-        && let Err(err) =
-            crate::credentials::apply_auth_header(provider.dialect, api_key, &mut headers)
-    {
-        tracing::warn!(key = err.key.as_key(), "stt auth header invalid");
-        return None;
-    }
-    let resp = match client.post(&url).headers(headers).body(body).send().await {
-        Ok(r) => r,
-        Err(err) => {
-            tracing::warn!(%err, "stt transcription request failed");
-            return None;
-        }
-    };
-    if !resp.status().is_success() {
-        tracing::warn!(
-            status = resp.status().as_u16(),
-            "stt transcription rejected"
-        );
-        return None;
-    }
-    let val: Value = match resp.json().await {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(%err, "stt transcription response unreadable");
-            return None;
-        }
-    };
-    val.get("text")
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned)
-}
-
-async fn transcribe_gemini_audio(
-    client: &reqwest::Client,
-    provider: &ProviderProfile,
-    api_key: &str,
-    att: &StoredAttachment,
-    bytes: &[u8],
-) -> Option<String> {
-    use base64::Engine as _;
-    let model = provider.default_model.trim();
-    if model.is_empty() {
-        return None;
-    }
-    let clean_model = model.strip_prefix("models/").unwrap_or(model);
-    let base = provider.dialect.api_root(&provider.base_url);
-    let url = format!("{base}/v1beta/models/{clean_model}:generateContent");
-    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-    let payload = json!({
-        "contents": [{
-            "role": "user",
-            "parts": [
-                { "inline_data": { "mime_type": att.mime_type, "data": b64 } },
-                { "text": "Transcribe the spoken audio verbatim. Output only the transcript." }
-            ]
-        }]
-    });
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::CONTENT_TYPE,
-        reqwest::header::HeaderValue::from_static("application/json"),
-    );
-    if let Err(err) =
-        crate::credentials::apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers)
-    {
-        tracing::warn!(key = err.key.as_key(), "gemini audio fallback auth invalid");
-        return None;
-    }
-    let resp = match client
-        .post(&url)
-        .headers(headers)
-        .json(&payload)
-        .send()
-        .await
-    {
-        Ok(r) => r,
-        Err(err) => {
-            tracing::warn!(%err, "gemini audio fallback request failed");
-            return None;
-        }
-    };
-    if !resp.status().is_success() {
-        tracing::warn!(
-            status = resp.status().as_u16(),
-            "gemini audio fallback rejected"
-        );
-        return None;
-    }
-    let val: Value = match resp.json().await {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(%err, "gemini audio fallback json unreadable");
-            return None;
-        }
-    };
-    crate::wire_parse::delta_of_frame(ProviderDialect::GoogleGemini, &val)
+    trim_transcript(&transcript)
 }
 
 async fn extract_video_keyframes_cached(

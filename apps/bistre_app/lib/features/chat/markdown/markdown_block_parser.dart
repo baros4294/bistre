@@ -1,8 +1,17 @@
 import 'dart:ui' show TextAlign;
 
+import 'package:flutter/widgets.dart' show visibleForTesting;
+
 import 'markdown_container_parsers.dart';
 import 'markdown_inline_parser.dart';
 import 'markdown_streaming_fast_paths.dart';
+
+export 'markdown_table_parser.dart'
+    show
+        kMaxGfmTableCells,
+        kMaxGfmTableColumns,
+        kMaxGfmTableRows,
+        splitGfmTableRow;
 
 /// Supported GitHub-style blockquote callout kinds (`> [!NOTE]`, `> [!WARNING]`, etc.).
 enum MdCalloutKind { note, tip, important, warning, caution }
@@ -147,57 +156,11 @@ final RegExp _kRefDefPattern = RegExp(
   r"'([^'\n]*)'|\(([^)\n]*)\)))?[ \t]*$",
 );
 
-/// Splits a GFM pipe table row into cells while preserving escaped pipes (`\|`)
-/// and pipes inside inline code spans (`` `a | b` ``).
-List<String> splitGfmTableRow(String line) {
-  var s = line.trim();
-  if (s.startsWith('|')) s = s.substring(1);
-  if (s.endsWith('|') && !_isEscapedAt(s, s.length - 1)) {
-    s = s.substring(0, s.length - 1);
-  }
-  final cells = <String>[];
-  final buf = StringBuffer();
-  var i = 0;
-  var backticks = 0;
-  while (i < s.length) {
-    final cu = s.codeUnitAt(i);
-    if (cu == 0x5C && backticks == 0 && i + 1 < s.length) {
-      final next = s.codeUnitAt(i + 1);
-      if (next == 0x7C) {
-        buf.writeCharCode(0x7C);
-      } else {
-        buf.writeCharCode(cu);
-        buf.writeCharCode(next);
-      }
-      i += 2;
-      continue;
-    }
-    if (cu == 0x60) {
-      var run = 0;
-      while (i + run < s.length && s.codeUnitAt(i + run) == 0x60) {
-        run++;
-      }
-      if (backticks == 0) {
-        backticks = run;
-      } else if (backticks == run) {
-        backticks = 0;
-      }
-      buf.write(s.substring(i, i + run));
-      i += run;
-      continue;
-    }
-    if (cu == 0x7C && backticks == 0) {
-      cells.add(buf.toString().trim());
-      buf.clear();
-      i++;
-      continue;
-    }
-    buf.writeCharCode(cu);
-    i++;
-  }
-  cells.add(buf.toString().trim());
-  return cells;
-}
+int _lastBlockParseWorkSteps = 0;
+
+/// Deterministic work/step count from the most recent top-level block parse.
+@visibleForTesting
+int get debugLastBlockParseWorkSteps => _lastBlockParseWorkSteps;
 
 bool _isEscapedAt(String s, int idx) {
   var slashes = 0;
@@ -259,16 +222,32 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
   String source, {
   int depth = 0,
   int baseOffset = 0,
+  int startOffset = 0,
+  int? endOffset,
   Map<String, MdLinkDef>? inheritedRefs,
   MdParserCaches? caches,
+  MdBlockWorkCounter? work,
 }) {
   final memo = caches ?? MdParserCaches();
-  final lines = scanMarkdownLines(source, baseOffset: baseOffset);
+  final counter = work ?? MdBlockWorkCounter();
+  final limit = endOffset ?? source.length;
+  final lines = scanMarkdownLines(
+    source,
+    baseOffset: baseOffset,
+    startOffset: startOffset,
+    endOffset: limit,
+    work: counter,
+  );
+  final nextNonBlank = computeNextNonBlankLines(lines, work: counter);
+  final htmlState = MdHtmlScanState();
   final (refs, foundLinkDefs) = _collectLinkDefs(
     source,
     lines,
     depth: depth,
+    startOffset: startOffset,
+    endOffset: limit,
     inheritedRefs: inheritedRefs,
+    work: counter,
   );
   final spans = <MdSpanBlock>[];
   var renderedCount = 0;
@@ -277,6 +256,7 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
   var i = 0;
 
   while (i < lines.length) {
+    counter.steps++;
     final line = lines[i];
     if (line.isBlank) {
       if (spans.isNotEmpty) {
@@ -300,16 +280,20 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
       source,
       lines,
       i,
+      nextNonBlank: nextNonBlank,
+      htmlState: htmlState,
       depth: depth,
       baseOffset: baseOffset,
       refs: refs,
       caches: memo,
+      work: counter,
     );
     spans.add(span);
     if (span.content.block != null) renderedCount++;
     i = nextIndex;
   }
 
+  if (depth == 0) _lastBlockParseWorkSteps = counter.steps;
   return ParsedSpanBlocksResult(
     spans: spans,
     refs: refs,
@@ -319,13 +303,21 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
   );
 }
 
+bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
+  final idx = source.indexOf(']:', startOffset);
+  return idx >= 0 && idx + 2 <= endOffset;
+}
+
 (Map<String, MdLinkDef>, bool) _collectLinkDefs(
   String source,
   List<MdScannedLine> lines, {
   required int depth,
+  required int startOffset,
+  required int endOffset,
   required Map<String, MdLinkDef>? inheritedRefs,
+  required MdBlockWorkCounter work,
 }) {
-  if (depth != 0 || !source.contains(']:')) {
+  if (depth != 0 || !_hasRefDefMarker(source, startOffset, endOffset)) {
     return (inheritedRefs ?? const <String, MdLinkDef>{}, false);
   }
   Map<String, MdLinkDef>? refs = inheritedRefs == null
@@ -335,6 +327,7 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
   var inFenceCu = 0;
   var inFenceLen = 0;
   for (final line in lines) {
+    work.steps++;
     if (inFenceCu != 0) {
       if (isClosingFenceScanned(line, inFenceCu, inFenceLen)) {
         inFenceCu = 0;
@@ -371,10 +364,13 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
   String source,
   List<MdScannedLine> lines,
   int i, {
+  required List<int> nextNonBlank,
+  required MdHtmlScanState htmlState,
   required int depth,
   required int baseOffset,
   required Map<String, MdLinkDef> refs,
   required MdParserCaches caches,
+  required MdBlockWorkCounter work,
 }) {
   final line = lines[i];
   if (line.leadingCols >= 4) {
@@ -404,6 +400,8 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
         baseOffset: baseOffset,
         refs: refs,
         caches: caches,
+        htmlState: htmlState,
+        work: work,
       );
       if (html != null) return html;
     case 0x23:
@@ -432,6 +430,7 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
         refs: refs,
         caches: caches,
         startsOtherBlock: startsOther,
+        work: work,
       );
   }
   final listMarker = matchListLineScanned(line);
@@ -441,11 +440,13 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
       lines,
       i,
       listMarker,
+      nextNonBlank: nextNonBlank,
       depth: depth,
       baseOffset: baseOffset,
       refs: refs,
       caches: caches,
       startsOtherBlock: startsOther,
+      work: work,
     );
   }
   final table = tryParseTableSpan(
@@ -455,6 +456,7 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
     baseOffset: baseOffset,
     caches: caches,
     startsOtherBlock: startsOther,
+    work: work,
   );
   if (table != null) return table;
   return _parseParagraphOrSetext(source, lines, i, baseOffset, caches);
@@ -801,16 +803,18 @@ bool _startsOtherBlockScanned(
         }
     }
   }
-  if (line.text.contains('|') && i + 1 < lines.length) {
-    final headers = caches.splitTableRow(line.text, splitGfmTableRow);
+  if (line.text.contains('|') &&
+      i + 1 < lines.length &&
+      lines[i + 1].text.contains('-')) {
     final aligns = caches.parseTableDelimiter(
       lines[i + 1].text,
       splitGfmTableRow,
     );
-    if (headers.isNotEmpty &&
-        aligns != null &&
-        aligns.length == headers.length) {
-      return true;
+    if (aligns != null &&
+        aligns.isNotEmpty &&
+        aligns.length <= kMaxGfmTableColumns) {
+      final headers = caches.splitTableRow(line.text, splitGfmTableRow);
+      if (headers.length == aligns.length) return true;
     }
   }
   return false;

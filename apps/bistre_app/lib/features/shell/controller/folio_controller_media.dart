@@ -7,6 +7,7 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
+import '../../../platform/pasted_file_staging.dart';
 import '../../chat/feed/plain_preview.dart';
 import 'assistant_tool_config.dart';
 import 'folio_controller_base.dart';
@@ -191,6 +192,15 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Export / Import & Storage File Manager ---
 
+  void _failWithToast(Object error) {
+    fail(error);
+    showToast(
+      L10nKey.byKey[FolioControllerBase.extractDiagKey(error)] ??
+          L10nKey.diagStorageIoError,
+      tone: ToastTone.error,
+    );
+  }
+
   Future<bool> exportCurrentThreadToFile(
     String filePath, {
     required String format,
@@ -207,19 +217,17 @@ mixin FolioMediaMixin on FolioControllerBase {
       if (notifySuccess) showToast(L10nKey.toastExported);
       return true;
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      _failWithToast(e);
       return false;
     }
   }
 
   Future<int> importThreadsFromFile(String filePath) async {
     try {
-      final raw = await File(filePath).readAsString();
+      final raw = await readFileStringCapped(
+        File(filePath),
+        kMaxImportJsonBytes,
+      );
       final count = await gateway.importThreadsJson(raw);
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       session.health = await gateway.getHealth();
@@ -228,12 +236,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       notify();
       return count;
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      _failWithToast(e);
       return 0;
     }
   }
@@ -248,12 +251,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       if (notifySuccess) showToast(L10nKey.toastExported);
       return true;
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      _failWithToast(e);
       return false;
     }
   }
@@ -261,10 +259,9 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> importSettingsFromFile(String filePath) async {
     final String raw;
     try {
-      raw = await File(filePath).readAsString();
+      raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
     } catch (e) {
-      fail(e);
-      showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+      _failWithToast(e);
       return false;
     }
     return importSettingsJson(raw);
@@ -352,12 +349,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       notify();
       return true;
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      _failWithToast(e);
       return false;
     }
   }

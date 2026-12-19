@@ -91,8 +91,8 @@ impl PublicWebTransport {
     }
 
     /// `GET` with explicit request headers, manual redirect validation, and a streamed
-    /// `max_bytes` body cap. Cross-host redirects drop auth headers (`Authorization`,
-    /// `API-Key`, `X-Api-Key`, `X-Subscription-Token`).
+    /// `max_bytes` body cap. Cross-origin redirects forward ONLY a minimal safe header allowlist
+    /// (`accept`, `accept-language`, `user-agent`), stripping credentials and custom headers (`A-145`).
     pub(crate) async fn get_with_headers(
         &self,
         url: &str,
@@ -126,13 +126,7 @@ impl PublicWebTransport {
                     && validated.host_str() == current.host_str()
                     && validated.port_or_known_default() == current.port_or_known_default();
                 if !same_origin {
-                    active_headers.remove(reqwest::header::AUTHORIZATION);
-                    active_headers.remove(reqwest::header::PROXY_AUTHORIZATION);
-                    active_headers.remove(reqwest::header::COOKIE);
-                    active_headers.remove("api-key");
-                    active_headers.remove("x-api-key");
-                    active_headers.remove("x-goog-api-key");
-                    active_headers.remove("x-subscription-token");
+                    active_headers = filter_cross_origin_redirect_headers(&active_headers);
                 }
                 current = validated;
                 continue;
@@ -264,11 +258,33 @@ pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
     Ok(url)
 }
 
-/// Returns `true` only for globally routable unicast addresses.
-pub(crate) fn is_public_ip(ip: IpAddr) -> bool {
+/// Returns a filtered copy of `headers` keeping ONLY the minimal safe non-sensitive header
+/// allowlist for cross-origin redirects (`accept`, `accept-language`, `user-agent`) (`A-145`).
+pub fn filter_cross_origin_redirect_headers(
+    headers: &reqwest::header::HeaderMap,
+) -> reqwest::header::HeaderMap {
+    let mut safe = reqwest::header::HeaderMap::new();
+    for name in [
+        reqwest::header::ACCEPT,
+        reqwest::header::ACCEPT_LANGUAGE,
+        reqwest::header::USER_AGENT,
+    ] {
+        for value in headers.get_all(&name) {
+            safe.append(name.clone(), value.clone());
+        }
+    }
+    safe
+}
+
+/// Returns `true` only for globally routable unicast addresses (unmapping IPv4-mapped IPv6
+/// `::ffff:0:0/96` BEFORE policy evaluation [`A-145`]).
+pub fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_public_v4(v4),
-        IpAddr::V6(v6) => is_public_v6(v6),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => is_public_v4(v4),
+            None => is_public_v6(v6),
+        },
     }
 }
 

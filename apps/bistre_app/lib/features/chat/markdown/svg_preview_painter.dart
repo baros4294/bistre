@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../design/theme/bistre_theme.dart';
@@ -5,9 +7,37 @@ import '../../../design/theme/bistre_theme.dart';
 /// Most numbers one path may hold; a longer `d` draws what came before the cut.
 const int kMaxSvgPathNumbers = 20000;
 
+/// Most path commands/segments one `<path>` may emit (bounds zero-number `Z` floods).
+const int kMaxSvgPathCommands = 10000;
+
+/// Most vertices one `<polygon>` or `<polyline>` may emit.
+const int kMaxSvgPolygonVertices = 1024;
+
+const double _kMaxSvgStrokeWidth = 1024.0;
+
+int _lastSvgPathCommands = 0;
+
+/// Number of commands emitted by the most recent [parseSvgPathData] call.
+@visibleForTesting
+int get debugLastSvgPathCommands => _lastSvgPathCommands;
+
+bool _isFiniteOffset(Offset p) => p.dx.isFinite && p.dy.isFinite;
+
+/// Parses up to [kMaxSvgPolygonVertices] finite `(x, y)` pairs from an SVG `points` string.
+List<Offset> parseSvgPolygonPoints(String raw) {
+  final reader = _PathReader(raw);
+  final points = <Offset>[];
+  while (points.length < kMaxSvgPolygonVertices) {
+    final pt = reader.point();
+    if (pt == null) break;
+    points.add(pt);
+  }
+  return points;
+}
+
 /// Builds a [Path] from SVG path data (`M L H V C S Q T A Z`, absolute and relative, with
-/// implicit repeats and compact arc flags). Reading stops at the first malformed token or at
-/// [kMaxSvgPathNumbers]; what was read before still draws.
+/// implicit repeats and compact arc flags). Reading stops at the first malformed/non-finite
+/// token, [kMaxSvgPathNumbers], or [kMaxSvgPathCommands]; what was read before still draws.
 Path parseSvgPathData(String data) {
   final path = Path();
   final reader = _PathReader(data);
@@ -17,120 +47,141 @@ Path parseSvgPathData(String data) {
   Offset? lastCubic;
   Offset? lastQuad;
   String? cmd;
-  while (true) {
-    final next = reader.command();
-    if (next != null) {
-      cmd = next;
-    } else if (cmd == null || !reader.hasNumber) {
-      break;
-    } else if (cmd == 'M' || cmd == 'm') {
-      // Pairs after a move are lines.
-      cmd = cmd == 'M' ? 'L' : 'l';
-    }
-    final c = cmd;
-    final rel = c == c.toLowerCase();
-    Offset at(Offset p) => rel ? cur + p : p;
-    var cubic = false;
-    var quad = false;
-    switch (c.toUpperCase()) {
-      case 'Z':
-        path.close();
-        cur = start;
-        cmd = null;
-      case 'M':
-        final p = reader.point();
-        if (p == null) return path;
-        cur = at(p);
-        start = cur;
-        path.moveTo(cur.dx, cur.dy);
-      case 'L':
-        final p = reader.point();
-        if (p == null) return path;
-        cur = at(p);
-        path.lineTo(cur.dx, cur.dy);
-      case 'H':
-        final x = reader.number();
-        if (x == null) return path;
-        cur = Offset(rel ? cur.dx + x : x, cur.dy);
-        path.lineTo(cur.dx, cur.dy);
-      case 'V':
-        final y = reader.number();
-        if (y == null) return path;
-        cur = Offset(cur.dx, rel ? cur.dy + y : y);
-        path.lineTo(cur.dx, cur.dy);
-      case 'C':
-        final a = reader.point();
-        final b = reader.point();
-        final p = reader.point();
-        if (a == null || b == null || p == null) return path;
-        final c1 = at(a);
-        final c2 = at(b);
-        cur = at(p);
-        path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, cur.dx, cur.dy);
-        lastCubic = c2;
-        cubic = true;
-      case 'S':
-        final b = reader.point();
-        final p = reader.point();
-        if (b == null || p == null) return path;
-        final c1 = lastCubic == null ? cur : cur * 2 - lastCubic;
-        final c2 = at(b);
-        cur = at(p);
-        path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, cur.dx, cur.dy);
-        lastCubic = c2;
-        cubic = true;
-      case 'Q':
-        final a = reader.point();
-        final p = reader.point();
-        if (a == null || p == null) return path;
-        final c1 = at(a);
-        cur = at(p);
-        path.quadraticBezierTo(c1.dx, c1.dy, cur.dx, cur.dy);
-        lastQuad = c1;
-        quad = true;
-      case 'T':
-        final p = reader.point();
-        if (p == null) return path;
-        final c1 = lastQuad == null ? cur : cur * 2 - lastQuad;
-        cur = at(p);
-        path.quadraticBezierTo(c1.dx, c1.dy, cur.dx, cur.dy);
-        lastQuad = c1;
-        quad = true;
-      case 'A':
-        final rx = reader.number();
-        final ry = reader.number();
-        final rotation = reader.number();
-        final large = reader.flag();
-        final sweep = reader.flag();
-        final p = reader.point();
-        if (rx == null ||
-            ry == null ||
-            rotation == null ||
-            large == null ||
-            sweep == null ||
-            p == null) {
-          return path;
-        }
-        cur = at(p);
-        if (rx == 0 || ry == 0) {
+  var commands = 0;
+  try {
+    while (commands < kMaxSvgPathCommands) {
+      final next = reader.command();
+      if (next != null) {
+        cmd = next;
+      } else if (cmd == null || !reader.hasNumber) {
+        break;
+      } else if (cmd == 'M' || cmd == 'm') {
+        // Pairs after a move are lines.
+        cmd = cmd == 'M' ? 'L' : 'l';
+      }
+      final c = cmd;
+      final rel = c == c.toLowerCase();
+      Offset? at(Offset p) {
+        final out = rel ? cur + p : p;
+        return _isFiniteOffset(out) ? out : null;
+      }
+
+      var cubic = false;
+      var quad = false;
+      switch (c.toUpperCase()) {
+        case 'Z':
+          path.close();
+          cur = start;
+          cmd = null;
+        case 'M':
+          final p = reader.point();
+          final dst = p == null ? null : at(p);
+          if (dst == null) return path;
+          cur = dst;
+          start = cur;
+          path.moveTo(cur.dx, cur.dy);
+        case 'L':
+          final p = reader.point();
+          final dst = p == null ? null : at(p);
+          if (dst == null) return path;
+          cur = dst;
           path.lineTo(cur.dx, cur.dy);
-        } else {
-          // SVG's sweep flag 1 turns toward positive angles: clockwise on a y-down canvas.
-          path.arcToPoint(
-            cur,
-            radius: Radius.elliptical(rx.abs(), ry.abs()),
-            rotation: rotation,
-            largeArc: large,
-            clockwise: sweep,
-          );
-        }
-      default:
-        return path;
+        case 'H':
+          final x = reader.number();
+          if (x == null) return path;
+          final dst = Offset(rel ? cur.dx + x : x, cur.dy);
+          if (!_isFiniteOffset(dst)) return path;
+          cur = dst;
+          path.lineTo(cur.dx, cur.dy);
+        case 'V':
+          final y = reader.number();
+          if (y == null) return path;
+          final dst = Offset(cur.dx, rel ? cur.dy + y : y);
+          if (!_isFiniteOffset(dst)) return path;
+          cur = dst;
+          path.lineTo(cur.dx, cur.dy);
+        case 'C':
+          final a = reader.point();
+          final b = reader.point();
+          final p = reader.point();
+          final c1 = a == null ? null : at(a);
+          final c2 = b == null ? null : at(b);
+          final dst = p == null ? null : at(p);
+          if (c1 == null || c2 == null || dst == null) return path;
+          cur = dst;
+          path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, cur.dx, cur.dy);
+          lastCubic = c2;
+          cubic = true;
+        case 'S':
+          final b = reader.point();
+          final p = reader.point();
+          final c1 = lastCubic == null ? cur : cur * 2 - lastCubic;
+          final c2 = b == null ? null : at(b);
+          final dst = p == null ? null : at(p);
+          if (!_isFiniteOffset(c1) || c2 == null || dst == null) return path;
+          cur = dst;
+          path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, cur.dx, cur.dy);
+          lastCubic = c2;
+          cubic = true;
+        case 'Q':
+          final a = reader.point();
+          final p = reader.point();
+          final c1 = a == null ? null : at(a);
+          final dst = p == null ? null : at(p);
+          if (c1 == null || dst == null) return path;
+          cur = dst;
+          path.quadraticBezierTo(c1.dx, c1.dy, cur.dx, cur.dy);
+          lastQuad = c1;
+          quad = true;
+        case 'T':
+          final p = reader.point();
+          final c1 = lastQuad == null ? cur : cur * 2 - lastQuad;
+          final dst = p == null ? null : at(p);
+          if (!_isFiniteOffset(c1) || dst == null) return path;
+          cur = dst;
+          path.quadraticBezierTo(c1.dx, c1.dy, cur.dx, cur.dy);
+          lastQuad = c1;
+          quad = true;
+        case 'A':
+          final rx = reader.number();
+          final ry = reader.number();
+          final rotation = reader.number();
+          final large = reader.flag();
+          final sweep = reader.flag();
+          final p = reader.point();
+          final dst = p == null ? null : at(p);
+          if (rx == null ||
+              ry == null ||
+              rotation == null ||
+              large == null ||
+              sweep == null ||
+              dst == null) {
+            return path;
+          }
+          cur = dst;
+          if (rx == 0 || ry == 0) {
+            path.lineTo(cur.dx, cur.dy);
+          } else {
+            // SVG's sweep flag 1 turns toward positive angles: clockwise on a y-down canvas.
+            path.arcToPoint(
+              cur,
+              radius: Radius.elliptical(rx.abs(), ry.abs()),
+              rotation: rotation,
+              largeArc: large,
+              clockwise: sweep,
+            );
+          }
+        default:
+          return path;
+      }
+      commands++;
+      if (!cubic) lastCubic = null;
+      if (!quad) lastQuad = null;
     }
-    if (!cubic) lastCubic = null;
-    if (!quad) lastQuad = null;
+    return path;
+  } finally {
+    _lastSvgPathCommands = commands;
   }
-  return path;
 }
 
 /// Reads SVG path data left to right; every read is bounded by the text and the number cap.
@@ -173,7 +224,8 @@ class _PathReader {
     if (m == null) return null;
     _i = m.end;
     _numbers++;
-    return double.tryParse(m.group(0)!);
+    final v = double.tryParse(m.group(0)!);
+    return v != null && v.isFinite ? v : null;
   }
 
   Offset? point() {
@@ -217,6 +269,8 @@ class SafeSvgPreviewPainter extends CustomPainter {
     r'''([A-Za-z_-]+)\s*=\s*["']([^"']*)["']''',
   );
 
+  static final RegExp _wsCommaPattern = RegExp(r'[\s,]+');
+
   static Map<String, String> _parseAttrs(String raw) {
     final map = <String, String>{};
     for (final m in _attrPattern.allMatches(raw)) {
@@ -228,8 +282,10 @@ class SafeSvgPreviewPainter extends CustomPainter {
   static double _num(Map<String, String> attrs, String key, [double def = 0]) {
     final raw = attrs[key];
     if (raw == null) return def;
-    final cleaned = raw.replaceAll(RegExp(r'[^0-9.+-]'), '');
-    return double.tryParse(cleaned) ?? def;
+    final m = _PathReader._numberAt.matchAsPrefix(raw.trim());
+    if (m == null) return def;
+    final v = double.tryParse(m.group(0)!);
+    return v != null && v.isFinite ? v : def;
   }
 
   static Color? _parseColor(String? raw, Color fallback) {
@@ -253,6 +309,7 @@ class SafeSvgPreviewPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.width <= 0 || size.height <= 0) return;
     var vbX = 0.0;
     var vbY = 0.0;
     var vbW = 200.0;
@@ -262,11 +319,17 @@ class SafeSvgPreviewPainter extends CustomPainter {
       final parts = vbMatch
           .group(1)!
           .trim()
-          .split(RegExp(r'[\s,]+'))
+          .split(_wsCommaPattern)
           .map(double.tryParse)
           .whereType<double>()
           .toList(growable: false);
-      if (parts.length == 4 && parts[2] > 0 && parts[3] > 0) {
+      if (parts.length == 4 &&
+          parts[0].isFinite &&
+          parts[1].isFinite &&
+          parts[2].isFinite &&
+          parts[3].isFinite &&
+          parts[2] > 0 &&
+          parts[3] > 0) {
         vbX = parts[0];
         vbY = parts[1];
         vbW = parts[2];
@@ -277,8 +340,10 @@ class SafeSvgPreviewPainter extends CustomPainter {
     final scaleX = size.width / vbW;
     final scaleY = size.height / vbH;
     final scale = scaleX < scaleY ? scaleX : scaleY;
+    if (!scale.isFinite || scale <= 0) return;
     final dx = (size.width - vbW * scale) / 2 - vbX * scale;
     final dy = (size.height - vbH * scale) / 2 - vbY * scale;
+    if (!dx.isFinite || !dy.isFinite) return;
 
     canvas.save();
     canvas.clipRect(Offset.zero & size);
@@ -293,7 +358,10 @@ class SafeSvgPreviewPainter extends CustomPainter {
         fallbackFill,
       );
       final strokeColor = _parseColor(attrs['stroke'], fallbackStroke);
-      final strokeWidth = _num(attrs, 'stroke-width', 1.5);
+      final rawSw = _num(attrs, 'stroke-width', 1.5);
+      final strokeWidth = rawSw >= 0
+          ? rawSw.clamp(0.0, _kMaxSvgStrokeWidth)
+          : 1.5;
 
       Paint? fillPaint;
       if (fillColor != null) {
@@ -311,15 +379,21 @@ class SafeSvgPreviewPainter extends CustomPainter {
 
       switch (tag) {
         case 'rect':
-          final rect = Rect.fromLTWH(
-            _num(attrs, 'x'),
-            _num(attrs, 'y'),
-            _num(attrs, 'width'),
-            _num(attrs, 'height'),
-          );
+          final x = _num(attrs, 'x');
+          final y = _num(attrs, 'y');
+          final w = _num(attrs, 'width');
+          final h = _num(attrs, 'height');
+          if (w < 0 || h < 0 || !(x + w).isFinite || !(y + h).isFinite) {
+            continue;
+          }
+          final rect = Rect.fromLTWH(x, y, w, h);
           final rx = _num(attrs, 'rx');
           if (rx > 0) {
-            final rrect = RRect.fromRectAndRadius(rect, Radius.circular(rx));
+            final safeRx = math.min(rx, math.min(w, h) / 2);
+            final rrect = RRect.fromRectAndRadius(
+              rect,
+              Radius.circular(safeRx),
+            );
             if (fillPaint != null) canvas.drawRRect(rrect, fillPaint);
             if (strokePaint != null) canvas.drawRRect(rrect, strokePaint);
           } else {
@@ -327,15 +401,36 @@ class SafeSvgPreviewPainter extends CustomPainter {
             if (strokePaint != null) canvas.drawRect(rect, strokePaint);
           }
         case 'circle':
-          final c = Offset(_num(attrs, 'cx'), _num(attrs, 'cy'));
+          final cx = _num(attrs, 'cx');
+          final cy = _num(attrs, 'cy');
           final r = _num(attrs, 'r');
+          if (r <= 0 ||
+              !(cx + r).isFinite ||
+              !(cx - r).isFinite ||
+              !(cy + r).isFinite ||
+              !(cy - r).isFinite) {
+            continue;
+          }
+          final c = Offset(cx, cy);
           if (fillPaint != null) canvas.drawCircle(c, r, fillPaint);
           if (strokePaint != null) canvas.drawCircle(c, r, strokePaint);
         case 'ellipse':
+          final cx = _num(attrs, 'cx');
+          final cy = _num(attrs, 'cy');
+          final rx = _num(attrs, 'rx');
+          final ry = _num(attrs, 'ry');
+          if (rx <= 0 ||
+              ry <= 0 ||
+              !(rx * 2).isFinite ||
+              !(ry * 2).isFinite ||
+              !(cx + rx).isFinite ||
+              !(cy + ry).isFinite) {
+            continue;
+          }
           final rect = Rect.fromCenter(
-            center: Offset(_num(attrs, 'cx'), _num(attrs, 'cy')),
-            width: _num(attrs, 'rx') * 2,
-            height: _num(attrs, 'ry') * 2,
+            center: Offset(cx, cy),
+            width: rx * 2,
+            height: ry * 2,
           );
           if (fillPaint != null) canvas.drawOval(rect, fillPaint);
           if (strokePaint != null) canvas.drawOval(rect, strokePaint);
@@ -358,17 +453,11 @@ class SafeSvgPreviewPainter extends CustomPainter {
           if (strokePaint != null) canvas.drawPath(path, strokePaint);
         case 'polygon':
         case 'polyline':
-          final rawPts = attrs['points'] ?? '';
-          final nums = rawPts
-              .trim()
-              .split(RegExp(r'[\s,]+'))
-              .map(double.tryParse)
-              .whereType<double>()
-              .toList(growable: false);
-          if (nums.length >= 4) {
-            final path = Path()..moveTo(nums[0], nums[1]);
-            for (var i = 2; i + 1 < nums.length; i += 2) {
-              path.lineTo(nums[i], nums[i + 1]);
+          final pts = parseSvgPolygonPoints(attrs['points'] ?? '');
+          if (pts.length >= 2) {
+            final path = Path()..moveTo(pts[0].dx, pts[0].dy);
+            for (var i = 1; i < pts.length; i++) {
+              path.lineTo(pts[i].dx, pts[i].dy);
             }
             if (tag == 'polygon') path.close();
             if (fillPaint != null && tag == 'polygon') {

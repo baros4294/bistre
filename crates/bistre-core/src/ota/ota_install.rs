@@ -257,7 +257,7 @@ fn install_package(target: crate::ota_manifest::OtaTarget, package: &Path) -> Bi
     let args = package_command(target, package, has_tool).ok_or_else(|| {
         BistreError::with_detail(DiagnosticKey::OtaInstallFailed, "package_tool_missing")
     })?;
-    let mut cmd = crate::process_util::no_window_command("pkexec");
+    let mut cmd = crate::process_util::desktop_host_command("pkexec");
     cmd.args(&args);
     let out = tokio::runtime::Handle::current().block_on(crate::process_util::run_bounded(
         cmd,

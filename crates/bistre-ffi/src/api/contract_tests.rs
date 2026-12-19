@@ -167,6 +167,10 @@ async fn update_and_save_settings(
     obj.insert("locale".to_owned(), Value::String(locale.to_owned()));
     obj.insert("font_size_px".to_owned(), json!(font_size_px));
     obj.insert("reading_width_px".to_owned(), json!(reading_width_px));
+    obj.insert(
+        "mask_window_title_and_notifications".to_owned(),
+        json!(true),
+    );
     parse_json(&rpc_call("save_settings".to_owned(), json!([settings]).to_string()).await?)
 }
 
@@ -364,6 +368,12 @@ mod ipc_contract {
             reloaded.get("reading_width_px").and_then(Value::as_u64),
             Some(860)
         );
+        assert_eq!(
+            reloaded
+                .get("mask_window_title_and_notifications")
+                .and_then(Value::as_bool),
+            Some(true)
+        );
         Ok(())
     }
 
@@ -470,6 +480,12 @@ mod in_process_contract {
         assert_eq!(
             reloaded.get("reading_width_px").and_then(Value::as_u64),
             Some(900)
+        );
+        assert_eq!(
+            reloaded
+                .get("mask_window_title_and_notifications")
+                .and_then(Value::as_bool),
+            Some(true)
         );
         Ok(())
     }

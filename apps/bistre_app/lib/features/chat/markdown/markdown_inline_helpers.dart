@@ -1,42 +1,43 @@
 import 'markdown_inline_parser.dart';
+import 'markdown_inline_scan_memo.dart';
+
+export 'markdown_inline_scan_memo.dart'
+    show AngleResult, MdInlineScanMemo, MdInlineWorkCounter;
 
 const int kMaxInlineDepth = 8;
 
-int findClosingBackticks(String text, int start, int count) {
-  var i = start;
-  final len = text.length;
-  while (i < len) {
-    if (text.codeUnitAt(i) == 0x60) {
-      var run = 0;
-      while (i + run < len && text.codeUnitAt(i + run) == 0x60) {
-        run++;
-      }
-      if (run == count) return i;
-      i += run;
-    } else {
-      i++;
-    }
-  }
-  return -1;
-}
+int findClosingBackticks(
+  String text,
+  int start,
+  int count, {
+  MdInlineScanMemo? memo,
+  MdInlineWorkCounter? work,
+}) => (memo ?? MdInlineScanMemo()).findClosingBackticks(
+  text,
+  start,
+  count,
+  work ?? MdInlineWorkCounter(),
+);
 
-int findUnescapedClose(String text, int start, String delim) {
+int findUnescapedClose(
+  String text,
+  int start,
+  String delim, {
+  MdInlineWorkCounter? work,
+}) {
   var i = start;
   while (i <= text.length - delim.length) {
-    if (text.codeUnitAt(i) == 0x5C && !delim.startsWith(r'\')) {
-      i += 2;
-      continue;
+    final idx = text.indexOf(delim, i);
+    work?.steps += (idx < 0 ? text.length : idx + delim.length) - i;
+    if (idx < 0) return -1;
+    var slashes = 0;
+    var k = idx - 1;
+    while (k >= start && text.codeUnitAt(k) == 0x5C) {
+      slashes++;
+      k--;
     }
-    if (text.startsWith(delim, i)) {
-      var slashes = 0;
-      var k = i - 1;
-      while (k >= start && text.codeUnitAt(k) == 0x5C) {
-        slashes++;
-        k--;
-      }
-      if (slashes.isEven) return i;
-    }
-    i++;
+    if (slashes.isEven) return idx;
+    i = idx + 1;
   }
   return -1;
 }
@@ -52,7 +53,7 @@ final RegExp _kMathArithmetic = RegExp(r'^\d[\d.,]*\s*[+*/]\s*\d');
 
 /// Matches an inline `$...$` TeX span starting at [start], rejecting currency like
 /// `$10 to $20`, `$10 - $20`, `$5,000 ($10,000)`, or `$19.99/mo`.
-int matchSingleDollarMath(String text, int start) {
+int matchSingleDollarMath(String text, int start, {MdInlineWorkCounter? work}) {
   final len = text.length;
   if (start + 2 >= len) return -1;
   // Reject opening `$` immediately after a digit (`US$10` / `5$10`).
@@ -66,6 +67,7 @@ int matchSingleDollarMath(String text, int start) {
   }
   var i = start + 1;
   while (i < len) {
+    work?.steps++;
     final cu = text.codeUnitAt(i);
     if (cu == 0x0A) return -1;
     if (cu == 0x5C && i + 1 < len) {
@@ -120,17 +122,21 @@ ParsedLink? tryParseLinkOrImage(
   String text,
   int openBracket,
   Map<String, MdLinkDef> refs,
-  int depth,
-) {
+  int depth, {
+  MdInlineScanMemo? memo,
+  MdInlineWorkCounter? work,
+}) {
   if (depth >= kMaxInlineDepth) return null;
-  final closeBracket = _findMatchingBracket(text, openBracket);
+  final scanMemo = memo ?? MdInlineScanMemo();
+  final counter = work ?? MdInlineWorkCounter();
+  final closeBracket = scanMemo.matchBracket(text, openBracket, counter);
   if (closeBracket < 0) return null;
   final rawLabel = text.substring(openBracket + 1, closeBracket);
   final after = closeBracket + 1;
 
   // 1. Inline link `[label](dest "title")`.
   if (after < text.length && text.codeUnitAt(after) == 0x28 /* ( */ ) {
-    final dest = _parseLinkDestination(text, after + 1);
+    final dest = _parseLinkDestination(text, after + 1, scanMemo, counter);
     if (dest != null) {
       return ParsedLink(
         rawLabel: rawLabel,
@@ -143,7 +149,7 @@ ParsedLink? tryParseLinkOrImage(
 
   // 2. Full or collapsed reference link `[label][ref]` / `[label][]`.
   if (after < text.length && text.codeUnitAt(after) == 0x5B /* [ */ ) {
-    final refClose = _findMatchingBracket(text, after);
+    final refClose = scanMemo.matchBracket(text, after, counter);
     if (refClose >= 0) {
       final refRaw = text.substring(after + 1, refClose);
       final key = normalizeLinkLabel(refRaw.isEmpty ? rawLabel : refRaw);
@@ -175,56 +181,39 @@ ParsedLink? tryParseLinkOrImage(
   return null;
 }
 
-int _findMatchingBracket(String text, int openIdx) {
-  var depth = 0;
-  var i = openIdx;
-  while (i < text.length) {
-    final cu = text.codeUnitAt(i);
-    if (cu == 0x5C && i + 1 < text.length) {
-      i += 2;
-      continue;
-    }
-    if (cu == 0x60) {
-      var ticks = 0;
-      while (i + ticks < text.length && text.codeUnitAt(i + ticks) == 0x60) {
-        ticks++;
-      }
-      final close = findClosingBackticks(text, i + ticks, ticks);
-      if (close >= 0) {
-        i = close + ticks;
-        continue;
-      }
-      i += ticks;
-      continue;
-    }
-    if (cu == 0x5B) {
-      depth++;
-    } else if (cu == 0x5D) {
-      depth--;
-      if (depth == 0) return i;
-    }
-    i++;
-  }
-  return -1;
-}
-
 /// Parses `(destination "optional title")` starting right after `(`, supporting
 /// angle-bracket destinations and balanced nested parentheses in URLs.
-(String, String?, int)? _parseLinkDestination(String text, int start) {
+(String, String?, int)? _parseLinkDestination(
+  String text,
+  int start,
+  MdInlineScanMemo memo,
+  MdInlineWorkCounter work,
+) {
+  if (memo.noCloseParenDestFrom >= 0 && start >= memo.noCloseParenDestFrom) {
+    return null;
+  }
   final len = text.length;
   var i = start;
   while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
     i++;
+    work.steps++;
   }
-  if (i >= len) return null;
+  if (i >= len) {
+    memo.noCloseParenDestFrom = start;
+    return null;
+  }
 
-  String url;
+  final String url;
   if (text.codeUnitAt(i) == 0x3C /* < */ ) {
+    if (memo.noAngleDestFrom >= 0 && i >= memo.noAngleDestFrom) {
+      return null;
+    }
     final buf = StringBuffer();
     i++;
     while (i < len &&
         text.codeUnitAt(i) != 0x3E &&
         text.codeUnitAt(i) != 0x0A) {
+      work.steps++;
       if (text.codeUnitAt(i) == 0x5C && i + 1 < len) {
         buf.writeCharCode(text.codeUnitAt(i + 1));
         i += 2;
@@ -233,13 +222,19 @@ int _findMatchingBracket(String text, int openIdx) {
       buf.writeCharCode(text.codeUnitAt(i));
       i++;
     }
-    if (i >= len || text.codeUnitAt(i) != 0x3E) return null;
+    if (i >= len) {
+      memo.noAngleDestFrom = start;
+      memo.noCloseParenDestFrom = start;
+      return null;
+    }
+    if (text.codeUnitAt(i) != 0x3E) return null;
     url = buf.toString().trim();
     i++;
   } else {
     final buf = StringBuffer();
     var parenDepth = 0;
     while (i < len) {
+      work.steps++;
       final cu = text.codeUnitAt(i);
       if (isAsciiWhitespace(cu)) break;
       if (cu == 0x5C &&
@@ -264,6 +259,7 @@ int _findMatchingBracket(String text, int openIdx) {
 
   while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
     i++;
+    work.steps++;
   }
   String? title;
   if (i < len && text.codeUnitAt(i) != 0x29) {
@@ -273,6 +269,7 @@ int _findMatchingBracket(String text, int openIdx) {
       i++;
       final titleBuf = StringBuffer();
       while (i < len && text.codeUnitAt(i) != closeQuote) {
+        work.steps++;
         if (text.codeUnitAt(i) == 0x5C && i + 1 < len) {
           titleBuf.writeCharCode(text.codeUnitAt(i + 1));
           i += 2;
@@ -286,116 +283,21 @@ int _findMatchingBracket(String text, int openIdx) {
       i++;
       while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
         i++;
+        work.steps++;
       }
     }
   }
-  if (i >= len || text.codeUnitAt(i) != 0x29) return null;
+  if (i >= len) {
+    memo.noCloseParenDestFrom = start;
+    return null;
+  }
+  if (text.codeUnitAt(i) != 0x29) return null;
   if (url.isEmpty) return null;
   return (
     decodeHtmlEntities(url),
     title == null ? null : decodeHtmlEntities(title),
     i + 1,
   );
-}
-
-final class AngleResult {
-  const AngleResult(this.node, this.nextIndex);
-  final MdInline? node;
-  final int nextIndex;
-}
-
-final RegExp _kBrTag = RegExp(r'^<br\s*/?>', caseSensitive: false);
-final RegExp _kHtmlComment = RegExp(r'^<!--[\s\S]*?-->');
-final RegExp _kPairedHtmlTag = RegExp(
-  r'^<(sub|sup|code|del|s|strong|b|em|i)>([\s\S]*?)</\1>',
-  caseSensitive: false,
-);
-final RegExp _kAngleAutolink = RegExp(
-  r'^<((?:https?|mailto):[^\s<>]+)>',
-  caseSensitive: false,
-);
-
-AngleResult? tryParseAngleConstruct(
-  String text,
-  int start,
-  Map<String, MdLinkDef> refs,
-  bool renderMath,
-  int depth,
-) {
-  final tail = text.substring(start);
-
-  final comment = _kHtmlComment.firstMatch(tail);
-  if (comment != null) {
-    return AngleResult(null, start + comment.end);
-  }
-
-  final br = _kBrTag.firstMatch(tail);
-  if (br != null) {
-    return AngleResult(const MdLineBreak(), start + br.end);
-  }
-
-  final auto = _kAngleAutolink.firstMatch(tail);
-  if (auto != null) {
-    final rawUrl = auto.group(1)!;
-    final display = rawUrl.toLowerCase().startsWith('mailto:')
-        ? rawUrl.substring(7)
-        : rawUrl;
-    return AngleResult(
-      MdLink(
-        children: <MdInline>[MdText(display)],
-        url: rawUrl,
-        raw: '<$rawUrl>',
-      ),
-      start + auto.end,
-    );
-  }
-
-  final paired = _kPairedHtmlTag.firstMatch(tail);
-  if (paired != null) {
-    final tag = paired.group(1)!.toLowerCase();
-    final inner = paired.group(2)!;
-    final nextIdx = start + paired.end;
-    return switch (tag) {
-      'sub' => AngleResult(MdSubscript(decodeHtmlEntities(inner)), nextIdx),
-      'sup' => AngleResult(MdSuperscript(decodeHtmlEntities(inner)), nextIdx),
-      'code' => AngleResult(MdCodeSpan(decodeHtmlEntities(inner)), nextIdx),
-      'del' || 's' => AngleResult(
-        MdStrikethrough(
-          parseMarkdownInlines(
-            inner,
-            refs: refs,
-            renderMath: renderMath,
-            depth: depth + 1,
-          ),
-        ),
-        nextIdx,
-      ),
-      'strong' || 'b' => AngleResult(
-        MdStrong(
-          parseMarkdownInlines(
-            inner,
-            refs: refs,
-            renderMath: renderMath,
-            depth: depth + 1,
-          ),
-        ),
-        nextIdx,
-      ),
-      'em' || 'i' => AngleResult(
-        MdEmphasis(
-          parseMarkdownInlines(
-            inner,
-            refs: refs,
-            renderMath: renderMath,
-            depth: depth + 1,
-          ),
-        ),
-        nextIdx,
-      ),
-      _ => null,
-    };
-  }
-  return null;
 }
 
 bool canStartBareUrl(String text, int index) {
@@ -410,12 +312,33 @@ bool canStartBareUrl(String text, int index) {
       prev == 0x27;
 }
 
-int scanBareUrlEnd(String text, int start) {
+int scanBareUrlEnd(String text, int start, {MdInlineWorkCounter? work}) {
   var i = start;
+  var openParen = 0;
+  var closeParen = 0;
+  var openBracket = 0;
+  var closeBracket = 0;
+  var openBrace = 0;
+  var closeBrace = 0;
   while (i < text.length) {
+    work?.steps++;
     final cu = text.codeUnitAt(i);
     if (isAsciiWhitespace(cu) || cu == 0x3C || cu == 0x3E || cu == 0x22) {
       break;
+    }
+    switch (cu) {
+      case 0x28:
+        openParen++;
+      case 0x29:
+        closeParen++;
+      case 0x5B:
+        openBracket++;
+      case 0x5D:
+        closeBracket++;
+      case 0x7B:
+        openBrace++;
+      case 0x7D:
+        closeBrace++;
     }
     i++;
   }
@@ -433,19 +356,20 @@ int scanBareUrlEnd(String text, int start) {
       i--;
       continue;
     }
-    if (last == 0x29 || last == 0x5D || last == 0x7D) {
-      final open = last == 0x29 ? 0x28 : (last == 0x5D ? 0x5B : 0x7B);
-      var opens = 0;
-      var closes = 0;
-      for (var k = start; k < i; k++) {
-        final c = text.codeUnitAt(k);
-        if (c == open) opens++;
-        if (c == last) closes++;
-      }
-      if (closes > opens) {
-        i--;
-        continue;
-      }
+    if (last == 0x29 && closeParen > openParen) {
+      closeParen--;
+      i--;
+      continue;
+    }
+    if (last == 0x5D && closeBracket > openBracket) {
+      closeBracket--;
+      i--;
+      continue;
+    }
+    if (last == 0x7D && closeBrace > openBrace) {
+      closeBrace--;
+      i--;
+      continue;
     }
     break;
   }

@@ -319,7 +319,7 @@ List<MathNode> _parseMathNodes(
     if (pos >= input.length) return ('', pos);
     if (input[pos] != '{') {
       if (input[pos] == r'\') {
-        final end = _readCommandEnd(input, pos);
+        final end = readMathCommandEnd(input, pos);
         return (input.substring(pos, end), end);
       }
       return (input[pos], pos + 1);
@@ -347,7 +347,10 @@ List<MathNode> _parseMathNodes(
       final envEnd = input.indexOf('}', i);
       final envName = input.substring(i + 7, envEnd);
       final closeTag = '\\end{$envName}';
-      final closeIdx = input.indexOf(closeTag, envEnd + 1);
+      final closeIdx = cap.unclosedEnvs.contains(envName)
+          ? -1
+          : input.indexOf(closeTag, envEnd + 1);
+      if (closeIdx < 0) cap.unclosedEnvs.add(envName);
       if (closeIdx > envEnd) {
         if (!cap.takeNode()) break;
         final body = input.substring(envEnd + 1, closeIdx);
@@ -443,7 +446,7 @@ List<MathNode> _parseMathNodes(
     }
 
     if (input[i] == r'\') {
-      final cmdEnd = _readCommandEnd(input, i);
+      final cmdEnd = readMathCommandEnd(input, i);
       final cmd = input.substring(i, cmdEnd);
       if (cmd == r'\left' || cmd == r'\right') {
         i = cmdEnd;
@@ -471,16 +474,6 @@ List<MathNode> _parseMathNodes(
 
   flushText();
   return nodes;
-}
-
-int _readCommandEnd(String s, int start) {
-  var pos = start + 1;
-  while (pos < s.length) {
-    final cu = s.codeUnitAt(pos);
-    if (!((cu >= 65 && cu <= 90) || (cu >= 97 && cu <= 122))) break;
-    pos++;
-  }
-  return pos == start + 1 && pos < s.length ? pos + 1 : pos;
 }
 
 final RegExp _kTexCommandPattern = RegExp(

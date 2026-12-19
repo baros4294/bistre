@@ -9,7 +9,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRole, Thread
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
-use crate::attachments::{MAX_ATTACHMENT_BYTES, store_attachment_bytes};
+use crate::attachments::MAX_ATTACHMENT_BYTES;
 use crate::off_worker::{blocking, off_worker};
 use crate::skills::SkillIndexEntry;
 use crate::utility::{UtilitySlot, clip_chars};
@@ -169,8 +169,9 @@ fn stream_bounded_attachment_to_zip(
     Ok(true)
 }
 
-/// Imports a zip from `export_chats_zip`: each file is checked against its content hash
-/// (the name) before it is stored, then the chats are imported. Returns the chats imported.
+/// Imports a zip from `export_chats_zip`: validates `chats.json` schema and budgets FIRST,
+/// extracts only referenced attachments into a staged directory with blake3 verification,
+/// commits SQLite, and then promotes staged blobs atomically (`A-126`).
 pub(crate) fn import_chats_zip(
     storage: &StorageHandle,
     data_dir: &Path,
@@ -186,67 +187,50 @@ pub(crate) fn import_chats_zip(
     if zip.len() > MAX_CHATS_ZIP_ENTRIES {
         return Err(invalid("import_too_large"));
     }
-    let mut chats: Option<String> = None;
-    let mut total_extracted_bytes = 0_u64;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(|_| invalid("zip_unreadable"))?;
-        let Some(name) = entry.enclosed_name() else {
-            continue;
-        };
-        let name = name.to_string_lossy().replace('\\', "/");
-        if name == CHATS_FILE {
-            let mut text = String::new();
-            entry
-                .by_ref()
-                .take(MAX_CHATS_JSON_BYTES + 1)
-                .read_to_string(&mut text)
-                .map_err(|_| invalid("zip_unreadable"))?;
-            let read_len = u64::try_from(text.len()).unwrap_or(u64::MAX);
-            if read_len > MAX_CHATS_JSON_BYTES {
-                return Err(invalid("import_too_large"));
-            }
-            total_extracted_bytes = total_extracted_bytes.saturating_add(read_len);
-            if total_extracted_bytes > MAX_CHATS_ZIP_BYTES {
-                return Err(invalid("import_too_large"));
-            }
-            chats = Some(text);
-            continue;
-        }
-        let Some(file_name) = name.strip_prefix("attachments/") else {
-            continue;
-        };
-        let Some((hash, _)) = file_name.split_once('.') else {
-            continue;
-        };
-        if entry.size() > MAX_ATTACHMENT_BYTES {
-            return Err(invalid("attachment_too_large"));
-        }
-        let mut bytes = Vec::new();
+    let chats = {
+        let mut entry = zip
+            .by_name(CHATS_FILE)
+            .map_err(|_| invalid("zip_without_chats"))?;
+        let mut text = String::new();
         entry
             .by_ref()
-            .take(MAX_ATTACHMENT_BYTES + 1)
-            .read_to_end(&mut bytes)
+            .take(MAX_CHATS_JSON_BYTES + 1)
+            .read_to_string(&mut text)
             .map_err(|_| invalid("zip_unreadable"))?;
-        let read_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        if read_len > MAX_ATTACHMENT_BYTES {
-            return Err(invalid("attachment_too_large"));
-        }
-        total_extracted_bytes = total_extracted_bytes.saturating_add(read_len);
-        if total_extracted_bytes > MAX_CHATS_ZIP_BYTES {
+        if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_CHATS_JSON_BYTES {
             return Err(invalid("import_too_large"));
         }
-        if blake3::hash(&bytes).to_hex().as_str() != hash {
-            return Err(invalid("zip_file_changed"));
+        text
+    };
+    let archive: Value = serde_json::from_str(&chats).map_err(|_| invalid("zip_unreadable"))?;
+    let referenced =
+        crate::platform::archive_validate::validate_chats_archive_schema(&archive, data_dir)?;
+    let suffix = bistre_crypto::fs_confinement::random_hex(12).map_err(io_err("zip_stage"))?;
+    let stage_dir = data_dir.join(format!(".bistre_import_stage_{suffix}"));
+    bistre_protocol::ensure_private_dir(&stage_dir).map_err(io_err("zip_stage"))?;
+    let stage = StageDirGuard(stage_dir);
+    let staged = crate::platform::archive_validate::stage_referenced_zip_attachments(
+        &mut zip,
+        &referenced,
+        &stage.0,
+        u64::try_from(chats.len()).unwrap_or(u64::MAX),
+        MAX_CHATS_ZIP_BYTES,
+    )?;
+    let imported = crate::storage_files::import_threads_json(storage, &chats)?;
+    crate::platform::archive_validate::promote_staged_attachments(data_dir, staged)?;
+    Ok(imported)
+}
+
+struct StageDirGuard(std::path::PathBuf);
+
+impl Drop for StageDirGuard {
+    fn drop(&mut self) {
+        if let Err(err) = std::fs::remove_dir_all(&self.0)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!("zip stage cleanup skipped: {}", err.kind());
         }
-        store_attachment_bytes(
-            data_dir,
-            file_name.to_owned(),
-            "application/octet-stream".to_owned(),
-            &bytes,
-        )?;
     }
-    let chats = chats.ok_or_else(|| invalid("zip_without_chats"))?;
-    crate::storage_files::import_threads_json(storage, &chats)
 }
 
 impl InProcessEngine {
@@ -378,6 +362,7 @@ impl InProcessEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::attachments::store_attachment_bytes;
     use bistre_protocol::ThreadMode;
     use tempfile::tempdir;
 

@@ -197,6 +197,7 @@ pub(crate) fn build_background_resume_request(
         headers,
         body: None,
         auth,
+        allow_insecure_http: false,
         fallback: None,
     })
 }
@@ -428,6 +429,7 @@ mod tests {
                 "generationConfig": {"maxOutputTokens": 262_144},
             })),
             auth: AuthMode::Native,
+            allow_insecure_http: false,
             fallback: None,
         };
         let hop = build_continuation_hop_request(&baseline, "tok_abc123", None, false);
@@ -455,6 +457,7 @@ mod tests {
                 "store": true,
             })),
             auth: AuthMode::Native,
+            allow_insecure_http: false,
             fallback: None,
         };
         let hop_stored = build_continuation_hop_request(&baseline, "ct_1", Some("int_99"), true);

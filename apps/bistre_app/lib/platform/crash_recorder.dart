@@ -23,6 +23,7 @@ class CrashRecorder {
     RegExp(
       r'\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b',
     ),
+    RegExp(r'ai-provider:v1:[A-Za-z0-9+/=_-]+', caseSensitive: false),
     RegExp(r'(bearer\s+)[A-Za-z0-9._\-+/=]{8,}', caseSensitive: false),
     RegExp(r'(basic\s+)[A-Za-z0-9+/=]{12,}', caseSensitive: false),
     RegExp(r'(https?://)[^/\s:@]+:[^/\s@]+@', caseSensitive: false),
@@ -45,7 +46,7 @@ class CrashRecorder {
     caseSensitive: false,
   );
 
-  /// Replaces API keys, bearer tokens, URL credentials, and home paths with redacted tokens.
+  /// Replaces API keys, provider share codes, bearer tokens, URL credentials, and home paths.
   static String redactSecrets(String raw) {
     var out = raw;
     for (final p in _secretPatterns) {

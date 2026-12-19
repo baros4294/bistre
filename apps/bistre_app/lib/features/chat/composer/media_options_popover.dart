@@ -703,13 +703,11 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
             _speedFocus,
             L10nKey.chatMediaSpeed,
             (s) {
-              final parsed = double.tryParse(s);
+              final milli = parseAudioSpeedMilli(s);
               emit(
-                parsed == null || parsed <= 0
+                milli == null
                     ? aud.copyWith(clearSpeedMilli: true)
-                    : aud.copyWith(
-                        speedMilli: (parsed * 1000).round().clamp(250, 4000),
-                      ),
+                    : aud.copyWith(speedMilli: milli),
               );
             },
           ),

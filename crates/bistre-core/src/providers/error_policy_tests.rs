@@ -164,6 +164,7 @@ fn targeted_400_errors_apply_exact_surgical_heal() {
     );
     assert!(body.get("service_tier").is_none());
 
+    // Fail closed (D4-01): ZDR rejections NEVER auto-strip `provider.zdr` or `data_collection`.
     assert_eq!(
         apply_next_heal_for_dialect(
             ProviderDialect::CustomOpenAi,
@@ -171,9 +172,9 @@ fn targeted_400_errors_apply_exact_surgical_heal() {
             &mut cursor,
             "No endpoints found matching ZDR data policy",
         ),
-        Some(Http400Heal::StripOpenRouterZdr)
+        None
     );
-    assert!(body.pointer("/provider/zdr").is_none());
+    assert_eq!(body.pointer("/provider/zdr"), Some(&json!(true)));
     assert_eq!(
         body.pointer("/provider/data_collection"),
         Some(&json!("deny"))
@@ -236,6 +237,7 @@ fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
         method: reqwest::Method::POST,
         headers: HeaderMap::new(),
         auth: crate::providers::AuthMode::Native,
+        allow_insecure_http: false,
         body: Some(json!({
             "input": [{
                 "role": "user",

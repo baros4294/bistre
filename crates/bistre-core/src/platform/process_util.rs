@@ -21,6 +21,13 @@ use std::time::Duration;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use tokio::process::{Child, Command};
 
+pub use crate::platform::path_policy::{
+    apply_user_env_overlay, build_desktop_host_env_map, build_untrusted_env_map,
+    is_blocked_overlay_env_key, is_untrusted_baseline_env_key, is_windows_app_exec_alias,
+    resolve_trusted_system_exe,
+};
+use crate::platform::path_policy::{containable_powershell_path, containable_pwsh_path};
+
 /// Win32 `CREATE_NO_WINDOW` process creation flag.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -103,8 +110,7 @@ impl ShellKind {
     }
 }
 
-/// The ONLY constructor for child processes in Bistre crates (raw `Command::new` is banned).
-pub fn no_window_command(program: impl AsRef<OsStr>) -> Command {
+fn build_contained_command(program: impl AsRef<OsStr>, desktop_host_env: bool) -> Command {
     #[expect(
         clippy::disallowed_methods,
         reason = "Single audited construction site; every other crate path goes through this helper."
@@ -113,15 +119,32 @@ pub fn no_window_command(program: impl AsRef<OsStr>) -> Command {
     cmd.stdin(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     {
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.creation_flags(CREATE_NO_WINDOW | bistre_crypto::containment::CREATE_SUSPENDED);
     }
     #[cfg(unix)]
     {
         cmd.process_group(0);
     }
     contain_with_parent(cmd.as_std_mut());
-    scrub_child_env(&mut cmd);
+    if desktop_host_env {
+        scrub_child_env(&mut cmd);
+    } else {
+        crate::platform::path_policy::apply_untrusted_child_env(&mut cmd);
+    }
     cmd
+}
+
+/// The ONLY constructor for untrusted child processes (agent shell, hooks, MCP, subagents):
+/// clears inherited env to the minimal OS baseline allowlist (`A-021`) and starts suspended on
+/// Windows so [`spawn_contained`] assigns the Job Object before child code runs (`A-131`).
+pub fn no_window_command(program: impl AsRef<OsStr>) -> Command {
+    build_contained_command(program, false)
+}
+
+/// Constructor for OS desktop-host helpers (`xdg-open`, `zenity`, `notify-send`, `pkexec`, audio
+/// players): retains GUI/session variables while scrubbing Bistre and provider secrets (`A-021`).
+pub fn desktop_host_command(program: impl AsRef<OsStr>) -> Command {
+    build_contained_command(program, true)
 }
 
 /// Ties a `std::process::Command` child's lifetime to Bistre's on Linux/Android
@@ -197,6 +220,7 @@ pub fn spawn_contained(cmd: &mut Command) -> std::io::Result<(Child, ChildContai
     let child = cmd.spawn()?;
     #[cfg(windows)]
     {
+        let mut child = child;
         let job = bistre_crypto::containment::KillOnCloseJob::new().filter(|job| {
             child
                 .raw_handle()
@@ -204,6 +228,22 @@ pub fn spawn_contained(cmd: &mut Command) -> std::io::Result<(Child, ChildContai
         });
         if job.is_none() {
             tracing::warn!("child process could not join a kill-on-close job object");
+        }
+        let resume_res = match child.id() {
+            Some(pid) => bistre_crypto::containment::resume_process_threads(pid),
+            None => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "missing_child_pid",
+            )),
+        };
+        if let Err(err) = resume_res {
+            if let Some(ref active_job) = job {
+                let _terminated = active_job.terminate();
+            }
+            if child.start_kill().is_err() {
+                tracing::debug!("suspended child already terminated after resume failure");
+            }
+            return Err(err);
         }
         Ok((child, ChildContainment { job }))
     }
@@ -264,11 +304,11 @@ pub fn spawn_detached_with_env(
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(false);
-        for var in SCRUBBED_ENV_VARS {
-            cmd.env_remove(var);
-        }
+        scrub_child_env(&mut cmd);
         for (k, v) in extra_env {
-            cmd.env(k, v);
+            if !is_blocked_overlay_env_key(k) && !v.contains('\0') {
+                cmd.env(k, v);
+            }
         }
         #[cfg(unix)]
         {
@@ -311,91 +351,8 @@ pub fn spawn_detached_with_env(
     }
 }
 
-fn is_regular_file(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| m.is_file())
-}
-
 pub fn find_on_path(exe: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(exe))
-        .find(|candidate| is_regular_file(candidate))
-}
-
-/// Returns `true` when `path` points into a Windows Store `WindowsApps` directory
-/// (`...\Microsoft\WindowsApps\*` `AppExecAlias` shims or `...\Program Files\WindowsApps\*`
-/// MSIX packages). Both launch through the Desktop Bridge / `AppModel` runtime whose grandchildren
-/// break out of the caller's Win32 `KillOnCloseJob`, allowing timed-out or crashed runs to leak
-/// descendant processes.
-pub fn is_windows_app_exec_alias(path: &Path) -> bool {
-    path.to_string_lossy()
-        .split(['\\', '/'])
-        .any(|segment| segment.eq_ignore_ascii_case("windowsapps"))
-}
-
-/// Finds a containable non-MSIX `pwsh.exe` (PowerShell 7+) on Windows:
-/// 1. First non-`WindowsApps` `pwsh.exe` on `PATH`.
-/// 2. Standard MSI / user install locations under `%ProgramFiles%` and `%LocalAppData%\Programs`.
-fn containable_pwsh_path() -> Option<&'static Path> {
-    #[cfg(not(windows))]
-    {
-        None
-    }
-    #[cfg(windows)]
-    {
-        static PWSH: std::sync::LazyLock<Option<PathBuf>> = std::sync::LazyLock::new(|| {
-            let ok_file = |p: &Path| is_regular_file(p) && !is_windows_app_exec_alias(p);
-            if let Some(path) = std::env::var_os("PATH")
-                && let Some(c) = std::env::split_paths(&path)
-                    .map(|d| d.join("pwsh.exe"))
-                    .find(|c| ok_file(c))
-            {
-                return Some(c);
-            }
-            if let Some(pf) = std::env::var_os("ProgramFiles")
-                && let Some(c) = ["PowerShell\\7\\pwsh.exe", "PowerShell\\7-preview\\pwsh.exe"]
-                    .into_iter()
-                    .map(|sub| PathBuf::from(&pf).join(sub))
-                    .find(|c| ok_file(c))
-            {
-                return Some(c);
-            }
-            std::env::var_os("LOCALAPPDATA")
-                .map(|local| PathBuf::from(local).join("Programs\\PowerShell\\7\\pwsh.exe"))
-                .filter(|c| ok_file(c))
-        });
-        PWSH.as_deref()
-    }
-}
-
-/// Finds Windows PowerShell 5.1 (`powershell.exe`) as a containable fallback before `cmd.exe`.
-fn containable_powershell_path() -> Option<&'static Path> {
-    #[cfg(not(windows))]
-    {
-        None
-    }
-    #[cfg(windows)]
-    {
-        static POWERSHELL: std::sync::LazyLock<Option<PathBuf>> = std::sync::LazyLock::new(|| {
-            if let Some(sys_root) = std::env::var_os("SystemRoot") {
-                let canonical = PathBuf::from(sys_root)
-                    .join("System32")
-                    .join("WindowsPowerShell")
-                    .join("v1.0")
-                    .join("powershell.exe");
-                if is_regular_file(&canonical) && !is_windows_app_exec_alias(&canonical) {
-                    return Some(canonical);
-                }
-            }
-            let path = std::env::var_os("PATH")?;
-            std::env::split_paths(&path)
-                .map(|dir| dir.join("powershell.exe"))
-                .find(|candidate| {
-                    is_regular_file(candidate) && !is_windows_app_exec_alias(candidate)
-                })
-        });
-        POWERSHELL.as_deref()
-    }
+    resolve_trusted_system_exe(exe)
 }
 
 /// Picks the platform shell for a command line.
@@ -419,7 +376,10 @@ pub fn shell_command(kind: ShellKind, script: &str, cwd: &Path) -> Command {
         ShellKind::Pwsh => {
             let mut c = match containable_pwsh_path() {
                 Some(path) => no_window_command(path),
-                None => no_window_command("pwsh"),
+                None => match resolve_trusted_system_exe("pwsh") {
+                    Some(path) => no_window_command(path),
+                    None => no_window_command("pwsh"),
+                },
             };
             c.args([
                 "-NoLogo",
@@ -435,7 +395,10 @@ pub fn shell_command(kind: ShellKind, script: &str, cwd: &Path) -> Command {
         ShellKind::PowerShell => {
             let mut c = match containable_powershell_path() {
                 Some(path) => no_window_command(path),
-                None => no_window_command("powershell"),
+                None => match resolve_trusted_system_exe("powershell") {
+                    Some(path) => no_window_command(path),
+                    None => no_window_command("powershell"),
+                },
             };
             c.args([
                 "-NoLogo",
@@ -449,12 +412,18 @@ pub fn shell_command(kind: ShellKind, script: &str, cwd: &Path) -> Command {
             c
         }
         ShellKind::Cmd => {
-            let mut c = no_window_command("cmd");
+            let mut c = match resolve_trusted_system_exe("cmd") {
+                Some(path) => no_window_command(path),
+                None => no_window_command("cmd.exe"),
+            };
             c.args(["/C", script]);
             c
         }
         ShellKind::Sh => {
-            let mut c = no_window_command("sh");
+            let mut c = match resolve_trusted_system_exe("sh") {
+                Some(path) => no_window_command(path),
+                None => no_window_command("/bin/sh"),
+            };
             c.args(["-c", script]);
             c
         }
@@ -505,8 +474,8 @@ fn decode_clixml_text(raw: &str) -> String {
 }
 
 /// Per-stream capture cap for [`run_bounded`]; output beyond it is drained and discarded so a
-/// chatty child can never block on a full pipe or grow Bistre's memory without bound.
-pub const MAX_CAPTURE_BYTES: u64 = 32 * 1024 * 1024;
+/// chatty child can never block on a full pipe or grow Bistre's memory without bound (`A-132`).
+pub const MAX_CAPTURE_BYTES: u64 = 8 * 1024 * 1024;
 
 async fn capture_pipe<R>(
     pipe: Option<R>,
@@ -601,12 +570,18 @@ pub async fn run_bounded_with_progress(
 pub async fn kill_process_tree(pid: u32) {
     let pid_text = pid.to_string();
     let mut killer = if cfg!(windows) {
-        let mut c = no_window_command("taskkill");
+        let mut c = match resolve_trusted_system_exe("taskkill") {
+            Some(path) => no_window_command(path),
+            None => no_window_command("taskkill.exe"),
+        };
         c.args(["/PID", &pid_text, "/T", "/F"]);
         c
     } else {
         // The child leads its own process group (`process_group(0)`), so `-pid` names the group.
-        let mut c = no_window_command("kill");
+        let mut c = match resolve_trusted_system_exe("kill") {
+            Some(path) => no_window_command(path),
+            None => no_window_command("/bin/kill"),
+        };
         c.args(["-KILL", "--", &format!("-{pid_text}")]);
         c
     };
@@ -624,29 +599,18 @@ pub async fn kill_process_tree(pid: u32) {
     }
 }
 
-/// Executable / script extensions that Bistre never hands to the OS shell "open" verb.
+/// Executable / script extensions that Bistre never hands to the OS shell "open" verb (`D1-06`).
 pub const BLOCKED_OPEN_EXTENSIONS: &[&str] = &[
     "exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi",
     "msp", "scr", "pif", "cpl", "hta", "jar", "lnk", "url", "reg", "inf", "dll", "sys", "drv",
-    "msc", "sh", "appimage", "desktop", "command", "pkg", "dmg", "apk", "msix", "appx", "py", "rb",
-    "pl", "scf", "svg", "chm",
+    "msc", "sh", "bash", "appimage", "desktop", "command", "pkg", "dmg", "apk", "msix", "appx",
+    "py", "rb", "pl", "scf", "svg", "chm", "iso", "vhd", "vhdx", "html", "htm", "xlsm",
 ];
 
 /// Returns `true` when `path` must never be opened by the OS (executables, scripts, shortcuts,
-/// or Windows UNC network paths that trigger SMB/NTLM authentication on probe).
+/// NTFS ADS, reserved DOS device names, or NT/UNC network paths) (`D1-06`, `A-130`).
 pub fn is_blocked_open_path(path: &str) -> bool {
-    let trimmed = path.trim();
-    if crate::net::is_windows_unc_path(trimmed) {
-        return true;
-    }
-    Path::new(trimmed)
-        .extension()
-        .and_then(OsStr::to_str)
-        .is_some_and(|ext| {
-            BLOCKED_OPEN_EXTENSIONS
-                .iter()
-                .any(|blocked| blocked.eq_ignore_ascii_case(ext))
-        })
+    crate::platform::path_policy::is_blocked_open_path_with(path, BLOCKED_OPEN_EXTENSIONS)
 }
 
 /// Validates a link before handing it to the OS browser: only an `http` or `https` URL with a
@@ -676,16 +640,25 @@ mod tests {
     }
 
     #[test]
-    fn blocked_open_paths_and_web_links() {
+    fn blocked_open_paths_reject_dangerous_extensions_and_ads() {
         assert!(is_blocked_open_path("C:/Users/me/Downloads/setup.EXE"));
         assert!(is_blocked_open_path("notes/run.ps1"));
         assert!(is_blocked_open_path("notes/run.py"));
         assert!(is_blocked_open_path("notes/installer.msix"));
+        assert!(is_blocked_open_path("notes/disk.iso"));
+        assert!(is_blocked_open_path("notes/image.vhdx"));
+        assert!(is_blocked_open_path("notes/page.HTML "));
+        assert!(is_blocked_open_path("notes/sheet.xlsm."));
+        assert!(is_blocked_open_path("notes/script.bash"));
+        assert!(is_blocked_open_path("notes/safe.txt::$DATA"));
         assert!(is_blocked_open_path(r"\\attacker\share\doc.pdf"));
         assert!(!is_blocked_open_path("C:/Users/me/Documents"));
         assert!(!is_blocked_open_path("report.pdf"));
-        assert_eq!(BLOCKED_OPEN_EXTENSIONS.len(), 42);
+        assert_eq!(BLOCKED_OPEN_EXTENSIONS.len(), 49);
+    }
 
+    #[test]
+    fn validate_web_link_accepts_http_and_rejects_dangerous_schemes() {
         assert!(validate_web_link("https://example.com/a").is_ok());
         assert!(validate_web_link(" HTTP://example.com ").is_ok());
         assert!(validate_web_link("file:///etc/passwd").is_err());

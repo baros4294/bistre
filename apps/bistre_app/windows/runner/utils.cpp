@@ -5,7 +5,95 @@
 #include <stdio.h>
 #include <windows.h>
 
+#include <cwchar>
 #include <iostream>
+
+namespace {
+
+bool IsAsciiAlpha(wchar_t c) {
+  return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z');
+}
+
+bool IsAsciiSpace(wchar_t c) {
+  return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n';
+}
+
+bool HasNormalizedSegment(const std::wstring& norm, const wchar_t* target) {
+  const size_t tlen = std::wcslen(target);
+  size_t pos = 0;
+  while (pos < norm.size()) {
+    const size_t slash = norm.find(L'/', pos);
+    const size_t seg_end = (slash == std::wstring::npos) ? norm.size() : slash;
+    if (seg_end - pos == tlen && norm.compare(pos, tlen, target) == 0) {
+      return true;
+    }
+    if (slash == std::wstring::npos) break;
+    pos = slash + 1;
+  }
+  return false;
+}
+
+bool HasNormalizedSegmentPair(const std::wstring& norm, const wchar_t* first,
+                              const wchar_t* second) {
+  const size_t flen = std::wcslen(first);
+  const size_t slen = std::wcslen(second);
+  size_t pos = 0;
+  bool prev_matched = false;
+  while (pos < norm.size()) {
+    const size_t slash = norm.find(L'/', pos);
+    const size_t seg_end = (slash == std::wstring::npos) ? norm.size() : slash;
+    const size_t len = seg_end - pos;
+    if (prev_matched && len == slen && norm.compare(pos, slen, second) == 0) {
+      return true;
+    }
+    prev_matched = (len == flen && norm.compare(pos, flen, first) == 0);
+    if (slash == std::wstring::npos) break;
+    pos = slash + 1;
+  }
+  return false;
+}
+
+bool IsBlockedWindowsDeviceOrUncPath(const std::wstring& path) {
+  if (path.empty() || path.find(L'\0') != std::wstring::npos) return true;
+  size_t start = 0;
+  while (start < path.size() && IsAsciiSpace(path[start])) {
+    ++start;
+  }
+  if (start >= path.size()) return true;
+
+  // Reject NTFS Alternate Data Streams (`doc.pdf::$DATA`, `evil.exe:safe.txt`)
+  // and any colon outside a valid leading drive specifier (`[A-Za-z]:\` or `[A-Za-z]:/`).
+  const bool has_drive_prefix =
+      path.size() >= 3 && IsAsciiAlpha(path[0]) && path[1] == L':' &&
+      (path[2] == L'\\' || path[2] == L'/');
+  if (path.find(L':', has_drive_prefix ? 2 : 0) != std::wstring::npos) {
+    return true;
+  }
+
+  std::wstring norm;
+  norm.reserve(path.size() - start);
+  for (size_t i = start; i < path.size(); ++i) {
+    wchar_t c = path[i];
+    if (c == L'\\') {
+      c = L'/';
+    } else if (c >= L'A' && c <= L'Z') {
+      c = static_cast<wchar_t>(c - L'A' + L'a');
+    }
+    norm.push_back(c);
+  }
+
+  // Reject UNC (`\\server\share`, `//server/share`, mixed slashes) and Win32/NT
+  // device namespaces (`\\?\`, `\\.\`, `\??\`, `\Global??\`, `GLOBALROOT`, `Global\UNC`).
+  if (norm.size() >= 2 && norm[0] == L'/' && norm[1] == L'/') return true;
+  if (norm == L"/??" || norm.rfind(L"/??/", 0) == 0) return true;
+  if (norm == L"/?" || norm.rfind(L"/?/", 0) == 0) return true;
+  if (norm == L"/global??" || norm.rfind(L"/global??/", 0) == 0) return true;
+  if (HasNormalizedSegment(norm, L"globalroot")) return true;
+  if (HasNormalizedSegmentPair(norm, L"global", L"unc")) return true;
+  return false;
+}
+
+}  // namespace
 
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {
@@ -91,12 +179,13 @@ std::string Base64EncodeBytes(const uint8_t* data, size_t len) {
 }
 
 bool IsBlockedOpenExtension(const std::wstring& path) {
+  if (IsBlockedWindowsDeviceOrUncPath(path)) return true;
   size_t end = path.size();
-  while (end > 0 && (path[end - 1] == L'.' || path[end - 1] == L' ' ||
-                     path[end - 1] == L'\t')) {
+  while (end > 0 && (path[end - 1] == L'.' || IsAsciiSpace(path[end - 1]))) {
     --end;
   }
-  const size_t sep = path.find_last_of(L"\\/", end == 0 ? 0 : end - 1);
+  if (end == 0) return true;
+  const size_t sep = path.find_last_of(L"\\/", end - 1);
   const size_t name_start = (sep == std::wstring::npos) ? 0 : sep + 1;
   if (end <= name_start) return true;
   const size_t dot = path.rfind(L'.', end - 1);
@@ -109,13 +198,16 @@ bool IsBlockedOpenExtension(const std::wstring& path) {
     ext.push_back(c);
   }
   static constexpr const wchar_t* kBlocked[] = {
-      L".exe", L".bat", L".cmd", L".com", L".msi", L".msp", L".ps1",
-      L".psm1", L".vbs", L".vbe", L".js", L".jse", L".wsf", L".wsh",
-      L".scr", L".pif", L".lnk", L".url", L".reg", L".hta", L".cpl",
-      L".msc", L".jar", L".dll", L".sys", L".drv", L".inf", L".sh",
-      L".appimage", L".desktop", L".command", L".pkg", L".dmg", L".apk",
-      L".msix", L".appx", L".py", L".rb", L".pl", L".scf", L".svg",
-      L".chm",
+      L".exe",     L".com",     L".bat",     L".cmd",     L".ps1",
+      L".psm1",    L".vbs",     L".vbe",     L".js",      L".jse",
+      L".wsf",     L".wsh",     L".msi",     L".msp",     L".scr",
+      L".pif",     L".cpl",     L".hta",     L".jar",     L".lnk",
+      L".url",     L".reg",     L".inf",     L".dll",     L".sys",
+      L".drv",     L".msc",     L".sh",      L".appimage", L".desktop",
+      L".command", L".pkg",     L".dmg",     L".apk",     L".msix",
+      L".appx",    L".py",      L".rb",      L".pl",      L".scf",
+      L".svg",     L".chm",     L".iso",     L".vhd",     L".vhdx",
+      L".html",    L".htm",     L".xlsm",    L".bash",
   };
   for (const wchar_t* blocked : kBlocked) {
     if (ext == blocked) return true;

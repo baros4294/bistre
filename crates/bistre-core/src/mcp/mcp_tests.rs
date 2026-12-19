@@ -104,6 +104,7 @@ async fn mcp_dual_negotiation_supports_2026_discover_and_2025_fallback() -> Test
         args: Vec::new(),
         url: format!("http://{addr}/mcp"),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     };
     let report = Some(discover_http_mcp_server_with_auth(&transport, &cfg, None).await?);
     assert!(server_task.await.is_ok());
@@ -135,6 +136,7 @@ async fn private_lan_mcp_hosts_are_refused() {
         args: Vec::new(),
         url: "http://10.0.0.5:3000/mcp".to_owned(),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     };
     let err = call_mcp_tool_rich(&transport, &cfg, None, "x", &json!({}), None)
         .await
@@ -164,6 +166,7 @@ async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_
         args: Vec::new(),
         url: "http://mcp.example.com/mcp".to_owned(),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     };
     let err = discover_mcp_server(&transport, &remote_http, Some("secret-tok"))
         .await
@@ -198,6 +201,7 @@ async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_
         args: Vec::new(),
         url: format!("{}/mcp", server.base()),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     };
     let out = call_mcp_tool_rich(
         &transport,
@@ -254,6 +258,7 @@ async fn a_failed_tool_call_is_never_resent_and_the_session_is_closed() -> TestR
         args: Vec::new(),
         url: format!("{}/mcp", server.base()),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     };
     let transport = McpHttpTransport::new();
     let res = call_mcp_tool_rich(&transport, &cfg, None, "deploy", &json!({}), None).await;
@@ -350,6 +355,7 @@ async fn an_http_json_rpc_error_is_an_error_not_a_result() -> TestResult {
         args: Vec::new(),
         url: format!("{}/mcp", server.base()),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     };
     let transport = McpHttpTransport::new();
     let res = call_mcp_tool_rich(&transport, &cfg, None, "deploy", &json!({}), None).await;
@@ -369,6 +375,7 @@ fn http_server(id: &str, base: &str) -> McpServerConfig {
         args: Vec::new(),
         url: format!("{base}/mcp"),
         enabled: true,
+        env: std::collections::BTreeMap::new(),
     }
 }
 
@@ -514,4 +521,26 @@ async fn an_http_input_required_result_fails_closed() -> TestResult {
     assert_eq!(code.as_deref(), Some("mcp_input_required"));
     drop(server.finish().await);
     Ok(())
+}
+
+/// `McpSession`'s manual `Debug` redacts bearer token and session id (`A-144`).
+#[test]
+fn mcp_session_debug_redacts_bearer_token_and_session_id() {
+    let canary = "BISTRE_MCP_SECRET_CANARY_42";
+    let transport = McpHttpTransport::new();
+    let session = McpSession {
+        transport: &transport,
+        url: "https://mcp.example.invalid/rpc",
+        bearer_token: Some(canary),
+        session_id: Some(canary.to_owned()),
+        protocol_version: MCP_PROTOCOL_2026.to_owned(),
+        renewed: false,
+        modern: true,
+    };
+    let rendered = format!("{session:?}");
+    assert!(!rendered.contains(canary), "secret leaked: {rendered}");
+    assert!(
+        rendered.contains("[REDACTED]"),
+        "missing marker: {rendered}"
+    );
 }

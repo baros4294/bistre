@@ -33,6 +33,17 @@ struct RawLog(Mutex<VecDeque<RawExchange>>);
 
 static LOG: LazyLock<RawLog> = LazyLock::new(RawLog::default);
 
+static SHARE_CODE_RE: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+    crate::compile_static_regex!(r"ai-provider:v1:[A-Za-z0-9+/=_-]+", "raw_exchange")
+});
+
+fn scrub_share_codes(text: &str) -> String {
+    match SHARE_CODE_RE.as_ref() {
+        Some(re) => re.replace_all(text, "[REDACTED]").into_owned(),
+        None => text.to_owned(),
+    }
+}
+
 /// Cuts `text` to at most `max` bytes on a character boundary; `true` when it was cut.
 fn clip(text: &mut String, max: usize) -> bool {
     if text.len() <= max {
@@ -69,13 +80,13 @@ fn scrub_url_for_log(raw: &str) -> String {
             .collect();
         parsed.query_pairs_mut().clear().extend_pairs(pairs);
     }
-    parsed.to_string()
+    scrub_share_codes(parsed.as_str())
 }
 
 impl RawLog {
     fn record_request(&self, request_id: &str, url: &str, body: &serde_json::Value) {
         let mut request_body = match serde_json::to_string_pretty(body) {
-            Ok(text) => text,
+            Ok(text) => scrub_share_codes(&text),
             Err(err) => {
                 tracing::warn!(%err, "raw request not kept");
                 return;
@@ -116,21 +127,43 @@ impl RawLog {
             .find(|e| e.request_id == request_id)
             .cloned()
     }
+
+    fn clear(&self) {
+        lock_or_recover(&self.0, "raw_exchanges").clear();
+    }
 }
 
-/// Starts the record of `request_id`; a retried request replaces its earlier record.
-pub(crate) fn record_request(request_id: &str, url: &str, body: &serde_json::Value) {
+/// Starts the record of `request_id` only when `private_requests` is `false` (`A-071`).
+/// Under `Private requests` / ZDR this fails closed and records nothing in memory.
+pub fn record_request_if_allowed(
+    request_id: &str,
+    url: &str,
+    body: &serde_json::Value,
+    private_requests: bool,
+) {
+    if private_requests {
+        return;
+    }
     LOG.record_request(request_id, url, body);
 }
 
 /// Adds streamed response bytes to `request_id`'s record, up to [`MAX_RAW_BYTES`].
-pub(crate) fn append_response(request_id: &str, bytes: &[u8]) {
+/// Ignored when `private_requests` is `true` or no matching request was recorded (`A-071`).
+pub(crate) fn append_response_if_allowed(request_id: &str, bytes: &[u8], private_requests: bool) {
+    if private_requests {
+        return;
+    }
     LOG.append_response(request_id, bytes);
+}
+
+/// Clears all in-memory raw exchange records (invoked on thread delete and data wipe).
+pub fn clear() {
+    LOG.clear();
 }
 
 /// The kept record of `request_id`, if it is still among the latest [`MAX_RAW_EXCHANGES`].
 #[must_use]
-pub(crate) fn get(request_id: &str) -> Option<RawExchange> {
+pub fn get(request_id: &str) -> Option<RawExchange> {
     LOG.get(request_id)
 }
 

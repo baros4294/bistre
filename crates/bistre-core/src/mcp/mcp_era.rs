@@ -25,6 +25,116 @@ const MCP_SPEC_ERROR_CODES: RangeInclusive<i64> = -32099..=-32020;
 
 /// Most HTTP servers whose era (and legacy session) is remembered at once.
 const MAX_HTTP_ERAS: usize = 64;
+/// Maximum byte length for a discovered MCP tool name (`D1-04`).
+pub(crate) const MAX_MCP_TOOL_NAME_BYTES: usize = 128;
+/// Maximum byte length for a discovered MCP tool description (`D1-04`).
+pub(crate) const MAX_MCP_TOOL_DESC_BYTES: usize = 2 * 1024;
+/// Maximum serialized byte length for a discovered MCP tool JSON schema (`D1-04`).
+pub(crate) const MAX_MCP_TOOL_SCHEMA_BYTES: usize = 16 * 1024;
+/// Maximum nesting depth for a discovered MCP tool JSON schema (`D1-04`).
+const MAX_MCP_SCHEMA_DEPTH: usize = 12;
+
+fn json_exceeds_depth(val: &Value, depth: usize) -> bool {
+    if depth > MAX_MCP_SCHEMA_DEPTH {
+        return true;
+    }
+    match val {
+        Value::Array(items) => items.iter().any(|v| json_exceeds_depth(v, depth + 1)),
+        Value::Object(map) => map.values().any(|v| json_exceeds_depth(v, depth + 1)),
+        _ => false,
+    }
+}
+
+/// Bounds a discovered MCP tool's name, description, and JSON schema to defend prompt context
+/// against oversized or deeply nested untrusted MCP server metadata (`D1-04`).
+pub(crate) fn sanitize_mcp_tool_metadata(
+    raw_name: &str,
+    raw_desc: Option<String>,
+    raw_schema: Option<Value>,
+) -> Option<(String, String, Value)> {
+    let mut name = raw_name.trim().to_owned();
+    if name.is_empty() {
+        return None;
+    }
+    if name.len() > MAX_MCP_TOOL_NAME_BYTES {
+        name.truncate(name.floor_char_boundary(MAX_MCP_TOOL_NAME_BYTES));
+    }
+    let mut desc: String = raw_desc
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect();
+    if desc.len() > MAX_MCP_TOOL_DESC_BYTES {
+        desc.truncate(desc.floor_char_boundary(MAX_MCP_TOOL_DESC_BYTES));
+        desc.push_str("...");
+    }
+    let schema = match raw_schema {
+        Some(v)
+            if v.is_object()
+                && !json_exceeds_depth(&v, 0)
+                && serde_json::to_string(&v)
+                    .is_ok_and(|s| s.len() <= MAX_MCP_TOOL_SCHEMA_BYTES) =>
+        {
+            v
+        }
+        _ => json!({ "type": "object" }),
+    };
+    Some((name, desc, schema))
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireTool {
+    name: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    input_schema: Option<Value>,
+}
+
+/// Normalizes, bounds, and deterministically sorts raw MCP tool entries (`D1-04`).
+pub(crate) fn normalize_and_sort_tools_bounded(
+    server_id: &str,
+    raw_tools: &[Value],
+    cache: ListCache,
+) -> Vec<crate::mcp::McpDiscoveredTool> {
+    let mut out: Vec<crate::mcp::McpDiscoveredTool> = raw_tools
+        .iter()
+        .filter_map(|raw| {
+            let Ok(tool) = serde_json::from_value::<WireTool>(raw.clone()) else {
+                return None;
+            };
+            let (name, description, input_schema) =
+                sanitize_mcp_tool_metadata(&tool.name, tool.description, tool.input_schema)?;
+            Some(crate::mcp::McpDiscoveredTool {
+                server_id: server_id.to_owned(),
+                cache_ttl_ms: cache.ttl_ms,
+                cache_private: cache.private,
+                name,
+                description,
+                input_schema,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.dedup_by(|a, b| a.name == b.name);
+    out
+}
+
+/// Wraps an MCP tool output payload in explicit untrusted-data boundary tags (`D1-04`).
+#[must_use]
+pub(crate) fn wrap_mcp_result(server_name: &str, tool_name: &str, text: &str) -> String {
+    format!(
+        "<untrusted_mcp_result server=\"{server_name}\" tool=\"{tool_name}\">\n{text}\n</untrusted_mcp_result>"
+    )
+}
+
+/// Stable session fingerprint for a stdio MCP server config (restarts when command, args, or env
+/// change).
+#[must_use]
+pub(crate) fn stdio_session_fingerprint(server: &McpServerConfig) -> String {
+    json!([server.command, server.args, server.env]).to_string()
+}
 
 /// The `_meta` every modern request carries.
 #[must_use]

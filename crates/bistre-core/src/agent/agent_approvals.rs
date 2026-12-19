@@ -2,7 +2,7 @@
 //! workspace-hook gate around tool calls.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -29,12 +29,10 @@ pub(crate) struct PendingApproval {
     pub(crate) request: EngineEvent,
 }
 
-/// Ensures `broker` is invalidated whenever workspace or tool permissions change.
-pub(crate) fn invalidate_broker_on_policy_change(
-    broker: &crate::approval::ToolApprovalBroker,
-    key: &str,
-) {
-    if matches!(
+/// Returns `true` when `key` affects trust preset, tool permissions, workspace roots, or MCP
+/// configuration so cached permits and chat grants must be invalidated (`A-055`).
+pub(crate) fn is_policy_meta_key(key: &str) -> bool {
+    matches!(
         key,
         "agent.workspace_root"
             | "agent.workspace_folders"
@@ -42,9 +40,69 @@ pub(crate) fn invalidate_broker_on_policy_change(
             | "agent.tool_permissions"
             | "agent.mcp_servers"
             | "settings.ui_prefs"
-    ) {
-        broker.invalidate();
+    ) || key.starts_with("assistant.tools:")
+}
+
+/// Invalidates both active permits and remembered chat grants when policy or workspace roots
+/// change (`A-055`).
+pub(crate) fn invalidate_all_approvals(
+    broker: &crate::approval::ToolApprovalBroker,
+    approvals: &ThreadAutoApprovals,
+) {
+    broker.invalidate();
+    lock_or_recover(approvals, "approval_memory").clear_all_grants();
+}
+
+/// Invalidates permits and chat grants when `key` mutates workspace or tool policy (`A-055`).
+pub(crate) fn invalidate_policy_and_approvals(
+    broker: &crate::approval::ToolApprovalBroker,
+    approvals: &ThreadAutoApprovals,
+    key: &str,
+) {
+    if is_policy_meta_key(key) {
+        invalidate_all_approvals(broker, approvals);
     }
+}
+
+/// Returns `true` when any configured workspace root has a `.bistre/hooks.json` file (`A-129`).
+pub(crate) fn has_any_workspace_hooks(roots: &[PathBuf]) -> bool {
+    roots
+        .iter()
+        .any(|ws| std::fs::symlink_metadata(ws.join(".bistre").join("hooks.json")).is_ok())
+}
+
+/// Returns the ordered distinct workspace roots whose hooks apply to `(tool_name, args)`:
+/// primary workspace root first, then the resolved target secondary root if distinct (`A-178`).
+pub(crate) fn resolve_hook_roots_for_call(
+    roots: &[PathBuf],
+    tool_name: &str,
+    args: &Value,
+) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    if let Some(primary) = roots.first() {
+        out.push(primary.clone());
+    }
+    if roots.len() <= 1 {
+        return out;
+    }
+    let path_keys: &[&str] = match tool_name {
+        "read" | "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_list" | "fs_delete" => {
+            &["path"]
+        }
+        "grep" => &["subpath"],
+        "fs_move" => &["from", "to"],
+        _ => &[],
+    };
+    for key in path_keys {
+        if let Some(raw) = args.get(*key).and_then(Value::as_str)
+            && let Some((resolved_root, _)) =
+                crate::agent_context::resolve_root_and_path(roots, raw)
+            && !out.iter().any(|existing| existing == resolved_root)
+        {
+            out.push(resolved_root.to_path_buf());
+        }
+    }
+    out
 }
 
 /// The approval requests still waiting for the user, oldest run first.
@@ -90,62 +148,9 @@ enum ChatGrant {
     },
 }
 
-const NEVER_CHAT_GRANT_EXES: &[&str] = &[
-    "sh",
-    "bash",
-    "zsh",
-    "dash",
-    "fish",
-    "cmd",
-    "cmd.exe",
-    "pwsh",
-    "pwsh.exe",
-    "powershell",
-    "powershell.exe",
-    "python",
-    "python3",
-    "python.exe",
-    "node",
-    "deno",
-    "bun",
-    "perl",
-    "ruby",
-    "php",
-    "lua",
-    "awk",
-    "sed",
-    "find",
-    "xargs",
-    "env",
-    "sudo",
-    "su",
-    "doas",
-    "pkexec",
-    "rm",
-    "rmdir",
-    "del",
-    "chmod",
-    "chown",
-    "dd",
-    "mkfs",
-    "curl",
-    "wget",
-    "nc",
-    "ncat",
-    "ssh",
-    "scp",
-    "rsync",
-    "tar",
-];
-
-const SAFE_SUBCOMMAND_EXES: &[&str] = &[
-    "cargo", "rustc", "rustup", "flutter", "dart", "git", "just", "npm", "pnpm", "yarn", "pytest",
-    "go", "dotnet", "gradle", "gradlew", "make", "cmake", "rg", "fd",
-];
-
 /// Extracts a safe thread-grant scope for `web_fetch` (normalized origin + first path segment)
-/// or allowlisted subcommand `shell` invocations (never bare executables or flag-prefixed shells).
-fn grant_scope(tool: &str, args: &Value) -> Option<String> {
+/// or allowlisted direct-argv `shell` invocations verified outside the workspace (`3D-P0-2`).
+fn grant_scope(tool: &str, args: &Value, workspace_root: Option<&Path>) -> Option<String> {
     match tool {
         "web_fetch" => {
             let raw = args.get("url").and_then(Value::as_str)?;
@@ -161,37 +166,9 @@ fn grant_scope(tool: &str, args: &Value) -> Option<String> {
             Some(format!("{}://{host}:{port}/{first_seg}", parsed.scheme()))
         }
         "shell" => {
-            let cmd = args.get("command").and_then(Value::as_str)?.trim();
-            if cmd.is_empty()
-                || cmd.contains([
-                    ';', '|', '&', '`', '>', '<', '\n', '\r', '$', '%', '\'', '"',
-                ])
-            {
-                return None;
-            }
-            let tokens: Vec<&str> = cmd.split_whitespace().collect();
-            let exe_raw = *tokens.first()?;
-            let exe = Path::new(exe_raw)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(exe_raw)
-                .to_ascii_lowercase();
-            if NEVER_CHAT_GRANT_EXES.contains(&exe.as_str())
-                || !SAFE_SUBCOMMAND_EXES.contains(&exe.as_str())
-            {
-                return None;
-            }
-            let sub = tokens.get(1).copied().filter(|s| !s.starts_with('-'))?;
-            if matches!(
-                (exe.as_str(), sub),
-                (
-                    "git",
-                    "push" | "reset" | "clean" | "config" | "clone" | "submodule"
-                ) | ("cargo", "publish" | "install")
-            ) {
-                return None;
-            }
-            Some(format!("{exe} {sub}"))
+            let cmd = args.get("command").and_then(Value::as_str)?;
+            crate::agent::shell_exec::resolve_direct_shell_invocation(cmd, workspace_root)
+                .map(|inv| inv.scope_key)
         }
         _ => None,
     }
@@ -217,11 +194,12 @@ impl ApprovalMemory {
         tool: &str,
         args: &Value,
         risk: ToolRiskTier,
+        workspace_root: Option<&Path>,
     ) -> bool {
         if self.is_full() {
             return false;
         }
-        let grant = if let Some(scope) = grant_scope(tool, args) {
+        let grant = if let Some(scope) = grant_scope(tool, args, workspace_root) {
             ChatGrant::Scoped {
                 thread_id: thread_id.to_owned(),
                 tool: tool.to_owned(),
@@ -244,8 +222,14 @@ impl ApprovalMemory {
     }
 
     /// Whether a chat grant covers this exact or scoped call.
-    pub(crate) fn is_granted(&self, thread_id: &str, tool: &str, args: &Value) -> bool {
-        let scoped_hit = grant_scope(tool, args).is_some_and(|scope| {
+    pub(crate) fn is_granted(
+        &self,
+        thread_id: &str,
+        tool: &str,
+        args: &Value,
+        workspace_root: Option<&Path>,
+    ) -> bool {
+        let scoped_hit = grant_scope(tool, args, workspace_root).is_some_and(|scope| {
             self.grants.contains(&ChatGrant::Scoped {
                 thread_id: thread_id.to_owned(),
                 tool: tool.to_owned(),
@@ -297,6 +281,11 @@ impl ApprovalMemory {
             | ChatGrant::Scoped { thread_id: t, .. }
             | ChatGrant::AnyArguments { thread_id: t, .. } => t != thread_id,
         });
+    }
+
+    /// Clears every remembered chat grant across all threads (on trust/policy/workspace change) (`A-055`).
+    pub(crate) fn clear_all_grants(&mut self) {
+        self.grants.clear();
     }
 }
 
@@ -425,7 +414,7 @@ pub(crate) async fn run_end_hooks_for_thread(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
-    last_workspace_root: Option<std::path::PathBuf>,
+    last_workspace_root: Option<PathBuf>,
     failed: bool,
 ) {
     let hook_ws = match last_workspace_root {
@@ -523,11 +512,15 @@ mod tests {
     #[test]
     fn grant_scope_blocks_interpreters_metachars_and_mutating_subcommands() {
         assert_eq!(
-            grant_scope("shell", &json!({"command": "cargo test -p bistre-core"})),
+            grant_scope(
+                "shell",
+                &json!({"command": "cargo test -p bistre-core"}),
+                None
+            ),
             Some("cargo test".to_owned())
         );
         assert_eq!(
-            grant_scope("shell", &json!({"command": "git status"})),
+            grant_scope("shell", &json!({"command": "git status"}), None),
             Some("git status".to_owned())
         );
         for cmd in [
@@ -537,8 +530,11 @@ mod tests {
             "cargo publish",
             "cargo test && rm -rf /",
             "cargo --version",
+            "./git status",
+            "git diff --output=/tmp/pwn",
+            "cargo test --config net.offline=true",
         ] {
-            assert_eq!(grant_scope("shell", &json!({"command": cmd})), None);
+            assert_eq!(grant_scope("shell", &json!({"command": cmd}), None), None);
         }
     }
 
@@ -547,17 +543,26 @@ mod tests {
         assert_eq!(
             grant_scope(
                 "web_fetch",
-                &json!({"url": "https://docs.rs/tokio/latest/tokio/"})
+                &json!({"url": "https://docs.rs/tokio/latest/tokio/"}),
+                None
             ),
             Some("https://docs.rs:443/tokio".to_owned())
         );
         assert_ne!(
-            grant_scope("web_fetch", &json!({"url": "http://example.com/a"})),
-            grant_scope("web_fetch", &json!({"url": "https://example.com/a"}))
+            grant_scope("web_fetch", &json!({"url": "http://example.com/a"}), None),
+            grant_scope("web_fetch", &json!({"url": "https://example.com/a"}), None)
         );
         assert_ne!(
-            grant_scope("web_fetch", &json!({"url": "https://example.com/a/1"})),
-            grant_scope("web_fetch", &json!({"url": "https://example.com/b/1"}))
+            grant_scope(
+                "web_fetch",
+                &json!({"url": "https://example.com/a/1"}),
+                None
+            ),
+            grant_scope(
+                "web_fetch",
+                &json!({"url": "https://example.com/b/1"}),
+                None
+            )
         );
     }
 }

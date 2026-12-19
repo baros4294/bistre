@@ -413,7 +413,7 @@ impl InProcessEngine {
 
     pub fn set_kv_meta(&self, key: String, value: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
-            crate::agent_tools::invalidate_broker_on_policy_change(&self.broker, &key);
+            self.revoke_approvals_for_key(&key);
             if key == "agent.mcp_servers" {
                 crate::mcp_stdio::close_all_stdio_sessions();
                 crate::mcp_listen::stop_all();

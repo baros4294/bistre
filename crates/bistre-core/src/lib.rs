@@ -20,16 +20,22 @@ pub(crate) mod providers;
 mod tests;
 pub(crate) mod tools;
 
-pub use agent::{cron, goal, hooks};
+pub use agent::agent_tools::ToolPermission;
+pub use agent::bg_tasks::BackgroundTaskManager;
+pub use agent::reactive_wakeup::dispatch_task_control;
+pub use agent::{cron, goal, hooks, shell_exec};
 pub use catalog::utility;
 pub use context::replay_policy;
 pub use daemon::{daemon_launch, daemon_serve, ipc_client, power};
-pub use media::attachments;
+pub use media::{attachments, remote_cleanup};
 #[doc(hidden)]
 pub use ota::release_cli::run_ota_manifest_cli;
 pub use platform::{desktop_helpers, net, process_util, vault_key};
-pub use providers::credentials;
-pub use tools::skills;
+pub use providers::{credentials, privacy_policy};
+pub use tools::{
+    ToolExecutionOutput, classify_tool_risk, secret_paths, skill_archive, skills, tool_glob,
+    tool_grep, tool_read_with_media,
+};
 
 pub(crate) use agent::{
     agent_approvals, agent_context, agent_tools, approval, bg_tasks, delegate, reactive_wakeup,
@@ -54,7 +60,9 @@ pub(crate) use media::{
     media_wire, mime_sniff, office_text, voice,
 };
 pub(crate) use ota::{ota_install, ota_manifest};
-pub(crate) use platform::{data_wipe, diag_log, http_clients, ssrf, storage_files};
+pub(crate) use platform::{
+    data_wipe, diag_log, forensic_cleanup, http_clients, ssrf, storage_files,
+};
 pub(crate) use providers::{
     capability_cache, custom_headers, effort_levels, error_policy, finish, provider_backoff,
     provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream, wire_stream_gemini,
@@ -179,7 +187,7 @@ pub struct InProcessEngine {
     /// Native host-bridge coordinator and ephemeral screenshot buffer (`computer_use`).
     host_actions: Arc<computer_use::HostActionBroker>,
     /// Event-driven background shell and async subagent task coordinator.
-    bg_tasks: Arc<bg_tasks::BackgroundTaskManager>,
+    bg_tasks: Arc<BackgroundTaskManager>,
     /// Signaled whenever `settings.ui_prefs` or `settings.tray_labels` changes in `kv_meta`.
     tray_config_changed: Arc<Notify>,
 }
@@ -243,25 +251,22 @@ impl InProcessEngine {
         let vault = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
         let power = PowerCoordinator::new(power_backend);
         let web = ssrf::PublicWebTransport::new();
-        let pricing = engine::engine_queries::run_boot_housekeeping(&dir, &storage, &power, &web)?;
+        let pricing = engine::engine_queries::run_boot_housekeeping(
+            &dir,
+            &storage,
+            &vault,
+            &power,
+            &web,
+            preseeded_http.as_ref(),
+        )?;
         let (events_tx, _) = broadcast::channel(EVENT_BUS_CAPACITY);
-        if let Err(err) = durability::recover_interrupted_runs(&storage, &events_tx) {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "boot recovery of interrupted agent runs failed"
-            );
-        }
-        let bg_tasks = Arc::new(bg_tasks::BackgroundTaskManager::new(
+        engine::engine_queries::recover_interrupted_on_boot(&storage, &events_tx);
+        let bg_tasks = Arc::new(BackgroundTaskManager::new(
             dir.clone(),
             Arc::clone(&storage),
             events_tx.clone(),
         ));
-        let http_lock = std::sync::OnceLock::new();
-        if let Some(client) = preseeded_http
-            && http_lock.set(Ok(client)).is_err()
-        {
-            tracing::debug!("preseeded HTTP client lock already populated");
-        }
+        let http_lock = engine::engine_queries::init_http_lock(preseeded_http);
         let mcp_http = mcp::McpHttpTransport::with_public(web.clone());
         Ok(Arc::new(Self {
             data_dir: dir,

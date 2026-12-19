@@ -16,6 +16,7 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  PROPTEST_CASES: "32"
   RUST_VERSION: "1.100.0"
   FLUTTER_VERSION: "3.50.1"
   ANDROID_NDK_VERSION: "30.0.16248370"
@@ -256,6 +257,21 @@ jobs:
           done
           dart run tools/bistre_guard/bin/bistre_guard.dart ffi-isolation
           cargo build --locked -p bistre-daemon -p bistre-ffi
+      - name: Deterministic fuzz, allocator-cap, and native OS confinement harnesses
+        shell: bash
+        env:
+          PROPTEST_CASES: "32"
+        run: |
+          set -euo pipefail
+          # Harness #1: isolated counting-allocator Office ZIP/XML heap-cap binary.
+          cargo nextest run --locked -p bistre-core --test office_text_alloc
+          # Harness #4: native Linux/Windows NTFS confinement, junction, ADS, 8.3, CWD & shim suite.
+          cargo nextest run --locked -p bistre-core --test sandbox_confinement_redteam
+          # Harness #5A: seeded skill ZIP archive & SQLite WAL/recovery fuzz harnesses.
+          cargo nextest run --locked -p bistre-core --test skill_zip_fuzz
+          cargo nextest run --locked -p bistre-storage --test storage_resilience_fuzz
+          # Harness #5B: seeded privacy, redaction, and fail-closed settings/export properties.
+          cargo nextest run --locked -p bistre-core --test privacy_fail_closed_proptest
       - name: Live Rust FRB v2 Native Assets round-trip test
         if: runner.os == 'Linux' || needs.plan.outputs.ffi_roundtrip == 'true'
         working-directory: apps/bistre_app
@@ -367,6 +383,10 @@ jobs:
               sys.exit(1)
           print(f"OK: all {len(suites)} non-gallery Flutter test files stayed within <= 10.0s budget.")
           PY
+          # Explicit deterministic Dart parser scaling & diagram/SVG fuzz suites (Lane 1).
+          flutter test --concurrency=1 \
+            test/markdown/markdown_parser_scaling_test.dart \
+            test/markdown/diagram_and_svg_scaling_test.dart
           BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart
       - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'

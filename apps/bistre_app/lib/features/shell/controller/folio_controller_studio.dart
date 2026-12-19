@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
+import '../../../platform/pasted_file_staging.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
@@ -67,6 +68,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   void addAttachment(ComposerAttachment item, {String? threadId}) {
     final tid = threadId ?? threadStore.activeThread?.id;
     media.addAttachmentFor(tid, item, maxAttachments: 12, maxImages: 4);
+    PastedFileStaging.markAttachedFor(this, item.path);
     notify();
   }
 
@@ -74,6 +76,36 @@ mixin FolioStudioMixin on FolioControllerBase {
     final tid = threadId ?? threadStore.activeThread?.id;
     media.removeAttachmentFor(tid, id);
     notify();
+  }
+
+  void _reconcileStagedAttachments() {
+    PastedFileStaging.reconcileOwner(
+      this,
+      () => media.attachmentsByThread.values
+          .expand((list) => list)
+          .map((item) => item.path)
+          .where((path) => path.isNotEmpty),
+      wipeRequested: catalog.library.wipePending,
+      dataDir: session.bootDataDir,
+    );
+  }
+
+  @override
+  void notify() {
+    _reconcileStagedAttachments();
+    super.notify();
+  }
+
+  @override
+  void cleanupThreadState(String threadId) {
+    super.cleanupThreadState(threadId);
+    _reconcileStagedAttachments();
+  }
+
+  @override
+  void dispose() {
+    unawaited(PastedFileStaging.wipeOwner(this, dataDir: session.bootDataDir));
+    super.dispose();
   }
 
   void attachInlineFileComment(String filePath, String lineRange) {
@@ -98,11 +130,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     final path = await BistreDesktopHost.pickLocalFile(
       title: title,
       filterLabel: filterLabel,
-      filterSpec:
-          '*.png;*.jpg;*.jpeg;*.webp;*.gif;*.pdf;*.docx;*.doc;*.dotx;*.odt;'
-          '*.xlsx;*.xls;*.ods;*.pptx;*.ppt;*.odp;*.mp3;*.wav;*.ogg;*.m4a;*.aac;'
-          '*.flac;*.mp4;*.webm;*.mov;*.txt;*.md;*.csv;*.tsv;*.json;*.xml;*.yaml;'
-          '*.yml;*.rs;*.dart;*.py;*.js;*.ts',
+      filterSpec: kComposerAttachmentFilterSpec,
     );
     if (session.disposed || path == null || path.trim().isEmpty) return;
     attachLocalFile(path, threadId: targetThreadId);
@@ -134,19 +162,17 @@ mixin FolioStudioMixin on FolioControllerBase {
       }
       final png = copied?.png;
       if (png != null) {
-        final written = await _writePastedFile('$imageFileName.png', png);
-        if (!session.disposed)
-          attachLocalFile(written, threadId: targetThreadId);
+        await _stageAndAttachPasted('$imageFileName.png', png, targetThreadId);
         return null;
       }
       final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
       if (session.disposed) return null;
       if (text.length <= kPasteAsFileChars) return text;
-      final written = await _writePastedFile(
+      await _stageAndAttachPasted(
         '$textFileName.txt',
         utf8.encode(text),
+        targetThreadId,
       );
-      if (!session.disposed) attachLocalFile(written, threadId: targetThreadId);
       return null;
     } catch (e) {
       fail(e, threadId: targetThreadId);
@@ -176,80 +202,60 @@ mixin FolioStudioMixin on FolioControllerBase {
       return false;
     }
     try {
-      final written = await _writePastedFile('$imageFileName.$ext', bytes);
-      if (session.disposed) return false;
-      attachLocalFile(written, threadId: targetThreadId);
-      return true;
+      return await _stageAndAttachPasted(
+        '$imageFileName.$ext',
+        bytes,
+        targetThreadId,
+      );
     } catch (e) {
       fail(e, threadId: targetThreadId);
       return false;
     }
   }
 
-  /// Writes pasted bytes to a new folder in the system temp folder; the file is read and
-  /// stored with the message when it is sent.
-  Future<String> _writePastedFile(String name, List<int> bytes) async {
-    final dir = await Directory.systemTemp.createTemp('bistre-paste-');
-    final file = File('${dir.path}${Platform.pathSeparator}$name');
-    await file.writeAsBytes(bytes, flush: true);
-    return file.path;
+  /// Stages pasted bytes in Bistre's private owner-only temp directory and attaches the file.
+  Future<bool> _stageAndAttachPasted(
+    String name,
+    List<int> bytes,
+    String? threadId,
+  ) async {
+    final staging = PastedFileStaging.forOwner(
+      this,
+      dataDir: session.bootDataDir,
+    );
+    final written = await staging.stageBytes(
+      bytes,
+      fileName: name,
+      markPendingAttach: true,
+    );
+    if (session.disposed) {
+      unawaited(staging.unlink(written));
+      return false;
+    }
+    attachLocalFile(written, threadId: threadId, displayName: name);
+    return true;
   }
 
   /// Adds a local file to the message being written (picked, dropped, or pasted), its kind
   /// taken from the extension.
-  void attachLocalFile(String path, {String? threadId}) {
+  void attachLocalFile(String path, {String? threadId, String? displayName}) {
     final clean = path.trim();
     if (clean.isEmpty) return;
     final targetThreadId = threadId ?? threadStore.activeThread?.id;
-    final name = clean.split(RegExp(r'[/\\]')).last;
-    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
-    final isImg =
-        ext == 'png' ||
-        ext == 'jpg' ||
-        ext == 'jpeg' ||
-        ext == 'webp' ||
-        ext == 'gif';
-    final mime = switch (ext) {
-      'png' => 'image/png',
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'webp' => 'image/webp',
-      'gif' => 'image/gif',
-      'pdf' => 'application/pdf',
-      'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'dotx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
-      'doc' => 'application/msword',
-      'xlsx' =>
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'xls' => 'application/vnd.ms-excel',
-      'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      'ppt' => 'application/vnd.ms-powerpoint',
-      'odt' => 'application/vnd.oasis.opendocument.text',
-      'ods' => 'application/vnd.oasis.opendocument.spreadsheet',
-      'odp' => 'application/vnd.oasis.opendocument.presentation',
-      'mp3' => 'audio/mpeg',
-      'wav' => 'audio/wav',
-      'ogg' => 'audio/ogg',
-      'm4a' => 'audio/mp4',
-      'aac' => 'audio/aac',
-      'flac' => 'audio/flac',
-      'mp4' => 'video/mp4',
-      'webm' => 'video/webm',
-      'mov' => 'video/quicktime',
-      'csv' => 'text/csv',
-      'tsv' => 'text/tab-separated-values',
-      'json' => 'application/json',
-      'xml' => 'application/xml',
-      _ => 'text/plain',
-    };
+    final trimmedName = displayName?.trim() ?? '';
+    final name = trimmedName.isNotEmpty
+        ? trimmedName
+        : clean.split(RegExp(r'[/\\]')).last;
+    final meta = inferAttachmentFileMeta(name);
     final id =
         'att_${DateTime.now().millisecondsSinceEpoch}_${++media.attachmentSeq}';
     addAttachment(
       ComposerAttachment(
         id: id,
         name: name,
-        mimeType: mime,
+        mimeType: meta.mimeType,
         path: clean,
-        isImage: isImg,
+        isImage: meta.isImage,
       ),
       threadId: targetThreadId,
     );
@@ -331,54 +337,52 @@ mixin FolioStudioMixin on FolioControllerBase {
     }
   }
 
+  Future<void> _mutateMemory(
+    Future<void> Function() action, {
+    L10nKey? toast,
+  }) async {
+    try {
+      await action();
+      catalog.memoryEntries = await gateway.listMemoryEntries();
+      if (toast != null) showToast(toast);
+      notify();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
   Future<void> addMemoryEntry({
     required String content,
     String scope = 'global',
   }) async {
     final clean = content.trim();
     if (clean.isEmpty) return;
-    try {
-      await gateway.upsertMemoryEntry(
+    await _mutateMemory(
+      () => gateway.upsertMemoryEntry(
         scope: scope,
         scopeId: 'default',
         key: 'note_${DateTime.now().millisecondsSinceEpoch}',
         content: clean,
-      );
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      showToast(L10nKey.toastSettingsSaved);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      ),
+      toast: L10nKey.toastSettingsSaved,
+    );
   }
 
-  Future<void> toggleMemoryPinned(EngineMemoryEntry entry) async {
-    try {
-      await gateway.upsertMemoryEntry(
-        id: entry.id,
-        scope: entry.scope,
-        scopeId: entry.scopeId,
-        key: entry.key,
-        content: entry.content,
-        pinned: !entry.pinned,
-      );
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> toggleMemoryPinned(EngineMemoryEntry entry) => _mutateMemory(
+    () => gateway.upsertMemoryEntry(
+      id: entry.id,
+      scope: entry.scope,
+      scopeId: entry.scopeId,
+      key: entry.key,
+      content: entry.content,
+      pinned: !entry.pinned,
+    ),
+  );
 
-  Future<void> deleteMemoryEntry(String entryId) async {
-    try {
-      await gateway.deleteMemoryEntry(entryId);
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      showToast(L10nKey.toastDeleted);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteMemoryEntry(String entryId) => _mutateMemory(
+    () => gateway.deleteMemoryEntry(entryId),
+    toast: L10nKey.toastDeleted,
+  );
 
   Future<String> loadSkillBody(String skillPath) async {
     if (threadStore.workspaceRootPath.isEmpty) return '';
@@ -393,68 +397,64 @@ mixin FolioStudioMixin on FolioControllerBase {
     }
   }
 
+  Future<void> _mutateCron(
+    Future<void> Function() action, {
+    L10nKey? toast,
+  }) async {
+    try {
+      await action();
+      catalog.cronJobs = await gateway.listCronJobs();
+      if (toast != null) showToast(toast);
+      notify();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
   Future<void> createCronJob({
     required String name,
     required String scheduleExpr,
     required String prompt,
-  }) async {
-    try {
-      await gateway.upsertCronJob(
-        EngineCronJob(
-          name: name.trim(),
-          scheduleExpr: scheduleExpr.trim(),
-          prompt: prompt.trim(),
-          assistantId: activeAssistantId,
-          unattendedPolicy: prefs.settings.unattendedPolicy,
-          // Sandbox auto approves only inside the run's own worktree, so its jobs get one.
-          useWorktree:
-              prefs.settings.unattendedPolicy == 'sandbox_worktree_auto',
+  }) => _mutateCron(
+    () => gateway.upsertCronJob(
+      EngineCronJob(
+        name: name.trim(),
+        scheduleExpr: scheduleExpr.trim(),
+        prompt: prompt.trim(),
+        assistantId: activeAssistantId,
+        unattendedPolicy: prefs.settings.unattendedPolicy,
+        // Sandbox auto approves only inside the run's own worktree, so its jobs get one.
+        useWorktree: prefs.settings.unattendedPolicy == 'sandbox_worktree_auto',
+      ),
+    ),
+    toast: L10nKey.toastSettingsSaved,
+  );
+
+  Future<void> toggleCronJobEnabled(EngineCronJob job, bool enabled) =>
+      _mutateCron(
+        () => gateway.upsertCronJob(
+          EngineCronJob(
+            id: job.id,
+            name: job.name,
+            workspaceId: job.workspaceId,
+            assistantId: job.assistantId,
+            scheduleExpr: job.scheduleExpr,
+            prompt: job.prompt,
+            mode: job.mode,
+            unattendedPolicy: job.unattendedPolicy,
+            useWorktree: job.useWorktree,
+            enabled: enabled,
+            nextRunMs: job.nextRunMs,
+            lastRunId: job.lastRunId,
+            lastStatus: job.lastStatus,
+          ),
         ),
       );
-      catalog.cronJobs = await gateway.listCronJobs();
-      showToast(L10nKey.toastSettingsSaved);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
 
-  Future<void> toggleCronJobEnabled(EngineCronJob job, bool enabled) async {
-    try {
-      await gateway.upsertCronJob(
-        EngineCronJob(
-          id: job.id,
-          name: job.name,
-          workspaceId: job.workspaceId,
-          assistantId: job.assistantId,
-          scheduleExpr: job.scheduleExpr,
-          prompt: job.prompt,
-          mode: job.mode,
-          unattendedPolicy: job.unattendedPolicy,
-          useWorktree: job.useWorktree,
-          enabled: enabled,
-          nextRunMs: job.nextRunMs,
-          lastRunId: job.lastRunId,
-          lastStatus: job.lastStatus,
-        ),
-      );
-      catalog.cronJobs = await gateway.listCronJobs();
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
-
-  Future<void> deleteCronJob(String jobId) async {
-    try {
-      await gateway.deleteCronJob(jobId);
-      catalog.cronJobs = await gateway.listCronJobs();
-      showToast(L10nKey.toastDeleted);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteCronJob(String jobId) => _mutateCron(
+    () => gateway.deleteCronJob(jobId),
+    toast: L10nKey.toastDeleted,
+  );
 
   void recordToolActivity(ToolActivityEntry entry) =>
       recordToolActivityFor(entry);

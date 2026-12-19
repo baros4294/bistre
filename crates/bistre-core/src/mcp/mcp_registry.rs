@@ -129,6 +129,7 @@ fn entry(server: &Value) -> Option<McpRegistryEntry> {
             args,
             url,
             enabled: false,
+            env: std::collections::BTreeMap::new(),
         },
         name,
         version,

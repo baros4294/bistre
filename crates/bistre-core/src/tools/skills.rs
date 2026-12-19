@@ -1,18 +1,31 @@
 //! Progressive-disclosure `SKILL.md` frontmatter indexer and `AGENTS.md` workspace discovery.
 //!
 //! Only lightweight YAML frontmatter (`name` + `description`) is indexed at startup so context
-//! stays tiny; full `SKILL.md` instructions load strictly on demand when activated.
+//! stays tiny; full `SKILL.md` instructions load strictly on demand when activated. Every read is
+//! handle-confined to the target directory, refuses symlinks/junctions/hardlinks, enforces
+//! `is_forbidden_secret_path`, and bounds bytes with `Read::take` (`3D-P0-1` / `D1-01`).
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use bistre_crypto::fs_confinement::{
+    ConfinedOpen, file_link_count, is_path_reparse_or_symlink, normalize_windows_verbatim,
+    open_confined,
+};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use cap_std::ambient_authority;
+use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
+use crate::tools::secret_paths::is_forbidden_secret_path;
+
 const MAX_SKILL_BODY_BYTES: usize = 128 * 1024;
+/// Maximum frontmatter discovery read per `SKILL.md` (`64 KiB`, `D1-01`).
+const MAX_SKILL_DISCOVERY_BYTES: u64 = 64 * 1024;
+/// Maximum workspace instruction file read (`64 KiB`, `D1-01`).
+const MAX_INSTRUCTION_READ_BYTES: u64 = 64 * 1024;
 /// Maximum indexed skills per workspace.
 const MAX_INDEXED_SKILLS: usize = 64;
-/// `SKILL.md` files above this size are skipped during discovery (never read whole).
-const MAX_SKILL_FILE_BYTES: u64 = 512 * 1024;
 
 /// Compact metadata entry indexed from `SKILL.md` YAML frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,88 +35,236 @@ pub struct SkillIndexEntry {
     pub path: String,
 }
 
+fn read_confined_utf8_capped(root: &Path, rel: &Path, max_bytes: u64) -> Option<(String, bool)> {
+    let rel_str = rel.to_string_lossy().replace('\\', "/");
+    if is_forbidden_secret_path(&rel_str) {
+        return None;
+    }
+    let (file, verified_rel) = match open_confined(root, rel, ConfinedOpen::Read) {
+        Ok(pair) => pair,
+        Err(err) => {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                tracing::debug!(error = %err, path = %rel_str, "confined skill read skipped");
+            }
+            return None;
+        }
+    };
+    let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
+    if is_forbidden_secret_path(&verified_str) {
+        return None;
+    }
+    let Ok(meta) = file.metadata() else {
+        return None;
+    };
+    if !meta.is_file() || !file_link_count(&file).is_ok_and(|n| n <= 1) {
+        return None;
+    }
+    let mut raw = Vec::new();
+    let mut limited = file.take(max_bytes.saturating_add(1));
+    if limited.read_to_end(&mut raw).is_err() {
+        return None;
+    }
+    let limit = usize::try_from(max_bytes).unwrap_or(usize::MAX);
+    let truncated = raw.len() > limit;
+    if truncated {
+        raw.truncate(limit);
+    }
+    match String::from_utf8(raw) {
+        Ok(text) => Some((text, truncated)),
+        Err(err) => {
+            let valid = err.utf8_error().valid_up_to();
+            let bytes = err.into_bytes();
+            let slice = bytes.get(..valid)?;
+            match String::from_utf8(slice.to_vec()) {
+                Ok(s) => Some((s, true)),
+                Err(_) => None,
+            }
+        }
+    }
+}
+
 /// Scans `.agents/skills/*/SKILL.md` and `skills/*/SKILL.md` inside `workspace_root`,
-/// returning sorted frontmatter entries without loading full bodies into memory.
+/// returning sorted frontmatter entries without following symlinks or loading full bodies.
 pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> {
-    let mut found = discover_skills_in(&workspace_root.join(".agents").join("skills"));
-    found.extend(discover_skills_in(&workspace_root.join("skills")));
+    let Ok(canon_ws) = std::fs::canonicalize(workspace_root).map(normalize_windows_verbatim) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for rel_sub in [Path::new(".agents").join("skills"), PathBuf::from("skills")] {
+        if has_reparse_component(&canon_ws, &rel_sub) {
+            continue;
+        }
+        found.extend(discover_skills_in(&canon_ws.join(&rel_sub)));
+    }
     found.sort_by(|a, b| a.name.cmp(&b.name));
     found.dedup_by(|a, b| a.name == b.name);
     found.truncate(MAX_INDEXED_SKILLS);
     found
 }
 
+fn has_reparse_component(base: &Path, rel: &Path) -> bool {
+    let mut cur = base.to_path_buf();
+    for comp in rel.components() {
+        cur.push(comp.as_os_str());
+        match is_path_reparse_or_symlink(&cur) {
+            Ok(false) => {}
+            Ok(true) | Err(_) => return true,
+        }
+    }
+    false
+}
+
 /// The skills in `dir` (`<dir>/<folder>/SKILL.md`), at most `MAX_INDEXED_SKILLS`, sorted by
-/// name. A missing folder has none; a `SKILL.md` that cannot be read is logged and skipped.
+/// name. A missing folder has none; symlinks, junctions, hardlinks, and secrets are skipped.
 pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
     const MAX_SCAN_ENTRIES: usize = 512;
     let mut found = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(canon_dir) = std::fs::canonicalize(dir).map(normalize_windows_verbatim) else {
+        return found;
+    };
+    let Ok(cap_dir) = Dir::open_ambient_dir(&canon_dir, ambient_authority()) else {
+        return found;
+    };
+    let Ok(entries) = cap_dir.entries() else {
         return found;
     };
     for entry in entries.flatten().take(MAX_SCAN_ENTRIES) {
-        if entry.file_name().to_string_lossy().starts_with('.') {
+        let name_os = entry.file_name();
+        let name_str = name_os.to_string_lossy();
+        if name_str.starts_with('.') || is_forbidden_secret_path(&name_str) {
             continue;
         }
-        let candidate = entry.path().join("SKILL.md");
-        if !candidate
-            .metadata()
-            .is_ok_and(|m| m.is_file() && m.len() <= MAX_SKILL_FILE_BYTES)
-        {
+        let child_path = canon_dir.join(&name_os);
+        if is_path_reparse_or_symlink(&child_path).unwrap_or(true) {
             continue;
         }
-        match std::fs::read_to_string(&candidate) {
-            Ok(raw) => {
-                let (name, description) =
-                    parse_skill_frontmatter(&raw, &entry.file_name().to_string_lossy());
-                found.push(SkillIndexEntry {
-                    name,
-                    description,
-                    path: candidate.display().to_string(),
-                });
-            }
-            Err(err) => tracing::warn!(error = %err, "skill file unreadable; skipped"),
-        }
+        let rel = PathBuf::from(&name_os).join("SKILL.md");
+        let Some((raw, _)) = read_confined_utf8_capped(&canon_dir, &rel, MAX_SKILL_DISCOVERY_BYTES)
+        else {
+            continue;
+        };
+        let (name, description) = parse_skill_frontmatter(&raw, &name_str);
+        found.push(SkillIndexEntry {
+            name,
+            description,
+            path: dir.join(&rel).display().to_string(),
+        });
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
     found.truncate(MAX_INDEXED_SKILLS);
     found
 }
 
-/// Loads the full `SKILL.md` instruction body on demand (capped at 128 KiB).
-pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult<String> {
-    let canon_root = std::fs::canonicalize(workspace_root)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_canon"))?;
-    let canon_file = std::fs::canonicalize(skill_path)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found"))?;
-    if !canon_file.starts_with(&canon_root)
-        || canon_file.file_name().is_none_or(|n| n != "SKILL.md")
-    {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "skill_outside_workspace",
-        ));
+fn relative_skill_path(
+    workspace_root: &Path,
+    canon_root: &Path,
+    skill_path: &Path,
+) -> Option<PathBuf> {
+    if !skill_path.is_absolute() {
+        return Some(skill_path.to_path_buf());
     }
-    let mut text = std::fs::read_to_string(&canon_file)
+    let norm_skill = normalize_windows_verbatim(skill_path.to_path_buf());
+    let norm_root = normalize_windows_verbatim(workspace_root.to_path_buf());
+    match norm_skill
+        .strip_prefix(canon_root)
+        .or_else(|_| norm_skill.strip_prefix(&norm_root))
+    {
+        Ok(rel) => Some(rel.to_path_buf()),
+        Err(_) => None,
+    }
+}
+
+/// Loads the full `SKILL.md` instruction body on demand (handle-confined, no symlinks/hardlinks,
+/// capped at 128 KiB).
+/// Formats a workspace instruction file (`AGENTS.md`/`CLAUDE.md`) inside explicit untrusted-data
+/// boundary tags (`D1-04`).
+#[must_use]
+pub(crate) fn format_untrusted_instruction(file_name: &str, text: &str) -> String {
+    format!(
+        "<untrusted_workspace_file name=\"{file_name}\">\n[Workspace instructions from {file_name}]\n{text}\n</untrusted_workspace_file>"
+    )
+}
+
+pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult<String> {
+    let denied =
+        || BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_outside_workspace");
+    let canon_root = std::fs::canonicalize(workspace_root)
+        .map(normalize_windows_verbatim)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_canon"))?;
+    let rel = relative_skill_path(workspace_root, &canon_root, skill_path).ok_or_else(denied)?;
+    let rel_str = rel.to_string_lossy().replace('\\', "/");
+    if is_forbidden_secret_path(&rel_str) || rel.file_name().is_none_or(|n| n != "SKILL.md") {
+        return Err(denied());
+    }
+    let (file, verified_rel) =
+        open_confined(&canon_root, &rel, ConfinedOpen::Read).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found")
+            } else {
+                denied()
+            }
+        })?;
+    let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
+    if is_forbidden_secret_path(&verified_str)
+        || verified_rel.file_name().is_none_or(|n| n != "SKILL.md")
+    {
+        return Err(denied());
+    }
+    if !file.metadata().is_ok_and(|m| m.is_file()) || !file_link_count(&file).is_ok_and(|n| n <= 1)
+    {
+        return Err(denied());
+    }
+    let cap = u64::try_from(MAX_SKILL_BODY_BYTES).unwrap_or(u64::MAX);
+    let mut raw = Vec::new();
+    file.take(cap.saturating_add(1))
+        .read_to_end(&mut raw)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read"))?;
-    if text.len() > MAX_SKILL_BODY_BYTES {
-        let cut = text.floor_char_boundary(MAX_SKILL_BODY_BYTES);
-        text.truncate(cut);
+    let truncated = raw.len() > MAX_SKILL_BODY_BYTES;
+    if truncated {
+        raw.truncate(MAX_SKILL_BODY_BYTES);
+    }
+    let mut text = match String::from_utf8(raw) {
+        Ok(s) => s,
+        Err(err) if truncated => {
+            let valid = err.utf8_error().valid_up_to();
+            let bytes = err.into_bytes();
+            let slice = bytes.get(..valid).ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read")
+            })?;
+            String::from_utf8(slice.to_vec()).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read")
+            })?
+        }
+        Err(_) => {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::StorageNotFound,
+                "skill_read",
+            ));
+        }
+    };
+    if truncated {
         text.push_str("\n...[truncated]");
     }
     Ok(text)
 }
 
-/// Discovers workspace-level instruction files (`AGENTS.md` and `CLAUDE.md`) in order.
+/// Discovers workspace-level instruction files (`AGENTS.md` and `CLAUDE.md`) in order, refusing
+/// symlinks/junctions/hardlinks and capping reads at 64 KiB (`3D-P0-1`).
 pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, String)> {
+    let Ok(canon_root) = std::fs::canonicalize(workspace_root).map(normalize_windows_verbatim)
+    else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for name in ["AGENTS.md", "CLAUDE.md"] {
-        let candidate = workspace_root.join(name);
-        if std::fs::metadata(&candidate).is_ok_and(|m| m.is_file())
-            && let Ok(text) = std::fs::read_to_string(&candidate)
+        if let Some((mut text, truncated)) =
+            read_confined_utf8_capped(&canon_root, Path::new(name), MAX_INSTRUCTION_READ_BYTES)
             && !text.trim().is_empty()
         {
-            out.push((candidate, text));
+            if truncated {
+                text.push_str("\n...[truncated]");
+            }
+            out.push((workspace_root.join(name), text));
         }
     }
     out
@@ -144,8 +305,6 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    /// A file outside the workspace is a path denial with its own key, not an "edit hash
-    /// mismatch" (which sent the user to the wrong fix).
     #[test]
     fn a_skill_outside_the_workspace_is_a_path_denial() -> TestResult {
         let ws = tempdir()?;
@@ -167,7 +326,7 @@ mod tests {
         assert!(
             bistre_protocol::atomic_write_bytes(
                 &skill_dir.join("SKILL.md"),
-                b"---\nname: code-review\ndescription: Rigorous security & diff audit\n---\n# Instructions\nCheck every edge case.\n",
+                b"---\nname: code-review\ndescription: Rigorous security & diff review\n---\n# Instructions\nCheck every edge case.\n",
             )
             .is_ok()
         );
@@ -183,7 +342,7 @@ mod tests {
         assert_eq!(indexed.len(), 1);
         let first = indexed.first().ok_or("missing skill")?;
         assert_eq!(first.name, "code-review");
-        assert_eq!(first.description, "Rigorous security & diff audit");
+        assert_eq!(first.description, "Rigorous security & diff review");
 
         let body = Some(load_skill_body(dir.path(), Path::new(&first.path))?);
         assert!(

@@ -21,7 +21,7 @@ const MAX_BLOB_SCAN_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SINGLE_LINE_BYTES: usize = 64 * 1024;
 
 /// Deterministic 8-hex-char thread prefix so each thread can read only its own spilled blobs.
-fn thread_blob_prefix(thread_id: &str) -> String {
+pub(crate) fn thread_blob_prefix(thread_id: &str) -> String {
     let hex = blake3::hash(thread_id.as_bytes()).to_hex();
     let s = hex.as_str();
     format!("t{}-", s.get(..8).unwrap_or(s))

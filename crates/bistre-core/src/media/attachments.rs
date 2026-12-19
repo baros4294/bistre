@@ -30,7 +30,7 @@ pub const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
 /// Maximum file size sent inline as base64 (`16 MiB`); larger files use Files API where available.
 pub const MAX_INLINE_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum extracted text size for text/code or Office XML fallback (`512 KiB`).
-pub(crate) const MAX_EXTRACTED_TEXT_BYTES: usize = 512 * 1024;
+pub const MAX_EXTRACTED_TEXT_BYTES: usize = 512 * 1024;
 /// Maximum decompressed bytes read from any single Office ZIP archive (zip-bomb guard).
 pub(crate) const MAX_OFFICE_ZIP_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum number of ZIP entries inspected per Office archive.
@@ -100,16 +100,14 @@ fn read_disk_remote_cache(data_dir: &Path, now: u64) -> HashMap<String, CachedRe
 fn prune_remote_entries(entries: &mut HashMap<String, CachedRemoteRef>, now: u64) {
     entries.retain(|_, v| v.expires_at_ms > now);
     while entries.len() > MAX_REMOTE_CACHE_ENTRIES {
-        let oldest = entries
+        let Some(k) = entries
             .iter()
             .min_by_key(|(_, v)| v.expires_at_ms)
-            .map(|(k, _)| k.clone());
-        match oldest {
-            Some(k) => {
-                entries.remove(&k);
-            }
-            None => break,
-        }
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
+        entries.remove(&k);
     }
 }
 
@@ -137,29 +135,27 @@ fn ensure_dir_cache_hydrated(data_dir: &Path, now: u64) -> PathBuf {
 }
 
 fn write_disk_remote_cache(data_dir: &Path, snapshot: &PersistedRemoteCache) {
-    let encoded = serde_json::to_vec(snapshot);
-    if let Err(err) = &encoded {
-        tracing::warn!(%err, "remote file cache not encoded; it is rebuilt from uploads");
+    let path = cache_file_path(data_dir);
+    if snapshot.entries.is_empty() {
+        crate::off_worker::in_place(|| {
+            crate::forensic_cleanup::remove_file_if_present(&path, "empty_remote_cache");
+        });
         return;
     }
-    if let Ok(bytes) = encoded {
-        let path = cache_file_path(data_dir);
-        crate::off_worker::in_place(|| {
+    match serde_json::to_vec(snapshot) {
+        Ok(bytes) => crate::off_worker::in_place(|| {
             if let Err(err) = bistre_protocol::atomic_write_bytes_private(&path, &bytes) {
                 tracing::debug!(error = %err, "write remote cache failed");
             }
-        });
+        }),
+        Err(err) => tracing::warn!(%err, "remote file cache not encoded; rebuilt from uploads"),
     }
 }
 
 fn now_epoch_ms() -> u64 {
-    let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-        return 0;
-    };
-    let Ok(ms) = u64::try_from(d.as_millis()) else {
-        return 0;
-    };
-    ms
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
 }
 
 /// Computes an API-key-isolated cache key so multi-key failover never leaks Key A's `file_uri`
@@ -250,6 +246,12 @@ pub fn evict_remote_file_cache(
             bucket.entries.retain(|k, _| !k.starts_with(&prefix));
         }
     }
+}
+
+/// Removes all cached remote file references for `data_dir` in memory and on disk (`A-071`).
+pub(crate) fn clear_remote_file_cache(data_dir: &Path) {
+    lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache").remove(&cache_dir_key(data_dir));
+    crate::forensic_cleanup::remove_file_if_present(&cache_file_path(data_dir), "remote_cache");
 }
 
 /// Canonical MIME type: the caller's specific type, else the extension's, else the file's

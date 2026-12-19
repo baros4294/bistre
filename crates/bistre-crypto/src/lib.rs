@@ -9,6 +9,7 @@
 pub mod containment;
 #[cfg(not(target_os = "android"))]
 mod daemon_env;
+pub mod fs_confinement;
 pub mod pipe_identity;
 pub mod sealed;
 

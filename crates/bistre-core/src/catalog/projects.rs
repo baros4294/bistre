@@ -38,6 +38,7 @@ pub(crate) fn workspace_roots_for_with_override(
     if let Some(id) = thread_id
         && let Some(project) = project_of(storage, id)?
         && !project.folder_path.trim().is_empty()
+        && !crate::net::is_windows_unc_path(project.folder_path.trim())
     {
         return Ok(vec![PathBuf::from(project.folder_path.trim())]);
     }
@@ -97,6 +98,20 @@ pub(crate) fn append_project_instructions(
 }
 
 impl InProcessEngine {
+    /// Revokes outstanding tool-approval permits and remembered chat grants (`A-055`).
+    pub(crate) fn revoke_approvals(&self) {
+        crate::agent_approvals::invalidate_all_approvals(&self.broker, &self.thread_auto_approvals);
+    }
+
+    /// Revokes permits and chat grants when `key` changes workspace or tool policy (`A-055`).
+    pub(crate) fn revoke_approvals_for_key(&self, key: &str) {
+        crate::agent_approvals::invalidate_policy_and_approvals(
+            &self.broker,
+            &self.thread_auto_approvals,
+            key,
+        );
+    }
+
     pub fn list_projects(&self) -> BoxFuture<'_, BistreResult<Vec<ProjectRecord>>> {
         Box::pin(async move { self.storage.list_projects() })
     }
@@ -116,22 +131,32 @@ impl InProcessEngine {
             if instructions.chars().count() > MAX_PROJECT_INSTRUCTIONS_CHARS {
                 return Err(invalid("project_instructions_length"));
             }
+            let folder_path = project.folder_path.trim();
+            if !folder_path.is_empty() && crate::net::is_windows_unc_path(folder_path) {
+                return Err(invalid("project_folder_unc_blocked"));
+            }
             if project.id.trim().is_empty() && self.storage.list_projects()?.len() >= MAX_PROJECTS {
                 return Err(invalid("too_many_projects"));
             }
-            self.storage.save_project(ProjectRecord {
+            let saved = self.storage.save_project(ProjectRecord {
                 id: project.id.trim().to_owned(),
                 name: name.to_owned(),
-                folder_path: project.folder_path.trim().to_owned(),
+                folder_path: folder_path.to_owned(),
                 instructions: instructions.to_owned(),
                 created_at_ms: project.created_at_ms,
-            })
+            })?;
+            self.revoke_approvals();
+            Ok(saved)
         })
     }
 
     /// Deletes a project; its chats stay, outside any project.
     pub fn delete_project(&self, project_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.delete_project(project_id) })
+        Box::pin(async move {
+            self.storage.delete_project(project_id)?;
+            self.revoke_approvals();
+            Ok(())
+        })
     }
 
     /// Moves a chat into `project_id`, or out of every project with `None`.
@@ -140,7 +165,11 @@ impl InProcessEngine {
         thread_id: String,
         project_id: Option<String>,
     ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.move_thread_to_project(thread_id, project_id) })
+        Box::pin(async move {
+            self.storage.move_thread_to_project(thread_id, project_id)?;
+            self.revoke_approvals();
+            Ok(())
+        })
     }
 }
 

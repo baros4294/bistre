@@ -1,0 +1,165 @@
+//! Pre-execution pipeline for leading contiguous read-only tool calls, enforcing policy,
+//! unattended-run rules, workspace-hook presence, and secondary-root confinement BEFORE
+//! spawning any concurrent future (`A-129`).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use bistre_protocol::{BistreResult, ToolRiskTier, TrustPreset, lock_or_recover};
+use bistre_storage::StorageHandle;
+use serde_json::Value;
+
+use crate::agent::{RunApprovalPolicy, UnattendedApproval};
+use crate::agent_tools::{ActiveToolCatalog, ToolPermission, parse_tool_arguments, permission_key};
+use crate::engine_runs::StreamServices;
+use crate::replay_policy::StoredToolCall;
+use crate::tools::classify_tool_risk;
+
+/// Pre-executes the leading contiguous run of auto-approved read-only calls (`read`, `grep`,
+/// `glob`, `web_fetch`, `web_search`) concurrently when `calls.len() >= 2` and no pre-tool
+/// workspace hooks are active across any workspace root (`A-129`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit run context, approval policy, and call batch for read-only prefetch."
+)]
+pub(crate) async fn prefetch_parallel_reads(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    cancel_flag: &Arc<AtomicBool>,
+    thread_id: &str,
+    run_id: &str,
+    run_policy: &RunApprovalPolicy,
+    calls: &[StoredToolCall],
+) -> HashMap<usize, (BistreResult<crate::tools::ToolExecutionOutput>, i64)> {
+    let mut out = HashMap::new();
+    if calls.len() < 2
+        || catalog.policy_unreadable
+        || catalog.trust_preset == TrustPreset::Off
+        || catalog.trust_preset == TrustPreset::Strict
+        || cancel_flag.load(Ordering::SeqCst)
+        || crate::agent_approvals::has_any_workspace_hooks(&catalog.workspace_roots)
+    {
+        return out;
+    }
+    let ready =
+        collect_prefetch_candidates(services, catalog, thread_id, run_id, run_policy, calls);
+    if ready.len() < 2 {
+        return out;
+    }
+    let mut join_set = tokio::task::JoinSet::new();
+    for (idx, call, args) in ready {
+        let storage_c = Arc::clone(storage);
+        let services_c = services.clone();
+        let catalog_c = catalog.clone();
+        let tid_c = thread_id.to_owned();
+        let rid_c = run_id.to_owned();
+        join_set.spawn(async move {
+            let started = Instant::now();
+            let res = crate::agent_tools::dispatch_read_only_prefetch(
+                &storage_c,
+                &services_c,
+                &catalog_c,
+                &tid_c,
+                &rid_c,
+                &call.name,
+                &args,
+            )
+            .await;
+            let dur = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
+            (idx, res, dur)
+        });
+    }
+    loop {
+        tokio::select! {
+            biased;
+            () = crate::providers::until_cancelled(cancel_flag) => {
+                join_set.abort_all();
+                break;
+            }
+            next = join_set.join_next() => match next {
+                Some(Ok((idx, res, dur))) => {
+                    out.insert(idx, (res, dur));
+                }
+                Some(Err(_)) => {}
+                None => break,
+            }
+        }
+    }
+    out
+}
+
+fn collect_prefetch_candidates(
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    thread_id: &str,
+    run_id: &str,
+    run_policy: &RunApprovalPolicy,
+    calls: &[StoredToolCall],
+) -> Vec<(usize, StoredToolCall, Value)> {
+    let mut ready = Vec::new();
+    for (idx, call) in calls.iter().enumerate() {
+        if !matches!(
+            call.name.as_str(),
+            "read" | "grep" | "glob" | "web_fetch" | "web_search"
+        ) || run_policy.decide(&call.name) == UnattendedApproval::Skip
+        {
+            break;
+        }
+        let Some(args) = parse_tool_arguments(&call.arguments_json) else {
+            break;
+        };
+        if classify_tool_risk(&call.name, &args) != ToolRiskTier::Tier0ReadOnly
+            || !prefetch_path_allowed(catalog, &call.name, &args)
+        {
+            break;
+        }
+        let explicit_perm = catalog.permissions.get(permission_key(&call.name)).copied();
+        if matches!(
+            explicit_perm,
+            Some(ToolPermission::Off | ToolPermission::Ask)
+        ) {
+            break;
+        }
+        let denied = lock_or_recover(&services.thread_auto_approvals, "approval_memory")
+            .was_denied(run_id, &call.name, &args);
+        if denied {
+            break;
+        }
+        let permit = services.broker.issue(thread_id, &call.name, &args);
+        if services
+            .broker
+            .claim(&permit, thread_id, &call.name, &args)
+            .is_err()
+        {
+            break;
+        }
+        ready.push((idx, call.clone(), args));
+    }
+    ready
+}
+
+fn prefetch_path_allowed(catalog: &ActiveToolCatalog, tool_name: &str, args: &Value) -> bool {
+    if !matches!(tool_name, "read" | "grep") {
+        return true;
+    }
+    let key = if tool_name == "read" {
+        "path"
+    } else {
+        "subpath"
+    };
+    let Some(raw_path) = args.get(key).and_then(Value::as_str) else {
+        return true;
+    };
+    if raw_path.trim().is_empty() {
+        return true;
+    }
+    let Some((_, rel)) =
+        crate::agent_context::resolve_root_and_path(&catalog.workspace_roots, raw_path)
+    else {
+        return false;
+    };
+    !crate::tools::is_forbidden_secret_path(rel)
+}

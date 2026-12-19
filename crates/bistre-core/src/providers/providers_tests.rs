@@ -758,28 +758,35 @@ fn openai_responses_put_the_system_prompt_first_and_replay_call_status() {
     assert_eq!(at(&call, "/status"), "completed", "{body}");
 }
 
-/// A chained `OpenAI` request does not resend the system prompt (it stays in the stored
-/// conversation, per the prompt-caching guide) and carries `previous_response_id`.
-#[test]
-fn a_chained_openai_request_does_not_resend_the_system_prompt() {
-    let history = vec![test_node("u", NodeRole::User, "two", None)];
+fn chained_openai_wire(system_prompt: &str, history: &[NodeRecord], first_new: usize) -> Value {
     let opts = StreamRequestOptions {
         previous_server_id: Some("resp_1"),
+        chain_first_new_index: first_new,
+        private_requests: false,
         ..StreamRequestOptions::default()
     };
-    let wire = build_stream_request_full(
+    build_stream_request_full(
         ProviderDialect::OpenAi,
         "https://example.invalid/v1",
         "m",
-        "Be brief.",
-        &history,
+        system_prompt,
+        history,
         GenerationParams::default(),
         true,
         None,
         &HashMap::<String, String>::new(),
         &opts,
-    );
-    let body = wire.body.unwrap_or_default();
+    )
+    .body
+    .unwrap_or_default()
+}
+
+/// A chained `OpenAI` request does not resend the system prompt (it stays in the stored
+/// conversation, per the prompt-caching guide) and carries `previous_response_id`.
+#[test]
+fn a_chained_openai_request_does_not_resend_the_system_prompt() {
+    let history = vec![test_node("u", NodeRole::User, "two", None)];
+    let body = chained_openai_wire("Be brief.", &history, 0);
     assert_eq!(at(&body, "/previous_response_id"), "resp_1");
     assert_eq!(at(&body, "/input").as_array().map(Vec::len), Some(1));
     assert_eq!(at(&body, "/input/0/role"), "user");
@@ -799,24 +806,7 @@ fn a_chained_request_after_a_tool_call_sends_the_result() {
         test_node("a", NodeRole::Assistant, "", Some(call_meta)),
         test_node("r", NodeRole::Tool, "ok", Some(result_meta)),
     ];
-    let opts = StreamRequestOptions {
-        previous_server_id: Some("resp_1"),
-        chain_first_new_index: 2,
-        ..StreamRequestOptions::default()
-    };
-    let wire = build_stream_request_full(
-        ProviderDialect::OpenAi,
-        "https://example.invalid/v1",
-        "m",
-        "",
-        &history,
-        GenerationParams::default(),
-        true,
-        None,
-        &HashMap::<String, String>::new(),
-        &opts,
-    );
-    let body = wire.body.unwrap_or_default();
+    let body = chained_openai_wire("", &history, 2);
     assert_eq!(at(&body, "/input").as_array().map(Vec::len), Some(1));
     assert_eq!(at(&body, "/input/0/type"), "function_call_output");
     assert_eq!(at(&body, "/input/0/call_id"), "c1");

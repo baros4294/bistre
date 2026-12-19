@@ -16,13 +16,16 @@ use std::path::Path;
 
 use bistre_protocol::{
     AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
-    MemoryEntryRecord, ProjectRecord, TrustPreset,
+    MemoryEntryRecord, ProjectRecord,
 };
 use bistre_storage::{SettingsBundleTxInput, StorageHandle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
+use crate::catalog::settings_import_guard::{
+    bundle_requires_confirmation, loosens_app_safety, scrub_exported_mcp_server,
+};
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
 use crate::net::is_windows_unc_path;
@@ -32,57 +35,57 @@ const BUNDLE_VERSION: u32 = 2;
 const MAX_ASSISTANTS: usize = 200;
 const MAX_PROJECTS: usize = 200;
 const MAX_MEMORIES: usize = 1_000;
-const MAX_APP_SKILLS: usize = 200;
-const MAX_SKILL_MD_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_APP_SKILLS: usize = 200;
+pub(crate) const MAX_SKILL_MD_BYTES: usize = 256 * 1024;
 const MAX_SCHEDULES: usize = 200;
 const MAX_MCP_SERVERS: usize = 100;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct SettingsBundleV2 {
-    version: u32,
-    settings: AppSettings,
-    ui_prefs: Option<Value>,
-    default_models: Option<Value>,
-    history_message_limit: Option<String>,
-    media_options: Option<Value>,
-    assistants: Vec<ExportedAssistant>,
-    prompt_presets: Option<Value>,
-    projects: Vec<ProjectRecord>,
-    agent: ExportedAgentSettings,
-    memories: Vec<MemoryEntryRecord>,
-    app_skills: Vec<ExportedAppSkill>,
-    schedules: Vec<CronJobRecord>,
+pub(crate) struct SettingsBundleV2 {
+    pub(crate) version: u32,
+    pub(crate) settings: AppSettings,
+    pub(crate) ui_prefs: Option<Value>,
+    pub(crate) default_models: Option<Value>,
+    pub(crate) history_message_limit: Option<String>,
+    pub(crate) media_options: Option<Value>,
+    pub(crate) assistants: Vec<ExportedAssistant>,
+    pub(crate) prompt_presets: Option<Value>,
+    pub(crate) projects: Vec<ProjectRecord>,
+    pub(crate) agent: ExportedAgentSettings,
+    pub(crate) memories: Vec<MemoryEntryRecord>,
+    pub(crate) app_skills: Vec<ExportedAppSkill>,
+    pub(crate) schedules: Vec<CronJobRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ExportedAssistant {
+pub(crate) struct ExportedAssistant {
     #[serde(flatten)]
-    record: AssistantRecord,
+    pub(crate) record: AssistantRecord,
     #[serde(default)]
-    opening_message: String,
+    pub(crate) opening_message: String,
     #[serde(default)]
-    tool_overrides: Option<AssistantToolOverrides>,
+    pub(crate) tool_overrides: Option<AssistantToolOverrides>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct ExportedAgentSettings {
-    web_search: Option<String>,
-    web_tools_enabled: Option<String>,
-    tool_permissions: Option<Value>,
-    mcp_servers: Vec<McpServerConfig>,
+pub(crate) struct ExportedAgentSettings {
+    pub(crate) web_search: Option<String>,
+    pub(crate) web_tools_enabled: Option<String>,
+    pub(crate) tool_permissions: Option<Value>,
+    pub(crate) mcp_servers: Vec<McpServerConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ExportedAppSkill {
-    slug: String,
-    skill_md: String,
+pub(crate) struct ExportedAppSkill {
+    pub(crate) slug: String,
+    pub(crate) skill_md: String,
 }
 
-fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {
+pub(crate) fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {
     let Some(raw) = storage.get_kv_meta(key)?.filter(|s| !s.trim().is_empty()) else {
         return Ok(None);
     };
@@ -189,7 +192,7 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
 
 /// Imports either a v2 settings bundle or legacy v1 flat `AppSettings` JSON with strict field
 /// validation and fail-closed safety-loosening checks.
-pub(crate) fn import_settings_json(
+pub fn import_settings_json(
     storage: &StorageHandle,
     raw_json: &str,
     allow_loosening: bool,
@@ -278,7 +281,7 @@ fn import_v2_bundle(
     let current_settings = storage.load_settings();
     let loosens = match &current_settings {
         Err(_) => true,
-        Ok(current) => bundle_loosens_safety(storage, current, &bundle),
+        Ok(current) => bundle_requires_confirmation(storage, current, &bundle),
     };
     if loosens && !allow_loosening {
         return Err(BistreError::new(DiagnosticKey::ImportLoosensSafety));
@@ -332,7 +335,22 @@ fn import_v2_bundle(
         })
         .collect();
 
-    // Commit every SQLite mutation in one atomic `BEGIN IMMEDIATE` transaction (`D3-05`).
+    // Pre-stage app skills BEFORE SQLite commit so invalid skills abort cleanly and SQLite
+    // commits BEFORE any installed skill directory changes on disk (`A-126`).
+    let mut staged_skills = Vec::new();
+    if let Some(data_dir) = storage.db_path().parent() {
+        for skill in bundle.app_skills {
+            if skill.skill_md.len() <= MAX_SKILL_MD_BYTES && !skill.skill_md.trim().is_empty() {
+                staged_skills.push(crate::tools::skill_archive::stage_skill_markdown(
+                    data_dir,
+                    &skill.slug,
+                    &skill.skill_md,
+                )?);
+            }
+        }
+    }
+
+    // Commit every SQLite mutation in one atomic `BEGIN IMMEDIATE` transaction (`D3-05`, `A-126`).
     let saved = storage.import_settings_bundle_atomic(SettingsBundleTxInput {
         settings: incoming,
         kv_sets,
@@ -343,16 +361,8 @@ fn import_v2_bundle(
         cron_jobs: bundle.schedules,
     })?;
 
-    if let Some(data_dir) = storage.db_path().parent() {
-        for skill in bundle.app_skills {
-            if skill.skill_md.len() <= MAX_SKILL_MD_BYTES && !skill.skill_md.trim().is_empty() {
-                let _installed = crate::skill_install::install_skill_markdown(
-                    data_dir,
-                    &skill.slug,
-                    &skill.skill_md,
-                )?;
-            }
-        }
+    for staged in staged_skills {
+        crate::tools::skill_archive::promote_staged_skill(staged)?;
     }
 
     Ok(saved)
@@ -403,6 +413,7 @@ fn collect_agent_kv(
                         && cur.command == srv.command
                         && cur.args == srv.args
                         && cur.url == srv.url
+                        && cur.env == srv.env
                 });
                 if !identical_existing {
                     srv.enabled = false;
@@ -463,7 +474,7 @@ pub(crate) fn reset_user_settings(
     Ok(reset)
 }
 
-fn read_mcp_servers(storage: &StorageHandle) -> BistreResult<Vec<McpServerConfig>> {
+pub(crate) fn read_mcp_servers(storage: &StorageHandle) -> BistreResult<Vec<McpServerConfig>> {
     let Some(raw) = storage.get_kv_meta("agent.mcp_servers")? else {
         return Ok(Vec::new());
     };
@@ -492,216 +503,10 @@ fn scrub_settings_paths(settings: &mut AppSettings) {
     }
 }
 
-const fn trust_looseness(preset: TrustPreset) -> u8 {
-    match preset {
-        TrustPreset::Off => 0,
-        TrustPreset::Strict => 1,
-        TrustPreset::GuidedCraft => 2,
-        TrustPreset::UnchainedSandbox => 3,
-    }
-}
-
-fn perm_looseness(raw: &str) -> u8 {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "off" | "deny" | "disabled" => 0,
-        "allow" | "auto" | "on" => 2,
-        _ => 1,
-    }
-}
-
-fn loosens_app_safety(current: &AppSettings, incoming: &AppSettings) -> bool {
-    let looser_trust =
-        trust_looseness(incoming.trust_preset) > trust_looseness(current.trust_preset);
-    let looser_cap = match (
-        current.wallet_daily_ceiling_micros,
-        incoming.wallet_daily_ceiling_micros,
-    ) {
-        (Some(_), None) => true,
-        (Some(cur), Some(new)) => new > cur,
-        (None, _) => false,
-    };
-    looser_trust || looser_cap
-}
-
-fn parse_perm_map(val: Option<&Value>) -> HashMap<String, u8> {
-    let mut out = HashMap::new();
-    let Some(Value::Object(map)) = val else {
-        return out;
-    };
-    for (k, v) in map {
-        if let Some(s) = v.as_str() {
-            out.insert(k.clone(), perm_looseness(s));
-        }
-    }
-    out
-}
-
-fn bundle_loosens_safety(
-    storage: &StorageHandle,
-    current: &AppSettings,
-    bundle: &SettingsBundleV2,
-) -> bool {
-    if loosens_app_safety(current, &bundle.settings) {
-        return true;
-    }
-    // Check if computerUseEnabled is turned on from off.
-    let incoming_cu = bundle
-        .ui_prefs
-        .as_ref()
-        .and_then(|v| v.get("computerUseEnabled"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if incoming_cu {
-        let current_cu = match read_json_kv(storage, "settings.ui_prefs") {
-            Ok(val) => val
-                .and_then(|v| v.get("computerUseEnabled").and_then(Value::as_bool))
-                .unwrap_or(false),
-            Err(_) => return true,
-        };
-        if !current_cu {
-            return true;
-        }
-    }
-    // Check global tool permissions promotions.
-    let current_perms = match read_json_kv(storage, "agent.tool_permissions") {
-        Ok(val) => parse_perm_map(val.as_ref()),
-        Err(_) => return true,
-    };
-    let incoming_perms = parse_perm_map(bundle.agent.tool_permissions.as_ref());
-    for (k, inc_rank) in &incoming_perms {
-        let cur_rank = current_perms.get(k).copied().unwrap_or(1);
-        if *inc_rank > cur_rank {
-            return true;
-        }
-    }
-    // Check per-assistant tool overrides.
-    for asst in &bundle.assistants {
-        let Some(ov) = asst.tool_overrides.as_ref() else {
-            continue;
-        };
-        if let Some(preset) = ov.trust_preset
-            && trust_looseness(preset) > trust_looseness(current.trust_preset)
-        {
-            return true;
-        }
-        for (k, v) in &ov.tool_permissions {
-            let cur_rank = current_perms.get(k).copied().unwrap_or(1);
-            if perm_looseness(v) > cur_rank {
-                return true;
-            }
-        }
-    }
-    // Check MCP server execution-surface modifications on enabled servers.
-    if !bundle.agent.mcp_servers.is_empty() {
-        let Ok(existing_mcp) = read_mcp_servers(storage) else {
-            return true;
-        };
-        let by_id: HashMap<String, McpServerConfig> = existing_mcp
-            .into_iter()
-            .map(|s| (s.id.clone(), s))
-            .collect();
-        for inc in &bundle.agent.mcp_servers {
-            if !inc.enabled {
-                continue;
-            }
-            let identical = by_id.get(&inc.id).is_some_and(|cur| {
-                cur.enabled
-                    && cur.transport == inc.transport
-                    && cur.command == inc.command
-                    && cur.args == inc.args
-                    && cur.url == inc.url
-            });
-            if !identical {
-                return true;
-            }
-        }
-    }
-    // Check newly enabled or modified scheduled tasks.
-    if bundle.schedules.iter().any(|j| j.enabled) {
-        let Ok(existing_jobs) = storage.list_cron_jobs() else {
-            return true;
-        };
-        let existing_by_id: HashMap<&str, &CronJobRecord> =
-            existing_jobs.iter().map(|j| (j.id.as_str(), j)).collect();
-        for inc in &bundle.schedules {
-            if !inc.enabled {
-                continue;
-            }
-            let identical = existing_by_id.get(inc.id.as_str()).is_some_and(|cur| {
-                cur.enabled
-                    && cur.schedule_expr == inc.schedule_expr
-                    && cur.prompt == inc.prompt
-                    && cur.workspace_id == inc.workspace_id
-            });
-            if !identical {
-                return true;
-            }
-        }
-    }
-    // Check newly added or modified app skills.
-    if !bundle.app_skills.is_empty() {
-        let existing_skills: HashMap<String, String> =
-            storage.db_path().parent().map_or_default(|dir| {
-                crate::skill_install::list_skill_sources(dir, MAX_APP_SKILLS, MAX_SKILL_MD_BYTES)
-                    .into_iter()
-                    .collect()
-            });
-        for skill in &bundle.app_skills {
-            if existing_skills.get(&skill.slug) != Some(&skill.skill_md) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn scrub_exported_mcp_server(mut srv: McpServerConfig) -> McpServerConfig {
-    if let Ok(mut parsed) = reqwest::Url::parse(srv.url.trim()) {
-        if (!parsed.username().is_empty() || parsed.password().is_some())
-            && (parsed.set_username("redacted").is_err() || parsed.set_password(None).is_err())
-        {
-            srv.url.clear();
-            return srv;
-        }
-        if parsed.query().is_some() {
-            let pairs: Vec<(String, String)> = parsed
-                .query_pairs()
-                .filter(|(k, _)| {
-                    let lower = k.to_ascii_lowercase();
-                    !["key", "token", "secret", "auth", "password", "sig"]
-                        .iter()
-                        .any(|tok| lower.contains(tok))
-                })
-                .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                .collect();
-            parsed.query_pairs_mut().clear().extend_pairs(pairs);
-        }
-        srv.url = parsed.to_string();
-    }
-    let mut redact_next = false;
-    for arg in &mut srv.args {
-        if redact_next {
-            "[REDACTED]".clone_into(arg);
-            redact_next = false;
-            continue;
-        }
-        let lower = arg.to_ascii_lowercase();
-        if lower == "--api-key" || lower == "--token" || lower == "-k" {
-            redact_next = true;
-        } else if lower.starts_with("--api-key=")
-            || lower.starts_with("--token=")
-            || lower.contains("bearer ")
-        {
-            "[REDACTED]".clone_into(arg);
-        }
-    }
-    srv
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bistre_protocol::{MoneyMicros, ThreadMode};
+    use bistre_protocol::{MoneyMicros, ThreadMode, TrustPreset};
 
     #[test]
     fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()

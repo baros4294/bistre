@@ -55,6 +55,7 @@ class EngineSettings {
     this.androidKeepReady = false,
     this.disabledThinkingLevels = const <String>[],
     this.promptPresetsJson = '',
+    this.maskWindowTitleAndNotifications = false,
   });
 
   final String theme, layoutMode, locale, trustPreset;
@@ -64,6 +65,7 @@ class EngineSettings {
   final bool keepAwakeWhileRunning, windowsKeepAwakeOnBattery;
   final bool daemonKeepAliveWhenActive, termuxBridgeEnabled;
   final bool pricingAutoRefresh, persistentMode, androidKeepReady;
+  final bool maskWindowTitleAndNotifications;
   final int fontSizePx, lineHeightBps, readingWidthPx, autoCompactAtPercent;
   final String proseFontFamily, proseFontPath, monoFontFamily, monoFontPath;
   final String accentPreset, customAccentHex, activeProviderId, activeModelId;
@@ -117,6 +119,7 @@ class EngineSettings {
     bool? androidKeepReady,
     List<String>? disabledThinkingLevels,
     String? promptPresetsJson,
+    bool? maskWindowTitleAndNotifications,
   }) => EngineSettings(
     theme: theme ?? this.theme,
     layoutMode: layoutMode ?? this.layoutMode,
@@ -165,6 +168,8 @@ class EngineSettings {
     disabledThinkingLevels:
         disabledThinkingLevels ?? this.disabledThinkingLevels,
     promptPresetsJson: promptPresetsJson ?? this.promptPresetsJson,
+    maskWindowTitleAndNotifications:
+        maskWindowTitleAndNotifications ?? this.maskWindowTitleAndNotifications,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -209,6 +214,7 @@ class EngineSettings {
     'android_keep_ready': androidKeepReady,
     'disabled_thinking_levels': disabledThinkingLevels,
     'prompt_presets_json': promptPresetsJson,
+    'mask_window_title_and_notifications': maskWindowTitleAndNotifications,
   };
 
   static EngineSettings fromJson(Map<String, Object?> m) => EngineSettings(
@@ -257,5 +263,113 @@ class EngineSettings {
     androidKeepReady: jsonBool(m, 'android_keep_ready'),
     disabledThinkingLevels: jsonStrList(m, 'disabled_thinking_levels'),
     promptPresetsJson: jsonStr(m, 'prompt_presets_json'),
+    maskWindowTitleAndNotifications: jsonBool(
+      m,
+      'mask_window_title_and_notifications',
+    ),
   );
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! EngineSettings) return false;
+    return theme == other.theme &&
+        layoutMode == other.layoutMode &&
+        locale == other.locale &&
+        trustPreset == other.trustPreset &&
+        walletDailyCeilingMicros == other.walletDailyCeilingMicros &&
+        providerStatelessDefault == other.providerStatelessDefault &&
+        fontSizePx == other.fontSizePx &&
+        lineHeightBps == other.lineHeightBps &&
+        readingWidthPx == other.readingWidthPx &&
+        proseFontFamily == other.proseFontFamily &&
+        proseFontPath == other.proseFontPath &&
+        monoFontFamily == other.monoFontFamily &&
+        monoFontPath == other.monoFontPath &&
+        accentPreset == other.accentPreset &&
+        customAccentHex == other.customAccentHex &&
+        sidebarOpen == other.sidebarOpen &&
+        sendOnEnter == other.sendOnEnter &&
+        reduceMotionOverride == other.reduceMotionOverride &&
+        showTokenMetrics == other.showTokenMetrics &&
+        activeProviderId == other.activeProviderId &&
+        activeModelId == other.activeModelId &&
+        otaFeedUrl == other.otaFeedUrl &&
+        otaChannel == other.otaChannel &&
+        otaAutoCheck == other.otaAutoCheck &&
+        windowBoundsJson == other.windowBoundsJson &&
+        customShortcutsJson == other.customShortcutsJson &&
+        keepAwakeWhileRunning == other.keepAwakeWhileRunning &&
+        windowsKeepAwakeOnBattery == other.windowsKeepAwakeOnBattery &&
+        daemonKeepAliveWhenActive == other.daemonKeepAliveWhenActive &&
+        unattendedPolicy == other.unattendedPolicy &&
+        reasoningEffort == other.reasoningEffort &&
+        termuxBridgeEnabled == other.termuxBridgeEnabled &&
+        codeWrapMode == other.codeWrapMode &&
+        pricingAutoRefresh == other.pricingAutoRefresh &&
+        userDisplayName == other.userDisplayName &&
+        autoCompactAtPercent == other.autoCompactAtPercent &&
+        persistentMode == other.persistentMode &&
+        userAvatarPath == other.userAvatarPath &&
+        androidKeepReady == other.androidKeepReady &&
+        _strListEquals(disabledThinkingLevels, other.disabledThinkingLevels) &&
+        promptPresetsJson == other.promptPresetsJson &&
+        maskWindowTitleAndNotifications ==
+            other.maskWindowTitleAndNotifications;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(<Object?>[
+    theme,
+    layoutMode,
+    locale,
+    trustPreset,
+    walletDailyCeilingMicros,
+    providerStatelessDefault,
+    fontSizePx,
+    lineHeightBps,
+    readingWidthPx,
+    proseFontFamily,
+    proseFontPath,
+    monoFontFamily,
+    monoFontPath,
+    accentPreset,
+    customAccentHex,
+    sidebarOpen,
+    sendOnEnter,
+    reduceMotionOverride,
+    showTokenMetrics,
+    activeProviderId,
+    activeModelId,
+    otaFeedUrl,
+    otaChannel,
+    otaAutoCheck,
+    windowBoundsJson,
+    customShortcutsJson,
+    keepAwakeWhileRunning,
+    windowsKeepAwakeOnBattery,
+    daemonKeepAliveWhenActive,
+    unattendedPolicy,
+    reasoningEffort,
+    termuxBridgeEnabled,
+    codeWrapMode,
+    pricingAutoRefresh,
+    userDisplayName,
+    autoCompactAtPercent,
+    persistentMode,
+    userAvatarPath,
+    androidKeepReady,
+    Object.hashAll(disabledThinkingLevels),
+    promptPresetsJson,
+    maskWindowTitleAndNotifications,
+  ]);
+}
+
+bool _strListEquals(List<String> a, List<String> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }

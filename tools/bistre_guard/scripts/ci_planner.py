@@ -26,6 +26,7 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
         "platform_cfg_files": [
             "crates/bistre-crypto/src/lib.rs",
             "crates/bistre-crypto/src/containment.rs",
+            "crates/bistre-crypto/src/fs_confinement.rs",
             "crates/bistre-crypto/src/pipe_identity.rs",
         ],
     },
@@ -342,6 +343,7 @@ def plan_single_pr(
                 "crates/bistre-core/src/platform/vault_key.rs",
                 "crates/bistre-core/src/platform/process_util.rs",
                 "crates/bistre-crypto/src/containment.rs",
+                "crates/bistre-crypto/src/fs_confinement.rs",
                 "crates/bistre-ffi/src/lib.rs",
             ):
                 has_android = True

@@ -11,7 +11,7 @@ use bistre_protocol::{
 
 use crate::events::{emit, note_write};
 use crate::media_fallback::transcribe_ephemeral_wav;
-use crate::voice::synthesize_speech;
+use crate::voice::{SpeechOptions, synthesize_speech_with_privacy};
 use crate::{InProcessEngine, attachments, providers, storage_files, wallet};
 
 /// `unpriced_allowed` key for "Allow once" on read aloud and live voice, which are not chat runs.
@@ -259,14 +259,14 @@ impl InProcessEngine {
     ) -> BistreResult<AppSettings> {
         let imported =
             storage_files::import_settings_json(&self.storage, raw_json, allow_loosening)?;
-        // Imported trust and tool settings revoke every outstanding permit at once.
-        self.broker.invalidate();
+        // Imported trust and tool settings revoke every outstanding permit and chat grant at once.
+        self.revoke_approvals();
         Ok(imported)
     }
 
     pub(crate) fn reset_user_settings_inner(&self) -> BistreResult<AppSettings> {
         let reset = storage_files::reset_user_settings(&self.storage, &self.data_dir)?;
-        self.broker.invalidate();
+        self.revoke_approvals();
         Ok(reset)
     }
 
@@ -305,8 +305,16 @@ impl InProcessEngine {
         let voice_name = voice_name
             .filter(|v| !v.trim().is_empty())
             .or(catalog_voice.as_deref());
-        let http = self.http_client()?;
-        let audio = synthesize_speech(http, &profile, &keys, model_id, text, voice_name).await?;
+        let opts = SpeechOptions::for_engine(&self.storage, provider_id, voice_name);
+        let audio = synthesize_speech_with_privacy(
+            self.http_client()?,
+            &profile,
+            &keys,
+            model_id,
+            text,
+            &opts,
+        )
+        .await?;
         if let Some((reservation, input_tokens, estimate)) = reservation {
             // Speech endpoints return no usage: settle the reserved input estimate.
             reservation.settle(estimate, input_tokens, 0, "estimated".to_owned())?;
@@ -498,21 +506,13 @@ impl InProcessEngine {
             "",
             "",
         )?;
-        let adv_json = serde_json::json!({
-            "customDialect": payload.custom_dialect,
-            "endpointPathOverride": payload.endpoint_path,
-            "authHeaderMode": match payload.auth_mode.as_str() {
-                "bearer" | "bearer_only" => "bearer_only",
-                "query" | "query_param" => "query_param",
-                _ => "native",
-            },
-        })
-        .to_string();
+        let adv_json = providers::provider_share::adv_json_for_payload(&payload);
         self.storage
             .set_kv_meta(format!("provider.adv:{}", created.id), adv_json)?;
         if let Some(key) = payload
             .api_key
             .as_deref()
+            .map(String::as_str)
             .map(str::trim)
             .filter(|k| !k.is_empty())
         {
@@ -572,7 +572,7 @@ impl InProcessEngine {
         self.enforce_wallet_shield(&settings, &chosen)?;
         let keys = self.load_key_ring(&chosen.id)?;
         let key = keys.primary().unwrap_or("");
-        transcribe_ephemeral_wav(self.http_client()?, &chosen, key, &wav_bytes)
+        transcribe_ephemeral_wav(&self.storage, self.http_client()?, &chosen, key, &wav_bytes)
             .await
             .ok_or_else(|| {
                 BistreError::with_detail(

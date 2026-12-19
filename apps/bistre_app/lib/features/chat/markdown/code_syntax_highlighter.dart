@@ -37,6 +37,12 @@ int get debugCodeSpanCacheBytes => _codeSpanCacheBytes;
 @visibleForTesting
 int get debugCodeSpanCacheEntries => _codeSpanCache.length;
 
+int _lastHighlightWorkSteps = 0;
+
+/// Deterministic character-scan work count from the most recent tokenization pass.
+@visibleForTesting
+int get debugLastHighlightWorkSteps => _lastHighlightWorkSteps;
+
 final class _CodeHighlightStyles {
   _CodeHighlightStyles(BistreSyntaxPalette palette, BistreTypographyConfig typo)
     : base = BistreTypography.codeBlock(palette.base, config: typo),
@@ -135,6 +141,10 @@ List<InlineSpan> _tokenizeCode(
   final len = source.length;
   var plainStart = 0;
   var i = 0;
+  var steps = 0;
+  var noBlockCommentClose = false;
+  var noDoubleQuoteClose = false;
+  var noSingleQuoteClose = false;
 
   void emitStyled(int start, int end, TextStyle style) {
     if (start > plainStart) {
@@ -145,23 +155,38 @@ List<InlineSpan> _tokenizeCode(
   }
 
   while (i < len) {
+    steps++;
     final cu = source.codeUnitAt(i);
     if (cu == 0x2F && i + 1 < len) {
       final next = source.codeUnitAt(i + 1);
       if (next == 0x2F && !dashComments) {
         final end = _scanToNewline(source, i + 2);
+        steps += end - i;
         emitStyled(i, end, styles.comment);
         i = end;
         continue;
       }
       if (next == 0x2A) {
-        final end = _scanBlockComment(source, i + 2);
+        final int end;
+        if (noBlockCommentClose) {
+          end = len;
+        } else {
+          final close = source.indexOf('*/', i + 2);
+          steps += (close < 0 ? len : close + 2) - (i + 2);
+          if (close < 0) {
+            noBlockCommentClose = true;
+            end = len;
+          } else {
+            end = close + 2;
+          }
+        }
         emitStyled(i, end, styles.comment);
         i = end;
         continue;
       }
     } else if (cu == 0x23 && hashComments) {
       final end = _scanToNewline(source, i + 1);
+      steps += end - i;
       emitStyled(i, end, styles.comment);
       i = end;
       continue;
@@ -170,23 +195,37 @@ List<InlineSpan> _tokenizeCode(
         i + 1 < len &&
         source.codeUnitAt(i + 1) == 0x2D) {
       final end = _scanToNewline(source, i + 2);
+      steps += end - i;
       emitStyled(i, end, styles.comment);
       i = end;
       continue;
     } else if (cu == 0x22 || cu == 0x27) {
-      final end = _scanQuotedString(source, i, cu);
-      if (end > i) {
-        emitStyled(i, end, styles.string);
-        i = end;
-        continue;
+      final unclosedKnown = cu == 0x22
+          ? noDoubleQuoteClose
+          : noSingleQuoteClose;
+      if (!unclosedKnown) {
+        final (end, scanned) = _scanQuotedString(source, i, cu);
+        steps += scanned;
+        if (end > i) {
+          emitStyled(i, end, styles.string);
+          i = end;
+          continue;
+        }
+        if (cu == 0x22) {
+          noDoubleQuoteClose = true;
+        } else {
+          noSingleQuoteClose = true;
+        }
       }
     } else if (_isDigit(cu)) {
       final end = _scanNumber(source, i);
+      steps += end - i;
       emitStyled(i, end, styles.typeOrNumber);
       i = end;
       continue;
     } else if (_isIdentStart(cu)) {
       final end = _scanIdent(source, i);
+      steps += end - i;
       final tok = source.substring(i, end);
       if (_codeKeywords.contains(tok)) {
         emitStyled(i, end, styles.keyword);
@@ -202,6 +241,7 @@ List<InlineSpan> _tokenizeCode(
   if (plainStart < len) {
     spans.add(TextSpan(text: source.substring(plainStart)));
   }
+  _lastHighlightWorkSteps = steps;
   return spans;
 }
 
@@ -210,23 +250,20 @@ int _scanToNewline(String s, int i) {
   return nl < 0 ? s.length : nl;
 }
 
-int _scanBlockComment(String s, int i) {
-  final end = s.indexOf('*/', i);
-  return end < 0 ? s.length : end + 2;
-}
-
-int _scanQuotedString(String s, int start, int quote) {
+(int, int) _scanQuotedString(String s, int start, int quote) {
   var i = start + 1;
+  var scanned = 0;
   while (i < s.length) {
+    scanned++;
     final cu = s.codeUnitAt(i);
     if (cu == 0x5C && i + 1 < s.length) {
       i += 2;
       continue;
     }
-    if (cu == quote) return i + 1;
+    if (cu == quote) return (i + 1, scanned);
     i++;
   }
-  return start;
+  return (start, scanned);
 }
 
 int _scanNumber(String s, int start) {

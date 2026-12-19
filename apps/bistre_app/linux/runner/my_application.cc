@@ -1,5 +1,8 @@
 #include "my_application.h"
 
+#include <cstdint>
+#include <limits>
+
 #include <flutter_linux/flutter_linux.h>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -19,8 +22,9 @@ constexpr guint kMaxDroppedFiles = 16;
 // Most `;`-joined patterns one dialog filter takes.
 constexpr gint kMaxFilterPatterns = 16;
 
-// Most pixels of a copied picture (Dart scales a larger one down first).
-constexpr gint64 kMaxCopiedPixels = 4096LL * 4096;
+// Most pixels and largest side of a copied picture (Dart scales larger ones down first).
+constexpr uint64_t kMaxCopiedDimension = 16384;
+constexpr uint64_t kMaxCopiedPixels = 4096ULL * 4096ULL;
 
 static const gchar* string_arg(FlValue* args, const gchar* key) {
   FlValue* value = fl_value_lookup_string(args, key);
@@ -76,16 +80,33 @@ static gboolean copy_picture(FlValue* args) {
       fl_value_get_type(height) != FL_VALUE_TYPE_INT) {
     return FALSE;
   }
-  const gint64 w = fl_value_get_int(width);
-  const gint64 h = fl_value_get_int(height);
-  if (w <= 0 || h <= 0 || w * h > kMaxCopiedPixels ||
-      fl_value_get_length(rgba) != static_cast<size_t>(w * h * 4)) {
+  const gint64 w_signed = fl_value_get_int(width);
+  const gint64 h_signed = fl_value_get_int(height);
+  if (w_signed <= 0 || h_signed <= 0) {
+    return FALSE;
+  }
+  const uint64_t w = static_cast<uint64_t>(w_signed);
+  const uint64_t h = static_cast<uint64_t>(h_signed);
+  if (w > kMaxCopiedDimension || h > kMaxCopiedDimension ||
+      h > kMaxCopiedPixels / w) {
+    return FALSE;
+  }
+  const uint64_t rowstride = w * 4ULL;
+  if (rowstride > static_cast<uint64_t>(std::numeric_limits<int>::max()) ||
+      rowstride > std::numeric_limits<size_t>::max() / h) {
+    return FALSE;
+  }
+  const uint64_t expected_bytes = rowstride * h;
+  if (fl_value_get_length(rgba) != static_cast<size_t>(expected_bytes)) {
     return FALSE;
   }
   g_autoptr(GBytes) bytes = g_bytes_new(fl_value_get_uint8_list(rgba), fl_value_get_length(rgba));
   g_autoptr(GdkPixbuf) pixbuf = gdk_pixbuf_new_from_bytes(
       bytes, GDK_COLORSPACE_RGB, TRUE, 8, static_cast<int>(w), static_cast<int>(h),
-      static_cast<int>(w * 4));
+      static_cast<int>(rowstride));
+  if (pixbuf == nullptr) {
+    return FALSE;
+  }
   gtk_clipboard_set_image(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), pixbuf);
   return TRUE;
 }

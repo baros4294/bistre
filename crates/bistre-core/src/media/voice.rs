@@ -53,25 +53,152 @@ pub(crate) fn voice_or_default(dialect: ProviderDialect, voice: &str) -> &str {
     }
 }
 
-pub(crate) async fn synthesize_speech(
-    http: &reqwest::Client,
-    provider: &ProviderProfile,
-    keys: &KeyRing,
-    model: &str,
-    text: &str,
-    voice: Option<&str>,
-) -> BistreResult<Vec<u8>> {
-    synthesize_speech_with_options(http, provider, keys, model, text, voice, None).await
+/// Explicit options for TTS synthesis including privacy and HTTPS policy (`D4-04`, `A-029`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SpeechOptions<'a> {
+    pub voice: Option<&'a str>,
+    pub audio: Option<&'a crate::media_pick::AudioPick>,
+    pub private_requests: bool,
+    pub allow_insecure_http: bool,
 }
 
-pub(crate) async fn synthesize_speech_with_options(
+impl Default for SpeechOptions<'_> {
+    fn default() -> Self {
+        Self {
+            voice: None,
+            audio: None,
+            private_requests: true,
+            allow_insecure_http: false,
+        }
+    }
+}
+
+impl<'a> SpeechOptions<'a> {
+    /// Builds speech options hydrated from persisted privacy & provider-advanced settings.
+    pub(crate) fn for_engine(
+        storage: &bistre_storage::StorageHandle,
+        provider_id: &str,
+        voice: Option<&'a str>,
+    ) -> Self {
+        let adv = crate::provider_prefs::load_provider_advanced(storage, provider_id);
+        Self {
+            voice,
+            audio: None,
+            private_requests: crate::privacy_policy::load_private_requests_fail_closed(storage),
+            allow_insecure_http: adv.allow_insecure_http,
+        }
+    }
+}
+
+/// Where and how a live-voice WebSocket connects (redacts query credentials and auth headers).
+#[derive(PartialEq, Eq)]
+pub struct LiveTarget {
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) is_tls: bool,
+    pub(crate) path_and_query: String,
+    pub(crate) headers: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for LiveTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let path_redacted = match self.path_and_query.split_once('?') {
+            Some((path, _)) => format!("{path}?[REDACTED]"),
+            None => self.path_and_query.clone(),
+        };
+        let redacted_headers: Vec<(&str, &str)> = self
+            .headers
+            .iter()
+            .map(|(k, _)| (k.as_str(), "[REDACTED]"))
+            .collect();
+        f.debug_struct("LiveTarget")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("is_tls", &self.is_tls)
+            .field("path", &path_redacted)
+            .field("headers", &redacted_headers)
+            .finish()
+    }
+}
+
+/// Builds the live-voice WebSocket target (refusing plaintext `ws://` for non-loopback hosts).
+pub fn live_ws_target(
+    dialect: ProviderDialect,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+) -> BistreResult<LiveTarget> {
+    let is_local = crate::net::is_loopback_url(base_url);
+    if api_key.is_empty() && !is_local {
+        return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
+    }
+    let base = resolve_base_url(dialect, base_url);
+    let parsed = reqwest::Url::parse(&base).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "live_invalid_base_url")
+    })?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "live_no_host"))?
+        .to_owned();
+    let is_tls = parsed.scheme().eq_ignore_ascii_case("https");
+    if !is_tls && !is_local {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
+            "live_insecure_transport",
+        ));
+    }
+    let port = parsed
+        .port_or_known_default()
+        .unwrap_or(if is_tls { 443 } else { 80 });
+    let mut target = parsed.clone();
+    let headers = match dialect {
+        ProviderDialect::GoogleGemini => {
+            target.set_path(
+                "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+            );
+            target.set_query(None);
+            if !api_key.is_empty() {
+                target.query_pairs_mut().append_pair("key", api_key);
+            }
+            Vec::new()
+        }
+        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
+            let path = format!("{}/realtime", parsed.path().trim_end_matches('/'));
+            target.set_path(&path);
+            target.set_query(None);
+            target.query_pairs_mut().append_pair("model", model);
+            vec![
+                ("Authorization".to_owned(), format!("Bearer {api_key}")),
+                ("OpenAI-Beta".to_owned(), "realtime=v1".to_owned()),
+            ]
+        }
+        ProviderDialect::Anthropic => {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderRequestFailed,
+                "live_voice_unsupported_dialect",
+            ));
+        }
+    };
+    let path_and_query = match target.query() {
+        Some(q) => format!("{}?{q}", target.path()),
+        None => target.path().to_owned(),
+    };
+    Ok(LiveTarget {
+        host,
+        port,
+        is_tls,
+        path_and_query,
+        headers,
+    })
+}
+
+pub(crate) async fn synthesize_speech_with_privacy(
     http: &reqwest::Client,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
     text: &str,
-    voice: Option<&str>,
-    options: Option<&crate::media_pick::AudioPick>,
+    opts: &SpeechOptions<'_>,
 ) -> BistreResult<Vec<u8>> {
     let clean_text: String = text.trim().chars().take(MAX_TTS_TEXT_CHARS).collect();
     if clean_text.is_empty() {
@@ -90,15 +217,17 @@ pub(crate) async fn synthesize_speech_with_options(
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
     }
     let base = resolve_base_url(provider.dialect, &provider.base_url);
-    let chosen_voice = options
+    crate::privacy_policy::require_secure_provider_url(&base, opts.allow_insecure_http)?;
+    let chosen_voice = opts
+        .audio
         .and_then(|o| o.voice.as_deref())
-        .or(voice)
+        .or(opts.voice)
         .unwrap_or("");
     let voice_name = voice_or_default(provider.dialect, chosen_voice);
 
     match provider.dialect {
         ProviderDialect::GoogleGemini => {
-            let prompt_text = match options.and_then(|o| o.instructions.as_deref()) {
+            let prompt_text = match opts.audio.and_then(|o| o.instructions.as_deref()) {
                 Some(instr) => format!("{instr}\n\n{clean_text}")
                     .chars()
                     .take(MAX_TTS_TEXT_CHARS)
@@ -116,7 +245,7 @@ pub(crate) async fn synthesize_speech_with_options(
                 clean_model,
                 &clean_text,
                 voice_name,
-                options,
+                opts,
             )
             .await
         }
@@ -223,8 +352,9 @@ async fn synthesize_openai_tts(
     clean_model: &str,
     clean_text: &str,
     voice_name: &str,
-    options: Option<&crate::media_pick::AudioPick>,
+    speech_opts: &SpeechOptions<'_>,
 ) -> BistreResult<Vec<u8>> {
+    let options = speech_opts.audio;
     let url = format!("{base}/audio/speech");
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(
@@ -265,7 +395,14 @@ async fn synthesize_openai_tts(
             obj.insert("duration".to_owned(), Value::from(duration_s));
         }
     }
-    let body = Value::Object(obj);
+    let mut body = Value::Object(obj);
+    if openrouter {
+        crate::privacy_policy::apply_openrouter_media_privacy(
+            &mut body,
+            base,
+            speech_opts.private_requests,
+        );
+    }
     let resp = http
         .post(&url)
         .headers(headers)
