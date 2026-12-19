@@ -530,7 +530,9 @@ jobs:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
         run: |
           set -euo pipefail
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --no-pub --target-platform android-arm64 --split-debug-info=build/debug-info
+          # Omit --no-pub so Flutter regenerates GeneratedPluginRegistrant.java in releaseMode
+          # without dev_dependencies (integration_test); package_config is already up to date.
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --split-debug-info=build/debug-info
       - name: Save pinned Android SDK and NDK cache on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ndk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

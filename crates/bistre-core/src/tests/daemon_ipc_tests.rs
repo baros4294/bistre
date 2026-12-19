@@ -47,7 +47,11 @@ fn serve(
     #[cfg(windows)]
     let endpoint = endpoint.to_owned();
     #[cfg(unix)]
-    let listener = tokio::net::UnixListener::bind(endpoint)?;
+    let listener = {
+        crate::ipc_client::prepare_unix_socket_dir(endpoint)
+            .map_err(|err| std::io::Error::other(err.to_string()))?;
+        tokio::net::UnixListener::bind(endpoint)?
+    };
     Ok(tokio::spawn(async move {
         let mut conns = tokio::task::JoinSet::new();
         loop {
@@ -339,5 +343,7 @@ async fn a_running_daemon_is_used_instead_of_the_database() -> TestResult {
     assert_eq!(app.health().await?.core_version, crate::CORE_VERSION);
     app.shutdown().await?;
     server.abort();
+    #[cfg(unix)]
+    super::ipc_hardening_tests::cleanup_unix_test_socket(&endpoint);
     Ok(())
 }

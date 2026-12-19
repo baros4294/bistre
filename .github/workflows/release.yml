@@ -359,7 +359,9 @@ jobs:
         run: |
           set -euo pipefail
           bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --no-pub --target-platform android-arm64 --split-debug-info=build/debug-info
+          # Omit --no-pub so Flutter regenerates GeneratedPluginRegistrant.java in releaseMode
+          # without dev_dependencies (integration_test); package_config is already up to date.
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --split-debug-info=build/debug-info
       - name: Verify 16KB ELF alignment, permissions, and budgets of the intermediate
         shell: bash
         run: |

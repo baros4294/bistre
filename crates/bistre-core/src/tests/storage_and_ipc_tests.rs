@@ -106,6 +106,8 @@ async fn multiplexed_ipc_serves_concurrent_rpcs_on_one_persistent_connection() -
         Arc::clone(&apps),
         Some(Arc::clone(&accepted)),
     )?;
+    #[cfg(unix)]
+    let cleanup_endpoint = endpoint.clone();
     let ipc = LocalIpcEngine::connect(endpoint, None).await?;
     let mut handles = Vec::new();
     for i in 0..8_u32 {
@@ -130,6 +132,8 @@ async fn multiplexed_ipc_serves_concurrent_rpcs_on_one_persistent_connection() -
     );
     ipc.shutdown().await?;
     server.abort();
+    #[cfg(unix)]
+    super::ipc_hardening_tests::cleanup_unix_test_socket(&cleanup_endpoint);
     Ok(())
 }
 

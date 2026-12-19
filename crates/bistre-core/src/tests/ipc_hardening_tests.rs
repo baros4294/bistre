@@ -37,6 +37,24 @@ fn unique_endpoint(dir: &Path) -> String {
     format!("{}/h-{id}.sock", dir.display())
 }
 
+/// Removes a test Unix socket and any `bistre-*` runtime directory created for it.
+#[cfg(unix)]
+pub(super) fn cleanup_unix_test_socket(endpoint: &str) {
+    let sock_path = Path::new(endpoint);
+    if let Err(err) = crate::ipc_client::remove_unix_socket_if_socket(sock_path) {
+        tracing::debug!(diagnostic = %err, "skipped test socket unlink");
+    }
+    if let Some(parent) = sock_path.parent()
+        && parent
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|name| name.starts_with("bistre-"))
+        && let Err(err) = std::fs::remove_dir(parent)
+    {
+        tracing::debug!(error = %err, "skipped test socket dir cleanup");
+    }
+}
+
 /// Spawns a test IPC server backed by `engine`, optionally counting accepted connections.
 pub(super) fn spawn_counting_test_server(
     engine: Arc<InProcessEngine>,
@@ -77,6 +95,7 @@ pub(super) fn spawn_counting_test_server(
     }
     #[cfg(unix)]
     {
+        crate::ipc_client::prepare_unix_socket_dir(&ep)?;
         let listener = tokio::net::UnixListener::bind(&ep)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
         Ok(tokio::spawn(async move {
@@ -141,6 +160,7 @@ fn spawn_drop_mutating_server(
     }
     #[cfg(unix)]
     {
+        crate::ipc_client::prepare_unix_socket_dir(&ep)?;
         let listener = tokio::net::UnixListener::bind(&ep)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
         Ok(tokio::spawn(async move {
