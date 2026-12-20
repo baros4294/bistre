@@ -22,10 +22,7 @@ pub use tool_compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
 };
 #[cfg(test)]
-pub(crate) use tool_compaction::{
-    cache_break_even_allows, compact_tool_outputs_quantized,
-    compact_tool_outputs_with_policy_with_metas,
-};
+pub(crate) use tool_compaction::{cache_break_even_allows, compact_tool_outputs_quantized};
 pub(crate) use tool_compaction::{
     compact_tool_outputs_for_turn_parsed, evict_superseded_reads_for_summary,
 };

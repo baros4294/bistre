@@ -11,9 +11,10 @@ use super::{
 };
 use crate::compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn_parsed,
-    compact_tool_outputs_with_policy, compact_tool_outputs_with_policy_with_metas,
-    enforce_role_alternation_parsed, evict_superseded_reads_for_summary,
+    compact_tool_outputs_with_policy, enforce_role_alternation_parsed,
+    evict_superseded_reads_for_summary,
 };
+use crate::providers::StreamRequestOptions;
 use crate::replay_policy::{
     ReplayContext, TurnOriginMeta, answer_dangling_tool_calls, blake3_short_hash,
     parse_turn_wire_meta,
@@ -270,13 +271,7 @@ fn projection_stages_reuse_parsed_history_without_reparsing() {
     let baseline_dangling = answer_dangling_tool_calls(branch.clone());
 
     reset_parse_turn_wire_meta_count();
-    let parsed = ParsedHistory::from_vec(branch);
-    let compacted = compact_tool_outputs_for_turn_parsed(parsed, &policy);
-    let mut answered = answer_dangling_tool_calls_parsed(compacted);
-    answered.retain_with_meta(|n, meta| {
-        n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
-    });
-    let final_hist = enforce_role_alternation_parsed(answered, false);
+    let final_hist = project_branch_parsed(branch, &policy);
     let call_count = parse_turn_wire_meta_count();
 
     assert_eq!(call_count, expected_len);
@@ -288,18 +283,35 @@ fn projection_stages_reuse_parsed_history_without_reparsing() {
     );
 }
 
-#[test]
-fn wire_history_builders_parse_each_node_once_per_dialect() {
-    let branch = build_synthetic_branch(100);
-    let empty_refs: HashMap<String, String> = HashMap::new();
-    let replay_ctx = ReplayContext::new(
+fn bench_replay_ctx() -> ReplayContext {
+    ReplayContext::new(
         ProviderDialect::Anthropic,
         "prov-bench",
         "test-reasoning-model",
         "sys",
         "tools",
         Some("thread-bench"),
-    );
+    )
+}
+
+fn project_branch_parsed(
+    branch: Vec<NodeRecord>,
+    policy: &TurnToolCompactionPolicy,
+) -> Vec<NodeRecord> {
+    let parsed = ParsedHistory::from_vec(branch);
+    let compacted = compact_tool_outputs_for_turn_parsed(parsed, policy);
+    let mut answered = answer_dangling_tool_calls_parsed(compacted);
+    answered.retain_with_meta(|n, meta| {
+        n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
+    });
+    enforce_role_alternation_parsed(answered, false)
+}
+
+#[test]
+fn wire_history_builders_parse_each_node_once_per_dialect() {
+    let branch = build_synthetic_branch(100);
+    let empty_refs: HashMap<String, String> = HashMap::new();
+    let replay_ctx = bench_replay_ctx();
 
     reset_parse_turn_wire_meta_count();
     let oai = build_openai_responses_input_with_opts(
@@ -333,15 +345,12 @@ fn wire_history_builders_parse_each_node_once_per_dialect() {
     assert_ne!(compat.len(), 0);
 
     reset_parse_turn_wire_meta_count();
-    let gem_int = build_gemini_interactions_input_with_opts(
-        &branch,
-        None,
-        &empty_refs,
-        Some(&replay_ctx),
-        0,
-        None,
-        true,
-    );
+    let opts = StreamRequestOptions {
+        replay_ctx: Some(&replay_ctx),
+        ..Default::default()
+    };
+    let gem_int =
+        build_gemini_interactions_input_with_opts(&branch, None, &empty_refs, 0, true, &opts);
     assert_eq!(parse_turn_wire_meta_count(), branch.len());
     assert_ne!(gem_int.len(), 0);
 
@@ -382,15 +391,12 @@ fn run_five_wire_dialects(
         build_anthropic_messages_with_opts(branch, None, empty_refs, Some(replay_ctx), None, true);
     let compat =
         build_openai_compat_messages_with_opts(branch, None, Some(replay_ctx), false, None, true);
-    let gem_int = build_gemini_interactions_input_with_opts(
-        branch,
-        None,
-        empty_refs,
-        Some(replay_ctx),
-        0,
-        None,
-        true,
-    );
+    let opts = StreamRequestOptions {
+        replay_ctx: Some(replay_ctx),
+        ..Default::default()
+    };
+    let gem_int =
+        build_gemini_interactions_input_with_opts(branch, None, empty_refs, 0, true, &opts);
     let gem_gc = build_gemini_generate_contents_with_opts(
         branch,
         None,
@@ -406,38 +412,21 @@ fn run_five_wire_dialects(
 fn bench_hundred_node_branch_projection_and_wire_serialization() {
     let branch = build_synthetic_branch(100);
     let empty_refs: HashMap<String, String> = HashMap::new();
-    let replay_ctx = ReplayContext::new(
-        ProviderDialect::Anthropic,
-        "prov-bench",
-        "test-reasoning-model",
-        "sys",
-        "tools",
-        Some("thread-bench"),
-    );
+    let replay_ctx = bench_replay_ctx();
+    let policy = TurnToolCompactionPolicy {
+        max_tool_chars: 256,
+        ctx_window: Some(1_000),
+        base_tokens: 800,
+        cache_ratio_permille: 100,
+        is_continuing: false,
+        history_open_available: false,
+    };
     let iters = 20_usize;
 
     let t_proj = Instant::now();
     let mut projected_len = 0_usize;
     for _ in 0..iters {
-        let parsed = ParsedHistory::from_vec(branch.clone());
-        let compacted_nodes = compact_tool_outputs_with_policy_with_metas(
-            parsed.nodes(),
-            parsed.metas(),
-            256,
-            100,
-            true,
-            false,
-        );
-        let (_, metas) = parsed.into_parts();
-        let compacted = ParsedHistory::from_parts(compacted_nodes, metas);
-        let mut sendable = answer_dangling_tool_calls_parsed(compacted);
-        sendable.retain_with_meta(|n, meta| {
-            n.role != NodeRole::Assistant
-                || !n.content.trim().is_empty()
-                || !meta.tool_calls.is_empty()
-        });
-        let final_hist = enforce_role_alternation_parsed(sendable, false);
-        projected_len = final_hist.len();
+        projected_len = project_branch_parsed(branch.clone(), &policy).len();
     }
     let proj_us = t_proj.elapsed().as_micros() / u128::try_from(iters).unwrap_or(1);
 

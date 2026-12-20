@@ -26,7 +26,7 @@ use crate::replay_policy::{
 };
 use crate::tool_call_ids::{MAX_TOOL_CALL_ID_LEN, OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN, ToolIdPlan};
 #[cfg(test)]
-pub(crate) use crate::wire_history_gemini::{
+pub(crate) use tests::{
     build_gemini_generate_contents_with_ctx, build_gemini_interactions_input_with_ctx,
 };
 
@@ -713,11 +713,9 @@ pub(crate) fn build_openai_compat_messages_with_opts(
                     },
                 ));
             }
-            NodeRole::Assistant => {
-                out.push(build_compat_assistant_message(
-                    &prep, idx, node, meta, replay_ctx, openrouter, has_tools,
-                ));
-            }
+            NodeRole::Assistant => out.extend(build_compat_assistant_message(
+                &prep, idx, replay_ctx, openrouter, has_tools,
+            )),
             NodeRole::Tool => {
                 if let Some(res) = meta.tool_result.as_ref() {
                     if !has_tools {
@@ -741,12 +739,11 @@ pub(crate) fn build_openai_compat_messages_with_opts(
 fn build_compat_assistant_message(
     prep: &WireHistoryPrep<'_>,
     idx: usize,
-    node: &NodeRecord,
-    meta: &ParsedTurnWireMeta,
     replay_ctx: Option<&ReplayContext>,
     openrouter: bool,
     has_tools: bool,
-) -> Value {
+) -> Option<Value> {
+    let (node, meta) = prep.turn(idx)?;
     let text = assistant_text_with_handoff_and_plain_calls(
         &node.content,
         meta,
@@ -808,7 +805,7 @@ fn build_compat_assistant_message(
             }
         }
     }
-    msg
+    Some(msg)
 }
 
 /// Audio or video as a Chat Completions part, for a model the catalog says reads it:

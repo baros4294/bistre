@@ -24,61 +24,21 @@ use crate::wire_history::{
     format_plain_tool_result, prepare_user_turn_attachments, replay_tool_input,
 };
 
-#[cfg(test)]
-mod test_wrappers {
-    use super::*;
-
-    pub(crate) fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
-        history: &[NodeRecord],
-        data_dir: Option<&Path>,
-        gemini_uris: &HashMap<String, String, S>,
-        replay_ctx: Option<&ReplayContext>,
-        chain_skip: usize,
-    ) -> Vec<Value> {
-        build_gemini_interactions_input_with_opts(
-            history,
-            data_dir,
-            gemini_uris,
-            replay_ctx,
-            chain_skip,
-            None,
-            true,
-        )
-    }
-
-    pub(crate) fn build_gemini_generate_contents_with_ctx<S: std::hash::BuildHasher>(
-        history: &[NodeRecord],
-        data_dir: Option<&Path>,
-        gemini_uris: &HashMap<String, String, S>,
-        replay_ctx: Option<&ReplayContext>,
-    ) -> Vec<Value> {
-        build_gemini_generate_contents_with_opts(
-            history,
-            data_dir,
-            gemini_uris,
-            replay_ctx,
-            None,
-            true,
-        )
-    }
-}
-
-#[cfg(test)]
-pub(crate) use test_wrappers::{
-    build_gemini_generate_contents_with_ctx, build_gemini_interactions_input_with_ctx,
-};
-
 /// Builds Google Gemini Interactions API (`/v1beta/interactions`) input items with modality gating.
 pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
-    replay_ctx: Option<&ReplayContext>,
     chain_skip: usize,
-    reads: Option<crate::registry::ModalitySet>,
     has_tools: bool,
+    options: &crate::providers::StreamRequestOptions<'_>,
 ) -> Vec<Value> {
-    let prep = WireHistoryPrep::new(history, chain_skip, replay_ctx, MAX_TOOL_CALL_ID_LEN);
+    let prep = WireHistoryPrep::new(
+        history,
+        chain_skip,
+        options.replay_ctx,
+        MAX_TOOL_CALL_ID_LEN,
+    );
     let history = prep.history.as_ref();
     let mut out: Vec<Value> = Vec::with_capacity(history.len());
 
@@ -95,7 +55,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                 let (text, atts) = prepare_user_turn_attachments(
                     node,
                     &prep.retained_images,
-                    reads,
+                    options.reads,
                     data_dir,
                     None,
                 );
@@ -105,11 +65,13 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                 }
                 out.push(json!({ "type": "user_input", "content": parts }));
             }
-            NodeRole::Assistant => {
-                push_gemini_interactions_assistant_steps(
-                    &mut out, &prep, idx, node, meta, replay_ctx, has_tools,
-                );
-            }
+            NodeRole::Assistant => push_gemini_interactions_assistant_steps(
+                &mut out,
+                &prep,
+                idx,
+                options.replay_ctx,
+                has_tools,
+            ),
             NodeRole::Tool => {
                 if let Some(res) = meta.tool_result.as_ref() {
                     if !has_tools {
@@ -149,11 +111,12 @@ fn push_gemini_interactions_assistant_steps(
     out: &mut Vec<Value>,
     prep: &WireHistoryPrep<'_>,
     idx: usize,
-    node: &NodeRecord,
-    meta: &ParsedTurnWireMeta,
     replay_ctx: Option<&ReplayContext>,
     has_tools: bool,
 ) {
+    let Some((node, meta)) = prep.turn(idx) else {
+        return;
+    };
     let stale = prep.is_stale(idx, node);
     let before_len = out.len();
     let mut emitted_sigs: HashSet<String> = HashSet::new();
@@ -348,10 +311,12 @@ fn encode_gemini_interactions_atts<S: std::hash::BuildHasher>(
     };
     for att in atts {
         let before = parts.len();
-        let block_type = match att.mime_type.split_once('/').map(|(k, _)| k) {
-            Some(k @ ("image" | "audio" | "video")) => k,
-            _ => "document",
-        };
+        let block_type = att
+            .mime_type
+            .split_once('/')
+            .map(|(k, _)| k)
+            .filter(|k| matches!(*k, "image" | "audio" | "video"))
+            .unwrap_or("document");
         if is_office_document(&att.mime_type, &att.name) || is_text_like(&att.mime_type, &att.name)
         {
             if let Some(block) = read_attachment_as_text_block(dir, att) {
@@ -501,68 +466,16 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
                 parts.push(json!({ "text": text }));
                 out.push(json!({ "role": "user", "parts": parts }));
             }
-            NodeRole::Assistant => {
-                let stale = prep.is_stale(idx, node);
-                let mut parts: Vec<Value> = Vec::new();
-                let mut text_sig: Option<String> = None;
-                if let Some(ctx) = replay_ctx {
-                    for blk in safe_reasoning_blocks_for_target(meta, ctx, stale) {
-                        match blk {
-                            ReasoningBlock::GeminiThought {
-                                text,
-                                signature: Some(sig),
-                            } => parts.push(json!({
-                                "thought": true,
-                                "text": text,
-                                "thoughtSignature": sig,
-                            })),
-                            ReasoningBlock::GeminiTextSignature { signature } => {
-                                text_sig = Some(signature);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                let text = assistant_text_with_handoff_and_plain_calls(
-                    &node.content,
-                    meta,
-                    replay_ctx,
-                    prep.last_asst == Some(idx),
-                    has_tools,
-                );
-                if !text.is_empty() || meta.tool_calls.is_empty() || !has_tools {
-                    let mut part = json!({ "text": text });
-                    if let Some(sig) = text_sig.take() {
-                        set_json_str(&mut part, "thoughtSignature", sig);
-                    }
-                    parts.push(part);
-                }
-                if let Some((_, own)) = pictures.remove(&idx) {
-                    parts.extend(own);
-                }
-                if has_tools {
-                    push_gemini_calls(&mut parts, meta, &prep.ids, idx, replay_ctx, stale);
-                }
-                // A detached signature part stays a separate part after the calls.
-                if let Some(sig) = text_sig {
-                    parts.push(json!({ "text": "", "thoughtSignature": sig }));
-                }
-                if parts.is_empty() {
-                    parts.push(json!({ "text": "" }));
-                }
-                out.push(json!({ "role": "model", "parts": parts }));
-            }
+            NodeRole::Assistant => out.extend(build_gemini_generate_assistant_turn(
+                &prep,
+                idx,
+                replay_ctx,
+                pictures.remove(&idx).map(|(_, own)| own),
+                has_tools,
+            )),
             NodeRole::Tool => {
                 if has_tools {
-                    append_gemini_tool_response(
-                        &mut out,
-                        node,
-                        meta,
-                        &prep.ids,
-                        idx,
-                        data_dir,
-                        gemini_uris,
-                    );
+                    append_gemini_tool_response(&mut out, &prep, idx, data_dir, gemini_uris);
                 } else if let Some(res) = meta.tool_result.as_ref() {
                     let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
                     out.push(json!({ "role": "user", "parts": [{ "text": txt }] }));
@@ -573,16 +486,76 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
     out
 }
 
+fn build_gemini_generate_assistant_turn(
+    prep: &WireHistoryPrep<'_>,
+    idx: usize,
+    replay_ctx: Option<&ReplayContext>,
+    own_pics: Option<Vec<Value>>,
+    has_tools: bool,
+) -> Option<Value> {
+    let (node, meta) = prep.turn(idx)?;
+    let stale = prep.is_stale(idx, node);
+    let mut parts: Vec<Value> = Vec::new();
+    let mut text_sig: Option<String> = None;
+    if let Some(ctx) = replay_ctx {
+        for blk in safe_reasoning_blocks_for_target(meta, ctx, stale) {
+            match blk {
+                ReasoningBlock::GeminiThought {
+                    text,
+                    signature: Some(sig),
+                } => parts.push(json!({
+                    "thought": true,
+                    "text": text,
+                    "thoughtSignature": sig,
+                })),
+                ReasoningBlock::GeminiTextSignature { signature } => {
+                    text_sig = Some(signature);
+                }
+                _ => {}
+            }
+        }
+    }
+    let text = assistant_text_with_handoff_and_plain_calls(
+        &node.content,
+        meta,
+        replay_ctx,
+        prep.last_asst == Some(idx),
+        has_tools,
+    );
+    if !text.is_empty() || meta.tool_calls.is_empty() || !has_tools {
+        let mut part = json!({ "text": text });
+        if let Some(sig) = text_sig.take() {
+            set_json_str(&mut part, "thoughtSignature", sig);
+        }
+        parts.push(part);
+    }
+    if let Some(own) = own_pics {
+        parts.extend(own);
+    }
+    if has_tools {
+        push_gemini_calls(&mut parts, meta, &prep.ids, idx, replay_ctx, stale);
+    }
+    // A detached signature part stays a separate part after the calls.
+    if let Some(sig) = text_sig {
+        parts.push(json!({ "text": "", "thoughtSignature": sig }));
+    }
+    if parts.is_empty() {
+        parts.push(json!({ "text": "" }));
+    }
+    Some(json!({ "role": "model", "parts": parts }))
+}
+
 fn append_gemini_tool_response<S: std::hash::BuildHasher>(
     out: &mut Vec<Value>,
-    node: &NodeRecord,
-    meta: &ParsedTurnWireMeta,
-    ids: &ToolIdPlan,
+    prep: &WireHistoryPrep<'_>,
     idx: usize,
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
 ) {
-    let (Some(res), Some(wire_id)) = (meta.tool_result.as_ref(), ids.result(idx)) else {
+    let Some((node, meta)) = prep.turn(idx) else {
+        return;
+    };
+    let (Some(res), Some(wire_id)) = (meta.tool_result.as_ref(), prep.ids.result(idx)) else {
         return;
     };
     let mut parts = vec![json!({

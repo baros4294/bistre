@@ -197,19 +197,6 @@ pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
     crate::context::parsed_history::parse_turn_wire_meta_streaming(meta_json)
 }
 
-/// Index of the most recent assistant turn in `history` that originated from a different
-/// dialect, provider, or model than `target`. Turns at or before this index cannot replay opaque
-/// signatures safely on an `A -> B -> A` mid-chat model switch.
-#[must_use]
-pub fn latest_foreign_turn_index(history: &[NodeRecord], target: &ReplayContext) -> Option<usize> {
-    let parsed = crate::context::parsed_history::ParsedHistory::from_slice(history);
-    crate::context::parsed_history::latest_foreign_turn_index_with_metas(
-        parsed.nodes(),
-        parsed.metas(),
-        target,
-    )
-}
-
 /// True when `origin` and `target` are on the same Google Gemini provider, allowing Gemini
 /// Interactions `thought` steps to replay across same-provider model switches per official docs.
 #[must_use]

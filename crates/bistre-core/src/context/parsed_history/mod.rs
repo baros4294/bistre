@@ -126,8 +126,10 @@ pub(crate) struct ParsedHistory<H = Vec<NodeRecord>> {
 impl<'a> ParsedHistory<&'a [NodeRecord]> {
     #[must_use]
     pub(crate) fn from_slice(nodes: &'a [NodeRecord]) -> Self {
-        let metas = parse_metas(nodes);
-        Self { nodes, metas }
+        Self {
+            nodes,
+            metas: parse_metas(nodes),
+        }
     }
 }
 
@@ -152,16 +154,12 @@ impl ParsedHistory<Vec<NodeRecord>> {
         &mut self,
         mut keep: impl FnMut(&NodeRecord, &ParsedTurnWireMeta) -> bool,
     ) {
-        let mut next_nodes = Vec::with_capacity(self.nodes.len());
-        let mut next_metas = Vec::with_capacity(self.metas.len());
-        for (node, meta) in self.nodes.drain(..).zip(self.metas.drain(..)) {
-            if keep(&node, &meta) {
-                next_nodes.push(node);
-                next_metas.push(meta);
-            }
-        }
-        self.nodes = next_nodes;
-        self.metas = next_metas;
+        (self.nodes, self.metas) = self
+            .nodes
+            .drain(..)
+            .zip(self.metas.drain(..))
+            .filter(|(n, m)| keep(n, m))
+            .unzip();
     }
 }
 
@@ -258,14 +256,10 @@ pub(crate) fn answer_dangling_tool_calls_parsed(
             if let Some(res) = meta.tool_result.as_ref() {
                 pending.retain(|item| item.call.call_id != res.call_id);
             }
-            out_nodes.push(node);
-            out_metas.push(meta);
-            continue;
-        }
-        flush_pending_dangling(&mut out_nodes, &mut out_metas, &mut pending);
-        if node.role == NodeRole::Assistant {
-            for call in &meta.tool_calls {
-                if !call.call_id.is_empty() {
+        } else {
+            flush_pending_dangling(&mut out_nodes, &mut out_metas, &mut pending);
+            if node.role == NodeRole::Assistant {
+                for call in meta.tool_calls.iter().filter(|c| !c.call_id.is_empty()) {
                     pending.push(PendingToolCall {
                         turn_id: node.id.clone(),
                         thread_id: node.thread_id.clone(),
@@ -307,23 +301,20 @@ impl<'a> WireHistoryPrep<'a> {
                 history, chain_skip,
             );
         let slice = history_cow.as_ref();
-        let metas = ParsedHistory::from_slice(slice).metas;
-        let compaction_at = latest_compaction_ms(slice);
-        let foreign_idx =
-            replay_ctx.and_then(|ctx| latest_foreign_turn_index_with_metas(slice, &metas, ctx));
-        let ids = ToolIdPlan::new_with_metas_and_max_len(slice, &metas, max_tool_id_len);
-        let last_asst = latest_assistant_index(slice);
-        let retained_images =
-            crate::compaction::plan_image_retention(slice, MAX_REPLAYED_IMAGE_TURNS);
+        let metas = parse_metas(slice);
         Self {
+            compaction_at: latest_compaction_ms(slice),
+            foreign_idx: replay_ctx
+                .and_then(|ctx| latest_foreign_turn_index_with_metas(slice, &metas, ctx)),
+            ids: ToolIdPlan::new_with_metas_and_max_len(slice, &metas, max_tool_id_len),
+            last_asst: latest_assistant_index(slice),
+            retained_images: crate::compaction::plan_image_retention(
+                slice,
+                MAX_REPLAYED_IMAGE_TURNS,
+            ),
             history: history_cow,
             metas,
             chain_skip,
-            compaction_at,
-            foreign_idx,
-            ids,
-            last_asst,
-            retained_images,
         }
     }
 
@@ -331,6 +322,11 @@ impl<'a> WireHistoryPrep<'a> {
     pub(crate) fn is_stale(&self, idx: usize, node: &NodeRecord) -> bool {
         made_before_compaction(self.compaction_at, node)
             || self.foreign_idx.is_some_and(|fi| idx <= fi)
+    }
+
+    #[must_use]
+    pub(crate) fn turn(&self, idx: usize) -> Option<(&NodeRecord, &ParsedTurnWireMeta)> {
+        self.history.get(idx).zip(self.metas.get(idx))
     }
 }
 
