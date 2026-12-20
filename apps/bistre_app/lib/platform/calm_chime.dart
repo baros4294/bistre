@@ -16,10 +16,23 @@ abstract final class CalmChime {
   /// Returns the cached 16-bit mono PCM WAV bytes for Bistre's calm chime.
   static Uint8List wavBytes() => _cached ??= _synthesize();
 
-  static Uint8List _synthesize() {
-    const sampleCount = (sampleRateHz * durationMs) ~/ 1000;
-    const dataLen = sampleCount * 2;
+  /// Wraps raw 16-bit mono PCM bytes with a standard 44-byte RIFF/WAVE header.
+  static Uint8List encodePcm16MonoWav(
+    Uint8List pcm, {
+    required int sampleRateHz,
+  }) {
+    final dataLen = pcm.length;
     final out = Uint8List(44 + dataLen);
+    _writePcm16MonoHeader(out, sampleRateHz: sampleRateHz, dataLen: dataLen);
+    out.setRange(44, 44 + dataLen, pcm);
+    return out;
+  }
+
+  static void _writePcm16MonoHeader(
+    Uint8List out, {
+    required int sampleRateHz,
+    required int dataLen,
+  }) {
     final hdr = ByteData.sublistView(out, 0, 44);
     out.setRange(0, 4, 'RIFF'.codeUnits);
     hdr.setUint32(4, 36 + dataLen, Endian.little);
@@ -34,6 +47,13 @@ abstract final class CalmChime {
     hdr.setUint16(34, 16, Endian.little);
     out.setRange(36, 40, 'data'.codeUnits);
     hdr.setUint32(40, dataLen, Endian.little);
+  }
+
+  static Uint8List _synthesize() {
+    const sampleCount = (sampleRateHz * durationMs) ~/ 1000;
+    const dataLen = sampleCount * 2;
+    final out = Uint8List(44 + dataLen);
+    _writePcm16MonoHeader(out, sampleRateHz: sampleRateHz, dataLen: dataLen);
 
     final samples = ByteData.sublistView(out, 44);
     const twoPi = 2.0 * math.pi;

@@ -508,11 +508,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       children: [
         ListenableBuilder(
           listenable: ctrl,
-          builder: (context, _) => FolioSidebar(
-            controller: ctrl,
-            onSelectThreadComplete: () {},
-            canSplitView: canDockInspector,
-          ),
+          builder: (context, _) =>
+              FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
         ),
         const FolioDivider(vertical: true),
       ],

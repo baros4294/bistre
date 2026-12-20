@@ -427,27 +427,19 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   void toggleSplitView({String? secondaryThreadId}) {
-    if (prefs.splitViewOpen && secondaryThreadId == null) {
-      prefs.splitViewOpen = false;
-      prefs.splitSecondaryThreadId = null;
-    } else {
-      prefs.splitViewOpen = true;
-      prefs.splitSecondaryThreadId =
-          secondaryThreadId ??
-          threadStore.threads
-              .where((t) => t.id != threadStore.activeThread?.id)
-              .firstOrNull
-              ?.id ??
-          threadStore.activeThread?.id;
+    final threads = threadStore.threads;
+    if (secondaryThreadId != null &&
+        !threads.any((t) => t.id == secondaryThreadId)) {
+      return;
     }
-    notify();
-  }
-
-  void setSplitSecondaryThread(String threadId) {
-    if (!threadStore.threads.any((t) => t.id == threadId)) return;
-    if (prefs.splitViewOpen && prefs.splitSecondaryThreadId == threadId) return;
-    prefs.splitViewOpen = true;
-    prefs.splitSecondaryThreadId = threadId;
+    final close = prefs.splitViewOpen && secondaryThreadId == null;
+    prefs.splitViewOpen = !close;
+    final active = threadStore.activeThread?.id;
+    prefs.splitSecondaryThreadId = close
+        ? null
+        : secondaryThreadId ??
+              threads.where((t) => t.id != active).firstOrNull?.id ??
+              active;
     notify();
   }
 

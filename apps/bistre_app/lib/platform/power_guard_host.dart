@@ -114,73 +114,34 @@ class BistrePowerGuardHost {
     required String summary,
     bool holdLocks = true,
     bool keepReady = false,
-  }) async {
-    if (!Platform.isAndroid) return const AndroidPowerState();
-    try {
-      final raw = await _powerChannel.invokeMethod<Map<Object?, Object?>>(
-        'startAgentService',
-        <String, Object?>{
-          'activeCount': activeCount,
-          'summary': summary,
-          'holdLocks': holdLocks,
-          'keepReady': keepReady,
-        },
-      );
-      return _decodePowerState(raw);
-    } on PlatformException {
-      return const AndroidPowerState();
-    } on MissingPluginException {
-      return const AndroidPowerState();
-    }
-  }
+  }) => _invokePowerState('startAgentService', <String, Object?>{
+    'activeCount': activeCount,
+    'summary': summary,
+    'holdLocks': holdLocks,
+    'keepReady': keepReady,
+  });
 
-  static Future<AndroidPowerState> stopAndroidAgentService() async {
-    if (!Platform.isAndroid) return const AndroidPowerState();
-    try {
-      final raw = await _powerChannel.invokeMethod<Map<Object?, Object?>>(
-        'stopAgentService',
-      );
-      return _decodePowerState(raw);
-    } on PlatformException {
-      return const AndroidPowerState();
-    } on MissingPluginException {
-      return const AndroidPowerState();
-    }
-  }
+  static Future<AndroidPowerState> stopAndroidAgentService() =>
+      _invokePowerState('stopAgentService');
 
-  static Future<AndroidPowerState> getAndroidPowerState() async {
-    if (!Platform.isAndroid) return const AndroidPowerState();
-    try {
-      final raw = await _powerChannel.invokeMethod<Map<Object?, Object?>>(
-        'getPowerState',
-      );
-      return _decodePowerState(raw);
-    } on PlatformException {
-      return const AndroidPowerState();
-    } on MissingPluginException {
-      return const AndroidPowerState();
-    }
-  }
+  static Future<AndroidPowerState> getAndroidPowerState() =>
+      _invokePowerState('getPowerState');
 
-  static Future<AndroidPowerState> requestIgnoreBatteryOptimizations() async {
-    if (!Platform.isAndroid) return const AndroidPowerState();
-    try {
-      final raw = await _powerChannel.invokeMethod<Map<Object?, Object?>>(
-        'requestIgnoreBatteryOptimizations',
-      );
-      return _decodePowerState(raw);
-    } on PlatformException {
-      return const AndroidPowerState();
-    } on MissingPluginException {
-      return const AndroidPowerState();
-    }
-  }
+  static Future<AndroidPowerState> requestIgnoreBatteryOptimizations() =>
+      _invokePowerState('requestIgnoreBatteryOptimizations');
 
-  static Future<AndroidPowerState> requestNotificationPermission() async {
+  static Future<AndroidPowerState> requestNotificationPermission() =>
+      _invokePowerState('requestNotificationPermission');
+
+  static Future<AndroidPowerState> _invokePowerState(
+    String method, [
+    Object? arguments,
+  ]) async {
     if (!Platform.isAndroid) return const AndroidPowerState();
     try {
       final raw = await _powerChannel.invokeMethod<Map<Object?, Object?>>(
-        'requestNotificationPermission',
+        method,
+        arguments,
       );
       return _decodePowerState(raw);
     } on PlatformException {

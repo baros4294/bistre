@@ -31,14 +31,12 @@ class FolioSidebar extends StatefulWidget {
     required this.onSelectThreadComplete,
     this.onCloseSidebar,
     this.width,
-    this.canSplitView = false,
   });
 
   final FolioController controller;
   final VoidCallback onSelectThreadComplete;
   final VoidCallback? onCloseSidebar;
   final double? width;
-  final bool canSplitView;
 
   @override
   State<FolioSidebar> createState() => _FolioSidebarState();
@@ -116,6 +114,16 @@ class _FolioSidebarState extends State<FolioSidebar> {
       unawaited(widget.controller.renameThread(threadId, text));
     }
   }
+
+  Widget _buildSidebarList(int itemCount, IndexedWidgetBuilder itemBuilder) =>
+      ListView.builder(
+        padding: kSidebarListPadding,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+        addAutomaticKeepAlives: false,
+        addRepaintBoundaries: false,
+        itemCount: itemCount,
+        itemBuilder: itemBuilder,
+      );
 
   void _closeThen(VoidCallback action) {
     widget.onCloseSidebar?.call();
@@ -363,99 +371,92 @@ class _FolioSidebarState extends State<FolioSidebar> {
         for (final n in pinnedNodes) PinnedSidebarNode(n),
       ],
     ];
-    return ListView.builder(
-      padding: kSidebarListPadding,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-      addAutomaticKeepAlives: false,
-      addRepaintBoundaries: false,
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        return switch (item) {
-          PinnedSidebarHeader(isReplies: false) => Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-            child: InkText(
-              l10n.t(L10nKey.sidebarTabChat),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+    return _buildSidebarList(items.length, (context, index) {
+      final item = items[index];
+      return switch (item) {
+        PinnedSidebarHeader(isReplies: false) => Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
+          child: InkText(
+            l10n.t(L10nKey.sidebarTabChat),
+            role: InkTextRole.captionMeta,
+            color: theme.inkMuted,
           ),
-          PinnedSidebarHeader(isReplies: true) => Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              item.isFirst ? 4 : 12,
-              10,
-              4,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.chatPinnedRepliesTitle),
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                  ),
+        ),
+        PinnedSidebarHeader(isReplies: true) => Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            10,
+            item.isFirst ? 4 : 12,
+            10,
+            4,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: InkText(
+                  l10n.t(L10nKey.chatPinnedRepliesTitle),
+                  role: InkTextRole.captionMeta,
+                  color: theme.inkMuted,
                 ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-                  compact: true,
-                  onPressed: ctrl.togglePinnedPanel,
-                ),
-              ],
-            ),
-          ),
-          PinnedSidebarThread(:final thread) => _buildThreadRow(
-            theme,
-            l10n,
-            ctrl,
-            thread,
-            subtitle: sidebarAssistantSubtitle(ctrl, thread),
-          ),
-          PinnedSidebarNode(:final node) => Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: 4),
-            // A pinned reply opens at that exact message.
-            child: BistreInteractive(
-              semanticsLabel: plainPreview(node.content),
-              onTap: () => _closeThen(
-                () => unawaited(ctrl.revealNode(node.threadId, node.id)),
               ),
-              builder: (_, hovered, focused) => DecoratedBox(
-                decoration: BoxDecoration(
-                  color: hovered ? theme.hoverTint : theme.bgCanvas,
-                  borderRadius: BistreRadius.control,
-                  border: Border.all(
-                    color: focused ? theme.accentBrass : theme.borderHairline,
-                    width: focused ? 1.5 : 1,
-                  ),
+              EngravedButton(
+                label: l10n.t(L10nKey.chatPinnedRepliesOpen),
+                compact: true,
+                onPressed: ctrl.togglePinnedPanel,
+              ),
+            ],
+          ),
+        ),
+        PinnedSidebarThread(:final thread) => _buildThreadRow(
+          theme,
+          l10n,
+          ctrl,
+          thread,
+          subtitle: sidebarAssistantSubtitle(ctrl, thread),
+        ),
+        PinnedSidebarNode(:final node) => Padding(
+          padding: const EdgeInsetsDirectional.only(bottom: 4),
+          // A pinned reply opens at that exact message.
+          child: BistreInteractive(
+            semanticsLabel: plainPreview(node.content),
+            onTap: () => _closeThen(
+              () => unawaited(ctrl.revealNode(node.threadId, node.id)),
+            ),
+            builder: (_, hovered, focused) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: hovered ? theme.hoverTint : theme.bgCanvas,
+                borderRadius: BistreRadius.control,
+                border: Border.all(
+                  color: focused ? theme.accentBrass : theme.borderHairline,
+                  width: focused ? 1.5 : 1,
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
-                  child: Row(
-                    children: [
-                      BistreIcon(
-                        BistreUiIcon.pinFilled,
-                        size: 11,
-                        color: theme.accentBrass,
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
+                child: Row(
+                  children: [
+                    BistreIcon(
+                      BistreUiIcon.pinFilled,
+                      size: 11,
+                      color: theme.accentBrass,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: InkText(
+                        node.content.replaceAll('\n', ' ').trim(),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkPrimary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: InkText(
-                          node.content.replaceAll('\n', ' ').trim(),
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkPrimary,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-        };
-      },
-    );
+        ),
+      };
+    });
   }
 
   Widget _buildEmptyListState(
@@ -513,78 +514,64 @@ class _FolioSidebarState extends State<FolioSidebar> {
       );
     }
 
-    return ListView.builder(
-      padding: kSidebarListPadding,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-      addAutomaticKeepAlives: false,
-      addRepaintBoundaries: false,
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
-        final entry = entries[index];
-        return switch (entry) {
-          ChatListHeader(:final labelKey, :final isFirst) => Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              isFirst ? 4 : 12,
-              10,
-              4,
-            ),
-            child: InkText(
-              l10n.t(labelKey),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+    return _buildSidebarList(entries.length, (context, index) {
+      final entry = entries[index];
+      return switch (entry) {
+        ChatListHeader(:final labelKey, :final isFirst) => Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(10, isFirst ? 4 : 12, 10, 4),
+          child: InkText(
+            l10n.t(labelKey),
+            role: InkTextRole.captionMeta,
+            color: theme.inkMuted,
           ),
-          ChatListProjectsHeader() => Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.settingsTabProjects),
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                  ),
+        ),
+        ChatListProjectsHeader() => Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: InkText(
+                  l10n.t(L10nKey.settingsTabProjects),
+                  role: InkTextRole.captionMeta,
+                  color: theme.inkMuted,
                 ),
-                BistreIconButton(
-                  icon: BistreUiIcon.plus,
-                  size: 12,
-                  dimension: 24,
-                  semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
-                  onPressed: () => _closeThen(() => ctrl.openProjectEditor('')),
-                ),
-              ],
-            ),
+              ),
+              BistreIconButton(
+                icon: BistreUiIcon.plus,
+                size: 12,
+                dimension: 24,
+                semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
+                onPressed: () => _closeThen(() => ctrl.openProjectEditor('')),
+              ),
+            ],
           ),
-          ChatListProject(:final project, :final isCollapsed) =>
-            ProjectHeaderRow(
-              project: project,
-              isCollapsed: isCollapsed,
-              onToggle: () => setState(() {
-                if (!_collapsedProjects.remove(project.id)) {
-                  _collapsedProjects.add(project.id);
-                }
-              }),
-              onNewChat: () {
-                unawaited(ctrl.createChatInProject(project.id));
-                widget.onSelectThreadComplete();
-              },
-              onEdit: () =>
-                  _closeThen(() => ctrl.openProjectEditor(project.id)),
-            ),
-          ChatListThread(:final thread, :final inProject) => Padding(
-            padding: EdgeInsetsDirectional.only(start: inProject ? 14 : 0),
-            child: _buildThreadRow(
-              theme,
-              l10n,
-              ctrl,
-              thread,
-              subtitle: sidebarAssistantSubtitle(ctrl, thread),
-            ),
+        ),
+        ChatListProject(:final project, :final isCollapsed) => ProjectHeaderRow(
+          project: project,
+          isCollapsed: isCollapsed,
+          onToggle: () => setState(() {
+            if (!_collapsedProjects.remove(project.id)) {
+              _collapsedProjects.add(project.id);
+            }
+          }),
+          onNewChat: () {
+            unawaited(ctrl.createChatInProject(project.id));
+            widget.onSelectThreadComplete();
+          },
+          onEdit: () => _closeThen(() => ctrl.openProjectEditor(project.id)),
+        ),
+        ChatListThread(:final thread, :final inProject) => Padding(
+          padding: EdgeInsetsDirectional.only(start: inProject ? 14 : 0),
+          child: _buildThreadRow(
+            theme,
+            l10n,
+            ctrl,
+            thread,
+            subtitle: sidebarAssistantSubtitle(ctrl, thread),
           ),
-        };
-      },
-    );
+        ),
+      };
+    });
   }
 
   Widget _buildThreadRow(
@@ -649,8 +636,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
       onTogglePin: () => unawaited(ctrl.togglePinThread(thread.id)),
       onRename: () => _beginRename(thread),
       onRegenerateTitle: () => unawaited(ctrl.regenerateThreadTitle(thread.id)),
-      onOpenInSplitView: widget.canSplitView
-          ? () => ctrl.setSplitSecondaryThread(thread.id)
+      onOpenInSplitView: widget.onCloseSidebar == null
+          ? () => ctrl.toggleSplitView(secondaryThreadId: thread.id)
           : null,
       // Off (default): delete at once, restorable from the 8 s Undo toast. On (Settings >
       // Appearance): the first click asks, the second deletes.

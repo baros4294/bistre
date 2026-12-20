@@ -18,6 +18,18 @@ const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut =
       SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
     };
 
+BoxDecoration _sidebarRowDecoration(
+  BistreThemeData theme, {
+  required bool isSelected,
+  required bool hovered,
+  required bool focused,
+}) => BoxDecoration(
+  color: isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+  borderRadius: BistreRadius.card,
+  border: focused ? Border.all(color: theme.accentBrass, width: 1.4) : null,
+  boxShadow: isSelected ? theme.cardShadow : null,
+);
+
 class AssistantListTile extends StatelessWidget {
   const AssistantListTile({
     super.key,
@@ -54,15 +66,11 @@ class AssistantListTile extends StatelessWidget {
           final showActions =
               hovered || focused || (isTouchPlatform && isSelected);
           return DecoratedBox(
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? theme.bgElevated
-                  : (hovered ? theme.hoverTint : null),
-              borderRadius: BistreRadius.card,
-              border: focused
-                  ? Border.all(color: theme.accentBrass, width: 1.4)
-                  : null,
-              boxShadow: isSelected ? theme.cardShadow : null,
+            decoration: _sidebarRowDecoration(
+              theme,
+              isSelected: isSelected,
+              hovered: hovered,
+              focused: focused,
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
@@ -187,15 +195,17 @@ class ThreadListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final canSplit =
+        MediaQuery.sizeOf(context).width >= BistreBreakpoints.inspectorDock;
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 2),
       child: ContextMenuRegion(
         entries: <ContextMenuEntry>[
-          if (onOpenInSplitView case final openInSplitView?)
+          if (canSplit && onOpenInSplitView != null)
             ContextMenuEntry(
               label: l10n.t(L10nKey.threadOpenInSplitView),
               icon: BistreUiIcon.sidebar,
-              onSelected: openInSplitView,
+              onSelected: onOpenInSplitView!,
             ),
           ContextMenuEntry(
             label: thread.isPinned
@@ -233,15 +243,11 @@ class ThreadListTile extends StatelessWidget {
                 isConfirmingDelete ||
                 (isTouchPlatform && isSelected);
             return DecoratedBox(
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? theme.bgElevated
-                    : (hovered ? theme.hoverTint : null),
-                borderRadius: BistreRadius.card,
-                border: focused
-                    ? Border.all(color: theme.accentBrass, width: 1.4)
-                    : null,
-                boxShadow: isSelected ? theme.cardShadow : null,
+              decoration: _sidebarRowDecoration(
+                theme,
+                isSelected: isSelected,
+                hovered: hovered,
+                focused: focused,
               ),
               child: Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),

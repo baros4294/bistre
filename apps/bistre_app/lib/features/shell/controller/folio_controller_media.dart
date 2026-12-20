@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/calm_chime.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/feed/plain_preview.dart';
@@ -553,7 +554,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       showToast(L10nKey.voiceDictateNoSpeech);
       return null;
     }
-    final wav = _encodePcm16MonoWav(rawPcm, sampleRateHz: 16000);
+    final wav = CalmChime.encodePcm16MonoWav(rawPcm, sampleRateHz: 16000);
     try {
       final text = (await gateway.transcribeDictationAudio(wav)).trim();
       if (text.isEmpty) {
@@ -570,30 +571,6 @@ mixin FolioMediaMixin on FolioControllerBase {
       );
       return null;
     }
-  }
-
-  static Uint8List _encodePcm16MonoWav(
-    Uint8List pcm, {
-    required int sampleRateHz,
-  }) {
-    final dataLen = pcm.length;
-    final out = Uint8List(44 + dataLen);
-    final hdr = ByteData.sublistView(out, 0, 44);
-    out.setRange(0, 4, 'RIFF'.codeUnits);
-    hdr.setUint32(4, 36 + dataLen, Endian.little);
-    out.setRange(8, 12, 'WAVE'.codeUnits);
-    out.setRange(12, 16, 'fmt '.codeUnits);
-    hdr.setUint32(16, 16, Endian.little);
-    hdr.setUint16(20, 1, Endian.little); // PCM
-    hdr.setUint16(22, 1, Endian.little); // mono
-    hdr.setUint32(24, sampleRateHz, Endian.little);
-    hdr.setUint32(28, sampleRateHz * 2, Endian.little);
-    hdr.setUint16(32, 2, Endian.little);
-    hdr.setUint16(34, 16, Endian.little);
-    out.setRange(36, 40, 'data'.codeUnits);
-    hdr.setUint32(40, dataLen, Endian.little);
-    out.setRange(44, 44 + dataLen, pcm);
-    return out;
   }
 
   Future<String?> dictateVoiceOnce() async {

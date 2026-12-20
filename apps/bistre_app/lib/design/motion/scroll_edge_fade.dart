@@ -47,6 +47,35 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     return false;
   }
 
+  Widget _buildEdgeFade({
+    required bool before,
+    required bool horizontal,
+    required Color solid,
+    required Color clear,
+  }) => PositionedDirectional(
+    top: (before || horizontal) ? 0 : null,
+    bottom: (!before || horizontal) ? 0 : null,
+    start: (before || !horizontal) ? 0 : null,
+    end: (!before || !horizontal) ? 0 : null,
+    width: horizontal ? _extentPx : null,
+    height: horizontal ? null : _extentPx,
+    child: IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: horizontal
+                ? AlignmentDirectional.centerStart
+                : AlignmentDirectional.topCenter,
+            end: horizontal
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.bottomCenter,
+            colors: before ? <Color>[solid, clear] : <Color>[clear, solid],
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -67,52 +96,18 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
       children: [
         listener,
         if (_moreBefore)
-          PositionedDirectional(
-            top: 0,
-            bottom: horizontal ? 0 : null,
-            start: 0,
-            end: horizontal ? null : 0,
-            width: horizontal ? _extentPx : null,
-            height: horizontal ? null : _extentPx,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: horizontal
-                        ? AlignmentDirectional.centerStart
-                        : AlignmentDirectional.topCenter,
-                    end: horizontal
-                        ? AlignmentDirectional.centerEnd
-                        : AlignmentDirectional.bottomCenter,
-                    colors: <Color>[solid, clear],
-                  ),
-                ),
-              ),
-            ),
+          _buildEdgeFade(
+            before: true,
+            horizontal: horizontal,
+            solid: solid,
+            clear: clear,
           ),
         if (_moreAfter)
-          PositionedDirectional(
-            top: horizontal ? 0 : null,
-            bottom: 0,
-            start: horizontal ? null : 0,
-            end: 0,
-            width: horizontal ? _extentPx : null,
-            height: horizontal ? null : _extentPx,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: horizontal
-                        ? AlignmentDirectional.centerStart
-                        : AlignmentDirectional.topCenter,
-                    end: horizontal
-                        ? AlignmentDirectional.centerEnd
-                        : AlignmentDirectional.bottomCenter,
-                    colors: <Color>[clear, solid],
-                  ),
-                ),
-              ),
-            ),
+          _buildEdgeFade(
+            before: false,
+            horizontal: horizontal,
+            solid: solid,
+            clear: clear,
           ),
       ],
     );

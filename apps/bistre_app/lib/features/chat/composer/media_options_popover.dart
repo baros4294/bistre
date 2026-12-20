@@ -246,6 +246,77 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     );
   }
 
+  List<Widget> _shapeAndSizeGroups(
+    BistreLocalizationController l10n, {
+    required List<String> ratios,
+    required List<String> sizes,
+    required String? aspectRatio,
+    required String? resolution,
+    required ValueChanged<String?> onAspectRatio,
+    required ValueChanged<String?> onResolution,
+  }) => <Widget>[
+    _chipGroup<String>(
+      l10n,
+      L10nKey.chatMediaShape,
+      ratios,
+      aspectRatio,
+      (c) => c,
+      onAspectRatio,
+      leading: (c) => switch (aspectOf(c)) {
+        final r? => MediaShapeGlyph(aspect: r),
+        null => null,
+      },
+      customRow: _customApplyRow(
+        l10n,
+        _ratioCtrl,
+        _ratioFocus,
+        L10nKey.chatMediaCustomShapePlaceholder,
+        (s) => onAspectRatio(s.isEmpty ? null : s),
+      ),
+    ),
+    _chipGroup<String>(
+      l10n,
+      L10nKey.chatMediaSize,
+      sizes,
+      resolution,
+      (c) => c,
+      onResolution,
+      customRow: _customApplyRow(
+        l10n,
+        _sizeCtrl,
+        _sizeFocus,
+        L10nKey.chatMediaCustomSizePlaceholder,
+        (s) => onResolution(s.isEmpty ? null : s),
+      ),
+    ),
+  ];
+
+  List<Widget> _seedAndNegativeFields(
+    BistreLocalizationController l10n, {
+    required ValueChanged<int?> onSeed,
+    required ValueChanged<String?> onNegativePrompt,
+  }) => <Widget>[
+    _labeledCustomField(
+      l10n,
+      L10nKey.chatMediaSeed,
+      _seedCtrl,
+      _seedFocus,
+      L10nKey.chatMediaSeedPlaceholder,
+      (s) {
+        final parsed = int.tryParse(s);
+        onSeed(parsed == null || parsed < 0 ? null : parsed);
+      },
+    ),
+    _labeledCustomField(
+      l10n,
+      L10nKey.chatMediaNegativePrompt,
+      _negCtrl,
+      _negFocus,
+      L10nKey.chatMediaNegativePromptPlaceholder,
+      (s) => onNegativePrompt(s.isEmpty ? null : s),
+    ),
+  ];
+
   Widget _buildImageControls(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -264,54 +335,21 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _chipGroup<String>(
+        ..._shapeAndSizeGroups(
           l10n,
-          L10nKey.chatMediaShape,
-          ratios,
-          img.aspectRatio,
-          (c) => c,
-          (c) => emit(
+          ratios: ratios,
+          sizes: sizes,
+          aspectRatio: img.aspectRatio,
+          resolution: img.resolution,
+          onAspectRatio: (c) => emit(
             c == null
                 ? img.copyWith(clearAspectRatio: true)
                 : img.copyWith(aspectRatio: c),
           ),
-          leading: (c) => switch (aspectOf(c)) {
-            final r? => MediaShapeGlyph(aspect: r),
-            null => null,
-          },
-          customRow: _customApplyRow(
-            l10n,
-            _ratioCtrl,
-            _ratioFocus,
-            L10nKey.chatMediaCustomShapePlaceholder,
-            (s) => emit(
-              s.isEmpty
-                  ? img.copyWith(clearAspectRatio: true)
-                  : img.copyWith(aspectRatio: s),
-            ),
-          ),
-        ),
-        _chipGroup<String>(
-          l10n,
-          L10nKey.chatMediaSize,
-          sizes,
-          img.resolution,
-          (c) => c,
-          (c) => emit(
+          onResolution: (c) => emit(
             c == null
                 ? img.copyWith(clearResolution: true)
                 : img.copyWith(resolution: c),
-          ),
-          customRow: _customApplyRow(
-            l10n,
-            _sizeCtrl,
-            _sizeFocus,
-            L10nKey.chatMediaCustomSizePlaceholder,
-            (s) => emit(
-              s.isEmpty
-                  ? img.copyWith(clearResolution: true)
-                  : img.copyWith(resolution: s),
-            ),
           ),
         ),
         _chipGroup<String>(
@@ -420,29 +458,15 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
                       : img.copyWith(moderation: c),
                 ),
               ),
-              _labeledCustomField(
+              ..._seedAndNegativeFields(
                 l10n,
-                L10nKey.chatMediaSeed,
-                _seedCtrl,
-                _seedFocus,
-                L10nKey.chatMediaSeedPlaceholder,
-                (s) {
-                  final parsed = int.tryParse(s);
-                  emit(
-                    parsed == null || parsed < 0
-                        ? img.copyWith(clearSeed: true)
-                        : img.copyWith(seed: parsed),
-                  );
-                },
-              ),
-              _labeledCustomField(
-                l10n,
-                L10nKey.chatMediaNegativePrompt,
-                _negCtrl,
-                _negFocus,
-                L10nKey.chatMediaNegativePromptPlaceholder,
-                (s) => emit(
-                  s.isEmpty
+                onSeed: (parsed) => emit(
+                  parsed == null
+                      ? img.copyWith(clearSeed: true)
+                      : img.copyWith(seed: parsed),
+                ),
+                onNegativePrompt: (s) => emit(
+                  s == null
                       ? img.copyWith(clearNegativePrompt: true)
                       : img.copyWith(negativePrompt: s),
                 ),
@@ -475,54 +499,21 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _chipGroup<String>(
+        ..._shapeAndSizeGroups(
           l10n,
-          L10nKey.chatMediaShape,
-          ratios,
-          vid.aspectRatio,
-          (c) => c,
-          (c) => emit(
+          ratios: ratios,
+          sizes: sizes,
+          aspectRatio: vid.aspectRatio,
+          resolution: vid.resolution,
+          onAspectRatio: (c) => emit(
             c == null
                 ? vid.copyWith(clearAspectRatio: true)
                 : vid.copyWith(aspectRatio: c),
           ),
-          leading: (c) => switch (aspectOf(c)) {
-            final r? => MediaShapeGlyph(aspect: r),
-            null => null,
-          },
-          customRow: _customApplyRow(
-            l10n,
-            _ratioCtrl,
-            _ratioFocus,
-            L10nKey.chatMediaCustomShapePlaceholder,
-            (s) => emit(
-              s.isEmpty
-                  ? vid.copyWith(clearAspectRatio: true)
-                  : vid.copyWith(aspectRatio: s),
-            ),
-          ),
-        ),
-        _chipGroup<String>(
-          l10n,
-          L10nKey.chatMediaSize,
-          sizes,
-          vid.resolution,
-          (c) => c,
-          (c) => emit(
+          onResolution: (c) => emit(
             c == null
                 ? vid.copyWith(clearResolution: true)
                 : vid.copyWith(resolution: c),
-          ),
-          customRow: _customApplyRow(
-            l10n,
-            _sizeCtrl,
-            _sizeFocus,
-            L10nKey.chatMediaCustomSizePlaceholder,
-            (s) => emit(
-              s.isEmpty
-                  ? vid.copyWith(clearResolution: true)
-                  : vid.copyWith(resolution: s),
-            ),
           ),
         ),
         _chipGroup<int>(
@@ -618,29 +609,15 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
                       : vid.copyWith(watermark: v),
                 ),
               ),
-              _labeledCustomField(
+              ..._seedAndNegativeFields(
                 l10n,
-                L10nKey.chatMediaSeed,
-                _seedCtrl,
-                _seedFocus,
-                L10nKey.chatMediaSeedPlaceholder,
-                (s) {
-                  final parsed = int.tryParse(s);
-                  emit(
-                    parsed == null || parsed < 0
-                        ? vid.copyWith(clearSeed: true)
-                        : vid.copyWith(seed: parsed),
-                  );
-                },
-              ),
-              _labeledCustomField(
-                l10n,
-                L10nKey.chatMediaNegativePrompt,
-                _negCtrl,
-                _negFocus,
-                L10nKey.chatMediaNegativePromptPlaceholder,
-                (s) => emit(
-                  s.isEmpty
+                onSeed: (parsed) => emit(
+                  parsed == null
+                      ? vid.copyWith(clearSeed: true)
+                      : vid.copyWith(seed: parsed),
+                ),
+                onNegativePrompt: (s) => emit(
+                  s == null
                       ? vid.copyWith(clearNegativePrompt: true)
                       : vid.copyWith(negativePrompt: s),
                 ),

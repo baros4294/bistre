@@ -73,14 +73,15 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     final tid = widget.controller.splitSecondaryThreadId;
     if (tid == null || rev.threadId != tid) return;
     _syncNodes(forceReload: true);
+    if (mounted) setState(() {});
   }
 
   void _onControllerChanged() {
-    final updated = _syncNodes();
-    if (!updated && mounted) setState(() {});
+    _syncNodes();
+    if (mounted) setState(() {});
   }
 
-  bool _syncNodes({bool forceReload = false}) {
+  void _syncNodes({bool forceReload = false}) {
     final ctrl = widget.controller;
     final tid = ctrl.splitSecondaryThreadId;
     if (tid == null || !ctrl.threads.any((t) => t.id == tid)) {
@@ -88,12 +89,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         _loadGen++;
         _loadedThreadId = null;
         _nodes = const <EngineNode>[];
-        if (mounted) {
-          setState(() {});
-          return true;
-        }
       }
-      return false;
+      return;
     }
     if (tid == ctrl.activeThread?.id) {
       final live = ctrl.visibleBranchNodes;
@@ -101,17 +98,12 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         _loadGen++;
         _loadedThreadId = tid;
         _nodes = live;
-        if (mounted) {
-          setState(() {});
-          return true;
-        }
       }
-      return false;
+      return;
     }
-    if (!forceReload && tid == _loadedThreadId) return false;
-    final switched = tid != _loadedThreadId;
+    if (!forceReload && tid == _loadedThreadId) return;
+    if (tid != _loadedThreadId) _nodes = const <EngineNode>[];
     _loadedThreadId = tid;
-    if (switched) _nodes = const <EngineNode>[];
     final gen = ++_loadGen;
     unawaited(
       ctrl.loadThreadPreviewNodes(tid).then((list) {
@@ -120,11 +112,6 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         }
       }),
     );
-    if (switched && mounted) {
-      setState(() {});
-      return true;
-    }
-    return false;
   }
 
   Widget _buildHeader(
@@ -159,7 +146,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                       selected: thread?.id ?? options.first.value,
                       alignStart: true,
                       semanticsLabel: l10n.t(L10nKey.threadSelectSplitView),
-                      onSelected: ctrl.setSplitSecondaryThread,
+                      onSelected: (id) =>
+                          ctrl.toggleSplitView(secondaryThreadId: id),
                     ),
                   ),
           ),
