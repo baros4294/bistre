@@ -67,15 +67,44 @@ final class _CodeHighlightStyles {
   final TextStyle typeOrNumber;
 }
 
-/// Resolves the base monospace code style for plain unhighlighted partial lines during streaming.
-TextStyle resolveCodeBaseStyle(BistreThemeData theme) {
+({String cacheKey, _CodeHighlightStyles styles}) _resolveCodeHighlightStyles(
+  BistreThemeData theme, {
+  String? syntaxThemeIdOverride,
+}) {
+  if (identical(theme, _lastStyleTheme) &&
+      syntaxThemeIdOverride == _lastStyleSyntaxOverride &&
+      _lastStyleEntry != null) {
+    return (cacheKey: _lastStyleCacheKey, styles: _lastStyleEntry!);
+  }
   final rawPalette = BistreSyntaxPalette.forId(
-    theme.effectiveSyntaxThemeId,
+    syntaxThemeIdOverride ?? theme.effectiveSyntaxThemeId,
     isDark: theme.isDark,
   );
-  final palette = rawPalette.resolvedOn(theme.codeCardSurface);
-  return BistreTypography.codeBlock(palette.base, config: theme.typography);
+  final surface = syntaxThemeIdOverride != null
+      ? rawPalette.background
+      : theme.codeCardSurface;
+  final cacheKey =
+      '${rawPalette.id}:${surface.toARGB32().toRadixString(16)}:'
+      '${theme.typography.monoFontFamily}:${theme.typography.baseFontSizePx}';
+  final styles = _codeStyleCache.putIfAbsent(cacheKey, () {
+    if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {
+      _codeStyleCache.remove(_codeStyleCache.keys.first);
+    }
+    return _CodeHighlightStyles(
+      rawPalette.resolvedOn(surface),
+      theme.typography,
+    );
+  });
+  _lastStyleTheme = theme;
+  _lastStyleSyntaxOverride = syntaxThemeIdOverride;
+  _lastStyleCacheKey = cacheKey;
+  _lastStyleEntry = styles;
+  return (cacheKey: cacheKey, styles: styles);
 }
+
+/// Resolves the base monospace code style for plain unhighlighted partial lines during streaming.
+TextStyle resolveCodeBaseStyle(BistreThemeData theme) =>
+    _resolveCodeHighlightStyles(theme).styles.base;
 
 /// Zero-dependency syntax highlighter using WCAG-verified `BistreSyntaxPalette` themes.
 /// Preserves every source character verbatim so text selection and `toPlainText()` stay exact.
@@ -86,38 +115,10 @@ TextSpan highlightCodeSpans(
   String language = '',
   bool cacheResult = true,
 }) {
-  final String cacheKey;
-  final _CodeHighlightStyles styles;
-  if (identical(theme, _lastStyleTheme) &&
-      syntaxThemeIdOverride == _lastStyleSyntaxOverride &&
-      _lastStyleEntry != null) {
-    cacheKey = _lastStyleCacheKey;
-    styles = _lastStyleEntry!;
-  } else {
-    final syntaxId = syntaxThemeIdOverride ?? theme.effectiveSyntaxThemeId;
-    final rawPalette = BistreSyntaxPalette.forId(
-      syntaxId,
-      isDark: theme.isDark,
-    );
-    final surface = syntaxThemeIdOverride != null
-        ? rawPalette.background
-        : theme.codeCardSurface;
-    final palette = rawPalette.resolvedOn(surface);
-    cacheKey =
-        '${palette.id}:${surface.toARGB32().toRadixString(16)}:'
-        '${theme.typography.monoFontFamily}:'
-        '${theme.typography.baseFontSizePx}';
-    styles = _codeStyleCache.putIfAbsent(cacheKey, () {
-      if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {
-        _codeStyleCache.remove(_codeStyleCache.keys.first);
-      }
-      return _CodeHighlightStyles(palette, theme.typography);
-    });
-    _lastStyleTheme = theme;
-    _lastStyleSyntaxOverride = syntaxThemeIdOverride;
-    _lastStyleCacheKey = cacheKey;
-    _lastStyleEntry = styles;
-  }
+  final (:cacheKey, :styles) = _resolveCodeHighlightStyles(
+    theme,
+    syntaxThemeIdOverride: syntaxThemeIdOverride,
+  );
 
   final lang = language.trim().toLowerCase();
   final spanCacheKey = (cacheKey, lang, source);
