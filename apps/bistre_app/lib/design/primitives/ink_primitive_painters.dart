@@ -322,13 +322,13 @@ class FolioOverlayController extends OverlayPortalController {
   @override
   void show() {
     _fade?._resetVisible();
-    if (!_openNotifier.value) _openNotifier.value = true;
+    _openNotifier.value = true;
     super.show();
   }
 
   @override
   void hide() {
-    if (_openNotifier.value) _openNotifier.value = false;
+    _openNotifier.value = false;
     final fade = _fade;
     if (fade == null || !isShowing) {
       super.hide();
@@ -343,7 +343,7 @@ class FolioOverlayController extends OverlayPortalController {
   void toggle() => (isShowing && !(_fade?._closing ?? false)) ? hide() : show();
 
   void hideNow() {
-    if (_openNotifier.value) _openNotifier.value = false;
+    _openNotifier.value = false;
     super.hide();
   }
 }
@@ -390,8 +390,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduce = BistreMotion.shouldReduceMotion(context);
-    if (reduce) {
+    if (BistreMotion.shouldReduceMotion(context)) {
       if (_opacity.isAnimating) _opacity.stop();
       _opacity.value = _closing ? 0 : 1;
       _started = true;

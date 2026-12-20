@@ -104,6 +104,9 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     unawaited(widget.controller.setActiveChatSpendLimitMicros(parsed));
   }
 
+  void _save(EngineSettings next, {bool quiet = false}) =>
+      unawaited(widget.controller.updateSettings(next, quiet: quiet));
+
   void _applyCustomAmount() {
     final parsed = FolioController.parseUsdToMicros(_customAmountCtrl.text);
     if (parsed == null || parsed <= 0) {
@@ -112,10 +115,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     }
     setState(() => _customAmountInvalid = false);
     _customAmountCtrl.text = formatMicrosUsd(parsed, includeSymbol: false);
-    unawaited(
-      widget.controller.updateSettings(
-        widget.controller.settings.copyWith(walletDailyCeilingMicros: parsed),
-      ),
+    _save(
+      widget.controller.settings.copyWith(walletDailyCeilingMicros: parsed),
     );
   }
 
@@ -290,9 +291,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 onChanged: (unlimited) {
                   setState(() => _customAmountInvalid = false);
                   if (unlimited) {
-                    unawaited(
-                      ctrl.updateSettings(s.copyWith(setWalletUnlimited: true)),
-                    );
+                    _save(s.copyWith(setWalletUnlimited: true));
                   } else {
                     final parsed =
                         FolioController.parseUsdToMicros(
@@ -304,11 +303,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                       safeCap,
                       includeSymbol: false,
                     );
-                    unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(walletDailyCeilingMicros: safeCap),
-                      ),
-                    );
+                    _save(s.copyWith(walletDailyCeilingMicros: safeCap));
                   }
                 },
               ),
@@ -350,11 +345,9 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                                   r'$',
                                   '',
                                 );
-                                unawaited(
-                                  ctrl.updateSettings(
-                                    s.copyWith(
-                                      walletDailyCeilingMicros: preset.$1,
-                                    ),
+                                _save(
+                                  s.copyWith(
+                                    walletDailyCeilingMicros: preset.$1,
                                   ),
                                 );
                               },
@@ -408,9 +401,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 description: l10n.t(L10nKey.settingsPricesAutoRefreshHint),
                 value: s.pricingAutoRefresh,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (on) => unawaited(
-                  ctrl.updateSettings(s.copyWith(pricingAutoRefresh: on)),
-                ),
+                onChanged: (on) => _save(s.copyWith(pricingAutoRefresh: on)),
                 bottom: Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: EngravedButton(
@@ -446,8 +437,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   description: l10n.t(hintKey),
                   value: val,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onChanged: (v) =>
-                      unawaited(ctrl.updateSettings(patch(v), quiet: true)),
+                  onChanged: (v) => _save(patch(v), quiet: true),
                 ),
             ],
           ),
@@ -462,8 +452,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 label: l10n.t(L10nKey.settingsTrustPresetRowLabel),
                 description: l10n.t(trustPresetDescriptionKey(s.trustPreset)),
                 selected: normalizeTrustPreset(s.trustPreset),
-                onSelected: (v) =>
-                    unawaited(ctrl.updateSettings(s.copyWith(trustPreset: v))),
+                onSelected: (v) => _save(s.copyWith(trustPreset: v)),
                 options: trustPresetOptions(l10n),
               ),
             ],

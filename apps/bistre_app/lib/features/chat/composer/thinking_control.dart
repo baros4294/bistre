@@ -276,26 +276,12 @@ class _ThinkingControlState extends State<ThinkingControl> {
     final full = l10n.t(L10nKey.chatThinkingChip, <String, Object?>{
       'level': level,
     });
-    return FolioOverlay(
-      controller: _popover,
-      overlayBuilder: _buildPopover,
-      child: CompositedTransformTarget(
-        link: _link,
-        child: _chip(theme, l10n, level, full),
-      ),
-    );
-  }
-
-  Widget _chip(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String level,
-    String full,
-  ) {
     final active = isExplicitThinkingValue(widget.value);
-    return ValueListenableBuilder<bool>(
-      valueListenable: _popover.openListenable,
-      builder: (_, isOpen, _) => ComposerGhostChip(
+    return anchoredPopoverTrigger(
+      controller: _popover,
+      link: _link,
+      overlayBuilder: _buildPopover,
+      builder: (_, isOpen) => ComposerGhostChip(
         label: widget.compact ? level : full,
         semanticsLabel: widget.compact
             ? full

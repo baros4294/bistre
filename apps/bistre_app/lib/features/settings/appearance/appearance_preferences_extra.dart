@@ -17,6 +17,14 @@ import '../shell/settings_rows.dart';
 const String _kCodeSample =
     'fn greet(name: &str) -> String { format!("Hello, {name}!") }';
 
+typedef _ToggleRowFn = WidgetBuilder Function(
+  L10nKey key,
+  bool value,
+  UiDisplayPrefs Function(bool v) update, {
+  ValueChanged<bool>? sideEffect,
+  Widget? bottom,
+});
+
 /// Lazy sliver version of [AppearancePreferencesExtra] used inside `SliverDisclosureReveal`
 /// so expanding "More display options" builds only the rows currently in view on frame 1.
 Widget buildAppearancePreferencesExtraSliver(
@@ -26,16 +34,36 @@ Widget buildAppearancePreferencesExtraSliver(
   final theme = BistreTheme.of(context);
   final l10n = BistreLocalizations.of(context);
   final p = ctrl.uiPrefs;
+  WidgetBuilder toggle(
+    L10nKey key,
+    bool value,
+    UiDisplayPrefs Function(bool v) update, {
+    ValueChanged<bool>? sideEffect,
+    Widget? bottom,
+  }) =>
+      (_) => SettingsToggleRow(
+        label: l10n.t(key),
+        value: value,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        bottom: bottom,
+        onChanged: (v) {
+          sideEffect?.call(v);
+          unawaited(ctrl.saveUiPrefs(update(v), quiet: true));
+        },
+      );
 
   final sections = <(L10nKey, List<WidgetBuilder>)>[
-    (L10nKey.settingsPrefsDisplayHeading, _displayRowBuilders(l10n, ctrl, p)),
+    (
+      L10nKey.settingsPrefsDisplayHeading,
+      _displayRowBuilders(l10n, ctrl, p, toggle),
+    ),
     (
       L10nKey.settingsPrefsRenderingHeading,
-      _renderingRowBuilders(theme, l10n, ctrl, p),
+      _renderingRowBuilders(theme, l10n, ctrl, p, toggle),
     ),
-    (L10nKey.settingsPrefsBehaviorHeading, _behaviorRowBuilders(l10n, ctrl, p)),
+    (L10nKey.settingsPrefsBehaviorHeading, _behaviorRowBuilders(p, toggle)),
     if (Platform.isWindows || Platform.isLinux)
-      (L10nKey.settingsDesktopHeading, _desktopRowBuilders(l10n, ctrl, p)),
+      (L10nKey.settingsDesktopHeading, _desktopRowBuilders(l10n, p, toggle)),
   ];
 
   return SliverMainAxisGroup(
@@ -52,30 +80,11 @@ Widget buildAppearancePreferencesExtraSliver(
   );
 }
 
-WidgetBuilder _toggleRow(
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  L10nKey key,
-  bool value,
-  UiDisplayPrefs Function(bool v) update, {
-  ValueChanged<bool>? sideEffect,
-  Widget? bottom,
-}) =>
-    (_) => SettingsToggleRow(
-      label: l10n.t(key),
-      value: value,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      bottom: bottom,
-      onChanged: (v) {
-        sideEffect?.call(v);
-        unawaited(ctrl.saveUiPrefs(update(v), quiet: true));
-      },
-    );
-
 List<WidgetBuilder> _displayRowBuilders(
   BistreLocalizationController l10n,
   FolioController ctrl,
   UiDisplayPrefs p,
+  _ToggleRowFn toggle,
 ) => <WidgetBuilder>[
   (_) => SettingsDropdownRow<String>(
     dropdownKey: const ValueKey<String>('prefs_message_nav_dropdown'),
@@ -90,65 +99,47 @@ List<WidgetBuilder> _displayRowBuilders(
       ('hidden', L10nKey.settingsPrefsNavHidden),
     ]),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowModelIcon,
     p.showModelIcon,
     (v) => p.copyWith(showModelIcon: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowModelName,
     p.showModelName,
     (v) => p.copyWith(showModelName: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowProviderModel,
     p.showProviderAfterModel,
     (v) => p.copyWith(showProviderAfterModel: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowThinking,
     p.showThinkingCards,
     (v) => p.copyWith(showThinkingCards: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowTools,
     p.showToolCards,
     (v) => p.copyWith(showToolCards: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowChatDates,
     p.showChatListDates,
     (v) => p.copyWith(showChatListDates: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowTimestamps,
     p.showUserTimestamp,
     (v) => p.copyWith(showUserTimestamp: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowUserName,
     p.showUserName,
     (v) => p.copyWith(showUserName: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsShowSentFiles,
     p.showSentFiles,
     (v) => p.copyWith(showSentFiles: v),
@@ -160,24 +151,19 @@ List<WidgetBuilder> _renderingRowBuilders(
   BistreLocalizationController l10n,
   FolioController ctrl,
   UiDisplayPrefs p,
+  _ToggleRowFn toggle,
 ) => <WidgetBuilder>[
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsRenderUserMd,
     p.renderUserMarkdown,
     (v) => p.copyWith(renderUserMarkdown: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsRenderMath,
     p.renderMathFormulas,
     (v) => p.copyWith(renderMathFormulas: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsCollapseCode,
     p.autoCollapseCodeBlocks,
     (v) => p.copyWith(autoCollapseCodeBlocks: v),
@@ -244,62 +230,45 @@ Widget _buildSyntaxThemeRow(
 }
 
 List<WidgetBuilder> _behaviorRowBuilders(
-  BistreLocalizationController l10n,
-  FolioController ctrl,
   UiDisplayPrefs p,
+  _ToggleRowFn toggle,
 ) => <WidgetBuilder>[
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsCollapseThinking,
     p.autoCollapseThinking,
     (v) => p.copyWith(autoCollapseThinking: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsConfirmRegenerate,
     p.confirmBeforeRegenerating,
     (v) => p.copyWith(confirmBeforeRegenerating: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsCollapseLong,
     p.collapseLongMessages,
     (v) => p.copyWith(collapseLongMessages: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsFollowReplies,
     p.followWhileStreaming,
     (v) => p.copyWith(followWhileStreaming: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsNewChatOnLaunch,
     p.newChatOnLaunch,
     (v) => p.copyWith(newChatOnLaunch: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsNewChatOnAssistant,
     p.newChatOnAssistantSwitch,
     (v) => p.copyWith(newChatOnAssistantSwitch: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsNewChatAfterDelete,
     p.newChatAfterDelete,
     (v) => p.copyWith(newChatAfterDelete: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsPrefsConfirmDelete,
     p.confirmBeforeDeletingChat,
     (v) => p.copyWith(confirmBeforeDeletingChat: v),
@@ -308,19 +277,15 @@ List<WidgetBuilder> _behaviorRowBuilders(
 
 List<WidgetBuilder> _desktopRowBuilders(
   BistreLocalizationController l10n,
-  FolioController ctrl,
   UiDisplayPrefs p,
+  _ToggleRowFn toggle,
 ) => <WidgetBuilder>[
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsDesktopNotify,
     p.desktopNotifyOnComplete,
     (v) => p.copyWith(desktopNotifyOnComplete: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsDesktopNotifySound,
     p.desktopNotifySound,
     (v) => p.copyWith(desktopNotifySound: v),
@@ -333,17 +298,13 @@ List<WidgetBuilder> _desktopRowBuilders(
       ),
     ),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsDesktopRunStartup,
     p.runOnStartup,
     (v) => p.copyWith(runOnStartup: v),
     sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  toggle(
     L10nKey.settingsDesktopSystemTray,
     p.systemTrayEnabled,
     (v) => p.copyWith(systemTrayEnabled: v),

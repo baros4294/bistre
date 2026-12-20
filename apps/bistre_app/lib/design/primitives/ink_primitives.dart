@@ -251,9 +251,7 @@ class _EngravedButtonState extends State<EngravedButton> {
   bool _hovered = false;
   bool _pressed = false;
 
-  void _invoke() {
-    widget.onPressed?.call();
-  }
+  void _invoke() => widget.onPressed?.call();
 
   @override
   Widget build(BuildContext context) {
@@ -297,7 +295,6 @@ class _EngravedButtonState extends State<EngravedButton> {
         : theme.borderControl;
     Widget tint(Widget w) =>
         enabled ? w : BistreIconTintScope(color: fg, child: w);
-    final minH = widget.compact ? 34.0 : 38.0;
 
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
@@ -346,7 +343,10 @@ class _EngravedButtonState extends State<EngravedButton> {
                 child: DefaultSelectionStyle.merge(
                   mouseCursor: MouseCursor.defer,
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: minH, minWidth: 40),
+                    constraints: BoxConstraints(
+                      minHeight: widget.compact ? 34.0 : 38.0,
+                      minWidth: 40,
+                    ),
                     child: EaseDecoration(
                       decoration: BoxDecoration(
                         color: bg,
@@ -753,14 +753,11 @@ class FolioDivider extends StatelessWidget {
   final bool vertical;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return SizedBox(
-      width: vertical ? 1 : double.infinity,
-      height: vertical ? double.infinity : 1,
-      child: ColoredBox(color: theme.borderHairline),
-    );
-  }
+  Widget build(BuildContext context) => SizedBox(
+    width: vertical ? 1 : double.infinity,
+    height: vertical ? double.infinity : 1,
+    child: ColoredBox(color: BistreTheme.of(context).borderHairline),
+  );
 }
 
 /// 8. `InkChip`: Compact toggleable chip with explicit selected state semantics & focus ring.
@@ -855,31 +852,29 @@ class FolioOverlay extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return OverlayPortal(
-      controller: controller,
-      overlayChildBuilder: (ctx) => Focus(
-        autofocus: true,
-        onKeyEvent: (_, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape &&
-              !isPrimaryFocusImeComposing()) {
-            controller.hide();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: switch (controller) {
-          final FolioOverlayController c => FolioOverlayFade(
-            controller: c,
-            child: overlayBuilder(ctx),
-          ),
-          _ => overlayBuilder(ctx),
-        },
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: controller,
+    overlayChildBuilder: (ctx) => Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape &&
+            !isPrimaryFocusImeComposing()) {
+          controller.hide();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: switch (controller) {
+        final FolioOverlayController c => FolioOverlayFade(
+          controller: c,
+          child: overlayBuilder(ctx),
+        ),
+        _ => overlayBuilder(ctx),
+      },
+    ),
+    child: child,
+  );
 }
 
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled

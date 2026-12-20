@@ -173,9 +173,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
     final fg = alphaFactor == 1.0
         ? baseFg
         : baseFg.withValues(alpha: baseFg.a * alphaFactor);
-    final rawBg = widget.active
-        ? theme.hoverTint
-        : (_hovered ? theme.hoverTint : null);
+    final rawBg = (widget.active || _hovered) ? theme.hoverTint : null;
     final bg = rawBg == null || alphaFactor == 1.0
         ? rawBg
         : rawBg.withValues(alpha: rawBg.a * alphaFactor);
@@ -693,17 +691,17 @@ class AssistantIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final preset = AssistantPresetIcon.fromStored(iconSlug);
-    if (preset != null) {
+    final theme = BistreTheme.of(context);
+    final fg = color ?? theme.inkSecondary;
+    if (AssistantPresetIcon.fromStored(iconSlug) case final preset?) {
       return EngravedIcon(
         assetPath: preset.assetPath,
         semanticsLabel: '',
         size: size,
-        color: color ?? BistreTheme.of(context).inkSecondary,
+        color: fg,
       );
     }
-    final emoji = emojiFromSlug(iconSlug);
-    if (emoji != null) {
+    if (emojiFromSlug(iconSlug) case final emoji?) {
       return SizedBox.square(
         dimension: size,
         child: Center(
@@ -713,7 +711,7 @@ class AssistantIcon extends StatelessWidget {
             style: TextStyle(
               fontSize: size * 0.92,
               height: 1.0,
-              color: color ?? BistreTheme.of(context).inkPrimary,
+              color: color ?? theme.inkPrimary,
             ),
           ),
         ),
@@ -723,10 +721,6 @@ class AssistantIcon extends StatelessWidget {
     if (slug.isNotEmpty && LabIconCatalog.resolve(iconSlug: slug) != null) {
       return LabIcon(iconSlug: slug, size: size);
     }
-    return BistreIcon(
-      BistreUiIcon.assistant,
-      size: size,
-      color: color ?? BistreTheme.of(context).inkSecondary,
-    );
+    return BistreIcon(BistreUiIcon.assistant, size: size, color: fg);
   }
 }

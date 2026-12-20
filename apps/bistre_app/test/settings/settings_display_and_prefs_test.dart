@@ -1,8 +1,23 @@
+import 'dart:ui' show Tristate;
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_color_picker.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
+import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
+import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
+import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +31,29 @@ import '../support/test_helpers.dart';
 Finder _rich(String x) => find.textContaining(x, findRichText: true);
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 Finder _inFeed(Finder f) => _in(find.byType(FolioMessageFeed), f);
+
+Future<void> _withSemantics(
+  WidgetTester tester,
+  Future<void> Function() body,
+) async {
+  final handle = tester.ensureSemantics();
+  try {
+    await body();
+  } finally {
+    handle.dispose();
+  }
+}
+
+SemanticsData _buttonDataOf(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData();
+}
 
 void main() {
   testWidgets(
@@ -229,6 +267,217 @@ void main() {
         await openSettingsTab(t, c, SettingsTab.updates);
         await scrollSettingsTo(t, delAll);
         expect(delAll, findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
+    'ActivityRowTap and StudioGoalSection expose expanded instead of toggled',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        var open = false;
+        await pumpFresh(
+          tester,
+          StatefulBuilder(
+            builder: (_, setState) => Column(
+              children: [
+                ActivityRowTap(
+                  semanticsLabel: 'Tool step',
+                  expanded: open,
+                  onPressed: () => setState(() => open = !open),
+                  child: const Text('Tool step'),
+                ),
+                StudioGoalSection(
+                  goal: const EngineThreadGoal(
+                    objective: 'Ship semantics',
+                    verification: 'flutter test',
+                    completed: false,
+                  ),
+                  onClear: () async {},
+                ),
+              ],
+            ),
+          ),
+        );
+
+        final tapFinder = find.byType(ActivityRowTap);
+        expect(
+          _buttonDataOf(tester, tapFinder).flagsCollection.isExpanded,
+          Tristate.isFalse,
+        );
+        expect(
+          _buttonDataOf(tester, tapFinder).flagsCollection.isToggled,
+          Tristate.none,
+        );
+        await tester.tap(tapFinder);
+        await tester.pumpAndSettle();
+        expect(
+          _buttonDataOf(tester, tapFinder).flagsCollection.isExpanded,
+          Tristate.isTrue,
+        );
+
+        final goalFinder = find.descendant(
+          of: find.byType(StudioGoalSection),
+          matching: find.byType(BistreInteractive),
+        );
+        expect(
+          _buttonDataOf(tester, goalFinder).flagsCollection.isExpanded,
+          Tristate.isFalse,
+        );
+        expect(
+          _buttonDataOf(tester, goalFinder).flagsCollection.isToggled,
+          Tristate.none,
+        );
+        await tester.tap(goalFinder);
+        await tester.pumpAndSettle();
+        expect(
+          _buttonDataOf(tester, goalFinder).flagsCollection.isExpanded,
+          Tristate.isTrue,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'Code fold, DiagnosticLogCard, and BistreColorPickerButton expose expanded state',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        await withShell(tester, (shell) async {
+          final l10n = await pumpFresh(
+            tester,
+            Column(
+              children: [
+                FencedCodeCard(
+                  language: 'dart',
+                  code: 'void main() {}\n',
+                  onCopy: () {},
+                ),
+                DiagnosticLogCard(controller: shell.controller),
+                BistreColorPickerButton(
+                  color: const Color(0xFF8B5014),
+                  semanticsLabel: 'Accent swatch',
+                  onChanged: (_) {},
+                ),
+              ],
+            ),
+          );
+
+          final foldBtn = iconButtonByLabel(l10n.t(L10nKey.chatCodeFold));
+          expect(
+            _buttonDataOf(tester, foldBtn).flagsCollection.isExpanded,
+            Tristate.isTrue,
+          );
+          await tester.tap(foldBtn);
+          await tester.pumpAndSettle();
+          final unfoldBtn = iconButtonByLabel(l10n.t(L10nKey.chatCodeUnfold));
+          expect(
+            _buttonDataOf(tester, unfoldBtn).flagsCollection.isExpanded,
+            Tristate.isFalse,
+          );
+
+          final logBtn = find.descendant(
+            of: find.byType(DiagnosticLogCard),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is EngravedButton &&
+                  w.label == l10n.t(L10nKey.settingsStorageAppLogShow),
+            ),
+          );
+          expect(
+            _buttonDataOf(tester, logBtn).flagsCollection.isExpanded,
+            Tristate.isFalse,
+          );
+
+          final swatchTrigger = find.descendant(
+            of: find.byType(BistreColorPickerButton),
+            matching: find.byType(PressableArea),
+          );
+          expect(
+            _buttonDataOf(tester, swatchTrigger).flagsCollection.isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(swatchTrigger);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonDataOf(tester, swatchTrigger).flagsCollection.isExpanded,
+            Tristate.isTrue,
+          );
+        });
+      });
+    },
+  );
+
+  testWidgets(
+    'SettingsEntityTile, SelectableModelRow, and VerticalFuzzyPicker expose selected semantics',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        await pumpFresh(
+          tester,
+          Column(
+            children: [
+              SettingsEntityTile(
+                label: 'Primary Provider',
+                leading: const SizedBox.square(dimension: 16),
+                selected: true,
+                onTap: () {},
+              ),
+              SelectableModelRow(
+                model: const EngineProviderModel(
+                  id: 'test-chat-model',
+                  displayName: 'Test Chat',
+                ),
+                selected: true,
+                onTap: () {},
+                onConfigure: () {},
+                onHide: () {},
+              ),
+              SizedBox(
+                height: 160,
+                child: VerticalFuzzyPicker<String>(
+                  items: const <String>['Alpha', 'Beta'],
+                  labelOf: (s) => s,
+                  searchFieldsOf: (s) => <String>[s],
+                  isSelected: (s) => s == 'Alpha',
+                  onSelected: (_) {},
+                  searchPlaceholder: 'Search',
+                ),
+              ),
+            ],
+          ),
+        );
+
+        final entityData = _buttonDataOf(
+          tester,
+          find.descendant(
+            of: find.byType(SettingsEntityTile),
+            matching: find.byType(BistreInteractive),
+          ),
+        );
+        expect(entityData.flagsCollection.isSelected, Tristate.isTrue);
+
+        final modelData = _buttonDataOf(
+          tester,
+          find.descendant(
+            of: find.byType(SelectableModelRow),
+            matching: find.byType(BistreInteractive),
+          ),
+        );
+        expect(modelData.flagsCollection.isSelected, Tristate.isTrue);
+
+        final alphaTile = find.byWidgetPredicate(
+          (w) => w is PressableArea && w.label == 'Alpha',
+        );
+        final betaTile = find.byWidgetPredicate(
+          (w) => w is PressableArea && w.label == 'Beta',
+        );
+        expect(
+          _buttonDataOf(tester, alphaTile).flagsCollection.isSelected,
+          Tristate.isTrue,
+        );
+        expect(
+          _buttonDataOf(tester, betaTile).flagsCollection.isSelected,
+          Tristate.isFalse,
+        );
       });
     },
   );

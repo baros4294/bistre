@@ -64,29 +64,43 @@ class RestAccessibleActions extends StatelessWidget {
     super.key,
     required this.visible,
     required this.child,
+    this.collapseWhenHidden = true,
+    this.onFocusWithinChanged,
   });
 
   final bool visible;
   final Widget child;
+  final bool collapseWhenHidden;
+  final ValueChanged<bool>? onFocusWithinChanged;
 
   @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      ignoring: !visible,
-      child: Align(
+    Widget body = Visibility(
+      visible: visible,
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
+      maintainSemantics: true,
+      maintainFocusability: true,
+      child: child,
+    );
+    if (collapseWhenHidden) {
+      body = Align(
         alignment: AlignmentDirectional.centerEnd,
         widthFactor: visible ? 1.0 : 0.0,
         heightFactor: visible ? 1.0 : 0.0,
-        child: Visibility(
-          visible: visible,
-          maintainSize: true,
-          maintainAnimation: true,
-          maintainState: true,
-          maintainSemantics: true,
-          maintainFocusability: true,
-          child: child,
-        ),
-      ),
-    );
+        child: body,
+      );
+    }
+    body = IgnorePointer(ignoring: !visible, child: body);
+    if (onFocusWithinChanged case final onFocus?) {
+      body = Focus(
+        skipTraversal: true,
+        canRequestFocus: false,
+        onFocusChange: onFocus,
+        child: body,
+      );
+    }
+    return body;
   }
 }

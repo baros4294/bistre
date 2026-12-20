@@ -1,6 +1,10 @@
+import 'dart:ui' show SemanticsAction, Tristate;
+
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
@@ -19,6 +23,30 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+Future<void> _withSemantics(
+  WidgetTester tester,
+  Future<void> Function() body,
+) async {
+  final handle = tester.ensureSemantics();
+  try {
+    await body();
+  } finally {
+    handle.dispose();
+  }
+}
+
+SemanticsData _buttonDataOf(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData();
+}
 
 void main() {
   test('dark theme code surface and localized duration formatting', () {
@@ -432,4 +460,140 @@ void main() {
       expect(width, 300 - 2 * PopoverPlacement.margin);
     });
   });
+
+  testWidgets(
+    'PressableArea, BistreIconButton, and EngravedButton expose expanded and selected semantics',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        await pumpFresh(
+          tester,
+          Column(
+            children: [
+              PressableArea(
+                label: 'Disclosure',
+                expanded: true,
+                selected: true,
+                onPressed: () {},
+                child: const Text('Disclosure'),
+              ),
+              BistreIconButton(
+                icon: BistreUiIcon.chevronDown,
+                semanticsLabel: 'Toggle',
+                expanded: false,
+                selected: false,
+                onPressed: () {},
+              ),
+              EngravedButton(
+                label: 'Details',
+                expanded: true,
+                onPressed: () {},
+              ),
+            ],
+          ),
+        );
+
+        final pressData = _buttonDataOf(tester, find.byType(PressableArea));
+        expect(pressData.flagsCollection.isButton, isTrue);
+        expect(pressData.flagsCollection.isExpanded, Tristate.isTrue);
+        expect(pressData.flagsCollection.isSelected, Tristate.isTrue);
+
+        final iconData = _buttonDataOf(tester, find.byType(BistreIconButton));
+        expect(iconData.flagsCollection.isButton, isTrue);
+        expect(iconData.flagsCollection.isExpanded, Tristate.isFalse);
+        expect(iconData.flagsCollection.isSelected, Tristate.isFalse);
+
+        final btnData = _buttonDataOf(tester, find.byType(EngravedButton));
+        expect(btnData.flagsCollection.isButton, isTrue);
+        expect(btnData.flagsCollection.isExpanded, Tristate.isTrue);
+      });
+    },
+  );
+
+  testWidgets(
+    'FolioProgressBar, BistreColorPicker SV pad, and attachment preview targets expose required semantics and size',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        var pickedHex = '#8B5014';
+        final l10n = await pumpFresh(
+          tester,
+          Column(
+            children: [
+              const FolioProgressBar(
+                progress: 0.42,
+                semanticsLabel: 'Download progress',
+                reduceMotionOverride: true,
+              ),
+              const FolioProgressBar(
+                progress: null,
+                semanticsLabel: 'Busy',
+                reduceMotionOverride: true,
+              ),
+              SizedBox(
+                width: 280,
+                child: BistreColorPicker(
+                  color: const Color(0xFF8B5014),
+                  onChanged: (hex) => pickedHex = hex,
+                ),
+              ),
+            ],
+          ),
+          size: const Size(800, 760),
+        );
+
+        final detBar = tester
+            .getSemantics(find.byType(FolioProgressBar).first)
+            .getSemanticsData();
+        expect(detBar.label, 'Download progress');
+        expect(detBar.value, '42%');
+
+        final indetBar = tester
+            .getSemantics(find.byType(FolioProgressBar).last)
+            .getSemanticsData();
+        expect(indetBar.label, 'Busy');
+        expect(indetBar.value, isEmpty);
+
+        final svFinder = find.bySemanticsLabel(
+          l10n.t(L10nKey.settingsAppearanceColorSv),
+        );
+        final svData = tester.getSemantics(svFinder).getSemanticsData();
+        expect(svData.flagsCollection.isSlider, isTrue);
+        expect(svData.hasAction(SemanticsAction.increase), isTrue);
+        expect(svData.hasAction(SemanticsAction.decrease), isTrue);
+        final beforeHex = pickedHex;
+        tester.semantics.performAction(
+          find.semantics.byLabel(l10n.t(L10nKey.settingsAppearanceColorSv)),
+          SemanticsAction.increase,
+        );
+        await tester.pump();
+        expect(pickedHex, isNot(beforeHex));
+
+        await withShell(tester, (shell) async {
+          shell.controller.addAttachment(
+            const ComposerAttachment(
+              id: 'att-1',
+              name: 'a.txt',
+              mimeType: 'text/plain',
+              path: '/tmp/a.txt',
+              sizeBytes: 12,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final previewBtn = find.byWidgetPredicate(
+            (w) => w is PressableArea && w.label == 'a.txt',
+          );
+          expect(previewBtn, findsOneWidget);
+          expect(
+            find.ancestor(
+              of: previewBtn,
+              matching: find.byType(TapTargetExpander),
+            ),
+            findsWidgets,
+          );
+          final size = tester.getSize(previewBtn);
+          expect(size.width, greaterThanOrEqualTo(24));
+          expect(size.height, greaterThanOrEqualTo(24));
+        });
+      });
+    },
+  );
 }

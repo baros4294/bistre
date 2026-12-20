@@ -466,9 +466,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                         filterLabel: l10n.t(L10nKey.fileFilterJson),
                         filterSpec: '*.json',
                       );
-                      if (picked != null && picked.isNotEmpty) {
+                      if (picked != null && picked.isNotEmpty)
                         await ctrl.importMcpJsonFile(picked);
-                      }
                     },
                   ),
                 ];

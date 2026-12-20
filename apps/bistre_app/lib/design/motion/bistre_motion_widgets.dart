@@ -46,6 +46,10 @@ mixin _OverlayMotionMixin<T extends StatefulWidget>
     vsync: this,
     duration: BistreMotion.arriving,
   );
+  late final Animation<double> _curved = CurvedAnimation(
+    parent: _controller,
+    curve: BistreMotion.easeOut,
+  );
   bool _started = false;
 
   void _syncMotion() {
@@ -80,7 +84,6 @@ mixin _OverlayMotionMixin<T extends StatefulWidget>
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin, _OverlayMotionMixin {
-  late final Animation<double> _opacity;
   late final Animation<Offset> _slide;
   late final Animation<double> _scale;
 
@@ -90,16 +93,11 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
   @override
   void initState() {
     super.initState();
-    final curved = CurvedAnimation(
-      parent: _controller,
-      curve: BistreMotion.easeOut,
-    );
-    _opacity = curved;
     _slide = Tween<Offset>(
       begin: widget.beginOffset,
       end: Offset.zero,
-    ).animate(curved);
-    _scale = Tween<double>(begin: widget.beginScale, end: 1).animate(curved);
+    ).animate(_curved);
+    _scale = Tween<double>(begin: widget.beginScale, end: 1).animate(_curved);
   }
 
   @override
@@ -121,7 +119,7 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
           : ScaleTransition(scale: _scale, child: widget.child),
     );
     if (!widget.fade) return slid;
-    return FadeTransition(opacity: _opacity, child: slid);
+    return FadeTransition(opacity: _curved, child: slid);
   }
 }
 
@@ -150,7 +148,6 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
   /// Tab cycles inside the modal, and focus goes back where it was when it closes.
   final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'modal');
   final FocusNode? _returnFocus = FocusManager.instance.primaryFocus;
-  late final Animation<double> _fade;
   late final Animation<double> _scale;
 
   @override
@@ -159,12 +156,7 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
   @override
   void initState() {
     super.initState();
-    final curved = CurvedAnimation(
-      parent: _controller,
-      curve: BistreMotion.easeOut,
-    );
-    _fade = curved;
-    _scale = Tween<double>(begin: 0.96, end: 1.0).animate(curved);
+    _scale = Tween<double>(begin: 0.96, end: 1.0).animate(_curved);
   }
 
   @override
@@ -212,10 +204,10 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
                     context,
                     onDismiss: widget.onDismiss,
                     child: AnimatedBuilder(
-                      animation: _fade,
+                      animation: _curved,
                       builder: (context, _) => ColoredBox(
                         color: theme.scrim.withValues(
-                          alpha: theme.scrim.a * _fade.value,
+                          alpha: theme.scrim.a * _curved.value,
                         ),
                       ),
                     ),
@@ -642,12 +634,55 @@ class _FolioProgressBarState extends State<FolioProgressBar>
     super.dispose();
   }
 
+  Widget _buildTrack(Color fill, bool isRtl) {
+    if (!_isIndeterminate) {
+      return AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) => Transform.scale(
+          scaleX: _currentDeterminate.clamp(0.0, 1.0),
+          alignment: AlignmentDirectional.centerStart,
+          child: child,
+        ),
+        child: SizedBox.expand(child: ColoredBox(color: fill)),
+      );
+    }
+    if (_reduceMotion) {
+      return Align(
+        alignment: AlignmentDirectional.center,
+        child: FractionallySizedBox(
+          widthFactor: 0.35,
+          heightFactor: 1.0,
+          child: ColoredBox(color: fill),
+        ),
+      );
+    }
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) {
+          // 30%-wide bar travels across the track purely via GPU transform.
+          final travel = -1.0 + 4.333 * _controller.value;
+          return FractionalTranslation(
+            translation: Offset(isRtl ? -travel : travel, 0),
+            child: child,
+          );
+        },
+        child: FractionallySizedBox(
+          widthFactor: 0.30,
+          heightFactor: 1.0,
+          child: ColoredBox(color: fill),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final fill = widget.color ?? theme.accentBrass;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final String? semanticValue = _isIndeterminate
+    final semanticValue = _isIndeterminate
         ? null
         : '${(widget.progress!.clamp(0.0, 1.0) * 100).round()}%';
     return Semantics(
@@ -657,49 +692,7 @@ class _FolioProgressBarState extends State<FolioProgressBar>
         height: widget.height,
         child: DecoratedBox(
           decoration: BoxDecoration(color: theme.borderHairline),
-          child: ClipRect(
-            child: _isIndeterminate
-                ? (_reduceMotion
-                      ? Align(
-                          alignment: AlignmentDirectional.center,
-                          child: FractionallySizedBox(
-                            widthFactor: 0.35,
-                            heightFactor: 1.0,
-                            child: ColoredBox(color: fill),
-                          ),
-                        )
-                      : Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: AnimatedBuilder(
-                            animation: _controller,
-                            builder: (context, child) {
-                              // 30%-wide bar travels across the track purely via GPU transform.
-                              final travel = -1.0 + 4.333 * _controller.value;
-                              return FractionalTranslation(
-                                translation: Offset(
-                                  isRtl ? -travel : travel,
-                                  0,
-                                ),
-                                child: child,
-                              );
-                            },
-                            child: FractionallySizedBox(
-                              widthFactor: 0.30,
-                              heightFactor: 1.0,
-                              child: ColoredBox(color: fill),
-                            ),
-                          ),
-                        ))
-                : AnimatedBuilder(
-                    animation: _controller,
-                    builder: (context, child) => Transform.scale(
-                      scaleX: _currentDeterminate.clamp(0.0, 1.0),
-                      alignment: AlignmentDirectional.centerStart,
-                      child: child,
-                    ),
-                    child: SizedBox.expand(child: ColoredBox(color: fill)),
-                  ),
-          ),
+          child: ClipRect(child: _buildTrack(fill, isRtl)),
         ),
       ),
     );
@@ -744,6 +737,13 @@ class FolioTopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
+    final messageText = InkText(
+      message,
+      role: InkTextRole.bodyCompact,
+      color: theme.inkPrimary,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
     return DisclosureReveal(
       open: visible,
       reduceMotionOverride: reduceMotionOverride,
@@ -769,13 +769,7 @@ class FolioTopBanner extends StatelessWidget {
                               gap: 10,
                               stackGap: 6,
                               minLabelWidth: 140,
-                              label: InkText(
-                                message,
-                                role: InkTextRole.bodyCompact,
-                                color: theme.inkPrimary,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              label: messageText,
                               control: EngravedButton(
                                 label: actionLabel!,
                                 primary: actionPrimary,
@@ -783,13 +777,7 @@ class FolioTopBanner extends StatelessWidget {
                                 onPressed: actionEnabled ? onAction : null,
                               ),
                             )
-                          : InkText(
-                              message,
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkPrimary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          : messageText,
                     ),
                     if (onDismiss != null) ...[
                       const SizedBox(width: 6),
