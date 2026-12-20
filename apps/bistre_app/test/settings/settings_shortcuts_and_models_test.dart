@@ -21,6 +21,7 @@ import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -524,6 +525,96 @@ void main() {
       );
       expect((picked, textCtrl.text), (kTestChatModel, kTestChatModel));
       expect(popover, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'shortcut recorder releases nav keys, discloses Esc, and uses live regions',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        BistreDesktopHost.quickEntryRefused.value = false;
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('memory');
+      BistreDesktopHost.quickEntryRefused.value = true;
+      final l = await pumpFresh(
+        t,
+        Shortcuts(
+          shortcuts: WidgetsApp.defaultShortcuts,
+          child: Actions(
+            actions: WidgetsApp.defaultActions,
+            child: FocusTraversalGroup(
+              child: ShortcutsSettingsView(controller: c, showQuickEntry: true),
+            ),
+          ),
+        ),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+
+      final hint = l.t(L10nKey.shortcutsRecordHint);
+      expect(hint, contains('Esc'));
+
+      Finder liveRegionFor(Finder text) => find.ancestor(
+        of: text,
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.liveRegion == true,
+        ),
+      );
+
+      final refusedText = find.text(l.t(L10nKey.shortcutsQuickEntryRefused));
+      expect(liveRegionFor(refusedText), findsOneWidget);
+
+      final paletteRow = _k('shortcut_row_palette');
+      final sidebarRow = _k('shortcut_row_sidebar');
+      await tapSettled(t, paletteRow);
+      expect(liveRegionFor(find.text(hint)), findsOneWidget);
+
+      await tapSettled(t, sidebarRow);
+      expect(liveRegionFor(_in(sidebarRow, find.text(hint))), findsOneWidget);
+
+      await sendKeyChord(t, const [
+        LogicalKeyboardKey.controlLeft,
+      ], LogicalKeyboardKey.tab);
+      expect(find.text(hint), findsOneWidget);
+      await sendKeyChord(t, const [
+        LogicalKeyboardKey.altLeft,
+      ], LogicalKeyboardKey.arrowLeft);
+      expect(find.text(hint), findsOneWidget);
+
+      final captureNode = FocusManager.instance.primaryFocus;
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(find.text(hint), findsNothing);
+      expect(FocusManager.instance.primaryFocus, isNot(captureNode));
+
+      await tapSettled(t, sidebarRow);
+      final shiftTabNode = FocusManager.instance.primaryFocus;
+      await sendKeyChord(t, const [
+        LogicalKeyboardKey.shiftLeft,
+      ], LogicalKeyboardKey.tab);
+      expect(find.text(hint), findsNothing);
+      expect(FocusManager.instance.primaryFocus, isNot(shiftTabNode));
+
+      for (final arrow in const [
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight,
+      ]) {
+        await tapSettled(t, sidebarRow);
+        await t.sendKeyEvent(arrow);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(find.text(hint), findsNothing);
+      }
+
+      await tapSettled(t, sidebarRow);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(find.text(hint), findsNothing);
     },
   );
 }

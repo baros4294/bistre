@@ -8229,7 +8229,7 @@
       "placeholders": {}
     },
     "shortcuts.record_hint": {
-      "message": "Nhấn tổ hợp phím mới...",
+      "message": "Nhấn tổ hợp phím mới hoặc Esc để hủy",
       "context": "Prompt while recording a custom keyboard shortcut",
       "tone": "calm_editorial",
       "max_chars": 44,
