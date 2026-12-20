@@ -9,6 +9,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/crash_recorder.dart';
 import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
 
@@ -46,6 +47,46 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   final LayerLink _modelPickerLink = LayerLink();
   final GlobalKey _modelPickerKey = GlobalKey();
 
+  Future<void> _switchModelAndRetry(
+    FolioController ctrl,
+    String providerId,
+    String modelId, {
+    required bool retryInterrupted,
+  }) async {
+    final tid = ctrl.activeThread?.id;
+    if (tid == null || ctrl.isThreadStreaming(tid)) return;
+    final updated = await ctrl.setActiveProviderAndModel(
+      providerId,
+      modelId,
+      forOpenChat: true,
+    );
+    if (!updated || !mounted || ctrl.activeThread?.id != tid) return;
+    if (retryInterrupted && ctrl.interruptedRun != null) {
+      await ctrl.retryInterruptedRun();
+      return;
+    }
+    final lastUser = ctrl.visibleBranchNodes.reversed
+        .where((n) => n.role == 'user')
+        .firstOrNull;
+    if (lastUser != null) await ctrl.regenerateFromUserNode(lastUser);
+  }
+
+  Future<void> _copyFailureDiagnostic(FolioController ctrl) async {
+    final key = ctrl.lastDiagnosticKey;
+    if (key == null || key == 'diag.provider.request_healed') return;
+    final model = ctrl.activeModelId.trim();
+    final lines = <String>[
+      'diagnostic=$key',
+      'provider_dialect=${ctrl.activeProvider?.dialect ?? 'none'}',
+      'model=${model.isEmpty ? 'none' : model}',
+      if (ctrl.lastDiagnosticDetail?.trim() case final d? when d.isNotEmpty)
+        'detail=$d',
+      if (ctrl.lastDiagnosticReason?.trim() case final r? when r.isNotEmpty)
+        'reason=$r',
+    ];
+    await ctrl.copyText(CrashRecorder.redactSecrets(lines.join('\n')));
+  }
+
   Widget _buildSwitchModelButton(
     FolioController ctrl,
     BistreThemeData theme,
@@ -59,7 +100,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       anchorKey: _modelPickerKey,
       onDismiss: _modelPickerCtrl.hide,
       onModelSelected: (providerId, modelId) => unawaited(
-        ctrl.switchModelAndRetry(
+        _switchModelAndRetry(
+          ctrl,
           providerId,
           modelId,
           retryInterrupted: interrupted,
@@ -92,13 +134,11 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     BistreLocalizationController l10n,
   ) {
     final fix = _fixFor(diag, interrupted, ctrl, l10n);
-    final showSwitchModel = interrupted || _kSwitchModelDiags.contains(diag);
-    final showCopyDetails = ctrl.lastDiagnosticKey != null && !isHealNotice;
     final actions = <Widget>[
       ?fix,
-      if (showSwitchModel)
+      if (interrupted || _kSwitchModelDiags.contains(diag))
         _buildSwitchModelButton(ctrl, theme, l10n, interrupted: interrupted),
-      if (showCopyDetails)
+      if (ctrl.lastDiagnosticKey != null && !isHealNotice)
         EngravedButton(
           label: l10n.t(L10nKey.chatFixCopyDetails),
           semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
@@ -108,7 +148,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
             size: 13,
             color: theme.inkSecondary,
           ),
-          onPressed: () => unawaited(ctrl.copyFailureDiagnostic()),
+          onPressed: () => unawaited(_copyFailureDiagnostic(ctrl)),
         ),
     ];
     if (actions.isEmpty) return const SizedBox.shrink();

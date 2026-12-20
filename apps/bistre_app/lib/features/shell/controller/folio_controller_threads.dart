@@ -471,36 +471,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }
   }
 
-  /// Switches the open chat's model override without changing global defaults, then retries
-  /// the interrupted run or regenerates the last user turn only if the update succeeded.
-  Future<bool> switchModelAndRetry(
-    String providerId,
-    String modelId, {
-    bool retryInterrupted = false,
-  }) async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null || isThreadStreaming(tid)) return false;
-    final updated = await setActiveProviderAndModel(
-      providerId,
-      modelId,
-      forOpenChat: true,
-    );
-    if (!updated || session.disposed || threadStore.activeThread?.id != tid) {
-      return false;
-    }
-    if (retryInterrupted && interruptedRun != null) {
-      await retryInterruptedRun();
-      return true;
-    }
-    final lastUser = visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
-    if (lastUser != null) {
-      await regenerateFromUserNode(lastUser);
-    }
-    return true;
-  }
-
   /// "Allow once" for `diag.wallet.price_unknown`: lets this chat's next run send requests
   /// whose price is unknown under a spending cap, then retries the last message.
   Future<void> allowUnpricedOnceAndRetry() async {
