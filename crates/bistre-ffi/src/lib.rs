@@ -65,7 +65,7 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeInitTlsVer
 }
 
 /// Flushes active runs to `sleep_paused` and checkpoints the SQLite WAL within `timeout_ms` when
-/// Android invokes `BistreAgentService.onTimeout`, bypassing Flutter's async MethodChannel.
+/// Android invokes `BistreAgentService.onTimeout`, bypassing Flutter's async `MethodChannel`.
 #[cfg(all(target_os = "android", feature = "in-process-engine"))]
 #[expect(
     unsafe_code,

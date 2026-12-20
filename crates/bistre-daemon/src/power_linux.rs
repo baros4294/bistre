@@ -394,7 +394,10 @@ fn probe_sysfs_ac_power() -> bool {
             .is_ok_and(|k| k.trim().eq_ignore_ascii_case("Mains"))
             .then(|| match std::fs::read_to_string(p.join("online")) {
                 Ok(v) => v,
-                Err(_) => String::new(),
+                Err(err) => {
+                    tracing::trace!(error = %err, path = %p.display(), "sysfs online unreadable");
+                    String::new()
+                }
             })
     }))
 }

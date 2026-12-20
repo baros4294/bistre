@@ -169,11 +169,11 @@ opt-level = 3
 
 [profile.release-daemon]
 inherits = "release"
-opt-level = "s"
-lto = "thin"
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
 panic = "abort"
-strip = "symbols"
+strip = true
 
 [profile.bench-callgrind]
 inherits = "release"

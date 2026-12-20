@@ -230,10 +230,13 @@ async fn wait_for_os_shutdown_signal() {
         use tokio::signal::unix::{SignalKind, signal};
         async fn wait_sig(kind: SignalKind, name: &str) {
             match signal(kind) {
-                Ok(mut s) => match s.recv().await {
-                    Some(()) => tracing::info!("{name} received"),
-                    None => tracing::debug!("{name} stream ended"),
-                },
+                Ok(mut s) => {
+                    if s.recv().await.is_some() {
+                        tracing::info!("{name} received");
+                    } else {
+                        tracing::debug!("{name} stream ended");
+                    }
+                }
                 Err(err) => {
                     tracing::warn!(error = %err, "failed to install {name} handler");
                     std::future::pending::<()>().await;

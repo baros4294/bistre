@@ -214,7 +214,8 @@ build-desktop-rust *flags:
     if [ "$a" = "--release" ]; then is_rel=1; else extra+=("$a"); fi; \
   done; \
   if [ "$is_rel" -eq 1 ]; then \
-    cargo build --locked --profile release-daemon -p bistre-daemon "${extra[@]}"; \
+    RUSTFLAGS="${RUSTFLAGS:-} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--no-eh-frame-hdr" \
+      cargo build --locked --profile release-daemon -p bistre-daemon "${extra[@]}"; \
     mkdir -p target/release; \
     cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon; \
     cargo build --locked --release -p bistre-ffi "${extra[@]}"; \

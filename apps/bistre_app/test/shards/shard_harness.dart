@@ -46,6 +46,7 @@ void _resetIsolatedState() {
   InlineRichTextState.debugResetCacheStats();
   clearSyntaxHighlightCaches();
   BistreDesktopHost.debugOnCopyPictureBuffer = null;
+  BistreDesktopHost.debugLinuxHostCallOverride = null;
   BistreDesktopHost.quickEntryRefused.value = false;
   BistreFileTransferHost.requireSafCommitOverride = null;
   debugDefaultTargetPlatformOverride = null;

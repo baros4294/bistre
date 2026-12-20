@@ -147,7 +147,12 @@ jobs:
           set -euo pipefail
           # Keep bistre-daemon built with the size-optimized `release-daemon` profile (`panic=abort`,
           # isolated Cargo feature graph) and stage into target/release/ for uniform packaging.
-          cargo build --locked --profile release-daemon -p bistre-daemon
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr" \
+              cargo build --locked --profile release-daemon -p bistre-daemon
+          else
+            cargo build --locked --profile release-daemon -p bistre-daemon
+          fi
           mkdir -p target/release
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
             cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
@@ -306,7 +311,7 @@ jobs:
         run: |
           set -euo pipefail
           git worktree add --detach "$REBUILD_DIR" HEAD
-          (cd "$REBUILD_DIR" && RUSTFLAGS="--remap-path-prefix=${REBUILD_DIR}=/bistre -C link-arg=-fuse-ld=lld" cargo build --locked --profile release-daemon -p bistre-daemon)
+          (cd "$REBUILD_DIR" && RUSTFLAGS="--remap-path-prefix=${REBUILD_DIR}=/bistre -C link-arg=-fuse-ld=lld -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr" cargo build --locked --profile release-daemon -p bistre-daemon)
           mkdir -p repro
           sha256sum "$REBUILD_DIR/target/release-daemon/bistre-daemon" | cut -d' ' -f1 > repro/daemon-repro.sha256
           cat repro/daemon-repro.sha256
