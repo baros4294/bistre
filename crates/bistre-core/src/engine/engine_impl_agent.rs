@@ -557,7 +557,7 @@ impl InProcessEngine {
         thread_id: String,
         draft: String,
     ) -> BoxFuture<'_, BistreResult<crate::context_breakdown::InspectedRequest>> {
-        Box::pin(async move { self.inspect_next_request_inner(&thread_id, &draft) })
+        Box::pin(async move { in_place(|| self.inspect_next_request_inner(&thread_id, &draft)) })
     }
 
     pub fn transcribe_dictation_audio(
@@ -582,14 +582,6 @@ impl InProcessEngine {
     /// Terminates one running background shell task and its process tree.
     pub fn kill_background_task(&self, task_id: String) -> BoxFuture<'_, BistreResult<bool>> {
         Box::pin(async move { Ok(self.bg_tasks.kill_task(&task_id)) })
-    }
-
-    /// Reads one background task's latest metadata and captured output tail/log.
-    pub fn get_background_task_output(
-        &self,
-        task_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<bistre_protocol::BackgroundTaskRecord>>> {
-        Box::pin(async move { self.bg_tasks.read_task_output(&task_id) })
     }
 
     pub fn generate_thread_title(

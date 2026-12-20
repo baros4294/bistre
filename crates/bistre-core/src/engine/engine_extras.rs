@@ -2,6 +2,7 @@
 //! immediate steering, storage file manager, export/import, and live voice/TTS).
 
 use std::path::Path;
+use std::sync::Arc;
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
@@ -14,8 +15,9 @@ use crate::media::stt_billing::{
     reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
 };
 use crate::media_fallback::transcribe_ephemeral_wav;
+use crate::off_worker::blocking;
 use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
-use crate::{InProcessEngine, attachments, providers, storage_files};
+use crate::{BoxFuture, InProcessEngine, attachments, providers, storage_files};
 
 /// `unpriced_allowed` key for "Allow once" on read aloud and live voice, which are not chat runs.
 pub(crate) const MEDIA_ALLOWANCE: &str = "media";
@@ -221,42 +223,37 @@ impl InProcessEngine {
         self.send_with_attachments_inner(thread_id, parent_id, clean, &[])
     }
 
-    pub(crate) fn import_threads_json_inner(&self, raw_json: &str) -> BistreResult<u32> {
-        storage_files::import_threads_json(&self.storage, raw_json)
+    pub fn reset_user_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>> {
+        Box::pin(async move {
+            let storage = Arc::clone(&self.storage);
+            let data_dir = self.data_dir.clone();
+            let reset =
+                blocking(move || storage_files::reset_user_settings(&storage, &data_dir)).await?;
+            self.revoke_approvals();
+            Ok(reset)
+        })
     }
 
-    pub(crate) fn export_settings_json_inner(&self) -> BistreResult<String> {
-        storage_files::export_settings_json(&self.storage)
+    pub fn list_storage_files(&self) -> BoxFuture<'_, BistreResult<Vec<StorageFileEntry>>> {
+        let data_dir = self.data_dir.clone();
+        Box::pin(blocking(move || {
+            Ok(storage_files::list_storage_files(&data_dir))
+        }))
     }
 
-    pub(crate) fn import_settings_json_inner(
-        &self,
-        raw_json: &str,
-        allow_loosening: bool,
-    ) -> BistreResult<AppSettings> {
-        let imported =
-            storage_files::import_settings_json(&self.storage, raw_json, allow_loosening)?;
-        // Imported trust and tool settings revoke every outstanding permit and chat grant at once.
-        self.revoke_approvals();
-        Ok(imported)
+    pub fn delete_storage_file(&self, rel_path: String) -> BoxFuture<'_, BistreResult<bool>> {
+        let data_dir = self.data_dir.clone();
+        Box::pin(blocking(move || {
+            storage_files::delete_storage_file(&data_dir, &rel_path)
+        }))
     }
 
-    pub(crate) fn reset_user_settings_inner(&self) -> BistreResult<AppSettings> {
-        let reset = storage_files::reset_user_settings(&self.storage, &self.data_dir)?;
-        self.revoke_approvals();
-        Ok(reset)
-    }
-
-    pub(crate) fn list_storage_files_inner(&self) -> Vec<StorageFileEntry> {
-        storage_files::list_storage_files(&self.data_dir)
-    }
-
-    pub(crate) fn delete_storage_file_inner(&self, rel_path: &str) -> BistreResult<bool> {
-        storage_files::delete_storage_file(&self.data_dir, rel_path)
-    }
-
-    pub(crate) fn clean_unused_storage_files_inner(&self) -> BistreResult<u64> {
-        storage_files::clean_unused_storage_files(&self.data_dir, &self.storage)
+    pub fn clean_unused_storage_files(&self) -> BoxFuture<'_, BistreResult<u64>> {
+        let data_dir = self.data_dir.clone();
+        let storage = Arc::clone(&self.storage);
+        Box::pin(blocking(move || {
+            storage_files::clean_unused_storage_files(&data_dir, &storage)
+        }))
     }
 
     pub(crate) async fn synthesize_speech_inner(
