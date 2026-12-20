@@ -272,14 +272,12 @@ void runComposerSlashCommand({
         selection: TextSelection.collapsed(offset: typed.length),
       );
     case '/continue':
-      final lastAssistant = ctrl.visibleBranchNodes.reversed
-          .where((n) => n.role == 'assistant')
-          .firstOrNull;
-      if (lastAssistant != null) {
-        unawaited(ctrl.continueTurn(lastAssistant));
-      } else {
-        unawaited(ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)));
-      }
+      final lastAssistant = ctrl.lastVisibleByRole('assistant');
+      unawaited(
+        lastAssistant != null
+            ? ctrl.continueTurn(lastAssistant)
+            : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
+      );
     case '/summarize':
       unawaited(ctrl.summarizeIntoNewChat());
     default:

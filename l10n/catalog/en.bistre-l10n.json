@@ -1376,9 +1376,23 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.fix.reconnect": {
+      "message": "Reconnect",
+      "context": "Button on the disconnected local engine notice that resets reconnect backoff and re-attaches the event stream",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.fix.review_hooks": {
       "message": "Review hooks",
       "context": "Button on the hooks notice: opens Agent settings to review the folder's hooks",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.fix.review_run": {
+      "message": "Review run",
+      "context": "Button on the indeterminate halt notice that opens the Studio runs panel to confirm or retry the interrupted step",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
@@ -2931,6 +2945,13 @@
       "context": "Rust DiagnosticKey::CryptoVaultUnavailable message",
       "tone": "diagnostic",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "diag.daemon.disconnected": {
+      "message": "Local engine disconnected. Reconnect to resume live updates.",
+      "context": "Rust DiagnosticKey::DaemonDisconnected: desktop IPC event stream disconnected after reconnect attempts or circuit breaker exhaustion",
+      "tone": "diagnostic",
+      "max_chars": 100,
       "placeholders": {}
     },
     "diag.daemon.unavailable": {

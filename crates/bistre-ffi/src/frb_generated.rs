@@ -359,6 +359,41 @@ fn wire__crate__api__rpc_call_impl(
         },
     )
 }
+fn wire__crate__api__reconnect_event_stream_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "reconnect_event_stream",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::reconnect_event_stream().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__shutdown_runtime_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -663,6 +698,7 @@ fn pde_ffi_dispatcher_primary_impl(
         11 => wire__crate__api__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
         12 => wire__crate__api__synthesize_speech_impl(port, ptr, rust_vec_len, data_len),
         13 => wire__crate__api__transcribe_dictation_audio_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__reconnect_event_stream_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

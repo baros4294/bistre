@@ -34,7 +34,14 @@ mixin FolioBootMixin on FolioControllerBase {
     unawaited(session.eventSub?.cancel());
     session.eventSub = gateway.subscribeEvents().listen(
       (event) {
+        final wasDisconnected = session.eventStreamDisconnected;
         session.eventResubscribesLeft = SessionStore.kMaxEventResubscribes;
+        if (wasDisconnected &&
+            event is! DiagnosticRaisedEvent &&
+            event is! EventStreamRestoredEvent) {
+          session.markEventStreamRestored();
+          unawaited(reconcileAfterReconnect());
+        }
         handleEngineEvent(event);
       },
       onError: _onEventStreamLost,
@@ -42,13 +49,40 @@ mixin FolioBootMixin on FolioControllerBase {
     );
   }
 
+  bool get _inactive => session.disposed || session.engineShutDown;
+
+  Future<void> reconnectEventStream() async {
+    if (_inactive) return;
+    try {
+      await gateway.reconnectEventStream();
+    } catch (e) {
+      if (_inactive) return;
+      session.markEventStreamDisconnected(
+        'diag.daemon.disconnected',
+        detail: FolioControllerBase.extractDiagDetail(e),
+      );
+      notifyListeners();
+      return;
+    }
+    if (_inactive) return;
+    session.markEventStreamRestored();
+    _subscribeEvents();
+    notifyListeners();
+    await reconcileAfterReconnect();
+  }
+
   void _onEventStreamLost(Object? error) {
     // A stream closed by our own shutdown is not a lost connection: never resubscribe.
-    if (session.disposed || session.engineShutDown) return;
+    if (_inactive) return;
     if (session.eventResubscribesLeft <= 0) {
-      session.lastDiagnosticKey = error == null
-          ? 'diag.runtime.not_initialized'
-          : FolioControllerBase.extractDiagKey(error);
+      session.markEventStreamDisconnected(
+        error == null
+            ? 'diag.daemon.disconnected'
+            : FolioControllerBase.extractDiagKey(error),
+        detail: error == null
+            ? 'event_stream_closed'
+            : FolioControllerBase.extractDiagDetail(error),
+      );
       notifyListeners();
       return;
     }
@@ -57,7 +91,7 @@ mixin FolioBootMixin on FolioControllerBase {
     session.eventResubscribesLeft--;
     unawaited(
       Future<void>.delayed(Duration(milliseconds: 250 << attempt), () {
-        if (session.disposed || session.engineShutDown) return;
+        if (_inactive) return;
         _subscribeEvents();
         unawaited(reconcileAfterReconnect());
       }),

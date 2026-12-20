@@ -531,15 +531,15 @@ impl LocalIpcEngine {
         });
         let follower = tokio::spawn(follow_events(
             stream,
-            FollowConfig {
+            FollowConfig::with_defaults(
                 endpoint,
                 data_dir,
-                tx: events_tx,
+                events_tx,
                 relaunch,
                 coordinator,
                 on_failover,
                 shutdown_rx,
-            },
+            ),
         ));
         *lock_or_recover(&engine.follower, "ipc_follower") = Some(follower);
         Ok(engine)

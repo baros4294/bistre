@@ -330,66 +330,51 @@ mixin FolioThreadsMixin on FolioControllerBase {
     notify();
   }
 
-  /// `/rewind`: removes the last message the user sent with everything after it.
-  Future<void> rewindLastTurn() async {
+  Future<void> _runBranchMutation(
+    Future<void> Function(String tid) op, {
+    required L10nKey toast,
+    bool refreshStorage = false,
+  }) async {
     final tid = threadStore.activeThread?.id;
-    final lastUser = visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
-    if (tid == null || lastUser == null) return;
+    if (tid == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
     try {
-      await gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id);
+      await op(tid);
       await _finishBranchMutation(
         tid: tid,
         gen: gen,
         bGen: bGen,
-        toast: L10nKey.toastNodeDeleted,
+        toast: toast,
+        refreshStorage: refreshStorage,
       );
     } catch (e) {
       fail(e, threadId: tid);
     }
+  }
+
+  /// `/rewind`: removes the last message the user sent with everything after it.
+  Future<void> rewindLastTurn() async {
+    final lastUser = lastVisibleByRole('user');
+    if (lastUser == null) return;
+    await _runBranchMutation(
+      (tid) => gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id),
+      toast: L10nKey.toastNodeDeleted,
+    );
   }
 
   /// Deletes every message of the open chat and keeps the chat.
-  Future<void> clearActiveMessages() async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
-    final gen = threadStore.threadGeneration;
-    final bGen = threadStore.branchGeneration;
-    try {
-      await gateway.clearThreadMessages(tid);
-      await _finishBranchMutation(
-        tid: tid,
-        gen: gen,
-        bGen: bGen,
-        toast: L10nKey.toastMessagesCleared,
-        refreshStorage: true,
-      );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
-  }
+  Future<void> clearActiveMessages() => _runBranchMutation(
+    gateway.clearThreadMessages,
+    toast: L10nKey.toastMessagesCleared,
+    refreshStorage: true,
+  );
 
-  Future<void> deleteMessageNode(String nodeId) async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
-    final gen = threadStore.threadGeneration;
-    final bGen = threadStore.branchGeneration;
-    try {
-      await gateway.deleteNode(threadId: tid, nodeId: nodeId);
-      await _finishBranchMutation(
-        tid: tid,
-        gen: gen,
-        bGen: bGen,
-        toast: L10nKey.toastNodeDeleted,
-        refreshStorage: true,
-      );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
-  }
+  Future<void> deleteMessageNode(String nodeId) => _runBranchMutation(
+    (tid) => gateway.deleteNode(threadId: tid, nodeId: nodeId),
+    toast: L10nKey.toastNodeDeleted,
+    refreshStorage: true,
+  );
 
   /// Regenerates [assistantNode]; a non-empty [guidance] is the direction the new reply
   /// follows (`/guide`).
@@ -475,9 +460,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   /// whose price is unknown under a spending cap, then retries the last message.
   Future<void> allowUnpricedOnceAndRetry() async {
     final tid = threadStore.activeThread?.id;
-    final lastUser = visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
+    final lastUser = lastVisibleByRole('user');
     if (tid == null || lastUser == null) return;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
@@ -490,23 +473,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
       session.startingRuns.remove(tid);
       fail(e, threadId: tid);
     }
-  }
-
-  @override
-  Future<void> cancelStreamingFor(String threadId) async {
-    if (session.disposed) return;
-    session.startingRuns.remove(threadId);
-    notify();
-    try {
-      await gateway.cancelActiveRun(threadId);
-    } catch (e) {
-      fail(e, threadId: threadId);
-    }
-  }
-
-  Future<void> cancelStreaming() async {
-    final tid = threadStore.activeThread?.id;
-    if (tid != null) await cancelStreamingFor(tid);
   }
 
   Future<void> updateSearch(String query) async {

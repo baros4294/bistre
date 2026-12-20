@@ -148,8 +148,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
         gateway.getKvMeta('agent.workspace_folders'),
         loadProjects(),
       ).wait;
-      final dmMap = _decodeKvMap(rawDm);
-      if (dmMap != null) {
+      if (_decodeKvMap(rawDm) case final dmMap?) {
         catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
       }
       final limit = int.tryParse(rawLimit ?? '') ?? 0;
@@ -165,8 +164,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       unawaited(
         BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
       );
-      final mediaMap = _decodeKvMap(rawMedia);
-      if (mediaMap != null) {
+      if (_decodeKvMap(rawMedia) case final mediaMap?) {
         prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
       }
       prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels

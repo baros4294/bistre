@@ -38,19 +38,24 @@ mixin FolioCatalogMixin on FolioControllerBase {
             ? apiKey.trim()
             : null,
       );
-      catalog.providers = await gateway.listProviders();
-      replaceSettings(await gateway.loadSettings());
-      session.lastDiagnosticKey = null;
-      showToast(L10nKey.toastProviderAdded);
-      notify();
-      if (created.hasApiKey) {
-        unawaited(_maybeAutoFetchModels(created.id));
-      }
-      return created;
+      return await _finishProviderAdded(created, reloadSettings: true);
     } catch (e) {
       fail(e);
       return null;
     }
+  }
+
+  Future<EngineProvider> _finishProviderAdded(
+    EngineProvider created, {
+    bool reloadSettings = false,
+  }) async {
+    catalog.providers = await gateway.listProviders();
+    if (reloadSettings) replaceSettings(await gateway.loadSettings());
+    session.lastDiagnosticKey = null;
+    showToast(L10nKey.toastProviderAdded);
+    notify();
+    if (created.hasApiKey) unawaited(_maybeAutoFetchModels(created.id));
+    return created;
   }
 
   /// Copies [provider]'s share code; core leaves the key out unless [includeApiKey].
@@ -74,15 +79,9 @@ mixin FolioCatalogMixin on FolioControllerBase {
   Future<EngineProvider?> importProviderShareCode(String code) async {
     if (code.trim().isEmpty) return null;
     try {
-      final created = await gateway.importProviderShareCode(code.trim());
-      catalog.providers = await gateway.listProviders();
-      session.lastDiagnosticKey = null;
-      showToast(L10nKey.toastProviderAdded);
-      notify();
-      if (created.hasApiKey) {
-        unawaited(_maybeAutoFetchModels(created.id));
-      }
-      return created;
+      return await _finishProviderAdded(
+        await gateway.importProviderShareCode(code.trim()),
+      );
     } catch (e) {
       fail(e);
       return null;
@@ -553,12 +552,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       if (notifySuccess) showToast(L10nKey.toastBackupSaved);
       return true;
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      failWithStorageToast(e);
       return false;
     }
   }

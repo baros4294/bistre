@@ -58,7 +58,6 @@ mixin FolioLibraryMixin on FolioControllerBase {
     }
   }
 
-  @override
   Future<void> ensureLibraryLoaded() async {
     if (catalog.library.loaded) return;
     catalog.library.loaded = true;
@@ -177,12 +176,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
       if (notifySuccess) showToast(L10nKey.toastExported);
       return true;
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      failWithStorageToast(e);
       return false;
     }
   }
@@ -196,12 +190,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
       showToast(L10nKey.toastImported);
       notify();
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      failWithStorageToast(e);
     }
   }
 
@@ -302,8 +291,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   // --- MCP Server Catalog & Bulk Chat Clear ---
 
-  Future<void> addMcpServer(EngineMcpServerConfig server) async {
-    catalog.mcpServers = <EngineMcpServerConfig>[...catalog.mcpServers, server];
+  Future<void> _persistMcpServers({L10nKey? toast}) async {
     try {
       await gateway.setKvMeta(
         'agent.mcp_servers',
@@ -311,46 +299,30 @@ mixin FolioLibraryMixin on FolioControllerBase {
           catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
         ),
       );
-      showToast(L10nKey.toastSettingsSaved);
+      if (toast != null) showToast(toast);
       notify();
     } catch (e) {
       fail(e);
     }
   }
 
-  Future<void> setMcpServerEnabled(String serverId, bool enabled) async {
+  Future<void> addMcpServer(EngineMcpServerConfig server) {
+    catalog.mcpServers = <EngineMcpServerConfig>[...catalog.mcpServers, server];
+    return _persistMcpServers(toast: L10nKey.toastSettingsSaved);
+  }
+
+  Future<void> setMcpServerEnabled(String serverId, bool enabled) {
     catalog.mcpServers = catalog.mcpServers
         .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
         .toList(growable: false);
-    try {
-      await gateway.setKvMeta(
-        'agent.mcp_servers',
-        jsonEncode(
-          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-        ),
-      );
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+    return _persistMcpServers();
   }
 
-  Future<void> removeMcpServer(String serverId) async {
+  Future<void> removeMcpServer(String serverId) {
     catalog.mcpServers = catalog.mcpServers
         .where((s) => s.id != serverId)
         .toList(growable: false);
-    try {
-      await gateway.setKvMeta(
-        'agent.mcp_servers',
-        jsonEncode(
-          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-        ),
-      );
-      showToast(L10nKey.toastDeleted);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+    return _persistMcpServers(toast: L10nKey.toastDeleted);
   }
 
   /// One page of MCP Registry results; `null` when the registry could not be reached.

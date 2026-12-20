@@ -189,6 +189,7 @@ class SessionStore extends ChangeNotifier {
   int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
   bool disposed = false;
   bool engineShutDown = false;
+  bool eventStreamDisconnected = false;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
 
@@ -241,6 +242,64 @@ class SessionStore extends ChangeNotifier {
       lastAppliedEventSeq = seq;
     }
     return true;
+  }
+
+  void clearDisconnectDiagnostic() {
+    final key = globalDiagnostic?.key;
+    if (key == 'diag.daemon.disconnected' || key == 'diag.daemon.unavailable') {
+      globalDiagnostic = null;
+    }
+  }
+
+  void markEventStreamDisconnected(String key, {String? detail}) {
+    eventStreamDisconnected = true;
+    setDiagnosticFor(
+      null,
+      key == 'diag.runtime.not_initialized' ? 'diag.daemon.disconnected' : key,
+      detail: detail,
+    );
+  }
+
+  void markEventStreamRestored() {
+    eventStreamDisconnected = false;
+    eventResubscribesLeft = kMaxEventResubscribes;
+    clearDisconnectDiagnostic();
+  }
+
+  void applyDiagnosticEvent(
+    DiagnosticRaisedEvent event,
+    String? activeTid,
+    String? Function(String?) extractReason,
+  ) {
+    if (event.key == 'diag.daemon.disconnected') {
+      markEventStreamDisconnected(event.key, detail: event.detailCode);
+      return;
+    }
+    final targetTid = (event.threadId != null && event.threadId!.isNotEmpty)
+        ? event.threadId
+        : activeTid;
+    if (event.key == 'diag.run.backoff_waiting') {
+      recordBackoffFromDetail(targetTid, event.detailCode);
+      return;
+    }
+    setDiagnosticFor(
+      targetTid,
+      event.key,
+      detail: event.detailCode,
+      reason: extractReason(event.detailCode),
+    );
+    if (targetTid == activeTid) {
+      chatState.lastDiagnosticDetail = event.detailCode;
+    }
+  }
+
+  void endLiveRun(String threadId) {
+    startingRuns.remove(threadId);
+    liveRuns.remove(threadId);
+    backgroundTurns.remove(threadId);
+    clearBackoffFor(threadId);
+    markThreadApprovalsResolved(threadId);
+    if (liveTurn.value?.threadId == threadId) liveTurn.clear();
   }
 
   static String _approvalKey(String runId, String callId) => '$runId:$callId';

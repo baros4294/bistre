@@ -24,7 +24,9 @@ use crate::locks::{
     wait_until_daemon_ready,
 };
 use crate::pool::{IpcMuxPool, MuxCallError};
-use crate::relaunch::{FollowConfig, RelaunchCoordinator, follow_events, subscribe_events};
+use crate::relaunch::{
+    FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events, subscribe_events,
+};
 
 const EVENT_BUFFER: usize = 1024;
 const INITIAL_HEALTH_CACHE_TTL: Duration = Duration::from_secs(2);
@@ -46,6 +48,7 @@ pub struct IpcRawClient {
     /// avoids a redundant mux `health` roundtrip.
     initial_health: Mutex<Option<(AppHealthSnapshot, Instant)>>,
     shutdown_tx: watch::Sender<bool>,
+    reconnect_wake: Arc<tokio::sync::Notify>,
     follower: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -103,6 +106,7 @@ impl IpcRawClient {
 
         let (events_tx, initial_rx) = broadcast::channel(EVENT_BUFFER);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let reconnect_wake = Arc::new(tokio::sync::Notify::new());
         let stream = subscribe_events(&endpoint, None).await?;
         let coordinator = Arc::new(RelaunchCoordinator::default());
         let client = Arc::new(Self {
@@ -116,6 +120,7 @@ impl IpcRawClient {
             initial_rx: Mutex::new(Some(initial_rx)),
             initial_health: Mutex::new(Some((health_snap, Instant::now()))),
             shutdown_tx,
+            reconnect_wake: Arc::clone(&reconnect_wake),
             follower: Mutex::new(None),
         });
         let follower = tokio::spawn(follow_events(
@@ -128,6 +133,8 @@ impl IpcRawClient {
                 coordinator,
                 on_failover: None,
                 shutdown_rx,
+                reconnect_wake: Some(reconnect_wake),
+                timings: SupervisorTimings::default(),
             },
         ));
         *client.follower.lock() = Some(follower);
@@ -245,6 +252,13 @@ impl IpcRawClient {
             .lock()
             .take()
             .unwrap_or_else(|| self.events_tx.subscribe())
+    }
+
+    /// Resets the relaunch circuit-breaker budget and wakes the event-stream supervisor
+    /// immediately without tearing down the IPC client or mux pool.
+    pub fn reconnect_event_stream(&self) {
+        self.coordinator.reset_budget();
+        self.reconnect_wake.notify_one();
     }
 
     /// Detaches cleanly from `bistre-daemon`, closing the multiplexed pool and joining the follower task.
