@@ -31,6 +31,26 @@ const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 /// Maximum automatic pre-restore safety snapshots retained beside `bistre.sqlite`.
 const KEEP_PRE_RESTORE_BACKUPS: usize = 2;
 
+pub(crate) fn check_restore_size_bounds(len: u64, max_bytes: u64) -> BistreResult<()> {
+    if len < MIN_SQLITE_HEADER_BYTES {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "restore_invalid_sqlite_file",
+        ));
+    }
+    check_restore_max_bytes(len, max_bytes)
+}
+
+pub(crate) fn check_restore_max_bytes(len: u64, max_bytes: u64) -> BistreResult<()> {
+    if len > max_bytes {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "restore_file_too_large",
+        ));
+    }
+    Ok(())
+}
+
 /// Validated, migrated staged SQLite file ready to be swapped over the live database.
 pub(crate) struct StagedRestore {
     pub(crate) tmp_path: PathBuf,
@@ -61,19 +81,7 @@ pub(crate) fn stage_and_validate_backup(
             "restore_source_not_regular_file",
         ));
     }
-    let src_len = meta.len();
-    if src_len < MIN_SQLITE_HEADER_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "restore_invalid_sqlite_file",
-        ));
-    }
-    if src_len > MAX_RESTORE_DB_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "restore_file_too_large",
-        ));
-    }
+    check_restore_size_bounds(meta.len(), MAX_RESTORE_DB_BYTES)?;
 
     let tmp_path = unique_sibling_tmp(target_db_path);
     let guard = TempFileGuard::new(tmp_path.clone());
@@ -114,12 +122,7 @@ fn copy_and_verify_magic(src_path: &Path, tmp_path: &Path) -> BistreResult<()> {
     let copied = std::io::copy(&mut bounded, &mut dst).map_err(|_| {
         BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_copy_failed")
     })?;
-    if copied > remaining_cap {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "restore_file_too_large",
-        ));
-    }
+    check_restore_max_bytes(copied, remaining_cap)?;
     dst.sync_all().map_err(|_| {
         BistreError::with_detail(DiagnosticKey::StorageIoError, "restore_stage_sync")
     })?;
@@ -145,9 +148,7 @@ fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
         ));
     }
     verify_db_integrity(&conn, staged_path)?;
-    if user_version < CURRENT_SCHEMA_VERSION {
-        let _migrated = run_migrations(&mut conn, staged_path)?;
-    }
+    let _migrated = run_migrations(&mut conn, staged_path)?;
     ensure_default_workspace(&conn)?;
     ensure_default_assistant_if_empty(&conn)?;
     let _stats = run_reclaim_storage(&conn)?;
@@ -259,9 +260,7 @@ fn rollback_from_safety(writer_conn: &mut Connection, db_path: &Path, safety_pat
 fn remove_sidecars(path: &Path) {
     for suffix in ["-wal", "-shm", "-journal"] {
         let sidecar = append_os_suffix(path, suffix);
-        if let Err(err) = std::fs::remove_file(&sidecar)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
+        if let Err(err) = std::fs::remove_file(&sidecar) {
             tracing::debug!(error = %err, "restore sidecar removal skipped");
         }
     }
@@ -294,10 +293,8 @@ fn prune_pre_restore_backups(db_path: &Path, keep_latest: usize) {
     }
     backups.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, path) in backups.into_iter().skip(keep_latest) {
-        if let Err(err) = std::fs::remove_file(&path)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(error = %err, "could not prune pre-restore backup");
+        if let Err(err) = std::fs::remove_file(&path) {
+            tracing::debug!(error = %err, "pre-restore backup removal skipped");
         }
     }
 }

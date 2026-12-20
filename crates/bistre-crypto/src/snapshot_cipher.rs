@@ -27,9 +27,17 @@ const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
 const HEADER_LEN: usize = 12 + 2 + SALT_LEN + NONCE_LEN;
 const POLY1305_TAG_LEN: usize = 16;
+const MAX_ENVELOPE_BYTES: usize = MAX_SNAPSHOT_CIPHER_BYTES + HEADER_LEN + POLY1305_TAG_LEN;
 
 fn sync_crypto_err(detail: &str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
+}
+
+fn check_max_len(len: usize, max_bytes: usize) -> BistreResult<()> {
+    if len > max_bytes {
+        return Err(sync_crypto_err("sync_snapshot_too_large"));
+    }
+    Ok(())
 }
 
 /// Derives a 32-byte encryption key from `passphrase` and `salt` using Argon2id
@@ -50,9 +58,7 @@ pub fn encrypt_snapshot(passphrase: &[u8], plaintext: &[u8]) -> BistreResult<Vec
     if passphrase.is_empty() {
         return Err(sync_crypto_err("sync_passphrase_empty"));
     }
-    if plaintext.len() > MAX_SNAPSHOT_CIPHER_BYTES {
-        return Err(sync_crypto_err("sync_snapshot_too_large"));
-    }
+    check_max_len(plaintext.len(), MAX_SNAPSHOT_CIPHER_BYTES)?;
     let mut salt = [0_u8; SALT_LEN];
     let mut nonce = [0_u8; NONCE_LEN];
     getrandom::fill(&mut salt).map_err(|_| sync_crypto_err("sync_rng_unavailable"))?;
@@ -94,9 +100,7 @@ pub fn decrypt_snapshot(passphrase: &[u8], envelope: &[u8]) -> BistreResult<Zero
     if envelope.len() < HEADER_LEN + POLY1305_TAG_LEN {
         return Err(sync_crypto_err("sync_envelope_truncated"));
     }
-    if envelope.len() > MAX_SNAPSHOT_CIPHER_BYTES + HEADER_LEN + POLY1305_TAG_LEN {
-        return Err(sync_crypto_err("sync_snapshot_too_large"));
-    }
+    check_max_len(envelope.len(), MAX_ENVELOPE_BYTES)?;
     let (header, ciphertext) = envelope.split_at(HEADER_LEN);
     let magic = header
         .get(..12)
@@ -231,12 +235,67 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_size_bounds_and_truncated_envelope_checks() -> Result<(), Box<dyn std::error::Error>>
+    {
+        assert_eq!(MAX_SNAPSHOT_CIPHER_BYTES, 268_435_456);
+        assert_eq!(MAX_ENVELOPE_BYTES, 268_435_456 + 54 + 16);
+        assert!(check_max_len(10, 10).is_ok());
+        assert!(check_max_len(11, 10).is_err());
+        assert!(check_max_len(12, 10).is_err());
+
+        let empty_enc = encrypt_snapshot(b"empty-pass", b"")?;
+        assert_eq!(empty_enc.len(), HEADER_LEN + POLY1305_TAG_LEN);
+        let empty_dec = decrypt_snapshot(b"empty-pass", &empty_enc)?;
+        assert!(empty_dec.is_empty());
+
+        let Some(one_short) = empty_enc.get(..HEADER_LEN + POLY1305_TAG_LEN - 1) else {
+            return Err("expected 70-byte empty envelope".into());
+        };
+        let Err(err_short) = decrypt_snapshot(b"empty-pass", one_short) else {
+            return Err("one-byte-short envelope must fail".into());
+        };
+        assert_eq!(
+            err_short.detail_code.as_deref(),
+            Some("sync_envelope_truncated")
+        );
+
+        let Err(err_tiny) = decrypt_snapshot(b"empty-pass", &[0_u8; 10]) else {
+            return Err("tiny envelope must fail".into());
+        };
+        assert_eq!(
+            err_tiny.detail_code.as_deref(),
+            Some("sync_envelope_truncated")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn hmac_sha256_matches_rfc4231_test_vector_1() {
         let key = [0x0b_u8; 20];
         let mac = hmac_sha256(&key, b"Hi There");
         assert_eq!(
             hex::encode(mac),
             "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+    }
+
+    #[test]
+    fn hmac_sha256_handles_block_size_and_oversized_keys() {
+        let long_key = [0xaa_u8; 131];
+        let mac_long = hmac_sha256(
+            &long_key,
+            b"Test Using Larger Than Block-Size Key - Hash Key First",
+        );
+        assert_eq!(
+            hex::encode(mac_long),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+
+        let block_key = [0xaa_u8; 64];
+        let mac_block = hmac_sha256(&block_key, b"Exact 64-byte block-size key");
+        assert_eq!(
+            hex::encode(mac_block),
+            "14e93047fa91d18209e224bdf4842df76b05baac498b3f2875e7144762d4f53a"
         );
     }
 }

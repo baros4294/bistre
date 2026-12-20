@@ -122,3 +122,59 @@ fn restore_migrates_older_schema_backup_additively() -> Result<(), Box<dyn std::
     assert_eq!(storage.list_threads(None)?.len(), 1);
     Ok(())
 }
+
+#[test]
+fn restore_validates_missing_directory_non_bistre_and_size_bounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(restore::MAX_RESTORE_DB_BYTES, 536_870_912);
+    let Err(too_small) = restore::check_restore_size_bounds(99, 1000) else {
+        return Err("99-byte file must fail".into());
+    };
+    assert_eq!(
+        too_small.detail_code.as_deref(),
+        Some("restore_invalid_sqlite_file")
+    );
+    assert!(restore::check_restore_size_bounds(100, 1000).is_ok());
+    assert!(restore::check_restore_size_bounds(1000, 1000).is_ok());
+    let Err(too_large_one) = restore::check_restore_size_bounds(1001, 1000) else {
+        return Err("1001-byte file must fail".into());
+    };
+    assert_eq!(
+        too_large_one.detail_code.as_deref(),
+        Some("restore_file_too_large")
+    );
+    assert!(restore::check_restore_size_bounds(1002, 1000).is_err());
+
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+
+    let Err(missing_err) = storage.restore_database(&dir.path().join("missing.sqlite3")) else {
+        return Err("missing file must fail".into());
+    };
+    assert_eq!(missing_err.key, DiagnosticKey::StorageNotFound);
+
+    let Err(dir_err) = storage.restore_database(dir.path()) else {
+        return Err("directory must fail".into());
+    };
+    assert_eq!(dir_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        dir_err.detail_code.as_deref(),
+        Some("restore_source_not_regular_file")
+    );
+
+    let non_bistre = dir.path().join("non-bistre-v1.sqlite3");
+    let conn = Connection::open(&non_bistre)?;
+    conn.pragma_update(None, "user_version", 1_u32)?;
+    conn.execute_batch("CREATE TABLE unrelated (id INTEGER PRIMARY KEY);")?;
+    drop(conn);
+    let Err(non_bistre_err) = storage.restore_database(&non_bistre) else {
+        return Err("non-Bistre DB with user_version=1 must fail".into());
+    };
+    assert_eq!(non_bistre_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        non_bistre_err.detail_code.as_deref(),
+        Some("restore_not_bistre_db")
+    );
+    Ok(())
+}
