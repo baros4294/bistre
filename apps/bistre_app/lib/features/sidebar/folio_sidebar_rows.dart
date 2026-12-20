@@ -165,6 +165,7 @@ class ThreadListTile extends StatelessWidget {
     required this.onRename,
     required this.onRegenerateTitle,
     required this.onRequestDelete,
+    this.onOpenInSplitView,
   });
 
   final EngineThread thread;
@@ -180,6 +181,7 @@ class ThreadListTile extends StatelessWidget {
   final VoidCallback onRename;
   final VoidCallback onRegenerateTitle;
   final VoidCallback onRequestDelete;
+  final VoidCallback? onOpenInSplitView;
 
   @override
   Widget build(BuildContext context) {
@@ -189,6 +191,12 @@ class ThreadListTile extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(bottom: 2),
       child: ContextMenuRegion(
         entries: <ContextMenuEntry>[
+          if (onOpenInSplitView case final openInSplitView?)
+            ContextMenuEntry(
+              label: l10n.t(L10nKey.threadOpenInSplitView),
+              icon: BistreUiIcon.sidebar,
+              onSelected: openInSplitView,
+            ),
           ContextMenuEntry(
             label: thread.isPinned
                 ? l10n.t(L10nKey.threadUnpin)
