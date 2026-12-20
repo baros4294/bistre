@@ -252,13 +252,10 @@ mixin FolioSessionMixin on FolioControllerBase {
         active ? reloadActiveNodes(threadId) : Future<void>.value(),
       ).wait;
       threadStore.threads = withoutPendingDeletes(threads);
-      final activeId = threadStore.activeThread?.id;
-      if (activeId != null) {
-        final refreshed = threadStore.threads
-            .where((t) => t.id == activeId)
-            .firstOrNull;
-        if (refreshed != null) threadStore.activeThread = refreshed;
-      }
+      final refreshed = threadStore.threads
+          .where((t) => t.id == threadStore.activeThread?.id)
+          .firstOrNull;
+      if (refreshed != null) threadStore.activeThread = refreshed;
       catalog.walletDailySpendMicros = dailySpend;
       session.health = health;
       catalog.storageStats = stats;
@@ -498,10 +495,16 @@ mixin FolioSessionMixin on FolioControllerBase {
         assistantId: resolvedAssistantId,
         projectId: projectId,
       );
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      await activateThread(created);
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
+      if (session.disposed) return;
+      threadStore.upsertThread(created, reorder: true);
+      final (_, health, stats) = await (
+        activateThread(created),
+        gateway.getHealth(),
+        gateway.getStorageStats(),
+      ).wait;
+      if (session.disposed) return;
+      session.health = health;
+      catalog.storageStats = stats;
       notify();
     } catch (e) {
       fail(e);
@@ -519,11 +522,8 @@ mixin FolioSessionMixin on FolioControllerBase {
         threadId: threadId,
         isPinned: nextPinned,
       );
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (threadStore.activeThread?.id == threadId) {
-        if (threadStore.activeThread?.id == updated.id)
-          threadStore.activeThread = updated;
-      }
+      if (session.disposed) return;
+      threadStore.upsertThread(updated, reorder: true);
       showToast(nextPinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       notify();
     } catch (e) {
@@ -566,12 +566,8 @@ mixin FolioSessionMixin on FolioControllerBase {
           topPMilli: topPMilli,
           clearTopP: clearTopP,
         );
-        threadStore.threads = withoutPendingDeletes(
-          await gateway.listThreads(),
-        );
-        if (threadStore.activeThread?.id == updated.id) {
-          threadStore.activeThread = updated;
-        }
+        if (session.disposed) return;
+        threadStore.upsertThread(updated);
         notify();
       } catch (e) {
         fail(e);

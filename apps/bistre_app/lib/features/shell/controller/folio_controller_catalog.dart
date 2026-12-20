@@ -181,15 +181,6 @@ mixin FolioCatalogMixin on FolioControllerBase {
     }
   }
 
-  void _replaceThread(EngineThread updated) {
-    if (threadStore.activeThread?.id == updated.id) {
-      threadStore.activeThread = updated;
-    }
-    threadStore.threads = threadStore.threads
-        .map((t) => t.id == updated.id ? updated : t)
-        .toList(growable: false);
-  }
-
   /// [forOpenChat]: picked in the chat's model picker, so it becomes that chat's own model
   /// without mutating the global default model (Settings > Default models).
   Future<void> setActiveProviderAndModel(
@@ -206,7 +197,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
           providerIdOverride: providerId,
           modelIdOverride: cleanModel,
         );
-        _replaceThread(updated);
+        threadStore.upsertThread(updated);
         session.lastDiagnosticKey = null;
         showToast(L10nKey.toastSettingsSaved);
         notify();
@@ -233,7 +224,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
               (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
               (assistant?.defaultModelId.trim().isNotEmpty ?? false));
       if (hasOverride) {
-        _replaceThread(
+        threadStore.upsertThread(
           await gateway.updateThread(
             threadId: active.id,
             providerIdOverride: providerId,
@@ -694,11 +685,8 @@ mixin FolioCatalogMixin on FolioControllerBase {
           threadId: active.id,
           assistantId: assistant.id,
         );
-        threadStore.threads = withoutPendingDeletes(
-          await gateway.listThreads(),
-        );
-        if (threadStore.activeThread?.id == updated.id)
-          threadStore.activeThread = updated;
+        if (session.disposed) return;
+        threadStore.upsertThread(updated);
       } catch (e) {
         session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
       }

@@ -523,10 +523,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
         threadId: threadId,
         title: trimmed,
       );
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (threadStore.activeThread?.id == updated.id) {
-        threadStore.activeThread = updated;
-      }
+      if (session.disposed) return;
+      threadStore.upsertThread(updated);
       notify();
     } catch (e) {
       fail(e);
