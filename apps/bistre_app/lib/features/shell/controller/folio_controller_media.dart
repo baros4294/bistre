@@ -133,7 +133,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       }
       if (list.isNotEmpty && !session.disposed) {
         catalog.modelsByProvider[providerId] = list;
-        notify();
+        notify(StoreMask.catalog);
       }
     } catch (e) {
       noteNonFatal('cached_models_load', e);
@@ -164,7 +164,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     )..removeWhere((m) => m.id == modelId);
     catalog.modelsByProvider[providerId] = current;
     await saveCachedModels(providerId, current);
-    notify();
+    notify(StoreMask.catalog);
   }
 
   // --- Live Catalog Lookup ---
@@ -229,7 +229,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       session.health = await gateway.getHealth();
       catalog.storageStats = await gateway.getStorageStats();
       showToast(L10nKey.toastImported);
-      notify();
+      notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
       return count;
     } catch (e) {
       _failWithToast(e);
@@ -310,7 +310,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       );
       await _reloadAfterSettingsMutation();
       showToast(L10nKey.toastImported);
-      notify();
+      notify(StoreMask.provider | StoreMask.prefsAppearance);
       return true;
     } catch (e) {
       final key = FolioControllerBase.extractDiagKey(e);
@@ -337,7 +337,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       replaceSettings(await gateway.resetUserSettings());
       await _reloadAfterSettingsMutation();
       showToast(L10nKey.toastSettingsReset);
-      notify();
+      notify(StoreMask.provider | StoreMask.prefsAppearance);
       return true;
     } catch (e) {
       _failWithToast(e);
@@ -397,7 +397,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     } else {
       catalog.assistantTools[cleanId] = config;
     }
-    notify();
+    notify(StoreMask.catalog);
     try {
       await gateway.setKvMeta(
         '${AssistantToolConfig.kvPrefix}$cleanId',
@@ -469,20 +469,16 @@ mixin FolioMediaMixin on FolioControllerBase {
     try {
       catalog.storageFiles = await gateway.listStorageFiles();
       catalog.storageStats = await gateway.getStorageStats();
-      notify();
+      notify(StoreMask.catalog);
     } catch (e) {
       noteNonFatal('list_storage_files', e);
     }
   }
 
-  Future<void> deleteStorageFile(String relPath) async {
-    try {
-      await gateway.deleteStorageFile(relPath);
-      await refreshStorageFiles();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteStorageFile(String relPath) => guardVoid(() async {
+    await gateway.deleteStorageFile(relPath);
+    await refreshStorageFiles();
+  });
 
   Future<int> cleanUnusedStorageFiles() async {
     try {
@@ -769,7 +765,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     final model = activeModelId.trim();
     if (provider == null || model.isEmpty) {
       session.lastDiagnosticKey = 'diag.provider.not_configured';
-      notify();
+      notify(StoreMask.sessionComposer);
       return;
     }
     // Non-realtime dialects (Anthropic / Custom OpenAI) run a clean hands-free voice loop

@@ -1,8 +1,13 @@
+import 'package:bistre_app/app/app_appearance.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -255,4 +260,270 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'selectThread batches deferred extras into at most one rebuild per region',
+    (tester) async {
+      final (gw, first, second) = seedThreadPair(
+        'First',
+        'Second',
+        firstMsg: 'hello',
+      );
+      final firstId = first.id;
+      final secondId = second.id;
+      gw
+        ..kvMeta['thread_spend_limit:$secondId'] = '2500000'
+        ..on<List<EngineGroundingSource>>(
+          'listThreadGrounding',
+          (c) => c.arg(0) == secondId ? _kTestGrounding : const [],
+        )
+        ..on<List<EngineChatFile>>(
+          'listChatFiles',
+          (c) => c.arg(0) == secondId ? _kTestChatFiles : const [],
+        )
+        ..on<List<EngineBackgroundTask>>(
+          'listBackgroundTasks',
+          (c) => c.args['threadId'] == secondId ? _kTestBgTasks : const [],
+        );
+
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        expect(ctrl.activeThread?.id, firstId);
+        for (final m in _kGatedExtras) {
+          gw.gate(m);
+        }
+
+        await ctrl.selectThread(secondId);
+        await tester.pump();
+
+        final counter = _RegionRebuildCounter()..attach();
+
+        // Release each deferred extra on a separate frame to simulate staggered FFI completions.
+        for (var i = 0; i < _kGatedExtras.length - 1; i++) {
+          gw.release(_kGatedExtras[i]);
+          await tester.pump();
+          expect(counter.feed, 0);
+          expect(counter.composer, 0);
+          expect(counter.sidebar, 0);
+          expect(counter.header, 0);
+        }
+
+        gw.release(_kGatedExtras.last);
+        await tester.pump();
+        await tester.pump();
+
+        expect(counter.feed, lessThanOrEqualTo(1));
+        expect(counter.composer, lessThanOrEqualTo(1));
+        expect(counter.sidebar, lessThanOrEqualTo(1));
+        expect(counter.header, lessThanOrEqualTo(1));
+        expect(ctrl.groundingFor('n1'), hasLength(1));
+        expect(ctrl.chatFiles, hasLength(1));
+        expect(ctrl.backgroundTasks, hasLength(1));
+        expect(ctrl.activeChatSpendLimitMicros, 2500000);
+      });
+    },
+  );
+
+  testWidgets(
+    'deferred thread extras discard stale completions after switching threads',
+    (tester) async {
+      final (gw, first, second) = seedThreadPair(
+        'First',
+        'Second',
+        firstMsg: 'hello',
+      );
+      final firstId = first.id;
+      final secondId = second.id;
+      gw.on<List<EngineChatFile>>(
+        'listChatFiles',
+        (c) => c.arg(0) == secondId ? _kTestChatFiles : const [],
+      );
+
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        gw.gate('listChatFiles');
+
+        await ctrl.selectThread(secondId);
+        await tester.pump();
+
+        await ctrl.selectThread(firstId);
+        await tester.pump();
+
+        gw.release('listChatFiles');
+        await tester.pump();
+        await tester.pump();
+
+        expect(ctrl.activeThread?.id, firstId);
+        expect(ctrl.chatFiles, isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'catalog and backgroundTasks mutations do not rebuild FolioMessageFeed or FolioSidebar',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineChatFile>>('listChatFiles', (_) => _kTestChatFiles)
+        ..on<List<EngineBackgroundTask>>(
+          'listBackgroundTasks',
+          (_) => _kTestBgTasks,
+        );
+
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        final counter = _RegionRebuildCounter()..attach();
+
+        ctrl.catalog.notify();
+        await tester.pump();
+        await ctrl.refreshChatFiles();
+        await tester.pump();
+
+        ctrl.session.chatState.backgroundTasks = _kTestBgTasks;
+        ctrl.session.notify();
+        await tester.pump();
+        await ctrl.refreshBackgroundTasks();
+        await tester.pump();
+
+        expect(counter.feed, 0);
+        expect(counter.sidebar, 0);
+        expect(counter.composer, 0);
+
+        ctrl.threadStore.notify();
+        await tester.pump();
+        expect(counter.feed, greaterThan(0));
+
+        counter.reset();
+        ctrl.session.notifySidebarRun();
+        await tester.pump();
+        expect(counter.sidebar, greaterThan(0));
+        expect(counter.feed, 0);
+      });
+    },
+  );
+
+  test(
+    'non-preference notifications skip currentAppearance and syncContextUsage',
+    () async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = _CountingFolioController(gateway: gw);
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      await ctrl.bootstrap('memory');
+      final initialAppearance = ctrl.appearance.value;
+      ctrl
+        ..appearanceBuildCount = 0
+        ..contextUsageSyncCount = 0;
+
+      ctrl.notify(StoreMask.catalog);
+      ctrl.notify(StoreMask.run);
+      ctrl.notify(StoreMask.media);
+      ctrl.notify(StoreMask.thread);
+      ctrl.toggleInspector();
+      await ctrl.refreshBackgroundTasks();
+      await ctrl.refreshChatFiles();
+
+      expect(ctrl.appearanceBuildCount, 0);
+      expect(ctrl.contextUsageSyncCount, 0);
+      expect(identical(ctrl.appearance.value, initialAppearance), isTrue);
+
+      ctrl.toggleTheme();
+      expect(ctrl.appearanceBuildCount, 1);
+      expect(ctrl.contextUsageSyncCount, 0);
+      expect(ctrl.appearance.value, isNot(equals(initialAppearance)));
+
+      ctrl.notify(StoreMask.thread | StoreMask.contextUsage);
+      expect(ctrl.appearanceBuildCount, 1);
+      expect(ctrl.contextUsageSyncCount, 1);
+    },
+  );
 }
+
+class _CountingFolioController extends FolioController {
+  _CountingFolioController({required super.gateway})
+    : super(defaultThreadTitle: 'New chat');
+
+  int appearanceBuildCount = 0;
+  int contextUsageSyncCount = 0;
+
+  @override
+  AppAppearance currentAppearance() {
+    appearanceBuildCount++;
+    return super.currentAppearance();
+  }
+
+  @override
+  void syncContextUsage() {
+    contextUsageSyncCount++;
+    super.syncContextUsage();
+  }
+}
+
+class _RegionRebuildCounter {
+  int feed = 0;
+  int composer = 0;
+  int sidebar = 0;
+  int header = 0;
+
+  void reset() {
+    feed = 0;
+    composer = 0;
+    sidebar = 0;
+    header = 0;
+  }
+
+  void attach() {
+    final prev = debugOnRebuildDirtyWidget;
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      prev?.call(element, builtOnce);
+      final w = element.widget;
+      if (w is FolioMessageFeed) feed++;
+      if (w is FolioComposer) composer++;
+      if (w is FolioSidebar) sidebar++;
+      if (w is HeaderTitleRow) header++;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = prev);
+  }
+}
+
+const _kGatedExtras = <String>[
+  'getKvMeta',
+  'listThreadGrounding',
+  'listExcludedNodes',
+  'listChatFiles',
+  'listBackgroundTasks',
+];
+
+const _kTestGrounding = <EngineGroundingSource>[
+  EngineGroundingSource(
+    nodeId: 'n1',
+    url: 'https://example.com',
+    title: 'Doc',
+    citedText: 'snippet',
+  ),
+];
+
+const _kTestChatFiles = <EngineChatFile>[
+  EngineChatFile(
+    nodeId: 'n1',
+    fromUser: true,
+    name: 'notes.md',
+    mimeType: 'text/markdown',
+    sizeBytes: 42,
+    blobRelPath: 'blobs/notes.md',
+    createdAtMs: 1,
+  ),
+];
+
+const _kTestBgTasks = <EngineBackgroundTask>[
+  EngineBackgroundTask(
+    id: 'bg1',
+    threadId: 't2',
+    label: 'Echo',
+    command: 'echo hi',
+    status: 'running',
+    startedAtMs: 1,
+  ),
+];

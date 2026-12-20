@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../bridge/bistre_engine.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
@@ -225,6 +225,15 @@ class SessionStore extends ChangeNotifier {
   final FolioChatActionState chatState = FolioChatActionState();
   final LiveTurnNotifier liveTurn;
 
+  /// Narrow notifier for feed-relevant session state (streaming, tool activities, exclusions).
+  final ValueNotifier<int> feedRevision = ValueNotifier<int>(0);
+
+  /// Narrow notifier for sidebar run-badge state (streaming / unread-done indicators).
+  final ValueNotifier<int> sidebarRunRevision = ValueNotifier<int>(0);
+
+  /// Narrow notifier for composer-relevant session state (streaming, backoff, diagnostics, steering).
+  final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
+
   // --- A-039: Monotonic Event Watermark & Dead-Approval Guard ---
 
   /// Returns false for stale/duplicate sequenced events within the same daemon epoch.
@@ -392,6 +401,18 @@ class SessionStore extends ChangeNotifier {
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
   }
 
+  void notifyFeed() {
+    if (!disposed) feedRevision.value++;
+  }
+
+  void notifySidebarRun() {
+    if (!disposed) sidebarRunRevision.value++;
+  }
+
+  void notifyComposer() {
+    if (!disposed) composerRevision.value++;
+  }
+
   void notify() {
     if (!disposed) notifyListeners();
   }
@@ -400,6 +421,9 @@ class SessionStore extends ChangeNotifier {
   void dispose() {
     disposed = true;
     liveTurn.dispose();
+    feedRevision.dispose();
+    sidebarRunRevision.dispose();
+    composerRevision.dispose();
     unawaited(eventSub?.cancel());
     super.dispose();
   }

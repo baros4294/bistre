@@ -82,9 +82,9 @@ class UiPrefsStore extends ChangeNotifier {
     appearance.value = _computeAppearance();
   }
 
-  void notify() {
+  void notify({bool syncAppearance = true}) {
     if (_disposed) return;
-    syncAppearance();
+    if (syncAppearance) this.syncAppearance();
     notifyListeners();
   }
 

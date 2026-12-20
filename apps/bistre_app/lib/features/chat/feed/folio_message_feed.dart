@@ -91,7 +91,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     _lastTailId = widget.controller.visibleBranchNodes.lastOrNull?.id;
     _lastStreamLen = _liveSize();
     _lastThreadId = widget.controller.activeThread?.id;
-    widget.controller.addListener(_onControllerUpdated);
+    widget.controller.stores.feedUpdates.addListener(_onControllerUpdated);
     widget.controller.liveTurn.addListener(_onLiveTurnGrew);
     widget.controller.revealRequest.addListener(_onRevealRequested);
     _scrollController.addListener(_onScrollPositionChanged);
@@ -103,7 +103,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     _navRailHideTimer?.cancel();
     _wheelIdleTimer?.cancel();
     widget.controller.liveTurn.setUserScrolling(false);
-    widget.controller.removeListener(_onControllerUpdated);
+    widget.controller.stores.feedUpdates.removeListener(_onControllerUpdated);
     widget.controller.liveTurn.removeListener(_onLiveTurnGrew);
     widget.controller.revealRequest.removeListener(_onRevealRequested);
     _scrollController.removeListener(_onScrollPositionChanged);

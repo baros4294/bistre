@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show Listenable;
 import 'package:flutter/services.dart';
 
 import '../../../app/shell_notifiers.dart';
@@ -27,17 +28,15 @@ mixin FolioNavigationMixin on FolioControllerBase {
     prefs.systemFonts = fonts;
     prefs.systemFontsLoaded = true;
     prefs.loadingSystemFonts = false;
-    if (!session.disposed) notify();
+    if (!session.disposed) notify(StoreMask.prefs);
   }
 
+  /// Listenable for the active sidebar tab's inner list (filter query, plus catalog on assistants tab).
+  Listenable get sidebarList =>
+      stores.sidebarList(prefs.sidebarTab == SidebarTab.assistant);
+
   /// Starts a public price-list refresh now (Settings -> Safety & Budget).
-  Future<void> refreshPrices() async {
-    try {
-      await gateway.refreshPrices();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> refreshPrices() => guardVoid(gateway.refreshPrices);
 
   Future<void> _commitFont(
     bool mono,
@@ -162,7 +161,9 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void setSystemBrightness(bool isDark) {
     if (prefs.systemIsDark == isDark) return;
     prefs.systemIsDark = isDark;
-    if (prefs.settings.theme == 'system') notify();
+    if (prefs.settings.theme == 'system') {
+      notify(StoreMask.prefsAppearance);
+    }
   }
 
   // --- Open Chat Tabs ---
@@ -190,7 +191,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       );
       return;
     }
-    notify();
+    notify(StoreMask.thread);
   }
 
   /// Open non-active tabs that have no committed messages and are not streaming.
@@ -207,7 +208,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final emptyIds = <String>{for (final t in emptyOpenTabs) t.id};
     if (emptyIds.isEmpty) return;
     threadStore.openTabIds.removeWhere(emptyIds.contains);
-    notify();
+    notify(StoreMask.thread);
   }
 
   /// Cycles through open tabs (`Ctrl+Tab` / `Ctrl+Shift+Tab`).
@@ -225,7 +226,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;
     update();
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void openTabSwitcher() => _setBoolFlag(!prefs.tabSwitcherOpen, () {
@@ -261,7 +262,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       prefs.studioPaneOpen = false;
       unawaited(refreshThreadSummary());
     }
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void toggleStudioPane() {
@@ -271,7 +272,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       unawaited(refreshRunsAndPower());
       unawaited(refreshThreadSummary());
     }
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void setSidebarTab(SidebarTab tab) =>
@@ -282,7 +283,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void toggleSearchPanel() {
     prefs.searchPanelOpen = !prefs.searchPanelOpen;
     if (!prefs.searchPanelOpen) search.clear();
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void setSearchAllThreads(bool allThreads) {
@@ -349,7 +350,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     prefs.settingsOpenedExplicitly = tab != null;
     _selectSettingsTab(tab ?? SettingsTab.providers);
     prefs.settingsOpen = true;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void openAssistantEditor([String? assistantId]) {
@@ -362,12 +363,12 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   void setSettingsTab(SettingsTab tab) {
     _selectSettingsTab(tab);
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void toggleCommandPalette() {
     prefs.commandPaletteOpen = !prefs.commandPaletteOpen;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void closeCommandPalette() => _setBoolFlag(
@@ -401,12 +402,12 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void replyToPassage(String content) {
     final compact = content.replaceAll(RegExp(r'\s+'), ' ').trim();
     threadStore.quotedExcerpt = clipText(compact, 96);
-    notify();
+    notify(StoreMask.thread);
   }
 
   void clearQuote() {
     threadStore.quotedExcerpt = null;
-    notify();
+    notify(StoreMask.thread);
   }
 
   /// Opens a web source in the default browser, and says so when none opened it.
@@ -462,7 +463,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     prefs.sidebarOpen = next.sidebarOpen;
     sidebarOpenNotifier.value = prefs.sidebarOpen;
     if (next.locale != prevLocale) await onLocaleSynced?.call(next.locale);
-    if (notifyUi) notify();
+    if (notifyUi) notify(StoreMask.prefsAppearance);
     prefs.settingsSaveTimer?.cancel();
     final toast = showSavedToast ?? !quiet;
     if (quiet) {
@@ -509,16 +510,14 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final prev = prefs.settingsSaveChain;
     Future<void> run() async {
       if (session.disposed || seq != prefs.settingsSeq) return;
-      try {
+      await guardVoid(() async {
         final saved = await gateway.saveSettings(next);
         // An older save's response never overwrites a newer value.
         if (seq != prefs.settingsSeq) return;
         prefs.settings = saved;
         if (showSavedToast) showToast(L10nKey.toastSettingsSaved);
-        if (notifyUi) notify();
-      } catch (e) {
-        fail(e);
-      }
+        if (notifyUi) notify(StoreMask.prefsAppearance);
+      });
     }
 
     late final Future<void> op;

@@ -215,7 +215,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
               Expanded(
                 // Filter keystrokes rebuild only this list.
                 child: ListenableBuilder(
-                  listenable: ctrl.sidebarFilterQuery,
+                  listenable: ctrl.sidebarList,
                   builder: (context, _) => ScrollEdgeFade(
                     key: ValueKey<SidebarTab>(ctrl.sidebarTab),
                     fadeColor: theme.bgSurface,

@@ -15,9 +15,12 @@ import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
 import 'media_voice_store.dart';
 import 'session_store.dart';
+import 'store_routing.dart';
 import 'thread_store.dart';
 import 'ui_display_prefs.dart';
 import 'ui_prefs_store.dart';
+
+export 'store_routing.dart' show ShellStoreBindings, StoreMask;
 
 /// Shared state-store holder and cross-domain contract for `FolioController`.
 ///
@@ -43,6 +46,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
           !prefs.settings.reduceMotionOverride,
     );
     prefs = UiPrefsStore(computeAppearance: currentAppearance);
+    stores = ShellStoreBindings(session, threadStore, catalog, media, prefs);
   }
 
   final BistreEngineGateway gateway;
@@ -67,6 +71,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   final CatalogStore catalog;
   final MediaVoiceStore media;
   late final UiPrefsStore prefs;
+  late final ShellStoreBindings stores;
 
   DateTime now() => clock();
   bool get disposed => session.disposed;
@@ -86,15 +91,18 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.threadLiveRevision;
   ValueNotifier<bool> get draftSavedState => threadStore.draftSavedState;
 
-  void notify() => notifyListeners();
+  void reconcileStagedAttachments() {}
 
-  @override
-  void notifyListeners() {
-    if (session.disposed) return;
-    prefs.syncAppearance();
-    syncContextUsage();
-    super.notifyListeners();
-  }
+  bool isCurrentThread(String threadId, [int? generation]) => generation != null
+      ? isStillOn(threadId, generation)
+      : !session.disposed && threadStore.activeThread?.id == threadId;
+
+  void notify([int mask = StoreMask.all]) => stores.dispatch(
+    mask,
+    onAttachments: reconcileStagedAttachments,
+    onContextUsage: syncContextUsage,
+    onAggregate: super.notifyListeners,
+  );
 
   void wakeContextUsage() {
     if (!session.contextUsageDeferred) return;
@@ -170,7 +178,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     );
     session.chatState.lastDiagnosticDetail = detail;
     recordUiLog('error', 'action', '$key ($error)');
-    notify();
+    notify(StoreMask.sessionComposer);
   }
 
   /// Whether async work bound to `(threadId, threadGen, branchGen)` may still mutate
@@ -234,13 +242,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<EngineNode> get nodes => threadStore.nodes;
   String get activeAssistantId =>
       threadStore.activeThread?.assistantId ?? catalog.activeAssistantId;
-  EngineAssistant? get activeAssistant {
-    final target = activeAssistantId;
-    for (final a in catalog.assistants) {
-      if (a.id == target) return a;
-    }
-    return catalog.assistants.isEmpty ? null : catalog.assistants.first;
-  }
+  EngineAssistant? get activeAssistant =>
+      catalog.assistants.where((a) => a.id == activeAssistantId).firstOrNull ??
+      catalog.assistants.firstOrNull;
 
   bool get isStreaming {
     final active = threadStore.activeThread?.id;
@@ -251,37 +255,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   bool get isSwitchingThread => threadStore.switchingToThreadId != null;
 
-  List<EngineNode> get visibleBranchNodes {
-    final ns = threadStore.nodes;
-    if (ns.isEmpty) return const <EngineNode>[];
-    if (identical(threadStore.visibleBranchForNodes, ns) &&
-        threadStore.visibleBranchForVersion ==
-            threadStore.branchSelectionVersion) {
-      return threadStore.visibleBranchCache;
-    }
-    final byParent = threadStore.childrenByParent;
-    final result = <EngineNode>[];
-    String? currentParent;
-    final visited = <String>{};
-    while (true) {
-      final parentKey = currentParent ?? '__root__';
-      final siblings = byParent[parentKey];
-      if (siblings == null || siblings.isEmpty) break;
-      final selected =
-          (threadStore.selectedChildIndex[parentKey] ??
-                  threadStore.defaultChildIndex(parentKey))
-              .clamp(0, siblings.length - 1);
-      final chosen = siblings[selected];
-      if (!visited.add(chosen.id)) break;
-      result.add(chosen);
-      currentParent = chosen.id;
-    }
-    threadStore.visibleBranchForNodes = ns;
-    threadStore.visibleBranchForVersion = threadStore.branchSelectionVersion;
-    return threadStore.visibleBranchCache = List<EngineNode>.unmodifiable(
-      result,
-    );
-  }
+  List<EngineNode> get visibleBranchNodes => threadStore.visibleBranchNodes;
 
   static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
   static final RegExp _diagDetailRe = RegExp(
@@ -342,8 +316,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<bool> loadEarlierNodes();
   Future<void> loadEarlierUntil(bool Function() found);
   Future<void> loadAllEarlierNodes();
-  Future<void> refreshThreadSummary();
-  Future<void> refreshTreeOutline();
+  Future<int> refreshThreadSummary({bool notifyOnComplete = true});
+  Future<int> refreshTreeOutline({bool notifyOnComplete = true});
   Future<void> loadProjects();
   void syncChatFolder();
   void setLowMemoryMode(bool enabled);
@@ -429,7 +403,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<bool> saveProviderApiKey(String providerId, String rawKey);
   Future<void> clearProviderApiKey(String providerId);
   Future<void> loadAgentWorkspaceConfig();
-  Future<void> loadThreadKvExtras(String threadId, int generation);
+  Future<int> loadThreadKvExtras(
+    String threadId,
+    int generation, {
+    bool notifyOnComplete = true,
+  });
   Future<void> flushPendingDraft();
   Future<bool> submitPassage(String rawText);
   Future<void> regenerateFromAssistantNode(
@@ -443,21 +421,30 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void closeAttachmentPreview();
   void closePinnedPanel();
   void closeTurnDetails();
-  Future<void> refreshChatActionState();
-  Future<void> refreshBackgroundTasks();
+  Future<int> refreshChatActionState({
+    bool notifyOnComplete = true,
+    int? generation,
+  });
+  Future<int> refreshBackgroundTasks({
+    bool notifyOnComplete = true,
+    int? generation,
+  });
   Future<void> refreshAndroidHostStates();
   void recordUiLog(String level, String category, String message);
   void insertDraftText(String text);
   void focusBranchNode(String targetNodeId);
   void closeSessionTree();
   void recordToolActivity(ToolActivityEntry entry);
-  Future<void> refreshChatFiles();
+  Future<int> refreshChatFiles({bool notifyOnComplete = true, int? generation});
   Future<void> refreshCheckpoints();
   Future<void> refreshLibrary();
   Future<void> ensureLibraryLoaded();
   Future<void> ensureAgentRunsLoaded();
   Future<void> loadExtendedKvPrefs();
-  Future<void> refreshThreadGrounding();
+  Future<int> refreshThreadGrounding({
+    bool notifyOnComplete = true,
+    int? generation,
+  });
   Future<void> refreshWorkspaceHooks();
   Future<void> refreshGitBranch();
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId);

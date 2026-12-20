@@ -30,13 +30,13 @@ mixin FolioStudioMixin on FolioControllerBase {
     prefs.sessionTreeOpen = true;
     prefs.sessionTreePromptsOnly = onlyUserPrompts;
     prefs.commandPaletteOpen = false;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void closeSessionTree() {
     if (!prefs.sessionTreeOpen) return;
     prefs.sessionTreeOpen = false;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   /// Selects every ancestor branch index needed so `targetNodeId` appears on the active visible branch.
@@ -61,7 +61,7 @@ mixin FolioStudioMixin on FolioControllerBase {
       }
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
     }
-    notify();
+    notify(StoreMask.threadCtx);
   }
 
   /// Attaches a file to the target thread's composer, capping images at 4 (`A-095`).
@@ -69,16 +69,17 @@ mixin FolioStudioMixin on FolioControllerBase {
     final tid = threadId ?? threadStore.activeThread?.id;
     media.addAttachmentFor(tid, item, maxAttachments: 12, maxImages: 4);
     PastedFileStaging.markAttachedFor(this, item.path);
-    notify();
+    notify(StoreMask.media);
   }
 
   void removeAttachment(String id, {String? threadId}) {
     final tid = threadId ?? threadStore.activeThread?.id;
     media.removeAttachmentFor(tid, id);
-    notify();
+    notify(StoreMask.media);
   }
 
-  void _reconcileStagedAttachments() {
+  @override
+  void reconcileStagedAttachments() {
     PastedFileStaging.reconcileOwner(
       this,
       () => media.attachmentsByThread.values
@@ -91,15 +92,9 @@ mixin FolioStudioMixin on FolioControllerBase {
   }
 
   @override
-  void notify() {
-    _reconcileStagedAttachments();
-    super.notify();
-  }
-
-  @override
   void cleanupThreadState(String threadId) {
     super.cleanupThreadState(threadId);
-    _reconcileStagedAttachments();
+    reconcileStagedAttachments();
   }
 
   @override
@@ -270,7 +265,9 @@ mixin FolioStudioMixin on FolioControllerBase {
     try {
       final size = await File(path).length();
       if (session.disposed) return;
-      if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
+      if (media.updateAttachmentSizeFor(threadId, id, size)) {
+        notify(StoreMask.media);
+      }
     } catch (e) {
       noteNonFatal('attachment_size', e);
     }
@@ -297,20 +294,16 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String providerId,
     required String headersJson,
     required String bodyJson,
-  }) async {
-    try {
-      // Rust validates both fields and binds the headers to the provider's origin.
-      await gateway.saveProviderOverrides(
-        providerId: providerId,
-        headersJson: headersJson,
-        bodyJson: bodyJson,
-      );
-      showToast(L10nKey.toastSettingsSaved);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => guardVoid(() async {
+    // Rust validates both fields and binds the headers to the provider's origin.
+    await gateway.saveProviderOverrides(
+      providerId: providerId,
+      headersJson: headersJson,
+      bodyJson: bodyJson,
+    );
+    showToast(L10nKey.toastSettingsSaved);
+    notify(StoreMask.catalog);
+  });
 
   // --- Memory, Progressive Skills & Scheduled Automations ---
 
@@ -331,7 +324,7 @@ mixin FolioStudioMixin on FolioControllerBase {
       } else {
         catalog.discoveredSkills = const <EngineSkillIndex>[];
       }
-      notify();
+      notify(StoreMask.catalog);
     } catch (e) {
       noteNonFatal('memory_cron_skills_refresh', e);
     }
@@ -340,16 +333,12 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> _mutateMemory(
     Future<void> Function() action, {
     L10nKey? toast,
-  }) async {
-    try {
-      await action();
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      if (toast != null) showToast(toast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => guardVoid(() async {
+    await action();
+    catalog.memoryEntries = await gateway.listMemoryEntries();
+    if (toast != null) showToast(toast);
+    notify(StoreMask.catalog);
+  });
 
   Future<void> addMemoryEntry({
     required String content,
@@ -397,19 +386,13 @@ mixin FolioStudioMixin on FolioControllerBase {
     }
   }
 
-  Future<void> _mutateCron(
-    Future<void> Function() action, {
-    L10nKey? toast,
-  }) async {
-    try {
-      await action();
-      catalog.cronJobs = await gateway.listCronJobs();
-      if (toast != null) showToast(toast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
+      guardVoid(() async {
+        await action();
+        catalog.cronJobs = await gateway.listCronJobs();
+        if (toast != null) showToast(toast);
+        notify(StoreMask.catalog);
+      });
 
   Future<void> createCronJob({
     required String name,
@@ -514,12 +497,10 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshPromptInspector() async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await _loadInspectedRequest(active.id);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      notify(StoreMask.thread);
+    });
   }
 
   /// Text Draft my reply wrote for the composer to add; a new epoch per draft.

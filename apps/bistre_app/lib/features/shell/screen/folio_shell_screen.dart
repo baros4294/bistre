@@ -113,7 +113,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         },
       ),
     };
-    widget.controller.addListener(_syncMaskedWindowTitle);
+    widget.controller.stores.windowTitle.addListener(_syncMaskedWindowTitle);
     BistreDesktopHost.attachQuickEntryListener(_onQuickEntry);
   }
 
@@ -124,11 +124,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   }
 
   @override
-  void didUpdateWidget(covariant FolioShellScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_syncMaskedWindowTitle);
-      widget.controller.addListener(_syncMaskedWindowTitle);
+  void didUpdateWidget(covariant FolioShellScreen old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
+      widget.controller.stores.windowTitle.addListener(_syncMaskedWindowTitle);
       _syncMaskedWindowTitle();
     }
   }
@@ -220,7 +220,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_syncMaskedWindowTitle);
+    widget.controller.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
     BistreDesktopHost.detachQuickEntryListener(_onQuickEntry);
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
@@ -336,7 +336,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         if (!didPop) _handleBackNavigation();
       },
       child: ListenableSelector<(BootState, String?)>(
-        listenable: ctrl,
+        listenable: ctrl.session,
         selector: () => (
           ctrl.bootState,
           ctrl.bootState == BootState.failed ? ctrl.lastDiagnosticKey : null,
@@ -376,7 +376,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _isWideViewport = isWide;
 
     final feedLeaf = ListenableBuilder(
-      listenable: ctrl,
+      listenable: ctrl.stores.feed,
       builder: (context, _) => FolioMessageFeed(
         controller: ctrl,
         onReplyToPassage: _handleReplyToPassage,
@@ -385,13 +385,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
     final composerLeaf = RepaintBoundary(
       child: ListenableBuilder(
-        listenable: ctrl,
+        listenable: ctrl.stores.composer,
         builder: (context, _) =>
             FolioComposer(controller: ctrl, focusNode: _composerFocus),
       ),
     );
     final workspace = ListenableSelector<(bool, bool)>(
-      listenable: ctrl,
+      listenable: ctrl.stores.workspace,
       selector: () => (
         ctrl.visibleBranchNodes.isEmpty &&
             !ctrl.isStreaming &&
@@ -431,7 +431,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
 
     final panes = ListenableSelector<(bool, bool, bool, bool)>(
-      listenable: ctrl,
+      listenable: ctrl.prefs,
       selector: () => (
         ctrl.studioPaneOpen,
         ctrl.inspectorOpen,
@@ -476,7 +476,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
     final mainArea = BistreScaffold(
       header: ListenableBuilder(
-        listenable: ctrl,
+        listenable: ctrl.stores.header,
         builder: (context, _) {
           final hasCrash = ctrl.pendingCrashReport != null;
           return Column(
@@ -507,7 +507,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListenableBuilder(
-          listenable: ctrl,
+          listenable: ctrl.stores.sidebar,
           builder: (context, _) =>
               FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
         ),
@@ -530,7 +530,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               ),
             )
           : ListenableSelector<(bool, bool)>(
-              listenable: ctrl,
+              listenable: ctrl.stores.modal,
               selector: () => (
                 !ctrl.settingsOpen && !_isModalOpen(ctrl, canDockInspector),
                 ctrl.reduceMotionOverride,
@@ -541,7 +541,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 gestureEnabled: m.$1,
                 reduceMotionOverride: m.$2,
                 sidebar: ListenableBuilder(
-                  listenable: ctrl,
+                  listenable: ctrl.stores.sidebar,
                   builder: (context, _) => FolioSidebar(
                     controller: ctrl,
                     width: double.infinity,
@@ -558,7 +558,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       fit: StackFit.expand,
       children: [
         ListenableSelector<(bool, bool)>(
-          listenable: ctrl,
+          listenable: ctrl.stores.modal,
           selector: () =>
               (ctrl.settingsOpen, _isModalOpen(ctrl, canDockInspector)),
           child: baseLayout,
@@ -611,7 +611,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
 
     return ListenableSelector<String>(
-      listenable: ctrl,
+      listenable: ctrl.prefs,
       selector: () => ctrl.settings.customShortcutsJson,
       child: Actions(
         actions: _shellActions,

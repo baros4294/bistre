@@ -57,7 +57,7 @@ mixin FolioRunsMixin on FolioControllerBase {
     final run = interruptedRun;
     if (run == null) return;
     session.dismissedInterruptions.add(run.id);
-    notify();
+    notify(StoreMask.sessionComposer);
   }
 
   /// Try again on an interrupted reply: asks for the reply to the last message once more.
@@ -68,15 +68,13 @@ mixin FolioRunsMixin on FolioControllerBase {
         .firstOrNull;
     if (run == null || lastUser == null) return;
     session.dismissedInterruptions.add(run.id);
-    notify();
-    try {
-      await gateway.regenerateReply(
+    notify(StoreMask.sessionComposer);
+    await guardVoid(
+      () => gateway.regenerateReply(
         threadId: run.threadId,
         userNodeId: lastUser.id,
-      );
-    } catch (e) {
-      fail(e);
-    }
+      ),
+    );
   }
 
   void onRunStarted(String threadId, String nodeId) {
@@ -175,7 +173,7 @@ mixin FolioRunsMixin on FolioControllerBase {
         added = true;
       }
     }
-    if (added && !session.disposed) notify();
+    if (added) notify(StoreMask.session | StoreMask.sidebarRun);
   }
 
   /// Returns whether [threadId]'s live run ended with this event.
@@ -231,7 +229,7 @@ mixin FolioRunsMixin on FolioControllerBase {
             })
             .catchError((Object e) => noteNonFatal('reconnect_steering', e)),
     ]);
-    if (!session.disposed) notify();
+    notify(StoreMask.run | (activeTid != null ? StoreMask.thread : 0));
   }
 
   /// A chat whose `RunFinished` was lost (lagged events) is checked against core's run
@@ -247,7 +245,9 @@ mixin FolioRunsMixin on FolioControllerBase {
     for (final threadId in stale) {
       _endLiveRun(threadId);
     }
-    if (stale.isNotEmpty) notify();
+    if (stale.isNotEmpty) {
+      notify(StoreMask.run);
+    }
   }
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
@@ -343,7 +343,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       if (list.length > kMaxToolActivitiesPerThread) list.removeAt(0);
     }
     session.toolActivitiesByThread[entry.threadId] = list;
-    notify();
+    notify(StoreMask.session | StoreMask.feed | StoreMask.sidebarRun);
     // A run that starts or stops waiting for an approval changes whether locks are held.
     if (entry.status == 'awaiting_approval' || idx >= 0) {
       unawaited(syncAndroidService());
@@ -390,7 +390,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       threadStore.selectedChildIndex.remove('__root__');
       threadStore.branchSelectionVersion++;
       if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
-      notify();
+      notify(StoreMask.thread);
     } catch (e) {
       noteNonFatal('reveal_node_window', e);
     }
@@ -413,7 +413,7 @@ mixin FolioRunsMixin on FolioControllerBase {
           !threadStore.nodes.any((n) => n.id == committed.id)) {
         threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
       }
-      notify();
+      notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
     } catch (e) {
       fail(e, threadId: tid);
@@ -468,7 +468,7 @@ mixin FolioRunsMixin on FolioControllerBase {
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
-      notify();
+      notify(StoreMask.session);
     } catch (e) {
       noteNonFatal('android_fgs_sync', e);
     }

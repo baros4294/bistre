@@ -38,6 +38,9 @@ class CatalogStore extends ChangeNotifier {
   bool installingUpdate = false;
   final ValueNotifier<UpdateDownloadProgress?> updateDownloadProgress =
       ValueNotifier<UpdateDownloadProgress?>(null);
+
+  /// Narrow notifier for composer-relevant catalog state (providers, assistants, model/context info).
+  final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
   String? pendingUpdateVersion;
   bool updateBannerDismissed = false;
   String? lastOtaDiagnostic;
@@ -119,6 +122,10 @@ class CatalogStore extends ChangeNotifier {
     return selectedProvider?.defaultModel ?? '';
   }
 
+  void notifyComposer() {
+    if (!_disposed) composerRevision.value++;
+  }
+
   void notify() {
     if (!_disposed) notifyListeners();
   }
@@ -127,6 +134,7 @@ class CatalogStore extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     updateDownloadProgress.dispose();
+    composerRevision.dispose();
     super.dispose();
   }
 }
