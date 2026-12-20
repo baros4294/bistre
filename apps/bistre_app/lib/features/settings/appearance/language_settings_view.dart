@@ -33,6 +33,7 @@ class LanguageSettingsView extends StatelessWidget {
       context,
       embedded: embedded,
       child: BistreSettingsSection(
+        anchorKey: 'appearance.language',
         title: l10n.t(L10nKey.settingsLanguageHeading),
         children: [
           for (final (code, name) in _locales)

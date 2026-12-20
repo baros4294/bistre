@@ -79,9 +79,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   void _onCaptureFocusChanged() {
     if (_captureFocus.hasFocus) {
       _captureHadFocus = true;
-    } else if (_captureHadFocus && _recordingActionId != null) {
-      _cancelRecording();
+      return;
     }
+    if (_captureHadFocus && _recordingActionId != null) _cancelRecording();
   }
 
   @override
@@ -263,6 +263,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             BistreSettingsSection(
+              anchorKey: 'appearance.shortcuts',
               title: l10n.t(L10nKey.settingsTabShortcuts),
               children: [
                 for (final spec in ShortcutActionSpec.defaults)
@@ -349,6 +350,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   }) {
     final combo = ctrl.uiPrefs.quickEntryShortcut;
     return BistreSettingsSection(
+      anchorKey: 'appearance.shortcuts.quick_entry',
       title: l10n.t(L10nKey.shortcutsQuickEntryTitle),
       children: [
         Column(
@@ -501,7 +503,10 @@ class _KeycapStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final keys = combo.split('+');
+    final style = BistreTypography.codeBlock(
+      theme.inkPrimary,
+      config: theme.typography,
+    ).copyWith(fontSize: 11.5, height: 15 / 11.5);
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Wrap(
@@ -509,7 +514,7 @@ class _KeycapStrip extends StatelessWidget {
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (var i = 0; i < keys.length; i++)
+          for (final key in combo.split('+'))
             DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.bgSurface,
@@ -517,17 +522,8 @@ class _KeycapStrip extends StatelessWidget {
                 border: Border.all(color: theme.borderHairline),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 8,
-                  vertical: 3,
-                ),
-                child: Text(
-                  keys[i],
-                  style: BistreTypography.codeBlock(
-                    theme.inkPrimary,
-                    config: theme.typography,
-                  ).copyWith(fontSize: 11.5, height: 15 / 11.5),
-                ),
+                padding: const EdgeInsetsDirectional.fromSTEB(8, 3, 8, 3),
+                child: Text(key, style: style),
               ),
             ),
         ],

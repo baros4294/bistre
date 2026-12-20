@@ -324,31 +324,29 @@ mixin FolioNavigationMixin on FolioControllerBase {
     );
   }
 
-  void openSettings([SettingsTab? tab]) =>
-      _openSettingsInternal(tab, sectionKey: null);
+  void openSettings([SettingsTab? tab]) {
+    prefs.openSettingsState(tab: tab, clearTarget: true);
+    if (prefs.settingsTab == SettingsTab.appearance) {
+      unawaited(ensureSystemFontsLoaded());
+    }
+    notify();
+  }
 
   void openSettingsAt(
     SettingsTab tab, {
     String? sectionKey,
+    String? anchorKey,
+    String? disclosureId,
     String? settingKey,
   }) {
-    prefs.highlightedSettingKey = (settingKey != null && settingKey.isNotEmpty)
-        ? settingKey
-        : null;
-    _openSettingsInternal(tab, sectionKey: sectionKey);
-  }
-
-  void _selectSettingsTab(SettingsTab tab) {
-    prefs.settingsTab = tab;
+    prefs.openSettingsState(
+      tab: tab,
+      sectionKey: sectionKey,
+      anchorKey: anchorKey,
+      disclosureId: disclosureId,
+      settingKey: settingKey,
+    );
     if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
-  }
-
-  void _openSettingsInternal(SettingsTab? tab, {required String? sectionKey}) {
-    prefs.pendingSettingsSectionKey = sectionKey;
-    prefs.commandPaletteOpen = false;
-    prefs.settingsOpenedExplicitly = tab != null;
-    _selectSettingsTab(tab ?? SettingsTab.providers);
-    prefs.settingsOpen = true;
     notify();
   }
 
@@ -361,7 +359,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
       _setBoolFlag(prefs.settingsOpen, () => prefs.settingsOpen = false);
 
   void setSettingsTab(SettingsTab tab) {
-    _selectSettingsTab(tab);
+    prefs.settingsTab = tab;
+    if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
     notify();
   }
 

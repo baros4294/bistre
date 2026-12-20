@@ -16,6 +16,7 @@ import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'default_models_settings_view.dart';
 import 'provider_api_keys_section.dart';
+import 'provider_model_config_row.dart';
 import 'provider_presets.dart';
 import 'provider_share_import.dart';
 import 'provider_subpages.dart';
@@ -132,32 +133,39 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   }
 
   void _maybeScrollToPendingSection({bool fromBuildPhase = false}) {
-    if (widget.controller.pendingSettingsSectionKey != 'default_models') return;
+    final sectionKey = widget.controller.pendingSettingsSectionKey;
+    final isProvider = sectionKey == 'provider';
+    if (!isProvider && sectionKey != 'default_models') return;
+    final wantDetail = isProvider && widget.controller.providers.isNotEmpty;
     if (_creating ||
         _subpage != 'main' ||
-        (!_lastWide && _mobileShowingDetail)) {
-      void reset() {
+        (!_lastWide && _mobileShowingDetail != wantDetail)) {
+      void apply() {
         _creating = false;
         _subpage = 'main';
-        _mobileShowingDetail = false;
+        _mobileShowingDetail = wantDetail;
       }
 
       if (fromBuildPhase) {
-        reset();
+        apply();
       } else if (mounted) {
-        setState(reset);
+        setState(apply);
       }
     }
-    scrollToPendingSettingsSection(
-      contextOf: () => context,
-      isMounted: () => mounted,
-      pendingKey: () => widget.controller.pendingSettingsSectionKey,
-      expectedKey: 'default_models',
-      targetKey: _defaultModelsKey,
-      scrollController: () => _lastWide ? _detailScrollCtrl : _masterScrollCtrl,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-      clearPending: widget.controller.clearPendingSettingsSectionKey,
-    );
+    if (!isProvider &&
+        widget.controller.prefs.pendingSettingsAnchorKey == null) {
+      scrollToPendingSettingsSection(
+        contextOf: () => context,
+        isMounted: () => mounted,
+        pendingKey: () => widget.controller.pendingSettingsSectionKey,
+        expectedKey: 'default_models',
+        targetKey: _defaultModelsKey,
+        scrollController: () =>
+            _lastWide ? _detailScrollCtrl : _masterScrollCtrl,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        clearPending: widget.controller.clearPendingSettingsSectionKey,
+      );
+    }
   }
 
   bool _handleSubpageBack() {
@@ -706,6 +714,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
           title: l10n.t(L10nKey.providerSectionTitle),
           children: [
             SettingsToggleRow(
+              anchorKey: 'providers.enabled',
               label: l10n.t(L10nKey.providerEnabledToggle),
               value: p.isEnabled,
               reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -739,6 +748,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               },
             ),
             SettingsInputRow(
+              anchorKey: 'providers.name',
               label: l10n.t(L10nKey.providerFieldName),
               controller: _nameCtrl,
               focusNode: _nameFocus,
@@ -747,6 +757,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
             ),
             SettingsInputRow(
+              anchorKey: 'providers.base_url',
               label: l10n.t(L10nKey.providerFieldBaseUrl),
               controller: _baseUrlCtrl,
               focusNode: _baseUrlFocus,
@@ -769,84 +780,33 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               onChanged: (_) => setState(() {}),
               onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
             ),
-            BistreSettingRow(
-              label: l10n.t(L10nKey.providerFieldModel),
-              trailing: EngravedButton(
-                label: loadingModels
-                    ? l10n.t(L10nKey.providerActionLoadingModels)
-                    : l10n.t(L10nKey.providerActionLoadModels),
-                compact: true,
-                onPressed: loadingModels
-                    ? null
-                    : () async {
-                        await _flushUnsavedConfig(p);
-                        await ctrl.fetchModelsForProvider(
-                          p.id,
-                          showErrorToast: true,
-                        );
-                      },
-              ),
-              bottom: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: QuillInput(
-                          controller: _modelCtrl,
-                          focusNode: _modelFocus,
-                          placeholder: l10n.t(
-                            L10nKey.providerFieldModelPlaceholder,
-                          ),
-                          maxLines: 1,
-                          submitOnEnter: false,
-                          onChanged: (_) => setState(() {}),
-                          onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: _modelCtrl,
-                        builder: (context, value, _) {
-                          final activeModel = value.text.trim();
-                          return BistreIconButton(
-                            icon: BistreUiIcon.settings,
-                            semanticsLabel: l10n.t(
-                              L10nKey.providerModelSettings,
-                            ),
-                            onPressed: activeModel.isEmpty
-                                ? null
-                                : () => setState(() {
-                                    _editingModelId = activeModel;
-                                    _subpage = 'model';
-                                  }),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                  if (loadedModels.isNotEmpty)
-                    ProviderModelsList(
-                      providerId: p.id,
-                      selectedModelId: _modelCtrl.text.trim(),
-                      models: filteredModels,
-                      filterCtrl: _modelFilterCtrl,
-                      filterFocus: _modelFilterFocus,
-                      onFilterChanged: (q) =>
-                          setState(() => _modelFilter = q.trim().toLowerCase()),
-                      onSelectModel: (id) {
-                        setState(() => _modelCtrl.text = id);
-                        unawaited(ctrl.setActiveProviderAndModel(p.id, id));
-                      },
-                      onConfigureModel: (id) => setState(() {
-                        _editingModelId = id;
-                        _subpage = 'model';
-                      }),
-                      onHideModel: (id) =>
-                          unawaited(ctrl.removeModelForProvider(p.id, id)),
-                    ),
-                ],
-              ),
+            ProviderModelConfigRow(
+              providerId: p.id,
+              loadingModels: loadingModels,
+              loadedModels: loadedModels,
+              filteredModels: filteredModels,
+              modelCtrl: _modelCtrl,
+              modelFocus: _modelFocus,
+              modelFilterCtrl: _modelFilterCtrl,
+              modelFilterFocus: _modelFilterFocus,
+              onLoadModels: () async {
+                await _flushUnsavedConfig(p);
+                await ctrl.fetchModelsForProvider(p.id, showErrorToast: true);
+              },
+              onChanged: () => setState(() {}),
+              onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
+              onFilterChanged: (q) =>
+                  setState(() => _modelFilter = q.trim().toLowerCase()),
+              onSelectModel: (id) {
+                setState(() => _modelCtrl.text = id);
+                unawaited(ctrl.setActiveProviderAndModel(p.id, id));
+              },
+              onConfigureModel: (id) => setState(() {
+                _editingModelId = id;
+                _subpage = 'model';
+              }),
+              onHideModel: (id) =>
+                  unawaited(ctrl.removeModelForProvider(p.id, id)),
             ),
             ...buildProviderFooterActions(
               theme: theme,

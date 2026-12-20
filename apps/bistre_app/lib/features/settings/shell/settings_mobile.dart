@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_settings_anchor.dart';
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -17,6 +18,7 @@ import '../providers/budget_safety_settings_view.dart';
 import '../providers/providers_settings_view.dart';
 import 'diagnostic_log_card.dart' show MobileSettingsCard;
 import 'settings_rows.dart' show SettingsSearchField;
+import 'settings_search_registry.dart';
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
 
@@ -30,6 +32,7 @@ import 'updates_storage_settings_view.dart';
 mixin MobileSettingsMixin on State<SettingsWorkspace> {
   final TextEditingController _mobileQuery = TextEditingController();
   final FocusNode _mobileQueryFocus = FocusNode();
+  final Set<SettingsTab> _expandedMobileSearchTabs = <SettingsTab>{};
 
   /// The open page, or null at the root list. A general "open Settings" lands on the list;
   /// an explicit link to a specific page (including Providers & Keys) opens that page directly.
@@ -58,7 +61,10 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   bool stepBack() {
     if (wideLayout) return false;
     if (_mobileQuery.text.isNotEmpty) {
-      setState(_mobileQuery.clear);
+      setState(() {
+        _mobileQuery.clear();
+        _expandedMobileSearchTabs.clear();
+      });
       return true;
     }
     if (_mobilePage != null) {
@@ -68,11 +74,27 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     return false;
   }
 
-  void _openMobilePage(SettingsTab tab, [String? matchLabel]) {
-    widget.controller.openSettingsAt(tab, settingKey: matchLabel);
+  void _openMobilePage(SettingsTab tab) {
+    widget.controller.openSettingsAt(tab);
     setState(() {
       _mobilePage = tab;
       _mobileQuery.clear();
+      _expandedMobileSearchTabs.clear();
+    });
+  }
+
+  void _openMobileMatch(SettingsSearchMatch match) {
+    widget.controller.openSettingsAt(
+      match.entry.tab,
+      sectionKey: match.entry.sectionKey,
+      settingKey: match.entry.anchorKey,
+      anchorKey: match.entry.anchorKey,
+      disclosureId: match.entry.disclosureId,
+    );
+    setState(() {
+      _mobilePage = match.entry.tab;
+      _mobileQuery.clear();
+      _expandedMobileSearchTabs.clear();
     });
   }
 
@@ -105,7 +127,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    if (ctrl.pendingSettingsSectionKey != null &&
+    if ((ctrl.pendingSettingsSectionKey != null ||
+            ctrl.prefs.pendingSettingsAnchorKey != null) &&
         _mobilePage != ctrl.settingsTab) {
       _mobilePage = ctrl.settingsTab;
     }
@@ -195,7 +218,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                   controller: _mobileQuery,
                   focusNode: _mobileQueryFocus,
                   placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                  onChanged: () => setState(() {}),
+                  onChanged: () => setState(_expandedMobileSearchTabs.clear),
                 ),
               ],
             ],
@@ -209,17 +232,20 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       body = BistreSafeArea(
         top: false,
         includeKeyboard: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (ctrl.highlightedSettingKey != null &&
-                ctrl.highlightedSettingKey!.isNotEmpty)
-              HighlightedSettingBanner(
-                label: ctrl.highlightedSettingKey!,
-                onDismiss: ctrl.clearHighlightedSetting,
-              ),
-            Expanded(child: buildActivePage(ctrl, page)),
-          ],
+        child: SettingsAnchorScope(
+          pendingAnchorKey: ctrl.prefs.pendingSettingsAnchorKey,
+          navigationSeq: ctrl.prefs.settingsNavigationSeq,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
+          onHighlightCleared: ctrl.clearHighlightedSetting,
+          announcementForAnchor: (anchorKey) {
+            final entry = settingsSearchEntryByAnchor(anchorKey);
+            if (entry == null) return null;
+            return l10n.t(L10nKey.settingsSearchRevealed, <String, Object?>{
+              'label': l10n.t(entry.labelKey),
+            });
+          },
+          child: buildActivePage(ctrl, page),
         ),
       );
     } else {
@@ -256,15 +282,20 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (_, i) {
                   final t = visible[i];
+                  final matches = settingsMatchingEntries(l10n, t.$1, q);
                   return MobileSettingsCard(
                     icon: t.$3,
                     label: l10n.t(t.$2),
                     summary: _summary(l10n, t.$1),
-                    matches: settingsMatchingLabels(l10n, t.$1, q),
-                    onTap: () {
-                      final m = settingsMatchingLabels(l10n, t.$1, q);
-                      _openMobilePage(t.$1, m.isEmpty ? null : m.first);
-                    },
+                    matches: matches,
+                    expanded: _expandedMobileSearchTabs.contains(t.$1),
+                    onToggleExpanded: () => setState(() {
+                      if (!_expandedMobileSearchTabs.add(t.$1)) {
+                        _expandedMobileSearchTabs.remove(t.$1);
+                      }
+                    }),
+                    onMatchTap: _openMobileMatch,
+                    onTap: () => _openMobilePage(t.$1),
                   );
                 },
               ),

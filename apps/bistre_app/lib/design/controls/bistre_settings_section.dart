@@ -4,6 +4,9 @@ import '../layout/label_control_layout.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_settings_anchor.dart';
+
+export 'bistre_settings_anchor.dart';
 
 /// Responsive horizontal page padding for settings views: `16 dp` on phones (`< 720 dp`) so
 /// segmented controls and input rows keep generous breathing room, `28 dp` on desktop.
@@ -22,18 +25,20 @@ class BistreSettingsSection extends StatelessWidget {
     super.key,
     this.title = '',
     this.subtitle,
+    this.anchorKey,
     required this.children,
   });
 
   /// Empty when the page title above already names the card (no heading repeats it).
   final String title;
   final String? subtitle;
+  final String? anchorKey;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return RepaintBoundary(
+    final section = RepaintBoundary(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -72,6 +77,12 @@ class BistreSettingsSection extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (anchorKey == null) return section;
+    return BistreSettingAnchor(
+      anchorKey: anchorKey!,
+      borderRadius: BorderRadius.circular(12),
+      child: section,
     );
   }
 }
@@ -155,6 +166,7 @@ class BistreSettingRow extends StatelessWidget {
     this.bottom,
     this.bottomSpacing = BistreSpacing.s12,
     this.forceStacked,
+    this.anchorKey,
   });
 
   final String label;
@@ -165,11 +177,12 @@ class BistreSettingRow extends StatelessWidget {
 
   /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
   final bool? forceStacked;
+  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsetsDirectional.symmetric(
         horizontal: BistreSpacing.s16,
         vertical: 14,
@@ -216,6 +229,8 @@ class BistreSettingRow extends StatelessWidget {
         ],
       ),
     );
+    if (anchorKey == null) return row;
+    return BistreSettingAnchor(anchorKey: anchorKey!, child: row);
   }
 }
 

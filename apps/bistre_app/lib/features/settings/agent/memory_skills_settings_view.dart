@@ -166,6 +166,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
         // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
         // by a 1px divider (zero nested card cages).
         BistreSettingsSection(
+          anchorKey: 'agent.memory',
           title: l10n.t(L10nKey.memoryTitle),
           children: [
             Padding(
@@ -233,6 +234,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
         // 2. Scheduled Tasks (Automations)
         BistreSettingsSection(
+          anchorKey: 'agent.automations',
           title: l10n.t(L10nKey.automationsTitle),
           children: [
             Padding(
@@ -341,6 +343,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
         // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
         BistreSettingsSection(
+          anchorKey: 'agent.skills',
           title: l10n.t(L10nKey.skillsTitle),
           children: [
             if (skills.isEmpty)

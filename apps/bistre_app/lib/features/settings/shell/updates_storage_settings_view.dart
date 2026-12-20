@@ -9,7 +9,6 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -20,6 +19,7 @@ import '../../shell/controller/folio_controller.dart';
 import 'diagnostic_log_card.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
+import 'storage_file_manager_row.dart';
 
 /// Updates & Local Storage Studio:
 /// - Real zero-telemetry Track-A/B OTA update checks + offline Ed25519 signature verification
@@ -262,7 +262,7 @@ class _UpdatesStorageSettingsViewState
           )
         : null;
 
-    return ScrollEdgeFade(
+    final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
       child: ListView(
         controller: _scrollCtrl,
@@ -274,6 +274,7 @@ class _UpdatesStorageSettingsViewState
             subtitle: l10n.t(L10nKey.settingsOtaSectionSubtitle),
             children: [
               BistreSettingRow(
+                anchorKey: 'updates.current_version',
                 label: l10n.t(L10nKey.settingsOtaCurrentVersion),
                 description: installedVersion == null
                     ? null
@@ -476,6 +477,7 @@ class _UpdatesStorageSettingsViewState
                   ),
                 ),
               SettingsToggleRow(
+                anchorKey: 'updates.auto_check',
                 label: l10n.t(L10nKey.settingsOtaAutoCheck),
                 value: s.otaAutoCheck,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -483,6 +485,7 @@ class _UpdatesStorageSettingsViewState
                     unawaited(ctrl.updateSettings(s.copyWith(otaAutoCheck: v))),
               ),
               SettingsDropdownRow<String>(
+                anchorKey: 'updates.channel',
                 dropdownKey: const ValueKey<String>(
                   'updates_ota_channel_dropdown',
                 ),
@@ -499,6 +502,7 @@ class _UpdatesStorageSettingsViewState
                 ),
               ),
               SettingsInputRow(
+                anchorKey: 'updates.feed_url',
                 label: l10n.t(L10nKey.settingsOtaFeedUrl),
                 description: l10n.t(L10nKey.settingsOtaRepoHint),
                 controller: _feedUrlCtrl,
@@ -541,6 +545,7 @@ class _UpdatesStorageSettingsViewState
             subtitle: l10n.t(L10nKey.settingsStorageExportImportHint),
             children: [
               BistreSettingRow(
+                anchorKey: 'updates.export_chats',
                 label: l10n.t(L10nKey.settingsStorageChatsDataLabel),
                 bottom: BistreActionBar(
                   breakpoint: 520,
@@ -607,6 +612,7 @@ class _UpdatesStorageSettingsViewState
                 ),
               ),
               BistreSettingRow(
+                anchorKey: 'updates.export_settings',
                 label: l10n.t(L10nKey.settingsStorageSettingsDataLabel),
                 bottom: BistreActionBar(
                   breakpoint: 520,
@@ -652,6 +658,7 @@ class _UpdatesStorageSettingsViewState
             subtitle: l10n.t(L10nKey.settingsEngineTelemetry),
             children: [
               BistreSettingRow(
+                anchorKey: 'updates.data_dir',
                 label: l10n.t(L10nKey.settingsStorageDataDir),
                 description: stats?.dataDir ?? '',
                 trailing: EngravedButton(
@@ -675,6 +682,7 @@ class _UpdatesStorageSettingsViewState
                     : null,
               ),
               BistreSettingRow(
+                anchorKey: 'updates.db_size',
                 label: l10n.t(L10nKey.settingsStorageDbSize),
                 description: health != null
                     ? l10n.t(L10nKey.settingsEngineMetrics, <String, Object?>{
@@ -742,6 +750,7 @@ class _UpdatesStorageSettingsViewState
                 ),
               // Reset user settings immediately (keeps chats and provider API keys).
               BistreSettingRow(
+                anchorKey: 'updates.reset_settings',
                 label: l10n.t(L10nKey.settingsStorageResetSettings),
                 description: l10n.t(L10nKey.settingsStorageResetSettingsHint),
                 trailing: _confirmButton(
@@ -763,6 +772,7 @@ class _UpdatesStorageSettingsViewState
               // Erase everything: marked now, done when Bistre next starts (an open
               // database cannot be erased); two presses, and it can be withdrawn until then.
               BistreSettingRow(
+                anchorKey: 'updates.erase_all',
                 label: l10n.t(L10nKey.settingsStorageEraseAll),
                 description: l10n.t(
                   ctrl.dataWipePending
@@ -792,87 +802,13 @@ class _UpdatesStorageSettingsViewState
                       ),
               ),
               DiagnosticLogCard(controller: ctrl),
-              BistreSettingRow(
-                label: l10n.t(L10nKey.settingsStorageFileManagerTitle),
-                trailing: EngravedButton(
-                  label: l10n.t(L10nKey.settingsStorageRefreshFiles),
-                  compact: true,
-                  onPressed: () => unawaited(ctrl.refreshStorageFiles()),
-                ),
-                bottom: ctrl.storageFiles.isEmpty
-                    ? InkText(
-                        l10n.t(L10nKey.settingsStorageFilesEmpty),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      )
-                    : SizedBox(
-                        height:
-                            (ctrl.storageFiles.length *
-                                    42.0 *
-                                    textScaleOf(context))
-                                .clamp(44.0, 220.0),
-                        child: ScrollEdgeFade(
-                          fadeColor: theme.bgElevated,
-                          child: ListView.builder(
-                            itemCount: ctrl.storageFiles.length,
-                            itemBuilder: (_, idx) {
-                              final f = ctrl.storageFiles[idx];
-                              return Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  bottom: 4,
-                                ),
-                                child: FolioSurface(
-                                  borderRadius: BistreRadius.r8,
-                                  padding: const EdgeInsetsDirectional.fromSTEB(
-                                    10,
-                                    5,
-                                    6,
-                                    5,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: InkText(
-                                          f.relPath,
-                                          role: InkTextRole.codeBlock,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      InkText(
-                                        l10n.fileSize(f.sizeBytes),
-                                        role: InkTextRole.captionMeta,
-                                        color: theme.inkMuted,
-                                      ),
-                                      if (f.deletable) ...[
-                                        const SizedBox(width: 6),
-                                        BistreIconButton(
-                                          icon: BistreUiIcon.trash,
-                                          size: 12,
-                                          dimension: 28,
-                                          semanticsLabel: l10n.t(
-                                            L10nKey.settingsStorageDeleteFile,
-                                          ),
-                                          onPressed: () => unawaited(
-                                            ctrl.deleteStorageFile(f.relPath),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-              ),
+              StorageFileManagerRow(controller: ctrl),
             ],
           ),
         ],
       ),
     );
+    return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);
   }
 
   static const String _kDefaultRepoSlug = 'baros4294/bistre';

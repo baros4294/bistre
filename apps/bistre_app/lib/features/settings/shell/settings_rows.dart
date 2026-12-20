@@ -40,6 +40,7 @@ class SettingsToggleRow extends StatelessWidget {
     this.description,
     this.enabled = true,
     this.bottom,
+    this.anchorKey,
   });
 
   final String label;
@@ -49,12 +50,14 @@ class SettingsToggleRow extends StatelessWidget {
   final bool reduceMotionOverride;
   final ValueChanged<bool> onChanged;
   final Widget? bottom;
+  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
     label: label,
     description: description,
     bottom: bottom,
+    anchorKey: anchorKey,
     trailing: BistreSwitch(
       value: value,
       enabled: enabled,
@@ -76,6 +79,7 @@ class SettingsDropdownRow<T> extends StatelessWidget {
     this.dropdownKey,
     this.description,
     this.bottom,
+    this.anchorKey,
   });
 
   final String label;
@@ -85,12 +89,14 @@ class SettingsDropdownRow<T> extends StatelessWidget {
   final List<BistreDropdownOption<T>> options;
   final ValueChanged<T> onSelected;
   final Widget? bottom;
+  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
     label: label,
     description: description,
     bottom: bottom,
+    anchorKey: anchorKey,
     trailing: BistreDropdown<T>(
       key: dropdownKey,
       semanticsLabel: label,
@@ -320,6 +326,7 @@ class SettingsInputRow extends StatelessWidget {
     this.bottomExtra,
     this.onChanged,
     this.onSubmitted,
+    this.anchorKey,
   });
 
   final String label;
@@ -335,6 +342,7 @@ class SettingsInputRow extends StatelessWidget {
   final Widget? bottomExtra;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onSubmitted;
+  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {
@@ -353,6 +361,7 @@ class SettingsInputRow extends StatelessWidget {
       label: label,
       description: description,
       trailing: trailing,
+      anchorKey: anchorKey,
       bottom: errorText == null && bottomExtra == null
           ? input
           : Column(

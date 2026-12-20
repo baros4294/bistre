@@ -12,60 +12,10 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_search_registry.dart';
 
-/// Banner shown at the top of a Settings page when navigated via Settings search.
-class HighlightedSettingBanner extends StatelessWidget {
-  const HighlightedSettingBanner({
-    super.key,
-    required this.label,
-    required this.onDismiss,
-  });
-
-  final String label;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.18 : 0.12),
-        border: Border(bottom: BorderSide(color: theme.borderHairline)),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 18,
-          vertical: 8,
-        ),
-        child: Row(
-          children: [
-            BistreIcon(BistreUiIcon.search, size: 14, color: theme.accentBrass),
-            const SizedBox(width: 8),
-            Expanded(
-              child: InkText(
-                label,
-                role: InkTextRole.labelStrong,
-                color: theme.inkPrimary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            BistreIconButton(
-              icon: BistreUiIcon.close,
-              size: 13,
-              dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-              onPressed: onDismiss,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One page in the phone settings list: tinted icon box, name, summary, chevron.
+/// One page in the phone settings list: tinted icon box, name, summary, chevron,
+/// plus individually tappable matched setting chips when searching.
 class MobileSettingsCard extends StatelessWidget {
   const MobileSettingsCard({
     super.key,
@@ -74,93 +24,186 @@ class MobileSettingsCard extends StatelessWidget {
     required this.summary,
     required this.matches,
     required this.onTap,
+    required this.onMatchTap,
+    this.expanded = false,
+    this.onToggleExpanded,
   });
 
   final BistreUiIcon icon;
   final String label;
   final String summary;
-  final List<String> matches;
+  final List<SettingsSearchMatch> matches;
   final VoidCallback onTap;
+  final ValueChanged<SettingsSearchMatch> onMatchTap;
+  final bool expanded;
+  final VoidCallback? onToggleExpanded;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      hint: summary,
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: PressableArea(
-          label: label,
-          borderRadius: BistreRadius.surface,
-          onPressed: onTap,
-          child: ExcludeSemantics(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgElevated,
+    final l10n = BistreLocalizations.of(context);
+    final hasOverflow = matches.length > kSettingsSearchCollapsedLimit;
+    final visibleMatches = expanded || !hasOverflow
+        ? matches
+        : matches.take(kSettingsSearchCollapsedLimit).toList(growable: false);
+    final hiddenCount = matches.length - kSettingsSearchCollapsedLimit;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgElevated,
+        borderRadius: BistreRadius.surface,
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            hint: summary,
+            child: PressFeedback(
+              pressScale: kRowPressScale,
+              hoverScale: 1,
+              child: PressableArea(
+                label: label,
                 borderRadius: BistreRadius.surface,
-                border: Border.all(color: theme.borderHairline),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 14,
-                  vertical: 13,
-                ),
-                child: Row(
-                  children: [
-                    SizedBox.square(
-                      dimension: 36,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.accentBrass.withValues(alpha: 0.14),
-                          borderRadius: BistreRadius.control,
-                          border: Border.all(
-                            color: theme.accentBrass.withValues(alpha: 0.45),
-                          ),
-                        ),
-                        child: Center(
-                          child: BistreIcon(
-                            icon,
-                            size: 18,
-                            color: theme.accentBrass,
-                          ),
-                        ),
-                      ),
+                onPressed: onTap,
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 14,
+                      vertical: 13,
                     ),
-                    const SizedBox(width: BistreSpacing.s12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkText(label, role: InkTextRole.labelStrong),
-                          const SizedBox(height: 2),
-                          InkText(
-                            summary,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkSecondary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          for (final m in matches)
-                            InkText(
-                              m,
-                              role: InkTextRole.captionMeta,
-                              color: theme.accentBrass,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                    child: Row(
+                      children: [
+                        SizedBox.square(
+                          dimension: 36,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: theme.accentBrass.withValues(alpha: 0.14),
+                              borderRadius: BistreRadius.control,
+                              border: Border.all(
+                                color: theme.accentBrass.withValues(
+                                  alpha: 0.45,
+                                ),
+                              ),
                             ),
-                        ],
-                      ),
+                            child: Center(
+                              child: BistreIcon(
+                                icon,
+                                size: 18,
+                                color: theme.accentBrass,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: BistreSpacing.s12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              InkText(label, role: InkTextRole.labelStrong),
+                              const SizedBox(height: 2),
+                              InkText(
+                                summary,
+                                role: InkTextRole.captionMeta,
+                                color: theme.inkSecondary,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        BistreIcon(
+                          BistreUiIcon.chevronEnd,
+                          size: 16,
+                          color: theme.inkMuted,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    BistreIcon(
-                      BistreUiIcon.chevronEnd,
-                      size: 16,
-                      color: theme.inkMuted,
-                    ),
-                  ],
+                  ),
                 ),
               ),
+            ),
+          ),
+          if (visibleMatches.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final match in visibleMatches)
+                    _MobileMatchChip(
+                      label: match.label,
+                      onPressed: () => onMatchTap(match),
+                    ),
+                  if (hasOverflow && onToggleExpanded != null)
+                    _MobileMatchChip(
+                      label: expanded
+                          ? l10n.t(L10nKey.settingsSearchShowLess)
+                          : l10n.t(
+                              L10nKey.settingsSearchShowMore,
+                              <String, Object?>{'count': hiddenCount},
+                            ),
+                      muted: true,
+                      onPressed: onToggleExpanded!,
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileMatchChip extends StatelessWidget {
+  const _MobileMatchChip({
+    required this.label,
+    required this.onPressed,
+    this.muted = false,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return PressFeedback(
+      pressScale: kRowPressScale,
+      hoverScale: 1,
+      child: PressableArea(
+        label: label,
+        borderRadius: BistreRadius.chip,
+        onPressed: onPressed,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: muted
+                ? theme.bgSurface
+                : theme.accentBrass.withValues(
+                    alpha: theme.isDark ? 0.16 : 0.1,
+                  ),
+            borderRadius: BistreRadius.chip,
+            border: Border.all(
+              color: muted
+                  ? theme.borderHairline
+                  : theme.accentBrass.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 9,
+              vertical: 5,
+            ),
+            child: InkText(
+              label,
+              role: InkTextRole.captionMeta,
+              color: muted ? theme.inkSecondary : theme.accentBrass,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ),
@@ -185,6 +228,49 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
   bool _expanded = false;
   bool _loading = false;
   String _logText = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _maybeExpandForSearch(fromInit: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant DiagnosticLogCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    _maybeExpandForSearch();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    _maybeExpandForSearch();
+  }
+
+  void _maybeExpandForSearch({bool fromInit = false}) {
+    if (widget.controller.prefs.pendingSettingsDisclosureId !=
+        SettingsDisclosureIds.diagnosticLog) {
+      return;
+    }
+    if (!_expanded) {
+      if (fromInit) {
+        _expanded = true;
+      } else {
+        setState(() => _expanded = true);
+      }
+      unawaited(_refresh());
+    }
+  }
 
   Future<void> _refresh() async {
     if (_loading) return;
@@ -224,6 +310,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
       mainAxisSize: MainAxisSize.min,
       children: [
         BistreSettingRow(
+          anchorKey: 'updates.diagnostic_log',
           label: l10n.t(L10nKey.settingsStorageAppLogTitle),
           description: l10n.t(L10nKey.settingsStorageAppLogHint),
           trailing: Wrap(
@@ -293,10 +380,14 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
                       compact: true,
                       onPressed: _loading ? null : () => unawaited(_refresh()),
                     ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageAppLogClear),
-                      compact: true,
-                      onPressed: _loading ? null : () => unawaited(_clear()),
+                    BistreSettingAnchor(
+                      anchorKey: 'updates.diagnostic_log_clear',
+                      borderRadius: BistreRadius.control,
+                      child: EngravedButton(
+                        label: l10n.t(L10nKey.settingsStorageAppLogClear),
+                        compact: true,
+                        onPressed: _loading ? null : () => unawaited(_clear()),
+                      ),
                     ),
                   ],
                 ),
