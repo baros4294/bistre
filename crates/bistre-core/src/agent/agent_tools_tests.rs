@@ -1,7 +1,7 @@
 use super::*;
 use crate::tool_spill::spill_off_worker;
 use bistre_protocol::ToolApprovalDecision;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
 #[test]
@@ -17,6 +17,8 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
         url: "http://127.0.0.1:9999".to_owned(),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     };
     storage.set_kv_meta(
         "agent.mcp_servers".to_owned(),
@@ -38,15 +40,182 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
     )?;
 
     let catalog = resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?;
-    assert_eq!(catalog.deferred_mcp_schemas.len(), 7);
+    assert_eq!(catalog.deferred_mcp_schemas.len(), 3);
     assert!(
         catalog
             .canonical_schemas
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_schema"))
     );
-    // 2 direct MCP tools + 1 `mcp_schema` loader = 3 schemas.
-    assert_eq!(catalog.canonical_schemas.len(), 3);
+    assert!(
+        catalog
+            .canonical_schemas
+            .iter()
+            .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_call"))
+    );
+    // 6 direct MCP tools + `mcp_schema` + `mcp_call` = 8 schemas.
+    assert_eq!(catalog.canonical_schemas.len(), 8);
+    Ok(())
+}
+
+fn test_http_mcp(id: &str, name: &str, url: String) -> McpServerConfig {
+    McpServerConfig {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        transport: "http".to_owned(),
+        command: String::new(),
+        args: Vec::new(),
+        url,
+        enabled: true,
+        env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::test_support::{MockServer, Scripted};
+
+    let mock = MockServer::start(vec![
+        Scripted::json(
+            200,
+            &json!({"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}}),
+        ),
+        Scripted::json(
+            200,
+            &json!({"jsonrpc":"2.0","id":3,"result":{"isError":false,"content":[{"type":"text","text":"ok-by-wire"}]}}),
+        ),
+        Scripted::json(
+            200,
+            &json!({"jsonrpc":"2.0","id":3,"result":{"isError":false,"content":[{"type":"text","text":"ok-by-pair"}]}}),
+        ),
+    ])
+    .await?;
+    let dir = tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let srv = test_http_mcp("srv-defer", "Deferred", format!("{}/mcp", mock.base()));
+    engine
+        .set_kv_meta(
+            "agent.mcp_servers".to_owned(),
+            serde_json::to_string(&vec![srv])?,
+        )
+        .await?;
+    let defs: Vec<McpDiscoveredTool> = (0..9)
+        .map(|i| McpDiscoveredTool {
+            server_id: "srv-defer".to_owned(),
+            name: format!("tool_{i:02}"),
+            description: format!("Desc {i}"),
+            input_schema: json!({"type": "object", "properties": {"q": {"type": "string"}}}),
+            cache_ttl_ms: None,
+            cache_private: false,
+        })
+        .collect();
+    engine
+        .set_kv_meta(
+            "mcp.tools_cache:srv-defer".to_owned(),
+            serde_json::to_string(&defs)?,
+        )
+        .await?;
+
+    let catalog = resolve_active_tool_catalog(&engine.storage, None, ThreadMode::Act)?;
+    let before = catalog.canonical_json();
+    let exposed_08 = crate::mcp::sanitize::exposed_mcp_tool_name("srv-defer", "tool_08");
+    assert!(catalog.deferred_mcp_schemas.contains_key(&exposed_08));
+    assert_eq!(permission_key("mcp_call"), "mcp");
+
+    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let run = |name, args| {
+        dispatch_single_tool(
+            &engine.storage,
+            &services,
+            &catalog,
+            "t1",
+            "r1",
+            name,
+            args,
+            None,
+        )
+    };
+    let inspect_args = json!({ "tool_name": exposed_08 });
+    let inspected = run("mcp_schema", &inspect_args).await?;
+    assert!(inspected.ok && inspected.output_text.contains("\"q\""));
+    let wire_args = json!({ "tool": exposed_08, "arguments": { "q": "a" } });
+    let by_wire = run("mcp_call", &wire_args).await?;
+    assert!(by_wire.ok && by_wire.output_text.contains("ok-by-wire"));
+    let pair_args =
+        json!({ "server_id": "srv-defer", "tool_name": "tool_08", "arguments": { "q": "b" } });
+    let by_pair = run("mcp_call", &pair_args).await?;
+    assert!(by_pair.ok && by_pair.output_text.contains("ok-by-pair"));
+    assert_eq!(catalog.canonical_json(), before);
+    let bad_args = json!({ "tool": exposed_08, "arguments": "bad" });
+    let bad = run("mcp_call", &bad_args).await;
+    assert_eq!(
+        bad.err().and_then(|e| e.detail_code).as_deref(),
+        Some("mcp_call_arguments_must_be_object")
+    );
+    drop(mock.finish().await);
+    Ok(())
+}
+
+#[test]
+fn mcp_catalog_sanitizes_input_schema_and_avoids_uuidv7_id_collisions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("t.sqlite"))?;
+    let id_a = "mcp_0195a1b2c3d470008000111111111111";
+    let id_b = "mcp_0195a1b2c3d470008000222222222222";
+    let servers = vec![
+        test_http_mcp(id_a, "A", "http://127.0.0.1:9001".to_owned()),
+        test_http_mcp(id_b, "B", "http://127.0.0.1:9002".to_owned()),
+    ];
+    storage.set_kv_meta(
+        "agent.mcp_servers".to_owned(),
+        serde_json::to_string(&servers)?,
+    )?;
+    let long_tool = "very_long_shared_mcp_tool_name_past_thirty_six_chars";
+    let dirty = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": { "unused": { "type": "string" } },
+        "type": "object",
+        "properties": { "query": { "type": "string", "$id": "drop-me" } },
+        "patternProperties": { "^x-": { "type": "string" } }
+    });
+    for sid in [id_a, id_b] {
+        let defs = vec![McpDiscoveredTool {
+            server_id: sid.to_owned(),
+            name: long_tool.to_owned(),
+            description: "Shared tool".to_owned(),
+            input_schema: dirty.clone(),
+            cache_ttl_ms: None,
+            cache_private: false,
+        }];
+        storage.set_kv_meta(
+            format!("mcp.tools_cache:{sid}"),
+            serde_json::to_string(&defs)?,
+        )?;
+    }
+
+    let catalog = resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?;
+    assert_eq!(catalog.mcp_dispatch.len(), 2);
+    assert_eq!(catalog.canonical_schemas.len(), 2);
+    for schema in &catalog.canonical_schemas {
+        let name = schema.get("name").and_then(Value::as_str).unwrap_or("");
+        assert!(name.starts_with("mcp__") && name.len() <= 64, "{name}");
+        let params = schema.get("parameters").ok_or("missing parameters")?;
+        assert_eq!(params.get("type").and_then(Value::as_str), Some("object"));
+        assert!(params.get("$schema").is_none() && params.get("$defs").is_none());
+        assert!(params.get("patternProperties").is_none());
+        assert!(params.pointer("/properties/query/$id").is_none());
+        assert_eq!(
+            params
+                .pointer("/properties/query/type")
+                .and_then(Value::as_str),
+            Some("string")
+        );
+    }
     Ok(())
 }
 

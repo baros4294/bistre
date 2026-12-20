@@ -3,17 +3,22 @@
 //! a summary that opens a new chat, the chat's goal, and the raw request of a reply.
 
 use bistre_protocol::{
-    AppSettings, BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole,
-    ProviderProfile, ThreadSummary,
+    AppSettings, BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
+    NodeRole, ProviderProfile, ThreadSummary, UsageMetrics,
 };
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::credentials::KeyRing;
+use crate::engine_runs::utc_now_unix_ms;
 use crate::events::emit;
 use crate::off_worker::off_worker;
 use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_advanced};
 use crate::utility::{UtilitySlot, clip_chars};
-use crate::{BoxFuture, InProcessEngine, context_exclusion, goal, raw_exchange};
+use crate::{
+    BoxFuture, InProcessEngine, compaction, context_exclusion, goal, providers, raw_exchange,
+    wallet,
+};
 
 /// Longest reply text an edit may save, in characters.
 pub(crate) const MAX_EDITED_REPLY_CHARS: usize = 64_000;
@@ -61,7 +66,124 @@ fn invalid(detail: &'static str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
 }
 
+/// Appends bounded partial output received during a utility stream for timeout billing (`A-092`).
+pub(crate) fn append_partial_utility_output(slot: &std::sync::Mutex<String>, chunk: &str) {
+    const MAX_PARTIAL_BYTES: usize = 4_096;
+    let mut buf = bistre_protocol::lock_or_recover(slot, "utility_partial");
+    let rem = MAX_PARTIAL_BYTES.saturating_sub(buf.len());
+    if rem == 0 {
+        return;
+    }
+    for ch in chunk.chars() {
+        if buf.len().saturating_add(ch.len_utf8()) > MAX_PARTIAL_BYTES {
+            break;
+        }
+        buf.push(ch);
+    }
+}
+
 impl InProcessEngine {
+    pub(crate) fn record_utility_heals(
+        &self,
+        provider: &ProviderProfile,
+        model: &str,
+        applied_heals: &[String],
+    ) {
+        let cap_now_ms = utc_now_unix_ms();
+        for code in applied_heals {
+            if let Some(cap) = crate::capability_cache::CachedCapability::from_heal_code(code) {
+                crate::capability_cache::record_capability(
+                    &self.storage,
+                    provider.dialect,
+                    &provider.base_url,
+                    model,
+                    cap,
+                    cap_now_ms,
+                );
+            }
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit immutable billing fields keep utility settlement deterministic."
+    )]
+    pub(crate) fn settle_utility_spend(
+        &self,
+        reservation: Option<wallet::SpendReservation>,
+        slot: UtilitySlot,
+        thread_id: Option<&str>,
+        provider_id: &str,
+        model: &str,
+        usage: &UsageMetrics,
+        status: &str,
+    ) {
+        let request_id = format!("utility:{}:{}", slot.as_str(), Uuid::now_v7());
+        if let Some(res) = reservation {
+            if let Err(err) = res.settle_for_request(
+                Some(request_id),
+                usage.estimated_cost_micros,
+                usage.input_tokens,
+                usage.output_tokens,
+                status.to_owned(),
+            ) {
+                tracing::warn!(key = err.key.as_key(), "utility wallet settlement failed");
+            }
+        } else if let Err(err) = self.storage.record_wallet_entry_with_usage(
+            thread_id.map(str::to_owned),
+            provider_id.to_owned(),
+            model.to_owned(),
+            usage.estimated_cost_micros,
+            usage.input_tokens,
+            usage.output_tokens,
+            status.to_owned(),
+            slot.purpose(),
+        ) {
+            tracing::warn!(key = err.key.as_key(), "utility local ledger record failed");
+        }
+    }
+
+    /// Settles estimated input + streamed output usage before dropping a timed-out utility
+    /// reservation so paid title requests never leak `$0` billing (`A-092`).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicit immutable timeout context avoids coupling billing to stream state."
+    )]
+    pub(crate) fn settle_utility_timeout(
+        &self,
+        reservation: Option<wallet::SpendReservation>,
+        slot: UtilitySlot,
+        thread_id: Option<&str>,
+        provider: &ProviderProfile,
+        model: &str,
+        rates: Option<crate::registry::ModelRates>,
+        est_input: u64,
+        partial_output: &str,
+        is_local: bool,
+    ) {
+        let counted_out = if is_local {
+            0
+        } else {
+            compaction::estimate_tokens_for_model(partial_output, Some(model))
+        };
+        let mut usage = UsageMetrics {
+            input_tokens: if is_local { 0 } else { est_input },
+            output_tokens: counted_out,
+            ..UsageMetrics::default()
+        };
+        usage.estimated_cost_micros =
+            providers::estimate_cost_micros(provider, rates, &usage).unwrap_or(MoneyMicros::ZERO);
+        self.settle_utility_spend(
+            reservation,
+            slot,
+            thread_id,
+            &provider.id,
+            model,
+            &usage,
+            "estimated",
+        );
+    }
+
     /// The chat's own provider, keys, and model (what its next reply would use).
     pub(crate) fn resolve_chat_target(
         &self,

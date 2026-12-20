@@ -20,7 +20,6 @@ const REPLAY_SAFE_TOOLS: [&str; 8] = [
 ];
 
 /// Whether a tool call is safe to re-run automatically if the host crashed mid-call.
-#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolReplaySafety {
     /// Pure or read-only observation (`read`, `grep`, `glob`, `diff`, `skill_load`,
@@ -32,7 +31,6 @@ pub(crate) enum ToolReplaySafety {
 }
 
 /// Classifies whether `tool_name` may be safely replayed after an unexpected process crash.
-#[cfg(test)]
 #[must_use]
 pub(crate) fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
     if REPLAY_SAFE_TOOLS.contains(&tool_name) {
@@ -40,6 +38,67 @@ pub(crate) fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
     } else {
         ToolReplaySafety::NonIdempotent
     }
+}
+
+/// Journals a tool call intent (`Pending -> Executing`) before external side effects run.
+/// Returns `Ok(replay_safe)` if execution may proceed, or `Err(err)` when journaling failed for
+/// a non-idempotent tool (fail closed: caller must abort dispatch).
+pub(crate) fn begin_tool_execution_intent(
+    storage: &StorageHandle,
+    run_id: &str,
+    call_id: &str,
+    tool_name: &str,
+    now_ms: i64,
+) -> BistreResult<bool> {
+    let replay_safe = classify_tool_replay_safety(tool_name) == ToolReplaySafety::ReplaySafe;
+    let idem = format!("{run_id}:tool:{call_id}");
+    let res = storage
+        .upsert_tool_execution_intent(
+            run_id.to_owned(),
+            call_id.to_owned(),
+            idem.clone(),
+            replay_safe,
+            bistre_storage::ToolIntentState::Pending,
+            now_ms,
+        )
+        .and_then(|()| {
+            storage.upsert_tool_execution_intent(
+                run_id.to_owned(),
+                call_id.to_owned(),
+                idem,
+                replay_safe,
+                bistre_storage::ToolIntentState::Executing,
+                now_ms,
+            )
+        });
+    match res {
+        Ok(()) => Ok(replay_safe),
+        Err(err) if !replay_safe => Err(err),
+        Err(err) => {
+            crate::events::note_write::<()>("tool_execution_intent", Err(err));
+            Ok(true)
+        }
+    }
+}
+
+/// Transitions a previously journaled tool intent to its terminal state (`Completed`, `Failed`,
+/// or `Indeterminate` when a non-idempotent call was interrupted by cancellation).
+pub(crate) fn finish_tool_execution_intent(
+    storage: &StorageHandle,
+    run_id: &str,
+    call_id: &str,
+    state: bistre_storage::ToolIntentState,
+    now_ms: i64,
+) {
+    crate::events::note_write(
+        "tool_execution_intent_finish",
+        storage.transition_tool_execution_intent(
+            run_id.to_owned(),
+            call_id.to_owned(),
+            state,
+            now_ms,
+        ),
+    );
 }
 
 /// Summary of a boot-time recovery scan.
@@ -53,6 +112,10 @@ pub(crate) struct RecoveryReport {
     pub interrupted_replay_safe_steps: u32,
     /// Orphaned `"started"` cron jobs transitioned to `"interrupted"`.
     pub recovered_cron_jobs: u32,
+    /// In-flight non-idempotent tool intents transitioned to `Indeterminate` on boot.
+    pub indeterminate_tool_intents: u32,
+    /// In-flight replay-safe tool intents eligible for safe re-execution.
+    pub replayable_tool_intents: Vec<bistre_storage::ToolExecutionIntent>,
 }
 
 /// Atomically recovers every unfinished run, in-flight tool step (`NonIdempotent` and
@@ -74,6 +137,8 @@ pub(crate) fn recover_interrupted_runs(
         interrupted_tool_steps: batch.interrupted_non_idempotent_steps,
         interrupted_replay_safe_steps: batch.interrupted_replay_safe_steps,
         recovered_cron_jobs: batch.recovered_cron_jobs,
+        indeterminate_tool_intents: batch.indeterminate_tool_intents,
+        replayable_tool_intents: batch.replayable_tool_intents,
     })
 }
 

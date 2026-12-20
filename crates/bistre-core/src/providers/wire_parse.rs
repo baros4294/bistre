@@ -146,6 +146,20 @@ pub(crate) fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<St
     }
 }
 
+/// Returns `true` when `val` is a Gemini Interactions summary/terminal frame carrying full
+/// `steps` or `outputs` (which may duplicate text already streamed via `step.delta`).
+pub(crate) fn is_gemini_interaction_summary_frame(val: &Value) -> bool {
+    let is_delta_ev = matches!(
+        val.get("event_type").and_then(Value::as_str),
+        Some("step.start" | "step.delta" | "content.start" | "content.delta")
+    );
+    !is_delta_ev
+        && (val.pointer("/interaction/steps").is_some()
+            || val.pointer("/interaction/outputs").is_some()
+            || val.get("steps").is_some()
+            || val.get("outputs").is_some())
+}
+
 fn extract_gemini_delta(val: &Value) -> Option<String> {
     if val.get("event_type").and_then(Value::as_str) == Some("step.start")
         && let Some(step) = val.get("step")
@@ -274,6 +288,9 @@ pub(crate) fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> 
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
             }
+            if let Some(plain) = extract_openai_plain_reasoning(val) {
+                return Some(plain);
+            }
             extract_openai_chat_reasoning_delta(val)
         }
         ProviderDialect::Anthropic => {
@@ -290,71 +307,130 @@ pub(crate) fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> 
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
             }
+            if val.get("type").and_then(Value::as_str) == Some("message")
+                && let Some(blocks) = val.get("content").and_then(Value::as_array)
+            {
+                let mut combined = String::new();
+                for b in blocks {
+                    if b.get("type").and_then(Value::as_str) == Some("thinking")
+                        && let Some(t) = b.get("thinking").and_then(Value::as_str)
+                    {
+                        combined.push_str(t);
+                    }
+                }
+                if !combined.is_empty() {
+                    return Some(combined);
+                }
+            }
             None
         }
-        ProviderDialect::GoogleGemini => {
-            if val.get("event_type").and_then(Value::as_str) == Some("step.start")
-                && let Some(step) = val.get("step")
-                && step.get("type").and_then(Value::as_str) == Some("thought")
-                && let Some(summary) = step.get("summary")
-            {
-                let text = crate::wire_stream_gemini::extract_gemini_thought_summary(summary);
-                if !text.is_empty() {
-                    return Some(text);
-                }
-            }
-            if matches!(
-                val.get("event_type").and_then(Value::as_str),
-                Some("step.delta" | "content.delta")
-            ) && val
-                .get("delta")
-                .and_then(|d| d.get("type"))
-                .and_then(Value::as_str)
-                == Some("thought_summary")
-            {
-                return val
-                    .pointer("/delta/content/text")
-                    .or_else(|| val.pointer("/delta/text"))
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-            }
-            let parts = val
-                .get("candidates")?
-                .get(0)?
-                .get("content")?
-                .get("parts")?
-                .as_array()?;
-            let mut combined = String::new();
-            for p in parts {
-                if p.get("thought").and_then(Value::as_bool) == Some(true)
-                    && let Some(t) = p.get("text").and_then(Value::as_str)
-                {
-                    combined.push_str(t);
-                }
-            }
-            if combined.is_empty() {
-                None
-            } else {
-                Some(combined)
-            }
-        }
+        ProviderDialect::GoogleGemini => extract_gemini_thinking_delta(val),
         ProviderDialect::CustomOpenAi => extract_openai_chat_reasoning_delta(val),
     }
 }
 
-/// A delta's reasoning text: the plain `reasoning_content` or `reasoning` string, else the
-/// readable `OpenRouter` `reasoning_details` entries, so one thought is never shown twice.
-/// The redaction placeholder `OpenRouter` streams for encrypted reasoning is never shown.
+fn extract_openai_plain_reasoning(val: &Value) -> Option<String> {
+    let outputs = val.get("output").and_then(Value::as_array)?;
+    let mut combined = String::new();
+    for item in outputs {
+        if item.get("type").and_then(Value::as_str) != Some("reasoning") {
+            continue;
+        }
+        for key in ["summary", "content"] {
+            if let Some(parts) = item.get(key).and_then(Value::as_array) {
+                for p in parts {
+                    if let Some(t) = p.get("text").and_then(Value::as_str) {
+                        combined.push_str(t);
+                    }
+                }
+            }
+        }
+    }
+    (!combined.is_empty()).then_some(combined)
+}
+
+fn extract_gemini_thinking_delta(val: &Value) -> Option<String> {
+    if val.get("event_type").and_then(Value::as_str) == Some("step.start")
+        && let Some(step) = val.get("step")
+        && step.get("type").and_then(Value::as_str) == Some("thought")
+        && let Some(summary) = step.get("summary")
+    {
+        let text = crate::wire_stream_gemini::extract_gemini_thought_summary(summary);
+        if !text.is_empty() {
+            return Some(text);
+        }
+    }
+    if matches!(
+        val.get("event_type").and_then(Value::as_str),
+        Some("step.delta" | "content.delta")
+    ) && val
+        .get("delta")
+        .and_then(|d| d.get("type"))
+        .and_then(Value::as_str)
+        == Some("thought_summary")
+    {
+        return val
+            .pointer("/delta/content/text")
+            .or_else(|| val.pointer("/delta/text"))
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+    }
+    if let Some(steps) = val
+        .pointer("/interaction/steps")
+        .or_else(|| val.get("steps"))
+        .or_else(|| val.pointer("/interaction/outputs"))
+        .or_else(|| val.get("outputs"))
+        .and_then(Value::as_array)
+    {
+        let mut combined = String::new();
+        for step in steps {
+            if step.get("type").and_then(Value::as_str) != Some("thought") {
+                continue;
+            }
+            if let Some(summary) = step.get("summary") {
+                combined.push_str(&crate::wire_stream_gemini::extract_gemini_thought_summary(
+                    summary,
+                ));
+            } else if let Some(t) = step.get("text").and_then(Value::as_str) {
+                combined.push_str(t);
+            }
+        }
+        if !combined.is_empty() {
+            return Some(combined);
+        }
+    }
+    let parts = val
+        .get("candidates")?
+        .get(0)?
+        .get("content")?
+        .get("parts")?
+        .as_array()?;
+    let mut combined = String::new();
+    for p in parts {
+        if p.get("thought").and_then(Value::as_bool) == Some(true)
+            && let Some(t) = p.get("text").and_then(Value::as_str)
+        {
+            combined.push_str(t);
+        }
+    }
+    (!combined.is_empty()).then_some(combined)
+}
+
+/// A delta's (or plain-JSON message's) reasoning text: the plain `reasoning_content` or
+/// `reasoning` string, else the readable `OpenRouter` `reasoning_details` entries, so one thought
+/// is never shown twice. The redaction placeholder `OpenRouter` streams for encrypted reasoning is
+/// never shown.
 fn extract_openai_chat_reasoning_delta(val: &Value) -> Option<String> {
-    let delta = val.get("choices")?.get(0)?.get("delta")?;
-    let text = match delta
+    let choice = val.get("choices")?.get(0)?;
+    let holder = choice.get("delta").or_else(|| choice.get("message"))?;
+    let text = match holder
         .get("reasoning_content")
-        .or_else(|| delta.get("reasoning"))
+        .or_else(|| holder.get("reasoning"))
         .and_then(Value::as_str)
     {
         Some(plain) => plain.to_owned(),
         None => crate::reasoning_details::readable_text(
-            delta
+            holder
                 .get("reasoning_details")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice),
@@ -582,15 +658,25 @@ fn merge_gemini_usage_frame(val: &Value, usage: &mut UsageMetrics) {
         .or_else(|| val.pointer("/interaction/outputs"))
         .and_then(Value::as_array)
     {
-        let search_steps = steps
+        // Count `google_search_call` / `google_search` steps once (never double-count paired
+        // `google_search_call` + `google_search_result` steps for the same search).
+        let call_steps = steps
             .iter()
             .filter(|s| {
                 matches!(
                     s.get("type").and_then(Value::as_str),
-                    Some("google_search_call" | "google_search_result" | "google_search")
+                    Some("google_search_call" | "google_search")
                 )
             })
             .count();
+        let search_steps = if call_steps > 0 {
+            call_steps
+        } else {
+            steps
+                .iter()
+                .filter(|s| s.get("type").and_then(Value::as_str) == Some("google_search_result"))
+                .count()
+        };
         if search_steps > 0 {
             let count = u64::try_from(search_steps).unwrap_or(u64::MAX);
             usage.web_searches = usage.web_searches.max(count);

@@ -1,12 +1,35 @@
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
+/// Formats a [DateTime]'s timezone offset as `UTC` or `UTC+HH:MM` / `UTC-HH:MM`.
+String formatLocalTimezoneLabel(DateTime dt) {
+  final offset = dt.timeZoneOffset;
+  if (offset == Duration.zero) return 'UTC';
+  final sign = offset.isNegative ? '-' : '+';
+  final totalMinutes = offset.inMinutes.abs();
+  final hours = (totalMinutes ~/ 60).toString().padLeft(2, '0');
+  final minutes = (totalMinutes % 60).toString().padLeft(2, '0');
+  return 'UTC$sign$hours:$minutes';
+}
+
 /// A task's schedule in words, for the two forms core's `cron.rs` reads:
-/// `every 30m` (s, m, h, d) and a 5-field UTC cron. The common cron shapes read as
-/// "Every day at 09:00 UTC" or "Every 15 minutes"; any other expression is shown as typed.
-String scheduleInWords(BistreLocalizationController l10n, String expr) {
+/// `every 30m` (s, m, h, d) and a 5-field cron (with optional `TZ=` / `CRON_TZ=` prefix).
+/// When [timezone] (and optional [utcOffset]) is supplied for a bare 5-field UTC cron,
+/// the daily time is displayed in that timezone rather than a hardcoded UTC suffix.
+String scheduleInWords(
+  BistreLocalizationController l10n,
+  String expr, {
+  String? timezone,
+  Duration? utcOffset,
+}) {
   final raw = expr.trim();
-  final norm = raw.toLowerCase();
+  final tzMatch = RegExp(
+    r'^(?:CRON_)?TZ=([^\s]+)\s+(.+)$',
+    caseSensitive: false,
+  ).firstMatch(raw);
+  final explicitZone = tzMatch?.group(1)?.trim();
+  final body = tzMatch?.group(2)?.trim() ?? raw;
+  final norm = body.toLowerCase();
   if (norm.startsWith('every ')) {
     final spec = norm.substring(6).trim();
     final count = spec.length < 2
@@ -35,8 +58,21 @@ String scheduleInWords(BistreLocalizationController l10n, String expr) {
   final minute = int.tryParse(f[0]);
   final hour = int.tryParse(f[1]);
   if (minute == null || hour == null || minute > 59 || hour > 23) return raw;
-  final time =
-      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+  var displayMinutes = hour * 60 + minute;
+  final effectiveZone = explicitZone ?? timezone?.trim();
+  if (explicitZone == null && utcOffset != null && utcOffset != Duration.zero) {
+    displayMinutes = (displayMinutes + utcOffset.inMinutes) % 1440;
+    if (displayMinutes < 0) displayMinutes += 1440;
+  }
+  final h = (displayMinutes ~/ 60).toString().padLeft(2, '0');
+  final m = (displayMinutes % 60).toString().padLeft(2, '0');
+  final time = '$h:$m';
+  if (effectiveZone != null && effectiveZone.isNotEmpty) {
+    return l10n.t(L10nKey.automationsDailyAtTz, <String, Object?>{
+      'time': time,
+      'zone': effectiveZone,
+    });
+  }
   return l10n.t(L10nKey.automationsDailyAt, <String, Object?>{'time': time});
 }
 
@@ -44,9 +80,13 @@ String scheduleInWords(BistreLocalizationController l10n, String expr) {
 String? scheduleStatusInWords(
   BistreLocalizationController l10n,
   String status,
-) => switch (status) {
+) => switch (status.trim().toLowerCase()) {
   'idle' || '' => null,
   'triggered' || 'started' => l10n.t(L10nKey.automationsLastStarted),
+  'completed' ||
+  'succeeded' ||
+  'success' ||
+  'ok' => l10n.t(L10nKey.automationsLastCompleted),
   'invalid_schedule' => l10n.t(L10nKey.automationsInvalidSchedule),
   _ => l10n.t(L10nKey.automationsLastFailed),
 };

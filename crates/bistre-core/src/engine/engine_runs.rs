@@ -1,12 +1,16 @@
 //! Durable streaming run loop coordinator for `InProcessEngine`.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::Instant;
 
-use bistre_protocol::{BistreError, NodeRecord, ThreadMode};
+use bistre_protocol::{BistreError, NodeRecord, ThreadMode, lock_or_recover};
+use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
 use crate::agent_tools::ActiveToolCatalog;
 use crate::continuation::{ContinuationSeed, IncompleteReason, RunDisposition};
+use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
 use crate::events::{emit, emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall, TurnOriginMeta};
@@ -36,6 +40,9 @@ pub(super) struct PreparedStep {
     pub(super) chain: Option<crate::replay_policy::ChainPlan>,
     pub(super) estimated_input_tokens: u64,
     pub(super) reservation: Option<SpendReservation>,
+    pub(super) extra_reservations: Vec<SpendReservation>,
+    pub(super) active_continuation_plan: Option<ContinuationPlan>,
+    pub(super) hop_is_continuation: bool,
 }
 
 pub(super) enum StepPrep {
@@ -107,18 +114,23 @@ pub(super) struct DurableRun<'a> {
     pub(super) consecutive_tool_failures: u32,
     pub(super) reactive_wakeups: u32,
     pub(super) auto_continue_count: u32,
-    pub(super) consecutive_thinking_only: u32,
+    pub(super) short_retry_count: u32,
     pub(super) accumulated_res: Option<providers::StreamOutcome>,
     pub(super) incomplete_reason: Option<IncompleteReason>,
-    pub(super) continuation_seed: Option<ContinuationSeed>,
+    pub(super) manual_continue_source_id: Option<String>,
+    pub(super) disable_chain_next_step: bool,
     pub(super) resume_paused: bool,
     pub(super) last_workspace_root: Option<PathBuf>,
     pub(super) frozen_system_prompt: Option<(ThreadMode, String)>,
-    pub(super) last_tool_batch_sig: Option<String>,
-    pub(super) repeated_tool_batch_count: u32,
+    pub(super) tool_batch_history: VecDeque<String>,
+    pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
 }
 
 impl DurableRun<'_> {
+    pub(super) fn reset_turn_wal(&self) {
+        *lock_or_recover(&self.wal_ck, "wal_checkpointer") = StreamingWalCheckpointer::default();
+    }
+
     async fn execute(mut self) -> (String, bool) {
         loop {
             let mut step = match self.prepare_step().await {
@@ -137,17 +149,14 @@ impl DurableRun<'_> {
             self.run_step_seq = self.run_step_seq.saturating_add(1);
             let step_rec = self.record_llm_step_start();
             let step_rec_id = step_rec.as_ref().map(|s| s.id.as_str());
-            let (outcome, elapsed_ms) = self.stream_one_llm_call(&step, &request_id).await;
+            let (outcome, elapsed_ms) = self.stream_one_llm_call(&mut step, &request_id).await;
 
             let (committed_id, pending_tools, paused_turn, abnormal_stop) = match outcome {
                 Ok(res) => {
-                    match self.handle_stream_ok(
-                        &mut step,
-                        &request_id,
-                        step_rec_id,
-                        elapsed_ms,
-                        res,
-                    ) {
+                    match self
+                        .handle_stream_ok(&mut step, &request_id, step_rec_id, elapsed_ms, res)
+                        .await
+                    {
                         StreamOkOutcome::ContinueLoop => continue,
                         StreamOkOutcome::Done {
                             committed_assistant_id,
@@ -173,7 +182,9 @@ impl DurableRun<'_> {
                 }
             };
 
-            if self.cancelled || self.reached_step_limit(&pending_tools, paused_turn) {
+            if self.cancelled
+                || (self.failed_key.is_some() && pending_tools.is_empty() && !paused_turn)
+            {
                 break;
             }
             if pending_tools.is_empty()
@@ -235,26 +246,9 @@ impl DurableRun<'_> {
         )
     }
 
-    fn reached_step_limit(&mut self, pending_tool_calls: &[StoredToolCall], paused: bool) -> bool {
-        if self.max_steps == 0 || self.step_index < self.max_steps {
-            return false;
-        }
-        if !pending_tool_calls.is_empty() || paused {
-            self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
-            );
-        }
-        true
-    }
-
     fn advance_paused_turn(&mut self, asst_id: String) {
+        self.reset_turn_wal();
+        self.short_retry_count = 0;
         self.current_parent_id = asst_id;
         self.resume_paused = true;
         self.step_index = self.step_index.saturating_add(1);
@@ -276,30 +270,6 @@ impl DurableRun<'_> {
         asst_id: &str,
         pending_tool_calls: &[StoredToolCall],
     ) -> bool {
-        let batch_sig: String = pending_tool_calls
-            .iter()
-            .map(|c| format!("{}:{}", c.name, c.arguments_json.trim()))
-            .collect::<Vec<_>>()
-            .join("|");
-        if self.last_tool_batch_sig.as_deref() == Some(batch_sig.as_str()) {
-            self.repeated_tool_batch_count = self.repeated_tool_batch_count.saturating_add(1);
-        } else {
-            self.last_tool_batch_sig = Some(batch_sig);
-            self.repeated_tool_batch_count = 1;
-        }
-        if self.repeated_tool_batch_count >= 4 {
-            self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::InternalError,
-                    detail_code: Some("tool_loop_breaker".to_owned()),
-                },
-            );
-            return false;
-        }
         let meter = crate::tool_batch::format_turn_meter(
             self.step_index.saturating_add(1),
             self.last_ctx_tokens.max(step.estimated_input_tokens),
@@ -366,6 +336,8 @@ impl DurableRun<'_> {
             );
             return false;
         }
+        self.reset_turn_wal();
+        self.short_retry_count = 0;
         self.step_index = self.step_index.saturating_add(1);
         self.current_stream_node_id = Uuid::now_v7().to_string();
         emit_logged(
@@ -398,9 +370,13 @@ impl DurableRun<'_> {
         committed_assistant_id: Option<String>,
         abnormal_stop: bool,
     ) -> bool {
-        let goal_offered = step.tool_catalog.canonical_schemas.iter().any(|s| {
-            s.get("name").and_then(serde_json::Value::as_str) == Some(crate::goal::GOAL_COMPLETE)
-        });
+        let _still_persistent = crate::goal::reconcile_live_persistent_mode(
+            self.storage,
+            self.events_tx,
+            self.thread_id,
+            &mut self.persistent_mode,
+        );
+        let goal_offered = crate::goal::tools_wire_has_goal_complete(&step.tools_wire);
         let leaf_id = committed_assistant_id.unwrap_or_else(|| self.current_parent_id.clone());
         let (steering_next, wait_cancelled) = crate::reactive_wakeup::resolve_turn_continuation(
             self.storage,
@@ -427,6 +403,8 @@ impl DurableRun<'_> {
                 parent_id,
                 stream_node_id,
             } => {
+                self.reset_turn_wal();
+                self.short_retry_count = 0;
                 self.current_parent_id = parent_id;
                 self.current_stream_node_id = stream_node_id;
                 true
@@ -444,13 +422,15 @@ impl DurableRun<'_> {
             && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
         {
             partial.interrupted = true;
-            let origin = TurnOriginMeta {
+            let origin = partial.origin.clone().unwrap_or_else(|| TurnOriginMeta {
                 dialect: self.provider.dialect,
                 provider_id: self.provider.id.clone(),
                 model_id: self.model.to_owned(),
                 system_hash: String::new(),
                 tools_hash: String::new(),
-            };
+            });
+            let store_enabled = partial.store_enabled;
+            let manual_src = self.manual_continue_source_id.take();
             let mut commit_fail = None;
             let _saved = crate::run_commit::commit_assistant_reply(
                 &crate::run_commit::AssistantCommitArgs {
@@ -464,10 +444,12 @@ impl DurableRun<'_> {
                     model: self.model,
                     request_id: &format!("{}:llm:{}:partial", self.run_id, self.step_index),
                     origin,
-                    store_enabled: false,
+                    store_enabled,
                     elapsed_ms: i64::try_from(self.run_started.elapsed().as_millis())
                         .unwrap_or(i64::MAX),
                     cost_known: self.any_cost_known,
+                    manual_continue_source_id: manual_src.as_deref(),
+                    strip_unexecuted_tools: true,
                 },
                 &mut partial,
                 &mut commit_fail,
@@ -502,16 +484,23 @@ impl DurableRun<'_> {
     }
 
     pub(super) async fn wait_shared_provider_backoff(&mut self) -> bool {
+        let scope_key = crate::provider_backoff::ProviderBackoff::scope_key(
+            &self.provider.id,
+            self.model,
+            self.keys.primary(),
+        );
         if let Some(wait) = self
             .services
             .provider_backoff
-            .remaining(&self.provider.id, Instant::now())
+            .remaining(&scope_key, Instant::now())
         {
             tokio::select! {
+                biased;
+                () = providers::until_cancelled(self.cancel_flag) => {}
                 () = tokio::time::sleep(wait) => {}
                 () = self.services.wake.notified() => {
                     if !self.cancel_flag.load(Ordering::SeqCst) {
-                        self.services.provider_backoff.clear(&self.provider.id);
+                        self.services.provider_backoff.clear(&scope_key);
                     }
                 }
             }
@@ -570,6 +559,13 @@ pub(crate) async fn execute_durable_stream_loop(
     {
         return (current_stream_node_id, media_cancelled);
     }
+    let (accumulated_res, manual_continue_source_id, incomplete_reason) = match continuation_seed {
+        Some(seed) => {
+            let (out, src, reason) = stream_outcome_from_seed(seed);
+            (Some(out), Some(src), Some(reason))
+        }
+        None => (None, None, None),
+    };
     let run = DurableRun {
         storage,
         services,
@@ -620,15 +616,16 @@ pub(crate) async fn execute_durable_stream_loop(
         consecutive_tool_failures: 0,
         reactive_wakeups: 0,
         auto_continue_count: 0,
-        consecutive_thinking_only: 0,
-        accumulated_res: None,
-        incomplete_reason: None,
-        continuation_seed,
+        short_retry_count: 0,
+        accumulated_res,
+        incomplete_reason,
+        manual_continue_source_id,
+        disable_chain_next_step: false,
         resume_paused: false,
         last_workspace_root: None,
         frozen_system_prompt: None,
-        last_tool_batch_sig: None,
-        repeated_tool_batch_count: 0,
+        tool_batch_history: VecDeque::new(),
+        wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
     };
     run.execute().await
 }

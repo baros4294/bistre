@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex};
 
+use bistre_crypto::LocalSecretVault;
 use bistre_protocol::lock_or_recover;
 use bistre_storage::StorageHandle;
 
@@ -59,6 +60,30 @@ pub(crate) fn auth_context(bearer: Option<&str>) -> String {
                 .to_hex()
                 .to_string()
         })
+}
+
+/// Resolves the effective bearer/OAuth token string for auth-context fingerprinting and listen
+/// streams (static vault bearer first, falling back to stored OAuth 2.1 access token).
+pub(crate) fn effective_bearer_token(
+    vault: &LocalSecretVault,
+    server_id: &str,
+    static_bearer: Option<&str>,
+) -> Option<String> {
+    if let Some(tok) = static_bearer.map(str::trim).filter(|t| !t.is_empty()) {
+        return Some(tok.to_owned());
+    }
+    match crate::mcp::oauth::load_oauth_tokens(vault, server_id) {
+        Ok(Some(tokens)) if !tokens.access_token.trim().is_empty() => Some(tokens.access_token),
+        Ok(_) => None,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                server = %server_id,
+                "failed to read mcp oauth token for auth context"
+            );
+            None
+        }
+    }
 }
 
 /// Records that `server_id`'s tool list changed; the next send lists it again.
@@ -163,9 +188,11 @@ fn fetched_ms(storage: &StorageHandle, server_id: &str) -> Option<i64> {
     }
 }
 
-/// Lists `server`'s tools again in the background, unless a refresh of it is running.
+/// Lists `server`'s tools again in the background, resolving vault-sealed stdio env and OAuth
+/// 2.1 / Bearer credentials, unless a refresh of `server` is already running.
 pub(crate) fn spawn_refresh(
     storage: Arc<StorageHandle>,
+    vault: Arc<LocalSecretVault>,
     transport: McpHttpTransport,
     server: McpServerConfig,
     bearer: Option<String>,
@@ -174,14 +201,17 @@ pub(crate) fn spawn_refresh(
         return;
     }
     tokio::spawn(async move {
-        match crate::mcp::discover_mcp_server(&transport, &server, bearer.as_deref()).await {
-            Ok(report) => store_tools(
-                &storage,
-                &server.id,
-                &report.tools,
-                crate::engine_runs::utc_now_unix_ms(),
-                &auth_context(bearer.as_deref()),
-            ),
+        match crate::mcp::discover_mcp_server_with_vault(&transport, &server, &vault).await {
+            Ok(report) => {
+                let eff = effective_bearer_token(&vault, &server.id, bearer.as_deref());
+                store_tools(
+                    &storage,
+                    &server.id,
+                    &report.tools,
+                    crate::engine_runs::utc_now_unix_ms(),
+                    &auth_context(eff.as_deref()),
+                );
+            }
             Err(err) => tracing::warn!(
                 key = err.key.as_key(),
                 server = %server.id,
@@ -200,7 +230,8 @@ impl InProcessEngine {
         let now = crate::engine_runs::utc_now_unix_ms();
         let mut listened = Vec::new();
         for server in crate::agent_tools::load_enabled_mcp_servers(&self.storage) {
-            let bearer = self.load_mcp_bearer(&server.id);
+            let static_bearer = self.load_mcp_bearer(&server.id);
+            let bearer = effective_bearer_token(&self.vault, &server.id, static_bearer.as_deref());
             let auth = auth_context(bearer.as_deref());
             let cached = crate::agent_tools::load_cached_mcp_tools(&self.storage, &server.id);
             let other_token = listed_for_another_token(&self.storage, &server.id, &cached, &auth);
@@ -215,14 +246,15 @@ impl InProcessEngine {
             if !fresh {
                 spawn_refresh(
                     Arc::clone(&self.storage),
+                    Arc::clone(&self.vault),
                     self.mcp_http.clone(),
                     server.clone(),
-                    bearer.clone(),
+                    static_bearer,
                 );
             }
             listened.push((server, bearer));
         }
-        crate::mcp_listen::keep_listening(&self.storage, &self.mcp_http, listened);
+        crate::mcp_listen::keep_listening(&self.storage, &self.vault, &self.mcp_http, listened);
     }
 }
 
@@ -241,7 +273,6 @@ mod tests {
         }
     }
 
-    /// The shortest `ttlMs` decides; no `ttlMs` never expires; an unknown list time is old.
     #[test]
     fn a_list_expires_at_its_shortest_ttl() {
         let tools = [
@@ -255,7 +286,6 @@ mod tests {
         assert!(!is_stale(&[tool(None, false)], None, i64::MAX));
     }
 
-    /// A private list holds only for the token it was listed with; a public one for any.
     #[test]
     fn a_private_list_holds_only_for_its_token() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
@@ -278,7 +308,6 @@ mod tests {
         Ok(())
     }
 
-    /// A change notice makes the list stale until it is listed again.
     #[test]
     fn a_changed_list_stays_changed_until_listed_again() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;

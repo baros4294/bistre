@@ -98,31 +98,8 @@ fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
     .body
     .unwrap_or(Value::Null);
     assert!(off.get("thinking").is_none());
-    // API version 2026-10-21 removes `temperature`/`top_p` on all models; legacy 2023-06-01 keeps them.
-    assert!(off.get("temperature").is_none());
-    let legacy_opts = StreamRequestOptions {
-        cached_caps: vec![crate::capability_cache::CachedCapability::NoAnthropicApiVersion2026],
-        ..StreamRequestOptions::default()
-    };
-    let legacy_off = build_stream_request_full(
-        ProviderDialect::Anthropic,
-        "https://api.anthropic.com/v1",
-        "m",
-        "",
-        &history,
-        GenerationParams {
-            reasoning_effort: ReasoningEffort::Off,
-            temperature_milli: Some(700),
-            ..GenerationParams::default()
-        },
-        false,
-        None,
-        &HashMap::<String, String>::new(),
-        &legacy_opts,
-    )
-    .body
-    .unwrap_or(Value::Null);
-    assert!(legacy_off.get("temperature").is_some());
+    // Valid sampling parameters are respected whenever thinking is off.
+    assert!(off.get("temperature").is_some());
 
     let active = build_stream_request(
         ProviderDialect::Anthropic,
@@ -614,7 +591,7 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
     );
     assert_eq!(
         header_str(&anth_util.headers, "anthropic-version"),
-        Some(bistre_protocol::dialect::ANTHROPIC_API_VERSION)
+        Some(resolved_anthropic_api_version())
     );
     let anth_body = anth_util.body.unwrap_or(Value::Null);
     assert!(anth_body.get("cache_control").is_none());
@@ -639,7 +616,7 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
     );
     assert_eq!(
         header_str(&gem.headers, "Api-Revision"),
-        Some(bistre_protocol::dialect::GEMINI_API_REVISION)
+        resolved_gemini_api_revision()
     );
     let gc_body = gem.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
     assert_eq!(gc_body.get("serviceTier"), Some(&json!("priority")));

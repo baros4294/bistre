@@ -11,7 +11,6 @@
 //! - Unsupported future bundle versions (`version > BUNDLE_VERSION`) fail closed with
 //!   `import_unsupported_version`.
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use bistre_protocol::{
@@ -23,9 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
-use crate::catalog::settings_import_guard::{
-    bundle_requires_confirmation, loosens_app_safety, scrub_exported_mcp_server,
-};
+use crate::catalog::settings_import_guard::{bundle_requires_confirmation, loosens_app_safety};
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
 use crate::net::is_windows_unc_path;
@@ -146,7 +143,7 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
     let mcp_servers = read_mcp_servers(storage)?
         .into_iter()
         .take(MAX_MCP_SERVERS)
-        .map(scrub_exported_mcp_server)
+        .map(crate::mcp::mcp_engine::scrub_mcp_server_for_export)
         .collect();
     let agent = ExportedAgentSettings {
         web_search: storage.get_kv_meta("agent.web_search")?,
@@ -399,28 +396,10 @@ fn collect_agent_kv(
         agent.tool_permissions.as_ref(),
     )?;
     if !agent.mcp_servers.is_empty() {
-        let existing_enabled: HashMap<String, McpServerConfig> = read_mcp_servers(storage)?
-            .into_iter()
-            .filter(|s| s.enabled)
-            .map(|s| (s.id.clone(), s))
-            .collect();
-        let merged: Vec<McpServerConfig> = agent
-            .mcp_servers
-            .into_iter()
-            .map(|mut srv| {
-                let identical_existing = existing_enabled.get(&srv.id).is_some_and(|cur| {
-                    cur.transport == srv.transport
-                        && cur.command == srv.command
-                        && cur.args == srv.args
-                        && cur.url == srv.url
-                        && cur.env == srv.env
-                });
-                if !identical_existing {
-                    srv.enabled = false;
-                }
-                srv
-            })
-            .collect();
+        let merged = crate::mcp::mcp_engine::merge_imported_mcp_servers(
+            read_mcp_servers(storage)?,
+            agent.mcp_servers,
+        );
         let encoded = serde_json::to_string(&merged)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "serialize_mcp"))?;
         kv_sets.push(("agent.mcp_servers".to_owned(), encoded));
@@ -505,6 +484,8 @@ fn scrub_settings_paths(settings: &mut AppSettings) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
     use bistre_protocol::{MoneyMicros, ThreadMode, TrustPreset};
 

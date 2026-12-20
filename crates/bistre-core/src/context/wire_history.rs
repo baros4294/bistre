@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::attachments::{
     attachment_not_sent_note, is_office_document, is_text_like, parse_node_attachments,
-    read_attachment_as_text_block, read_attachment_base64,
+    read_attachment_as_text_block, read_attachment_base64, read_attachment_base64_for_dialect,
 };
 use crate::replay_policy::{
     ReasoningBlock, ReplayContext, StoredToolCall, StoredToolResult,
@@ -201,6 +201,11 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
     reads: Option<crate::registry::ModalitySet>,
     has_tools: bool,
 ) -> Vec<Value> {
+    let (history_cow, chain_skip) =
+        crate::engine::continuation_segments::expand_continuation_segments_with_skip(
+            history, chain_skip,
+        );
+    let history = history_cow.as_ref();
     let compaction_at = latest_compaction_ms(history);
     let foreign_idx = replay_ctx.and_then(|ctx| latest_foreign_turn_index(history, ctx));
     let ids = ToolIdPlan::new(history);
@@ -426,6 +431,18 @@ pub(crate) fn build_anthropic_messages_with_ctx(
     build_anthropic_messages_with_refs(history, data_dir, &empty, replay_ctx)
 }
 
+fn append_anthropic_text_block(msg: &mut Value, text: &str) {
+    let Some(content) = msg.get_mut("content") else {
+        return;
+    };
+    let block = json!({ "type": "text", "text": text });
+    if let Some(arr) = content.as_array_mut() {
+        arr.push(block);
+    } else if let Some(prev_text) = content.as_str() {
+        *content = Value::Array(vec![json!({ "type": "text", "text": prev_text }), block]);
+    }
+}
+
 fn anthropic_user_message<S: std::hash::BuildHasher>(
     node: &NodeRecord,
     retained_images: &HashSet<String>,
@@ -518,6 +535,9 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
     reads: Option<crate::registry::ModalitySet>,
     has_tools: bool,
 ) -> Vec<Value> {
+    let (history_cow, _) =
+        crate::engine::continuation_segments::expand_continuation_segments_with_skip(history, 0);
+    let history = history_cow.as_ref();
     let compaction_at = latest_compaction_ms(history);
     let foreign_idx = replay_ctx.and_then(|ctx| latest_foreign_turn_index(history, ctx));
     let ids = ToolIdPlan::new(history);
@@ -533,13 +553,20 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                 i += 1;
             }
             NodeRole::User | NodeRole::CompactionSummary => {
-                out.push(anthropic_user_message(
-                    node,
-                    &retained_images,
-                    data_dir,
-                    remote_refs,
-                    reads,
-                ));
+                if crate::goal::is_goal_reminder(node)
+                    && let Some(prev) = out.last_mut()
+                    && prev.get("role").and_then(Value::as_str) == Some("user")
+                {
+                    append_anthropic_text_block(prev, &node.content);
+                } else {
+                    out.push(anthropic_user_message(
+                        node,
+                        &retained_images,
+                        data_dir,
+                        remote_refs,
+                        reads,
+                    ));
+                }
                 i += 1;
             }
             NodeRole::Assistant => {
@@ -654,7 +681,11 @@ fn encode_anthropic_attachments_with_refs<S: std::hash::BuildHasher>(
                         "file_id": file_id,
                     }
                 }));
-            } else if let Some(b64) = read_attachment_base64(dir, att) {
+            } else if let Ok(b64) = read_attachment_base64_for_dialect(
+                dir,
+                att,
+                bistre_protocol::ProviderDialect::Anthropic,
+            ) {
                 blocks.push(json!({
                     "type": "image",
                     "source": {
@@ -673,7 +704,11 @@ fn encode_anthropic_attachments_with_refs<S: std::hash::BuildHasher>(
                         "file_id": file_id,
                     }
                 }));
-            } else if let Some(b64) = read_attachment_base64(dir, att) {
+            } else if let Ok(b64) = read_attachment_base64_for_dialect(
+                dir,
+                att,
+                bistre_protocol::ProviderDialect::Anthropic,
+            ) {
                 blocks.push(json!({
                     "type": "document",
                     "source": {
@@ -745,9 +780,15 @@ pub(crate) fn build_openai_compat_messages_with_opts(
     reads: Option<crate::registry::ModalitySet>,
     has_tools: bool,
 ) -> Vec<Value> {
+    let (history_cow, _) =
+        crate::engine::continuation_segments::expand_continuation_segments_with_skip(history, 0);
+    let history = history_cow.as_ref();
     let compaction_at = latest_compaction_ms(history);
     let foreign_idx = replay_ctx.and_then(|ctx| latest_foreign_turn_index(history, ctx));
-    let ids = ToolIdPlan::new(history);
+    let ids = ToolIdPlan::new_with_max_len(
+        history,
+        crate::tool_call_ids::OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN,
+    );
     let last_asst = latest_assistant_index(history);
     let retained_images =
         crate::compaction::plan_image_retention(history, MAX_REPLAYED_IMAGE_TURNS);
@@ -888,14 +929,20 @@ fn build_compat_assistant_message(
     };
     if active_calls.is_empty() {
         let mut msg = json!({ "role": "assistant", "content": text });
-        // Replay OpenRouter `reasoning_details` across multi-turn chats too.
-        if openrouter
-            && let Some(ctx) = replay_ctx
-            && let Some(obj) = msg.as_object_mut()
-        {
-            let details = crate::reasoning_details::replay_for_target(&meta, ctx, stale);
-            if !details.is_empty() {
-                obj.insert("reasoning_details".to_owned(), Value::Array(details));
+        if let Some(obj) = msg.as_object_mut() {
+            // Replay OpenRouter `reasoning_details` across multi-turn chats too.
+            if openrouter && let Some(ctx) = replay_ctx {
+                let details = crate::reasoning_details::replay_for_target(&meta, ctx, stale);
+                if !details.is_empty() {
+                    obj.insert("reasoning_details".to_owned(), Value::Array(details));
+                }
+            } else if !openrouter
+                && !stale
+                && meta.replay_reasoning_content
+                && let Some(reasoning_text) =
+                    meta.thinking_text.as_deref().filter(|s| !s.is_empty())
+            {
+                obj.insert("reasoning_content".to_owned(), json!(reasoning_text));
             }
         }
         return msg;

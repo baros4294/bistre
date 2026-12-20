@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -13,6 +12,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'auto_compact_row.dart';
+import 'default_model_slot_row.dart';
 import 'model_picker_field.dart';
 import 'usage_by_purpose_section.dart';
 
@@ -45,6 +45,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   final TextEditingController _transModelCtrl = TextEditingController();
   final TextEditingController _transLangCtrl = TextEditingController();
   final TextEditingController _speechModelCtrl = TextEditingController();
+  final TextEditingController _sttModelCtrl = TextEditingController();
   final FocusNode _globalModelFocus = FocusNode();
   final FocusNode _titleModelFocus = FocusNode();
   final FocusNode _titlePromptFocus = FocusNode();
@@ -52,6 +53,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   final FocusNode _transModelFocus = FocusNode();
   final FocusNode _transLangFocus = FocusNode();
   final FocusNode _speechModelFocus = FocusNode();
+  final FocusNode _sttModelFocus = FocusNode();
 
   @override
   void initState() {
@@ -72,6 +74,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     _transModelCtrl.text = dm.translationModelId;
     _transLangCtrl.text = dm.translationTargetLanguage;
     _speechModelCtrl.text = dm.speechModelId;
+    _sttModelCtrl.text = dm.sttModelId;
   }
 
   /// The typed title prompt, or empty when it is the built-in one, so core keeps sending
@@ -90,6 +93,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     _transModelCtrl.dispose();
     _transLangCtrl.dispose();
     _speechModelCtrl.dispose();
+    _sttModelCtrl.dispose();
     _globalModelFocus.dispose();
     _titleModelFocus.dispose();
     _titlePromptFocus.dispose();
@@ -97,6 +101,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     _transModelFocus.dispose();
     _transLangFocus.dispose();
     _speechModelFocus.dispose();
+    _sttModelFocus.dispose();
     super.dispose();
   }
 
@@ -248,7 +253,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               ),
             ),
             if (!dm.titleFollowGlobal)
-              _ModelSlotRow(
+              DefaultModelSlotRow(
                 controller: ctrl,
                 providers: providers,
                 selectedProviderId: dm.titleProviderId,
@@ -332,7 +337,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               ),
             ),
             if (!dm.summaryFollowGlobal)
-              _ModelSlotRow(
+              DefaultModelSlotRow(
                 controller: ctrl,
                 providers: providers,
                 selectedProviderId: dm.summaryProviderId,
@@ -368,7 +373,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               ),
             ),
             if (!dm.translationFollowGlobal)
-              _ModelSlotRow(
+              DefaultModelSlotRow(
                 controller: ctrl,
                 providers: providers,
                 selectedProviderId: dm.translationProviderId,
@@ -435,7 +440,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         BistreSettingsSection(
           title: l10n.t(L10nKey.settingsDefaultModelsSpeechHeading),
           children: [
-            _ModelSlotRow(
+            DefaultModelSlotRow(
               controller: ctrl,
               providers: providers,
               dropdownKey: const ValueKey<String>(
@@ -459,6 +464,37 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
             ),
           ],
         ),
+        const SizedBox(height: BistreSpacing.s24),
+
+        // 6. Speech to text: a provider transcription model, or automatic discovery.
+        BistreSettingsSection(
+          title: l10n.t(L10nKey.settingsDefaultModelsSttHeading),
+          subtitle: l10n.t(L10nKey.settingsDefaultModelsSttHint),
+          children: [
+            DefaultModelSlotRow(
+              controller: ctrl,
+              providers: providers,
+              dropdownKey: const ValueKey<String>(
+                'default_models_stt_provider_dropdown',
+              ),
+              selectedProviderId: dm.sttProviderId,
+              modelCtrl: _sttModelCtrl,
+              modelFocus: _sttModelFocus,
+              noneLabel: l10n.t(L10nKey.settingsDefaultModelsSttAuto),
+              onSelectNone: () {
+                _sttModelCtrl.clear();
+                unawaited(
+                  _save(dm.copyWith(sttProviderId: '', sttModelId: '')),
+                );
+              },
+              onSelectProvider: (pid) =>
+                  unawaited(_save(dm.copyWith(sttProviderId: pid))),
+              onSaveModel: () => unawaited(
+                _save(dm.copyWith(sttModelId: _sttModelCtrl.text.trim())),
+              ),
+            ),
+          ],
+        ),
         UsageByPurposeSection(controller: ctrl),
       ],
     );
@@ -466,81 +502,6 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     return SingleChildScrollView(
       padding: settingsPagePadding(context, top: 22, bottom: 40),
       child: content,
-    );
-  }
-}
-
-class _ModelSlotRow extends StatelessWidget {
-  const _ModelSlotRow({
-    required this.controller,
-    required this.providers,
-    required this.selectedProviderId,
-    required this.modelCtrl,
-    required this.modelFocus,
-    required this.onSelectProvider,
-    required this.onSaveModel,
-    this.dropdownKey,
-    this.noneLabel,
-    this.onSelectNone,
-  });
-
-  final FolioController controller;
-  final List<EngineProvider> providers;
-  final String selectedProviderId;
-  final TextEditingController modelCtrl;
-  final FocusNode modelFocus;
-  final ValueChanged<String> onSelectProvider;
-  final VoidCallback onSaveModel;
-  final Key? dropdownKey;
-
-  /// A first chip that clears the slot (Read aloud: the system voice).
-  final String? noneLabel;
-  final VoidCallback? onSelectNone;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final options = <BistreDropdownOption<String>>[
-      if (noneLabel case final none?)
-        BistreDropdownOption<String>(value: '', label: none),
-      for (final p in providers)
-        BistreDropdownOption<String>(
-          value: p.id,
-          label: p.name,
-          leading: LabIcon(iconSlug: p.iconSlug, size: 14),
-        ),
-    ];
-    final effectiveSelected = options.any((o) => o.value == selectedProviderId)
-        ? selectedProviderId
-        : (options.isNotEmpty ? options.first.value : '');
-    return BistreSettingRow(
-      label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-      trailing: options.isEmpty
-          ? null
-          : BistreDropdown<String>(
-              key: dropdownKey,
-              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-              selected: effectiveSelected,
-              onSelected: (id) {
-                if (id.isEmpty) {
-                  onSelectNone?.call();
-                } else {
-                  unawaited(controller.ensureCachedModelsLoaded(id));
-                  onSelectProvider(id);
-                }
-              },
-              options: options,
-            ),
-      bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
-          ? ModelPickerField(
-              controller: controller,
-              providerId: selectedProviderId,
-              textController: modelCtrl,
-              focusNode: modelFocus,
-              placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-              onSelectedModel: (_) => onSaveModel(),
-            )
-          : null,
     );
   }
 }

@@ -5,14 +5,17 @@ use std::path::Path;
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
-    ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole, StorageFileEntry, UsageMetrics,
-    lock_or_recover,
+    ModelCatalogInfo, NodeRecord, NodeRole, StorageFileEntry, lock_or_recover,
 };
 
 use crate::events::{emit, note_write};
+use crate::live_voice::LiveVoiceSessionConfig;
+use crate::media::stt_billing::{
+    reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
+};
 use crate::media_fallback::transcribe_ephemeral_wav;
-use crate::voice::{SpeechOptions, synthesize_speech_with_privacy};
-use crate::{InProcessEngine, attachments, providers, storage_files, wallet};
+use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
+use crate::{InProcessEngine, attachments, providers, storage_files};
 
 /// `unpriced_allowed` key for "Allow once" on read aloud and live voice, which are not chat runs.
 pub(crate) const MEDIA_ALLOWANCE: &str = "media";
@@ -164,9 +167,15 @@ impl InProcessEngine {
         self.enforce_wallet_shield(&settings, &provider)?;
 
         let meta_json = if stored_attachments.is_empty() {
-            None
+            Some(crate::goal::human_turn_meta())
         } else {
-            Some(serde_json::json!({ "attachments": stored_attachments }).to_string())
+            Some(
+                serde_json::json!({
+                    crate::goal::TURN_ORIGIN_KEY: crate::goal::ORIGIN_HUMAN,
+                    "attachments": stored_attachments,
+                })
+                .to_string(),
+            )
         };
 
         let system_prompt = thread
@@ -293,10 +302,24 @@ impl InProcessEngine {
             .storage
             .get_provider(provider_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let profile = self.hydrate_provider(raw);
+        let hydrated = self.hydrate_provider(raw);
+        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
+        let profile = adv.speaking(&hydrated);
         let keys = self.load_key_ring(provider_id)?;
-        let reservation = self.reserve_media_spend(&profile, model_id, text).await?;
-        // No voice chosen: the catalog's first voice for the model, else the dialect's own.
+        let rates = adv.resolve_rates(
+            model_id,
+            self.pricing
+                .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
+                .await,
+        );
+        let reservation = reserve_tts_billing(
+            &self.storage,
+            &self.unpriced_allowed,
+            &profile,
+            model_id,
+            rates,
+            text,
+        )?;
         let catalog_voice = self
             .pricing
             .snapshot()
@@ -305,7 +328,7 @@ impl InProcessEngine {
         let voice_name = voice_name
             .filter(|v| !v.trim().is_empty())
             .or(catalog_voice.as_deref());
-        let opts = SpeechOptions::for_engine(&self.storage, provider_id, voice_name);
+        let opts = SpeechOptions::for_engine(&self.storage, provider_id, voice_name)?;
         let audio = synthesize_speech_with_privacy(
             self.http_client()?,
             &profile,
@@ -315,70 +338,13 @@ impl InProcessEngine {
             &opts,
         )
         .await?;
-        if let Some((reservation, input_tokens, estimate)) = reservation {
-            // Speech endpoints return no usage: settle the reserved input estimate.
-            reservation.settle(estimate, input_tokens, 0, "estimated".to_owned())?;
+        if let Some((reservation, fallback_est)) = reservation {
+            let (cost, in_units, out_tokens) = rates
+                .and_then(|r| settle_tts_cost_micros(profile.dialect, r, text, &audio))
+                .unwrap_or((fallback_est, 0, 0));
+            reservation.settle(cost, in_units, out_tokens, "estimated".to_owned())?;
         }
         Ok(audio)
-    }
-
-    /// The Wallet Shield gate for paid requests outside chat runs (read aloud, live
-    /// voice). A reached daily cap blocks them; under a cap an unknown price blocks unless
-    /// "Allow once" was granted for media; a loopback provider is free. Returns the
-    /// reservation, the counted input tokens, and the reserved estimate.
-    async fn reserve_media_spend(
-        &self,
-        profile: &bistre_protocol::ProviderProfile,
-        model_id: &str,
-        input_text: &str,
-    ) -> BistreResult<Option<(wallet::SpendReservation, u64, MoneyMicros)>> {
-        if crate::net::is_loopback_url(&profile.base_url) {
-            return Ok(None);
-        }
-        let settings = self.storage.load_settings().map_err(|err| {
-            BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-        })?;
-        let input_tokens = crate::compaction::estimate_tokens_for_model(input_text, Some(model_id));
-        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &profile.id);
-        let rates = adv.resolve_rates(
-            model_id,
-            self.pricing
-                .rates_for(&crate::registry::CatalogScope::of(profile), model_id)
-                .await,
-        );
-        if rates.is_none()
-            && settings.wallet_daily_ceiling_micros.is_some()
-            && !lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").remove(MEDIA_ALLOWANCE)
-        {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::WalletPriceUnknown,
-                "price_unknown",
-            ));
-        }
-        let usage = UsageMetrics {
-            input_tokens,
-            ..UsageMetrics::default()
-        };
-        let estimate =
-            providers::estimate_cost_micros(profile, rates, &usage).unwrap_or(MoneyMicros::ZERO);
-        let reservation = wallet::SpendReservation::reserve_with_chat_cap(
-            &self.storage,
-            None,
-            profile.id.clone(),
-            model_id.to_owned(),
-            estimate,
-            settings.wallet_daily_ceiling_micros,
-            crate::engine_runs::utc_day_start_unix_ms(),
-            None,
-            bistre_protocol::SpendPurpose::Voice,
-        )
-        .map_err(|err| match err.key {
-            DiagnosticKey::WalletCeilingExceeded => err,
-            other => {
-                BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key())
-            }
-        })?;
-        Ok(Some((reservation, input_tokens, estimate)))
     }
 
     pub(crate) async fn start_live_voice_session_inner(
@@ -392,19 +358,37 @@ impl InProcessEngine {
             .storage
             .get_provider(provider_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let profile = self.hydrate_provider(raw);
+        let hydrated = self.hydrate_provider(raw);
+        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
+        let overrides = crate::provider_prefs::load_provider_overrides(&self.storage, provider_id)?;
+        let profile = adv.speaking(&hydrated);
         let keys = self.load_key_ring(provider_id)?;
-        // Gate only: a live session is open-ended, so the reservation is released at once.
-        drop(
-            self.reserve_media_spend(&profile, model_id, &system_prompt)
-                .await?,
-        );
-        self.live_voice.start_session(
-            profile,
-            keys,
+        let rates = adv.resolve_rates(
             model_id,
-            voice_name,
-            system_prompt,
+            self.pricing
+                .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
+                .await,
+        );
+        let billing = reserve_live_voice_billing(
+            &self.storage,
+            &self.unpriced_allowed,
+            &profile,
+            model_id,
+            rates,
+            &system_prompt,
+        )?;
+        self.live_voice.start_session(
+            LiveVoiceSessionConfig {
+                provider: profile,
+                keys,
+                model: model_id.to_owned(),
+                voice: voice_name,
+                system_prompt,
+                auth_mode: adv.auth_mode,
+                extra_headers: overrides.headers,
+                allow_insecure_http: adv.allow_insecure_http,
+                billing,
+            },
             self.events_tx.clone(),
         )
     }
@@ -536,8 +520,9 @@ impl InProcessEngine {
         Ok(self.hydrate_provider(refreshed))
     }
 
-    /// Transcribes a desktop dictation WAV clip through an enabled audio-capable provider
-    /// (`OpenAI` `/audio/transcriptions` or Gemini audio), gated by Wallet Shield, zero disk cache.
+    /// Transcribes a desktop dictation WAV clip through the configured or discovered STT provider
+    /// (`OpenAI` `/audio/transcriptions` or Gemini audio), with `KeyRing` rotation and Wallet Shield
+    /// audio-duration billing, zero disk cache.
     pub(crate) async fn transcribe_dictation_audio_inner(
         &self,
         wav_bytes: Vec<u8>,
@@ -548,38 +533,29 @@ impl InProcessEngine {
                 "dictation_empty",
             ));
         }
-        let settings = self.storage.load_settings()?;
         let profiles: Vec<bistre_protocol::ProviderProfile> = self
             .storage
             .list_providers()?
             .into_iter()
             .map(|p| self.hydrate_provider(p))
             .collect();
-        let chosen = profiles
-            .into_iter()
-            .find(|p| {
-                p.is_enabled
-                    && matches!(
-                        p.dialect,
-                        bistre_protocol::ProviderDialect::OpenAi
-                            | bistre_protocol::ProviderDialect::GoogleGemini
-                            | bistre_protocol::ProviderDialect::CustomOpenAi
-                    )
-                    && !p.default_model.trim().is_empty()
-                    && (!p.requires_api_key() || p.has_api_key)
-            })
-            .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
-        self.enforce_wallet_shield(&settings, &chosen)?;
+        let snap = self.pricing.snapshot();
+        let (chosen, model) = resolve_dictation_provider(&self.storage, &profiles, &snap)?;
         let keys = self.load_key_ring(&chosen.id)?;
-        let key = keys.primary().unwrap_or("");
-        transcribe_ephemeral_wav(&self.storage, self.http_client()?, &chosen, key, &wav_bytes)
-            .await
-            .ok_or_else(|| {
-                BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "dictation_stt_failed",
-                )
-            })
+        let rates = self
+            .pricing
+            .rates_for(&crate::registry::CatalogScope::of(&chosen), &model)
+            .await;
+        transcribe_ephemeral_wav(
+            &self.storage,
+            self.http_client()?,
+            &chosen,
+            &keys,
+            &model,
+            rates,
+            &wav_bytes,
+        )
+        .await
     }
 
     /// A page of `thread_id`'s nodes before `before_node_id`, oldest first (see storage).

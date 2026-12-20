@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 #[cfg(test)]
 pub(crate) use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
-pub(crate) use crate::tool_call_ids::{heal_and_dedup_tool_calls, sanitize_tool_call_id};
+pub(crate) use crate::tool_call_ids::sanitize_tool_call_id;
 pub(crate) use crate::tools::secret_paths::{
     atomic_write_in_workspace, is_forbidden_secret_path, normalize_rel,
     open_workspace_file_confined, read_workspace_file_confined, verify_no_reparse_ancestors,

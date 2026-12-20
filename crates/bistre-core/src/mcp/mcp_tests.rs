@@ -1,6 +1,7 @@
 //! Streamable HTTP MCP client tests against a scripted local server.
 
 use super::*;
+use crate::mcp_era::cached_http_era;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -105,6 +106,8 @@ async fn mcp_dual_negotiation_supports_2026_discover_and_2025_fallback() -> Test
         url: format!("http://{addr}/mcp"),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     };
     let report = Some(discover_http_mcp_server_with_auth(&transport, &cfg, None).await?);
     assert!(server_task.await.is_ok());
@@ -137,6 +140,8 @@ async fn private_lan_mcp_hosts_are_refused() {
         url: "http://10.0.0.5:3000/mcp".to_owned(),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     };
     let err = call_mcp_tool_rich(&transport, &cfg, None, "x", &json!({}), None)
         .await
@@ -167,6 +172,8 @@ async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_
         url: "http://mcp.example.com/mcp".to_owned(),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     };
     let err = discover_mcp_server(&transport, &remote_http, Some("secret-tok"))
         .await
@@ -202,6 +209,8 @@ async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_
         url: format!("{}/mcp", server.base()),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     };
     let out = call_mcp_tool_rich(
         &transport,
@@ -259,6 +268,8 @@ async fn a_failed_tool_call_is_never_resent_and_the_session_is_closed() -> TestR
         url: format!("{}/mcp", server.base()),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     };
     let transport = McpHttpTransport::new();
     let res = call_mcp_tool_rich(&transport, &cfg, None, "deploy", &json!({}), None).await;
@@ -300,8 +311,8 @@ async fn a_dropped_servers_legacy_session_is_closed_with_delete() -> TestResult 
         session_id: Some("s-41".to_owned()),
         protocol_version: "2025-11-25".to_owned(),
     };
-    remember_http_era(&http_era_key(&gone), legacy);
-    remember_http_era(&http_era_key(&stays), HttpEra::Modern);
+    remember_http_era(&http_era_key(&gone), &gone.id, legacy);
+    remember_http_era(&http_era_key(&stays), &stays.id, HttpEra::Modern);
     let kept: std::collections::HashSet<String> = std::iter::once(http_era_key(&stays)).collect();
     let dropped: Vec<(String, HttpEra)> = forget_http_eras_except(Some(&kept))
         .into_iter()
@@ -356,6 +367,8 @@ async fn an_http_json_rpc_error_is_an_error_not_a_result() -> TestResult {
         url: format!("{}/mcp", server.base()),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     };
     let transport = McpHttpTransport::new();
     let res = call_mcp_tool_rich(&transport, &cfg, None, "deploy", &json!({}), None).await;
@@ -376,6 +389,8 @@ fn http_server(id: &str, base: &str) -> McpServerConfig {
         url: format!("{base}/mcp"),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     }
 }
 
@@ -530,6 +545,8 @@ fn mcp_session_debug_redacts_bearer_token_and_session_id() {
     let transport = McpHttpTransport::new();
     let session = McpSession {
         transport: &transport,
+        server_id: "s",
+        era_key: "k".to_owned(),
         url: "https://mcp.example.invalid/rpc",
         bearer_token: Some(canary),
         session_id: Some(canary.to_owned()),

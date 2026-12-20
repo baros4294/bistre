@@ -83,7 +83,7 @@ fn retry_hint_priority_and_formats() {
     assert_eq!(parse_retry_hint(&empty, body, now), Some(12_500));
     let mut huge = HeaderMap::new();
     huge.insert("retry-after", HeaderValue::from_static("86400"));
-    assert_eq!(parse_retry_hint(&huge, "", now), Some(86_400_000));
+    assert_eq!(parse_retry_hint(&huge, "", now), Some(120_000));
     let mut zero = HeaderMap::new();
     zero.insert("retry-after-ms", HeaderValue::from_static("0"));
     zero.insert("retry-after", HeaderValue::from_static("60"));

@@ -104,7 +104,7 @@
       "placeholders": {}
     },
     "automations.daily_at": {
-      "message": "Mỗi ngày lúc {time} UTC",
+      "message": "Mỗi ngày lúc {time}",
       "context": "Settings > Memory > Scheduled tasks: how often a task runs",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -112,6 +112,22 @@
         "time": {
           "type": "string",
           "example": "09:00"
+        }
+      }
+    },
+    "automations.daily_at_tz": {
+      "message": "Mỗi ngày lúc {time} ({zone})",
+      "context": "Settings > Memory > Scheduled tasks: daily run time with timezone",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "time": {
+          "type": "string",
+          "example": "09:00"
+        },
+        "zone": {
+          "type": "string",
+          "example": "UTC+07:00"
         }
       }
     },
@@ -173,6 +189,13 @@
     "automations.invalid_schedule": {
       "message": "Không hiểu lịch chạy",
       "context": "Settings > Memory > Scheduled tasks: the schedule could not be read",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "automations.last_completed": {
+      "message": "Lần chạy gần nhất thành công",
+      "context": "Settings > Memory > Scheduled tasks: outcome when the last run succeeded",
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
@@ -3918,6 +3941,20 @@
       "max_chars": 26,
       "placeholders": {}
     },
+    "settings.agent.mcp_auth_bearer": {
+      "message": "Bearer token",
+      "context": "Settings > Agent > MCP server: static Bearer token authentication option",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_auth_oauth": {
+      "message": "OAuth 2.1",
+      "context": "Settings > Agent > MCP server: OAuth 2.1 authentication option",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.agent.mcp_cmd_label": {
       "message": "Lệnh",
       "context": "Field label for stdio MCP server launch command",
@@ -3932,11 +3969,72 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_env_add": {
+      "message": "Thêm biến",
+      "context": "Settings > Agent > MCP stdio server: button to save a new environment variable",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_count": {
+      "message": "{count, plural, other{{count} biến môi trường}}",
+      "context": "Settings > Agent > MCP stdio server: count of configured environment variables",
+      "tone": "calm_editorial",
+      "max_chars": 180,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "settings.agent.mcp_env_done": {
+      "message": "Xong",
+      "context": "Settings > Agent > MCP stdio server: button closing the environment variable editor",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_edit": {
+      "message": "Biến môi trường",
+      "context": "Settings > Agent > MCP stdio server: button opening per-server environment variables",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_hint": {
+      "message": "Truyền cho tiến trình máy chủ cục bộ này. Giá trị lưu trong kho bảo mật của thiết bị.",
+      "context": "Settings > Agent > MCP stdio server: explains environment variables are sealed in vault",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_key_placeholder": {
+      "message": "VARIABLE_NAME",
+      "context": "Placeholder for an MCP stdio environment variable name",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_val_placeholder": {
+      "message": "Giá trị",
+      "context": "Placeholder for an MCP stdio environment variable value",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.agent.mcp_name_label": {
       "message": "Tên máy chủ",
       "context": "Field label for MCP server display name",
       "tone": "calm_editorial",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_oauth_unset": {
+      "message": "Chưa đặt mã OAuth 2.1",
+      "context": "Settings > Agent > MCP HTTP server: status when OAuth 2.1 mode has no stored token yet",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.mcp_registry_add": {
@@ -5249,6 +5347,27 @@
       "context": "Settings > Default models: heading of the section choosing which speech model reads replies aloud",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_auto": {
+      "message": "Tự động",
+      "context": "Settings > Default models > Speech to text: option to pick the model automatically",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_heading": {
+      "message": "Chuyển giọng nói thành văn bản",
+      "context": "Settings > Default models: heading for configuring the speech-to-text model",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_hint": {
+      "message": "Dùng cho nhập giọng nói và chép lời tệp âm thanh.",
+      "context": "Settings > Default models > Speech to text: explains where the model is used",
+      "tone": "calm_editorial",
+      "max_chars": 96,
       "placeholders": {}
     },
     "settings.default_models.summary_heading": {

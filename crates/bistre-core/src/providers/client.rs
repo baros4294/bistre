@@ -28,8 +28,9 @@ use crate::error_policy::{
     failure_error, parse_retry_hint,
 };
 pub(crate) use crate::privacy_policy::{AuthMode, StreamRequestOptions, WireRequest};
+use crate::providers::idle_timeout::StreamIdleTracker;
 use crate::registry::ModelRates;
-use crate::sse::{INITIAL_LINE_TIMEOUT, STREAMING_LINE_TIMEOUT, SseFramer};
+use crate::sse::SseFramer;
 pub(crate) use crate::wire_stream::StreamOutcome;
 use crate::wire_stream::StreamState;
 
@@ -45,17 +46,7 @@ pub(crate) fn estimate_cost_micros(
     if crate::net::is_loopback_url(&provider.base_url) || usage.is_zero() {
         return Some(MoneyMicros::ZERO);
     }
-    rates.and_then(|r| {
-        let base = r.cost_for_dialect(provider.dialect, usage)?;
-        let scaled = if usage.fast_speed || usage.priority_tier {
-            base.as_micros().saturating_mul(2)
-        } else if usage.flex_tier {
-            base.as_micros() / 2
-        } else {
-            base.as_micros()
-        };
-        Some(MoneyMicros::from_micros(scaled))
-    })
+    rates.and_then(|r| r.cost_for_dialect(provider.dialect, usage))
 }
 
 static CRYPTO_PROVIDER_INIT: OnceLock<()> = OnceLock::new();
@@ -97,6 +88,7 @@ fn build_attempt_request(
     key: Option<&str>,
 ) -> BistreResult<reqwest::RequestBuilder> {
     crate::privacy_policy::require_secure_provider_url(&wire.url, wire.allow_insecure_http)?;
+    crate::request_body::validate_protocol_version_headers(&wire.headers)?;
     let mut headers = wire.headers.clone();
     match (wire.auth, key) {
         (AuthMode::Native, Some(key)) => {
@@ -288,7 +280,7 @@ pub(crate) async fn fetch_models_with_auth(
     if provider.dialect == ProviderDialect::Anthropic {
         headers.insert(
             "anthropic-version",
-            HeaderValue::from_static(bistre_protocol::dialect::ANTHROPIC_API_VERSION),
+            HeaderValue::from_static(crate::request_body::resolved_anthropic_api_version()),
         );
     }
     let url = format!("{base}{}", models_path(provider, keys));
@@ -404,11 +396,52 @@ where
     clippy::too_many_arguments,
     reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
 )]
+pub(crate) async fn stream_completion_with_options<F, T>(
+    client: &reqwest::Client,
+    provider: &ProviderProfile,
+    keys: &KeyRing,
+    model: &str,
+    system_prompt: &str,
+    history: &[NodeRecord],
+    gen_params: GenerationParams,
+    data_dir: Option<&Path>,
+    options: &StreamRequestOptions<'_>,
+    cancel_flag: &AtomicBool,
+    on_delta: F,
+    on_thinking: T,
+) -> BistreResult<StreamOutcome>
+where
+    F: FnMut(&str) + Send,
+    T: FnMut(&str) + Send,
+{
+    stream_completion_with_hop_guard(
+        client,
+        provider,
+        keys,
+        model,
+        system_prompt,
+        history,
+        gen_params,
+        data_dir,
+        options,
+        cancel_flag,
+        on_delta,
+        on_thinking,
+        |_| std::future::ready(Ok(())),
+    )
+    .await
+}
+
+/// Streams a completion with an async pre-hop guard invoked before each Gemini continuation hop.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
+)]
 #[expect(
     clippy::too_many_lines,
     reason = "Single linear SSE transport, preupload, cancellation, and cleanup lifecycle."
 )]
-pub(crate) async fn stream_completion_with_options<F, T>(
+pub(crate) async fn stream_completion_with_hop_guard<F, T, H, Fut>(
     client: &reqwest::Client,
     provider: &ProviderProfile,
     keys: &KeyRing,
@@ -421,10 +454,13 @@ pub(crate) async fn stream_completion_with_options<F, T>(
     cancel_flag: &AtomicBool,
     mut on_delta: F,
     mut on_thinking: T,
+    mut before_gemini_hop: H,
 ) -> BistreResult<StreamOutcome>
 where
     F: FnMut(&str) + Send,
     T: FnMut(&str) + Send,
+    H: FnMut(UsageMetrics) -> Fut,
+    Fut: Future<Output = BistreResult<()>> + Send,
 {
     let clean_model = model.trim();
     if clean_model.is_empty() {
@@ -558,10 +594,13 @@ where
                 options.private_requests,
             );
         }
+        let effort = gen_params.reasoning_effort.clone();
+        let allowed_tool_names = crate::long_decode::extract_allowed_tool_names(options.tools_wire);
         let mut state = StreamState::default();
+        state.allowed_tool_names = allowed_tool_names.clone();
         let is_chained = store_server_state && effective_opts.previous_server_id.is_some();
         // When chained, attempt once WITHOUT blind heals or dialect downgrade; if rejected with
-        // 400/404, rebuild the full unchained request on the same dialect first.
+        // 400/404/410/422, rebuild the full unchained request on the same dialect first.
         let mut dispatched = tokio::select! {
             biased;
             () = until_cancelled(cancel_flag) => None,
@@ -578,10 +617,12 @@ where
         };
         if is_chained
             && let Some(Err(ref err)) = dispatched
-            && err
-                .detail_code
-                .as_deref()
-                .is_some_and(|d| d.starts_with("http_400") || d.starts_with("http_404"))
+            && err.detail_code.as_deref().is_some_and(|d| {
+                d.starts_with("http_400")
+                    || d.starts_with("http_404")
+                    || d.starts_with("http_410")
+                    || d.starts_with("http_422")
+            })
         {
             effective_opts.previous_server_id = None;
             effective_opts.chain_first_new_index = 0;
@@ -650,9 +691,11 @@ where
                 return Err(err);
             }
         };
+        state.out.dispatched = true;
 
+        let can_bg_resume = options.background_long_decode && store_server_state;
         let mut sse = SseFramer::new();
-        let mut received_any = false;
+        let mut idle_tracker = StreamIdleTracker::for_effort(&effort, tokio::time::Instant::now());
         let mut epoch = resume_epoch();
         let mut last_byte = std::time::Instant::now();
         loop {
@@ -660,16 +703,13 @@ where
                 state.out.cancelled = true;
                 break;
             }
-            let idle = if received_any {
-                STREAMING_LINE_TIMEOUT
-            } else {
-                INITIAL_LINE_TIMEOUT
-            };
             let waited = tokio::select! {
                 biased;
                 () = until_cancelled(cancel_flag) => None,
                 () = stalled_across_resume(epoch, last_byte) => Some(Ok(Err(None))),
-                r = tokio::time::timeout(idle, resp.chunk()) => Some(r.map(|c| c.map_err(Some))),
+                r = tokio::time::timeout_at(idle_tracker.deadline(), resp.chunk()) => {
+                    Some(r.map(|c| c.map_err(Some)))
+                }
             };
             let Some(waited) = waited else {
                 state.out.cancelled = true;
@@ -683,12 +723,13 @@ where
                         Ok(Err(None)) => "resume_stall",
                         _ => "stream_io",
                     };
-                    // Once any output reached the user the request is paid and visible: keep it and
-                    // mark the reply interrupted. Only a stream that produced nothing may be retried.
-                    if crate::error_policy::may_retry_stream(
-                        &state.out.full_text,
-                        state.out.tool_calls.len(),
-                    ) && state.out.thinking_text.is_empty()
+                    let has_bg_id = can_bg_resume && state.out.provider_response_id.is_some();
+                    if !has_bg_id
+                        && crate::error_policy::may_retry_stream(
+                            &state.out.full_text,
+                            state.out.tool_calls.len(),
+                        )
+                        && state.out.thinking_text.is_empty()
                     {
                         return Err(BistreError::with_detail(
                             DiagnosticKey::ProviderStreamInterrupted,
@@ -704,7 +745,6 @@ where
             };
             last_byte = std::time::Instant::now();
             epoch = resume_epoch();
-            received_any = true;
             if let Some(id) = options.raw_request_id {
                 crate::raw_exchange::append_response_if_allowed(
                     id,
@@ -719,12 +759,13 @@ where
             let payloads = match sse.push_bytes(&bytes) {
                 Ok(payloads) => payloads,
                 Err(err) => {
-                    // The buffer cap follows the dropped-stream rule. Retry only when nothing
-                    // was shown; otherwise keep the paid, visible output and mark it interrupted.
-                    if crate::error_policy::may_retry_stream(
-                        &state.out.full_text,
-                        state.out.tool_calls.len(),
-                    ) && state.out.thinking_text.is_empty()
+                    let has_bg_id = can_bg_resume && state.out.provider_response_id.is_some();
+                    if !has_bg_id
+                        && crate::error_policy::may_retry_stream(
+                            &state.out.full_text,
+                            state.out.tool_calls.len(),
+                        )
+                        && state.out.thinking_text.is_empty()
                     {
                         return Err(err);
                     }
@@ -738,7 +779,13 @@ where
                 }
             };
             for payload in payloads {
+                let before = state.semantic_delta_count;
                 state.handle_payload(provider.dialect, &payload, &mut on_delta, &mut on_thinking);
+                if state.semantic_delta_count > before
+                    && let Some(phase) = state.last_semantic_phase
+                {
+                    idle_tracker.on_semantic_phase(phase, tokio::time::Instant::now());
+                }
             }
             if state.terminal.is_hard() {
                 break;
@@ -753,78 +800,39 @@ where
             on_delta(&tail);
         }
         state.finalize(provider.dialect);
-
-        // An error frame (or a plain JSON error body) is the real ending. Without
-        // output, a retryable one (overload, server error) takes the retry path and anything
-        // else fails at once with the provider's reason; after output, the reply is kept and
-        // marked interrupted.
-        if let Some(crate::finish::FinishKind::Error { retryable, code }) = state.out.finish.clone()
-            && !state.out.cancelled
-        {
-            let no_output = state.out.full_text.is_empty()
-                && state.out.thinking_text.is_empty()
-                && state.out.tool_calls.is_empty();
-            if no_output {
-                let mut detail = format!("stream_error:{}", crate::finish::sanitize_reason(&code));
-                if let Some(reason) = state.out.error_reason.as_deref() {
-                    detail.push_str(";reason=");
-                    detail.push_str(reason);
-                }
-                let key = if retryable {
-                    DiagnosticKey::ProviderStreamInterrupted
-                } else {
-                    DiagnosticKey::ProviderRequestFailed
-                };
-                return Err(BistreError::with_detail(key, detail));
-            }
-            state.out.interrupted = true;
-        }
-
-        if !state.out.cancelled && !state.terminal.is_seen() {
-            if state.out.full_text.is_empty()
-                && state.out.thinking_text.is_empty()
-                && state.out.tool_calls.is_empty()
-            {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderStreamInterrupted,
-                    "eof_before_output",
-                ));
-            }
-            state.out.interrupted = true;
-        }
-        // Opt-in server-side `background: true` SSE stream resume on drop (only when storing).
-        if state.out.interrupted
-            && !state.out.cancelled
-            && options.background_long_decode
-            && store_server_state
-        {
-            crate::long_decode::try_resume_background_stream(
-                client,
-                provider.dialect,
-                base,
-                options.auth_mode,
-                request_keys,
-                cancel_flag,
-                &mut state,
-                &mut on_delta,
-                &mut on_thinking,
-            )
-            .await;
-        }
-        // Gemini client-side Long Decode continuation loop (up to MAX_CONTINUATION_HOPS).
-        if provider.dialect == ProviderDialect::GoogleGemini && !options.disable_continuation {
-            crate::long_decode::run_gemini_continuation_hops(
-                client,
-                &baseline_wire,
-                request_keys,
-                store_server_state,
-                cancel_flag,
-                &mut state.out,
-                &mut on_delta,
-                &mut on_thinking,
-            )
-            .await;
-        }
+        let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
+            client,
+            dialect: provider.dialect,
+            base,
+            auth: options.auth_mode,
+            keys: request_keys,
+            effort: &effort,
+            allow_insecure_http: options.allow_insecure_http,
+            include_gemini_api_revision: !options
+                .cached_caps
+                .contains(&crate::capability_cache::CachedCapability::NoGeminiApiRevision),
+            cancel_flag,
+        };
+        let gem_ctx = crate::long_decode::GeminiHopCtx {
+            client,
+            baseline_wire: &baseline_wire,
+            keys: request_keys,
+            store_server_state,
+            effort: &effort,
+            allowed_tool_names: allowed_tool_names.as_ref(),
+            cancel_flag,
+        };
+        crate::long_decode::finish_stream_with_resumes_and_hops(
+            &bg_ctx,
+            &gem_ctx,
+            can_bg_resume,
+            options.disable_continuation,
+            &mut state,
+            &mut on_delta,
+            &mut on_thinking,
+            &mut before_gemini_hop,
+        )
+        .await?;
 
         Ok(state.out)
     }

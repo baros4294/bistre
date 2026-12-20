@@ -32,6 +32,8 @@ pub(crate) enum RecoveryAction {
 
 /// Maximum total seconds to wait across 429/5xx rate-limit backoffs before stopping a run.
 pub(crate) const RETRY_WATCHDOG_MAX_WAIT_SECS: u32 = 1800;
+/// Maximum seconds honored from a single provider `Retry-After` header hint.
+const MAX_RETRY_AFTER_HINT_SECS: u64 = 120;
 
 /// Computes jittered exponential backoff (in milliseconds) honoring `Retry-After` within the
 /// `RETRY_WATCHDOG_MAX_WAIT_SECS` budget. `None` means give up: the budget is spent, or
@@ -56,7 +58,8 @@ pub(crate) fn compute_backoff_wait_ms(
         .saturating_pow(attempt.min(6))
         .saturating_mul(2)
         .min(180);
-    let base_secs = retry_after_header_secs.map_or(exp_secs, |hdr| hdr.max(1));
+    let base_secs =
+        retry_after_header_secs.map_or(exp_secs, |hdr| hdr.clamp(1, MAX_RETRY_AFTER_HINT_SECS));
     // Sub-second jitter from a per-run seed (splitmix64; no RNG crate needed).
     let mut z = jitter_seed
         .wrapping_add(u64::from(attempt).wrapping_mul(0x9E37_79B9_7F4A_7C15))

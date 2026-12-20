@@ -20,10 +20,12 @@ mod read_pool;
 mod schema;
 mod schema_v16;
 mod schema_v17;
+mod schema_v18;
 mod search;
 mod story;
 #[cfg(test)]
 mod tests;
+mod thread_commit;
 mod thread_queries;
 mod thread_repo;
 pub mod wal_maintenance;
@@ -67,12 +69,13 @@ pub use harness::{AgentRunUpdate, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use read_pool::ReadPoolQuiesceGuard;
 pub use schema_v17::PendingRemoteDeletion;
+pub use schema_v18::{ToolExecutionIntent, ToolIntentState};
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 17;
+pub const CURRENT_SCHEMA_VERSION: u32 = 18;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
@@ -435,18 +438,9 @@ impl StorageHandle {
         let thread = self
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let mut nodes = self.list_nodes(thread_id)?;
+        let nodes = self.list_nodes(thread_id)?;
         if format.eq_ignore_ascii_case("json") {
-            for node in &mut nodes {
-                node.provider_meta_json =
-                    sanitize_portable_meta(node.provider_meta_json.as_deref());
-            }
-            let payload = serde_json::json!({
-                "thread": thread,
-                "nodes": nodes,
-            });
-            return serde_json::to_string_pretty(&payload)
-                .map_err(|_| BistreError::new(DiagnosticKey::ExportFailed));
+            return durability::format_exported_thread_json(thread, nodes, now_unix_ms());
         }
 
         let mut md = format!("# {}\n\n", thread.title);

@@ -55,7 +55,9 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
     let modern = args.iter().any(|a| a == "modern");
     // A `2025-03-26` server answers `initialize` with its own version, not the client's.
     let march_2025 = args.iter().any(|a| a == "v2025-03-26");
+    let hang_ping = args.iter().any(|a| a == "hang_ping");
     let mut task_polls = 0_u32;
+    let mut held_id: Option<Value> = None;
     let note = |text: &str| -> std::io::Result<()> {
         if let Some(path) = heartbeat.as_deref() {
             let mut f = std::fs::OpenOptions::new()
@@ -96,11 +98,22 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
                 "{}",
                 json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } })
             )?,
+            Some("ping") if !hang_ping => writeln!(out, "{}", reply(json!({})))?,
             Some("tools/list") => writeln!(out, "{}", reply(tools_page(&msg)))?,
             Some("tools/call") => match msg.pointer("/params/name").and_then(Value::as_str) {
+                Some("hold") => {
+                    held_id = Some(id);
+                }
                 Some(name) if instant_result(name, &msg).is_some() => {
                     let result = instant_result(name, &msg).unwrap_or(Value::Null);
                     writeln!(out, "{}", reply(result))?;
+                    if let Some(hid) = held_id.take() {
+                        writeln!(
+                            out,
+                            "{}",
+                            json!({ "jsonrpc": "2.0", "id": hid, "result": { "content": [{ "type": "text", "text": "released" }] } })
+                        )?;
+                    }
                 }
                 Some("server_requests") => {
                     // A server request that reuses the client's id, then a ping.
@@ -204,6 +217,13 @@ fn instant_result(name: &str, msg: &Value) -> Option<Value> {
     let text = |t: String| json!({ "content": [{ "type": "text", "text": t }] });
     match name {
         "pid" => Some(text(std::process::id().to_string())),
+        "env_echo" => Some(text(format!(
+            "secret={} preload={}",
+            std::env::var_os("TEST_MCP_SECRET")
+                .map_or_else(String::new, |v| v.to_string_lossy().into_owned()),
+            std::env::var_os("LD_PRELOAD")
+                .map_or_else(String::new, |v| v.to_string_lossy().into_owned()),
+        ))),
         "meta" => Some(text(
             msg.pointer("/params/_meta/io.modelcontextprotocol~1protocolVersion")
                 .and_then(Value::as_str)
@@ -266,6 +286,8 @@ fn mock_server_era(
         url: String::new(),
         enabled: true,
         env: std::collections::BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
     })
 }
 
@@ -471,5 +493,107 @@ async fn closing_a_session_lets_the_server_exit_on_its_own() -> TestResult {
     pid_of(&server).await?;
     close_stdio_session(&server.id);
     assert!(wait_for_note(&notes, "eof").await.is_some());
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_calls_demux_without_blocking_and_cancel_preserves_framing() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let notes = dir.path().join("notes.txt");
+    let server = mock_server("demux-cancel", Some(&notes))?;
+    let _session = SessionGuard(server.id.clone());
+    let first_pid = pid_of(&server).await?;
+    let empty_args = json!({});
+    let hold_fut = call_stdio_mcp_tool(&server, "hold", &empty_args, None);
+    let pid_fut = async {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        call_stdio_mcp_tool(&server, "pid", &json!({}), None).await
+    };
+    let (held, concurrent_pid) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(hold_fut, pid_fut)
+    })
+    .await?;
+    assert_eq!(concurrent_pid?.text, first_pid);
+    assert_eq!(held?.text, "released");
+
+    let cancelled = tokio::time::timeout(
+        Duration::from_millis(200),
+        call_stdio_mcp_tool(&server, "slow", &json!({}), None),
+    )
+    .await;
+    assert!(cancelled.is_err());
+    assert!(wait_for_note(&notes, "cancelled ").await.is_some());
+    assert_eq!(pid_of(&server).await?, first_pid);
+    Ok(())
+}
+
+#[tokio::test]
+async fn close_all_stdio_sessions_closes_busy_session_cleanly() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let notes = dir.path().join("busy_eof.txt");
+    let server = mock_server("busy-close", Some(&notes))?;
+    pid_of(&server).await?;
+    let srv_bg = server.clone();
+    let inflight =
+        tokio::spawn(async move { call_stdio_mcp_tool(&srv_bg, "slow", &json!({}), None).await });
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    crate::mcp_stdio::close_all_stdio_sessions();
+    let res = tokio::time::timeout(Duration::from_secs(5), inflight).await??;
+    assert_eq!(
+        res.err().and_then(|e| e.detail_code).as_deref(),
+        Some("mcp_stdio_closed")
+    );
+    assert!(wait_for_note(&notes, "eof").await.is_some());
+    Ok(())
+}
+
+#[tokio::test]
+async fn vault_env_overlay_passes_secrets_blocks_ld_preload_and_hashes_fingerprint() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let vault = bistre_crypto::LocalSecretVault::open(
+        dir.path(),
+        Some(bistre_crypto::VaultKey::generate()?),
+    )?;
+    let mut server = mock_server("vault-env-stdio", None)?;
+    let _session = SessionGuard(server.id.clone());
+    server
+        .env
+        .insert("LD_PRELOAD".to_owned(), "/tmp/evil.so".to_owned());
+    crate::mcp::mcp_vault::set_server_env_secret(
+        &vault,
+        &server.id,
+        "TEST_MCP_SECRET",
+        "vault-token-77",
+    )?;
+    server.env_secret_keys = vec!["TEST_MCP_SECRET".to_owned()];
+    let resolved = crate::mcp::mcp_vault::resolve_stdio_env(&server, Some(&vault));
+    let fp = crate::mcp_era::stdio_session_fingerprint(&server, &resolved);
+    assert!(!fp.contains("vault-token-77"));
+    let out = crate::mcp_stdio::call_stdio_mcp_tool_with_env(
+        &server,
+        &resolved,
+        "env_echo",
+        &json!({}),
+        None,
+    )
+    .await?;
+    assert_eq!(out.text, "secret=vault-token-77 preload=");
+    Ok(())
+}
+
+#[tokio::test]
+async fn ping_timeout_recycles_stalled_stdio_session() -> TestResult {
+    let mut server = mock_server("ping-stall", None)?;
+    server.args.push("hang_ping".to_owned());
+    let _session = SessionGuard(server.id.clone());
+    let before = pid_of(&server).await?;
+    let env = std::collections::BTreeMap::new();
+    let err = crate::mcp_stdio::ping_stdio_session(&server, &env, Duration::from_millis(150))
+        .await
+        .err()
+        .ok_or("stalled ping must time out")?;
+    assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_timeout"));
+    let after = pid_of(&server).await?;
+    assert_ne!(before, after);
     Ok(())
 }

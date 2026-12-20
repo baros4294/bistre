@@ -402,6 +402,7 @@ impl InProcessEngine {
             ..providers::StreamRequestOptions::default()
         };
         let cancel = AtomicBool::new(false);
+        let partial_out = std::sync::Mutex::new(String::new());
         let stream_fut = providers::stream_completion_with_options(
             self.http_client()?,
             &provider,
@@ -413,14 +414,26 @@ impl InProcessEngine {
             None,
             &opts,
             &cancel,
-            |_| {},
-            |_| {},
+            |d| crate::utility_chat::append_partial_utility_output(&partial_out, d),
+            |t| crate::utility_chat::append_partial_utility_output(&partial_out, t),
         );
         let mut outcome = if slot == UtilitySlot::Title {
             tokio::select! {
                 res = stream_fut => res?,
                 () = tokio::time::sleep(TITLE_GENERATION_TIMEOUT) => {
                     providers::trigger_cancel(&cancel);
+                    let partial = bistre_protocol::lock_or_recover(&partial_out, "utility_partial").clone();
+                    self.settle_utility_timeout(
+                        reservation,
+                        slot,
+                        thread_id,
+                        &provider,
+                        &model,
+                        rates,
+                        est_input,
+                        &partial,
+                        is_local,
+                    );
                     return Err(BistreError::with_detail(
                         DiagnosticKey::ProviderStreamInterrupted,
                         "title_timeout",
@@ -446,6 +459,7 @@ impl InProcessEngine {
             &provider.id,
             &model,
             &outcome.usage,
+            "settled",
         );
 
         let finish_kind = outcome.finish;
@@ -459,61 +473,6 @@ impl InProcessEngine {
             finish_kind,
             thinking_len,
         })
-    }
-
-    fn record_utility_heals(
-        &self,
-        provider: &ProviderProfile,
-        model: &str,
-        applied_heals: &[String],
-    ) {
-        let cap_now_ms = utc_now_unix_ms();
-        for code in applied_heals {
-            if let Some(cap) = crate::capability_cache::CachedCapability::from_heal_code(code) {
-                crate::capability_cache::record_capability(
-                    &self.storage,
-                    provider.dialect,
-                    &provider.base_url,
-                    model,
-                    cap,
-                    cap_now_ms,
-                );
-            }
-        }
-    }
-
-    fn settle_utility_spend(
-        &self,
-        reservation: Option<wallet::SpendReservation>,
-        slot: UtilitySlot,
-        thread_id: Option<&str>,
-        provider_id: &str,
-        model: &str,
-        usage: &UsageMetrics,
-    ) {
-        let request_id = format!("utility:{}:{}", slot.as_str(), Uuid::now_v7());
-        if let Some(res) = reservation {
-            if let Err(err) = res.settle_for_request(
-                Some(request_id),
-                usage.estimated_cost_micros,
-                usage.input_tokens,
-                usage.output_tokens,
-                "settled".to_owned(),
-            ) {
-                tracing::warn!(key = err.key.as_key(), "utility wallet settlement failed");
-            }
-        } else if let Err(err) = self.storage.record_wallet_entry_with_usage(
-            thread_id.map(str::to_owned),
-            provider_id.to_owned(),
-            model.to_owned(),
-            usage.estimated_cost_micros,
-            usage.input_tokens,
-            usage.output_tokens,
-            "settled".to_owned(),
-            slot.purpose(),
-        ) {
-            tracing::warn!(key = err.key.as_key(), "utility local ledger record failed");
-        }
     }
 
     /// Generates and persists a short title for `thread_id` using the Default models Title slot.

@@ -14,17 +14,26 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect, ProviderProfile, StoredAttachment};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ProviderDialect,
+    ProviderProfile, StoredAttachment,
+};
+use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
-use super::media_gen_http::{transcribe_gemini_audio, transcribe_openai_audio};
+use super::media_gen_http::MediaHttpConfig;
+use super::media_stt_http::{
+    TranscriptionResult, transcribe_gemini_audio, transcribe_openai_audio,
+};
+use super::stt_billing::{SttReservation, resolve_stt_model};
 use crate::attachments::{
     MAX_ATTACHMENT_BYTES, dialect_supports_attachment_natively, parse_node_attachments,
     read_attachment_bytes, resolve_blob_path,
 };
+use crate::credentials::KeyRing;
 use crate::privacy_policy::FallbackPolicy;
 use crate::process_util::{no_window_command, run_bounded};
-use crate::registry::{Modality, ModalitySet};
+use crate::registry::{Modality, ModalitySet, ModelRates};
 
 /// Maximum keyframes extracted from one video for vision-only models.
 pub(crate) const MAX_VIDEO_KEYFRAMES: usize = 6;
@@ -50,7 +59,7 @@ pub(crate) struct MediaFallbackOutcome {
     reason = "Explicit immutable fallback inputs avoid bundling unrelated transport state."
 )]
 pub(crate) async fn prepare_history_media_fallbacks(
-    storage: &bistre_storage::StorageHandle,
+    storage: &StorageHandle,
     client: &reqwest::Client,
     data_dir: &Path,
     dialect: ProviderDialect,
@@ -82,9 +91,15 @@ pub(crate) async fn prepare_history_media_fallbacks(
                 continue;
             }
             if att.mime_type.starts_with("audio/") {
-                if let Some(transcript) =
-                    transcribe_audio_cached(client, data_dir, &att, fallback_audio_provider, policy)
-                        .await
+                if let Some(transcript) = transcribe_audio_cached(
+                    storage,
+                    client,
+                    data_dir,
+                    &att,
+                    fallback_audio_provider,
+                    policy,
+                )
+                .await
                 {
                     appended_notes
                         .push(format!("[Audio transcript of {}]\n{transcript}", att.name));
@@ -96,31 +111,17 @@ pub(crate) async fn prepare_history_media_fallbacks(
                 && accepts_images
                 && !policy.private_requests
             {
-                let frames = extract_video_keyframes_cached(data_dir, &att).await;
-                let audio_transcript =
-                    if let Some(audio_att) = extract_video_audio_cached(data_dir, &att).await {
-                        transcribe_audio_cached(
-                            client,
-                            data_dir,
-                            &audio_att,
-                            fallback_audio_provider,
-                            policy,
-                        )
-                        .await
-                    } else {
-                        None
-                    };
-                if !frames.is_empty() || audio_transcript.is_some() {
-                    let frame_count = frames.len();
+                if let Some((frames, note)) = try_video_fallback(
+                    storage,
+                    client,
+                    data_dir,
+                    &att,
+                    fallback_audio_provider,
+                    policy,
+                )
+                .await
+                {
                     extra_atts.extend(frames);
-                    let mut note = format!(
-                        "[Video fallback for {}: extracted {frame_count} keyframes]",
-                        att.name
-                    );
-                    if let Some(tr) = audio_transcript {
-                        note.push_str("\n[Video audio transcript]\n");
-                        note.push_str(&tr);
-                    }
                     appended_notes.push(note);
                     out.handled_hashes.insert(att.blake3_hex.clone());
                     continue;
@@ -134,6 +135,44 @@ pub(crate) async fn prepare_history_media_fallbacks(
         apply_node_fallback_updates(node, kept_atts, extra_atts, &appended_notes);
     }
     out
+}
+
+async fn try_video_fallback(
+    storage: &StorageHandle,
+    client: &reqwest::Client,
+    data_dir: &Path,
+    att: &StoredAttachment,
+    fallback_audio_provider: Option<(&ProviderProfile, &str)>,
+    policy: FallbackPolicy,
+) -> Option<(Vec<StoredAttachment>, String)> {
+    let frames = extract_video_keyframes_cached(data_dir, att).await;
+    let audio_transcript = if let Some(audio_att) = extract_video_audio_cached(data_dir, att).await
+    {
+        transcribe_audio_cached(
+            storage,
+            client,
+            data_dir,
+            &audio_att,
+            fallback_audio_provider,
+            policy,
+        )
+        .await
+    } else {
+        None
+    };
+    if frames.is_empty() && audio_transcript.is_none() {
+        return None;
+    }
+    let mut note = format!(
+        "[Video fallback for {}: extracted {} keyframes]",
+        att.name,
+        frames.len()
+    );
+    if let Some(tr) = audio_transcript {
+        note.push_str("\n[Video audio transcript]\n");
+        note.push_str(&tr);
+    }
+    Some((frames, note))
 }
 
 fn apply_node_fallback_updates(
@@ -172,7 +211,52 @@ fn cache_dir_for(data_dir: &Path, blake3_hex: &str) -> PathBuf {
         .join(format!("fallback_{blake3_hex}"))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable STT fallback parameters keep Wallet Shield and transport testable."
+)]
+async fn dispatch_billed_stt(
+    storage: &StorageHandle,
+    client: &reqwest::Client,
+    provider: &ProviderProfile,
+    keys: &KeyRing,
+    model: &str,
+    catalog_rates: Option<ModelRates>,
+    att: &StoredAttachment,
+    bytes: &[u8],
+) -> BistreResult<String> {
+    let cfg = MediaHttpConfig::load(storage, provider)?;
+    let reservation = SttReservation::reserve(
+        storage,
+        provider,
+        model,
+        catalog_rates,
+        &att.mime_type,
+        bytes,
+    )?;
+    let result: TranscriptionResult = match cfg.dialect {
+        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
+            transcribe_openai_audio(client, provider, keys, model, att, bytes, &cfg).await?
+        }
+        ProviderDialect::GoogleGemini => {
+            transcribe_gemini_audio(client, provider, keys, model, att, bytes, &cfg).await?
+        }
+        ProviderDialect::Anthropic => {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderRequestFailed,
+                "stt_unsupported_dialect",
+            ));
+        }
+    };
+    let trimmed = trim_transcript(&result.text).ok_or_else(|| {
+        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text")
+    })?;
+    reservation.settle(result.reported_seconds, &result.usage, &trimmed);
+    Ok(trimmed)
+}
+
 async fn transcribe_audio_cached(
+    storage: &StorageHandle,
     client: &reqwest::Client,
     data_dir: &Path,
     att: &StoredAttachment,
@@ -188,9 +272,11 @@ async fn transcribe_audio_cached(
         return Some(cached);
     }
     let (provider, api_key) = provider_and_key?;
-    if api_key.trim().is_empty() && provider.requires_api_key() {
+    let keys = KeyRing::from_vault_text(api_key);
+    if keys.is_empty() && provider.requires_api_key() {
         return None;
     }
+    let model = resolve_stt_model(storage, provider, None)?;
     let bytes = crate::off_worker::in_place(|| {
         read_attachment_bytes(
             data_dir,
@@ -198,32 +284,21 @@ async fn transcribe_audio_cached(
             usize::try_from(MAX_ATTACHMENT_BYTES).unwrap_or(usize::MAX),
         )
     })?;
-    let transcript = match provider.dialect {
-        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
-            transcribe_openai_audio(
-                client,
-                provider,
-                api_key,
-                att,
-                &bytes,
-                policy.allow_insecure_http,
-            )
-            .await
+    let trimmed = match dispatch_billed_stt(
+        storage, client, provider, &keys, &model, None, att, &bytes,
+    )
+    .await
+    {
+        Ok(text) => text,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                detail = err.detail_code.as_deref().unwrap_or(""),
+                "audio fallback transcription skipped"
+            );
+            return None;
         }
-        ProviderDialect::GoogleGemini => {
-            transcribe_gemini_audio(
-                client,
-                provider,
-                api_key,
-                att,
-                &bytes,
-                policy.allow_insecure_http,
-            )
-            .await
-        }
-        ProviderDialect::Anthropic => None,
-    }?;
-    let trimmed = trim_transcript(&transcript)?;
+    };
     if !policy.private_requests
         && let Err(err) = bistre_protocol::atomic_write_bytes(&cache_path, trimmed.as_bytes())
     {
@@ -238,22 +313,29 @@ fn trim_transcript(raw: &str) -> Option<String> {
 }
 
 /// Transcribes an ephemeral in-memory WAV clip (desktop dictation fallback) through an
-/// audio-capable provider with zero disk persistence.
+/// audio-capable provider with audio-duration Wallet Shield billing and zero disk persistence.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable dictation STT parameters keep billing and transport isolated."
+)]
 pub(crate) async fn transcribe_ephemeral_wav(
-    storage: &bistre_storage::StorageHandle,
+    storage: &StorageHandle,
     client: &reqwest::Client,
     provider: &ProviderProfile,
-    api_key: &str,
+    keys: &KeyRing,
+    model: &str,
+    catalog_rates: Option<ModelRates>,
     wav_bytes: &[u8],
-) -> Option<String> {
-    let allow_insecure_http =
-        crate::provider_prefs::load_provider_advanced(storage, &provider.id).allow_insecure_http;
+) -> BistreResult<String> {
     let len = u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX);
-    if wav_bytes.is_empty()
-        || len > MAX_ATTACHMENT_BYTES
-        || (api_key.trim().is_empty() && provider.requires_api_key())
-    {
-        return None;
+    if wav_bytes.is_empty() || len > MAX_ATTACHMENT_BYTES {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "dictation_invalid_wav",
+        ));
+    }
+    if keys.is_empty() && provider.requires_api_key() {
+        return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
     }
     let att = StoredAttachment {
         id: String::new(),
@@ -263,32 +345,17 @@ pub(crate) async fn transcribe_ephemeral_wav(
         blob_rel_path: String::new(),
         size_bytes: len,
     };
-    let transcript = match provider.dialect {
-        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
-            transcribe_openai_audio(
-                client,
-                provider,
-                api_key,
-                &att,
-                wav_bytes,
-                allow_insecure_http,
-            )
-            .await
-        }
-        ProviderDialect::GoogleGemini => {
-            transcribe_gemini_audio(
-                client,
-                provider,
-                api_key,
-                &att,
-                wav_bytes,
-                allow_insecure_http,
-            )
-            .await
-        }
-        ProviderDialect::Anthropic => None,
-    }?;
-    trim_transcript(&transcript)
+    dispatch_billed_stt(
+        storage,
+        client,
+        provider,
+        keys,
+        model,
+        catalog_rates,
+        &att,
+        wav_bytes,
+    )
+    .await
 }
 
 async fn extract_video_keyframes_cached(

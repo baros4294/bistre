@@ -320,19 +320,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   Future<void> setMcpServerEnabled(String serverId, bool enabled) async {
     catalog.mcpServers = catalog.mcpServers
-        .map(
-          (s) => s.id == serverId
-              ? EngineMcpServerConfig(
-                  id: s.id,
-                  name: s.name,
-                  transport: s.transport,
-                  command: s.command,
-                  args: s.args,
-                  url: s.url,
-                  enabled: enabled,
-                )
-              : s,
-        )
+        .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
         .toList(growable: false);
     try {
       await gateway.setKvMeta(

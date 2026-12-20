@@ -18,9 +18,6 @@ macro_rules! web_re {
     };
 }
 static RE_HTML_TITLE: LazyLock<Option<Regex>> = web_re!(r"(?is)<title[^>]*>(.*?)</title>");
-static RE_STRIP_TAGS: LazyLock<Option<Regex>> =
-    web_re!(r"(?is)<(?:script|style)[^>]*>.*?</(?:script|style)>|<[^>]+>");
-static RE_ANY_TAG: LazyLock<Option<Regex>> = web_re!(r"(?is)<[^>]+>");
 static RE_MAIN_REGION: LazyLock<Option<Regex>> = web_re!(r"(?is)<main\b[^>]*>(.*?)</main>");
 static RE_ARTICLE_REGION: LazyLock<Option<Regex>> =
     web_re!(r"(?is)<article\b[^>]*>(.*?)</article>");
@@ -42,19 +39,9 @@ static RE_INLINE_CODE: LazyLock<Option<Regex>> = web_re!(r"(?is)<code\b[^>]*>(.*
 pub(crate) const MAX_WEB_FETCH_NETWORK_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum readable text returned directly to the model from one `web_fetch` (24 KiB).
 pub(crate) const MAX_WEB_FETCH_TEXT_BYTES: usize = 24 * 1024;
-/// Maximum raw HTML bytes scanned by regex boilerplate cleanup (`A-178`).
+/// Maximum raw HTML bytes scanned by boilerplate cleanup (`A-178`).
 const MAX_HTML_PROCESS_BYTES: usize = 512 * 1024;
-
-fn fetch_headers() -> HeaderMap {
-    let mut h = HeaderMap::new();
-    h.insert(
-        ACCEPT,
-        HeaderValue::from_static(
-            "text/markdown, text/html;q=0.9, text/plain;q=0.8, application/json;q=0.7",
-        ),
-    );
-    h
-}
+const MAX_ATTR_QUOTE_LOOKAHEAD: usize = 256;
 
 /// Fetches a public HTTP(S) URL through `PublicWebTransport` (public-IP pinning, validated
 /// redirects, streamed body cap) and returns clean Markdown or text.
@@ -63,9 +50,11 @@ pub(crate) async fn tool_web_fetch(
     url: &str,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
-    let clean_url = url.trim();
+    let mut headers = HeaderMap::new();
+    let accept = "text/markdown, text/html;q=0.9, text/plain;q=0.8, application/json;q=0.7";
+    headers.insert(ACCEPT, HeaderValue::from_static(accept));
     let fetched = web
-        .get_with_headers(clean_url, &fetch_headers(), MAX_WEB_FETCH_NETWORK_BYTES)
+        .get_with_headers(url.trim(), &headers, MAX_WEB_FETCH_NETWORK_BYTES)
         .await?;
     let mime = fetched
         .content_type
@@ -75,17 +64,15 @@ pub(crate) async fn tool_web_fetch(
         .trim()
         .to_ascii_lowercase();
     let rendered = format_fetched_body(&mime, &fetched.final_url, &fetched.body, fetched.truncated);
-    let output_text = format!(
-        "<untrusted_web_content url=\"{}\">\n{rendered}\n</untrusted_web_content>",
-        fetched.final_url
-    );
-
+    let url_out = &fetched.final_url;
     Ok(ToolExecutionOutput {
         tool_name: "web_fetch".to_owned(),
         risk_tier: ToolRiskTier::Tier0ReadOnly,
         ok: (200..300).contains(&fetched.status),
-        summary: format!("fetch {} ({})", fetched.final_url, fetched.status),
-        output_text,
+        summary: format!("fetch {url_out} ({})", fetched.status),
+        output_text: format!(
+            "<untrusted_web_content url=\"{url_out}\">\n{rendered}\n</untrusted_web_content>"
+        ),
         diff_text: None,
         checkpoint_id: None,
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
@@ -94,35 +81,34 @@ pub(crate) async fn tool_web_fetch(
 }
 
 fn format_fetched_body(mime: &str, final_url: &str, bytes: &[u8], net_truncated: bool) -> String {
-    if mime.starts_with("image/")
-        || mime.starts_with("audio/")
-        || mime.starts_with("video/")
-        || mime == "application/octet-stream"
+    let n = bytes.len();
+    if mime == "application/octet-stream"
+        || ["image/", "audio/", "video/"]
+            .iter()
+            .any(|p| mime.starts_with(p))
     {
-        return format!(
-            "[Binary response not rendered: {mime}, {} bytes from {final_url}]",
-            bytes.len()
-        );
+        return format!("[Binary response not rendered: {mime}, {n} bytes from {final_url}]");
     }
     if mime == "application/pdf" || bytes.starts_with(b"%PDF-") {
         return format!(
-            "[PDF response ({} bytes) from {final_url}: binary PDF not decoded inline]",
-            bytes.len()
+            "[PDF response ({n} bytes) from {final_url}: binary PDF not decoded inline]"
         );
     }
     let body = String::from_utf8_lossy(bytes);
-    let rendered = if mime == "text/markdown"
-        || mime == "text/plain"
-        || mime == "application/json"
-        || mime == "text/csv"
-        || mime == "application/xml"
-        || mime == "text/xml"
-    {
+    let plain = matches!(
+        mime,
+        "text/markdown"
+            | "text/plain"
+            | "application/json"
+            | "text/csv"
+            | "application/xml"
+            | "text/xml"
+    );
+    let rendered = if plain {
         body.trim().to_owned()
     } else {
-        let title = extract_html_title(&body);
         let md = html_to_markdown(&body, final_url);
-        match title {
+        match extract_html_title(&body) {
             Some(t) if !md.starts_with(&format!("# {t}")) && !md.starts_with(&t) => {
                 format!("# {t}\n\n{md}")
             }
@@ -135,10 +121,11 @@ fn format_fetched_body(mime: &str, final_url: &str, bytes: &[u8], net_truncated:
 /// Keeps 50% head + 50% tail when `text` exceeds `max_bytes` so endings and footers survive.
 pub(crate) fn truncate_head_tail(text: String, max_bytes: usize, net_truncated: bool) -> String {
     if text.len() <= max_bytes {
-        if net_truncated {
-            return format!("{text}\n\n[response truncated at network byte cap]");
-        }
-        return text;
+        return if net_truncated {
+            format!("{text}\n\n[response truncated at network byte cap]")
+        } else {
+            text
+        };
     }
     let half = max_bytes / 2;
     let head_end = text.floor_char_boundary(half);
@@ -154,7 +141,7 @@ pub(crate) fn truncate_head_tail(text: String, max_bytes: usize, net_truncated: 
 }
 
 /// Searches the public web (or a user-configured loopback SearXNG/custom endpoint) via
-/// `web_search::execute_search` (free keyless universal cascade by default, zero API keys required).
+/// `web_search::execute_search` (free keyless universal cascade, zero API keys required).
 pub(crate) async fn tool_web_search_with_endpoint(
     web: &crate::ssrf::PublicWebTransport,
     query: &str,
@@ -185,24 +172,116 @@ pub(crate) fn percent_decode_url(raw: &str) -> String {
 }
 
 pub(crate) fn extract_html_title(raw: &str) -> Option<String> {
-    let cap = RE_HTML_TITLE.as_ref()?.captures(raw)?;
-    let cleaned = decode_html_entities(&strip_html_tags(cap.get(1)?.as_str()));
-    let clean = cleaned.trim();
-    (!clean.is_empty()).then(|| clean.chars().take(200).collect())
+    let cleaned = strip_html_tags(RE_HTML_TITLE.as_ref()?.captures(raw)?.get(1)?.as_str());
+    (!cleaned.is_empty()).then(|| cleaned.chars().take(200).collect())
 }
 
 pub(crate) fn strip_html_tags(raw: &str) -> String {
-    let Some(tag_re) = RE_STRIP_TAGS.as_ref() else {
-        return raw.to_owned();
-    };
-    let no_tags = tag_re.replace_all(raw, " ");
-    decode_html_entities(&no_tags)
+    decode_html_entities(&strip_html_raw(raw, " "))
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// Decodes common HTML named and numeric character references (`&amp;`, `&#39;`, `&#x27;`, etc.).
+/// Single-pass `O(N)` HTML tag/comment/raw-element stripper that never leaks `<script>`/`<style>`/
+/// `<noscript>` blocks (closed or unclosed), quoted `>` inside attributes, or unclosed `<tag...`
+/// fragments while preserving literal `<` (e.g. `1 < 2`).
+fn strip_html_raw(raw: &str, sep: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let (mut i, mut last) = (0_usize, 0_usize);
+    while let Some(&ch) = bytes.get(i) {
+        if ch == b'<'
+            && let Some(next) = skip_html_construct(bytes, i)
+        {
+            out.push_str(raw.get(last..i).unwrap_or(""));
+            if !sep.is_empty() && !out.is_empty() && !out.ends_with(sep) {
+                out.push_str(sep);
+            }
+            (i, last) = (next, next);
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(raw.get(last..).unwrap_or(""));
+    out
+}
+
+fn skip_html_construct(bytes: &[u8], start: usize) -> Option<usize> {
+    let &after = bytes.get(start + 1)?;
+    if bytes.get(start..start + 4) == Some(b"<!--") {
+        let rest = bytes.get(start + 4..).unwrap_or(&[]);
+        let end = rest
+            .windows(3)
+            .position(|w| w == b"-->")
+            .map_or(bytes.len(), |rel| start + 4 + rel + 3);
+        return Some(end);
+    }
+    if matches!(after, b'!' | b'?') {
+        return Some(find_tag_end(bytes, start + 2));
+    }
+    let is_close = after == b'/' && bytes.get(start + 2).is_some_and(u8::is_ascii_alphabetic);
+    if !after.is_ascii_alphabetic() && !is_close {
+        return None;
+    }
+    let mut name_end = start + 1 + usize::from(is_close);
+    while bytes
+        .get(name_end)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':'))
+    {
+        name_end += 1;
+    }
+    let tag_end = find_tag_end(bytes, name_end);
+    let tag = bytes.get(start + 1..name_end).unwrap_or(&[]);
+    let is_raw = !is_close
+        && bytes.get(tag_end.saturating_sub(2)) != Some(&b'/')
+        && (tag.eq_ignore_ascii_case(b"script")
+            || tag.eq_ignore_ascii_case(b"style")
+            || tag.eq_ignore_ascii_case(b"noscript"));
+    Some(if is_raw {
+        find_closing_raw_tag(bytes, tag_end, tag)
+    } else {
+        tag_end
+    })
+}
+
+fn find_tag_end(bytes: &[u8], mut i: usize) -> usize {
+    while let Some(&b) = bytes.get(i) {
+        if b == b'>' {
+            return i + 1;
+        }
+        if matches!(b, b'"' | b'\'') {
+            let win = bytes.get(i + 1..(i + 1 + MAX_ATTR_QUOTE_LOOKAHEAD).min(bytes.len()));
+            if let Some(rel) = win.and_then(|s| s.iter().position(|&c| c == b)) {
+                i += rel + 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+fn find_closing_raw_tag(bytes: &[u8], mut i: usize, tag: &[u8]) -> usize {
+    let n = tag.len();
+    while let Some(&b) = bytes.get(i) {
+        if b == b'<'
+            && bytes.get(i + 1) == Some(&b'/')
+            && bytes
+                .get(i + 2..i + 2 + n)
+                .is_some_and(|s| s.eq_ignore_ascii_case(tag))
+            && bytes
+                .get(i + 2 + n)
+                .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, b'>' | b'/'))
+        {
+            return find_tag_end(bytes, i + 2 + n);
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+/// Decodes common HTML named and numeric character references in `O(N)` time.
 #[must_use]
 pub(crate) fn decode_html_entities(raw: &str) -> String {
     if !raw.contains('&') {
@@ -212,13 +291,14 @@ pub(crate) fn decode_html_entities(raw: &str) -> String {
     let mut rest = raw;
     while let Some((before, tail)) = rest.split_once('&') {
         out.push_str(before);
-        if let Some((entity, after_semi)) = tail.split_once(';')
-            && !entity.is_empty()
-            && entity.len() <= 10
+        let win = tail.as_bytes().get(..tail.len().min(12)).unwrap_or(&[]);
+        if let Some(semi) = win.iter().position(|&b| b == b';')
+            && semi > 0
+            && let Some(entity) = tail.get(..semi)
             && let Some(ch) = decode_one_entity(entity)
         {
             out.push_str(&ch);
-            rest = after_semi;
+            rest = tail.get(semi + 1..).unwrap_or("");
             continue;
         }
         out.push('&');
@@ -229,34 +309,29 @@ pub(crate) fn decode_html_entities(raw: &str) -> String {
 }
 
 fn decode_one_entity(entity: &str) -> Option<String> {
-    match entity {
-        "amp" => Some("&".to_owned()),
-        "lt" => Some("<".to_owned()),
-        "gt" => Some(">".to_owned()),
-        "quot" => Some("\"".to_owned()),
-        "apos" => Some("'".to_owned()),
-        "nbsp" => Some(" ".to_owned()),
-        "mdash" => Some(" - ".to_owned()),
-        "ndash" => Some("-".to_owned()),
-        _ => {
-            if let Some(hex) = entity
-                .strip_prefix("#x")
-                .or_else(|| entity.strip_prefix("#X"))
-            {
-                let Ok(cp) = u32::from_str_radix(hex, 16) else {
-                    return None;
-                };
-                return char::from_u32(cp).map(|c| c.to_string());
-            }
-            if let Some(dec) = entity.strip_prefix('#') {
-                let Ok(cp) = dec.parse::<u32>() else {
-                    return None;
-                };
-                return char::from_u32(cp).map(|c| c.to_string());
-            }
-            None
-        }
+    if let Some(num) = entity.strip_prefix('#') {
+        let cp = match num.strip_prefix(['x', 'X']) {
+            Some(hex) => u32::from_str_radix(hex, 16),
+            None => num.parse::<u32>(),
+        };
+        return match cp {
+            Ok(v) if v != 0 => char::from_u32(v).map(|c| c.to_string()),
+            _ => None,
+        };
     }
+    let mapped = match entity.to_ascii_lowercase().as_str() {
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "quot" | "ldquo" | "rdquo" => "\"",
+        "apos" | "lsquo" | "rsquo" => "'",
+        "nbsp" => " ",
+        "mdash" => " - ",
+        "ndash" => "-",
+        "hellip" => "...",
+        _ => return None,
+    };
+    Some(mapped.to_owned())
 }
 
 /// Extracts main-content Markdown from HTML without a headless browser: removes boilerplate
@@ -265,53 +340,40 @@ fn decode_one_entity(entity: &str) -> Option<String> {
 #[must_use]
 pub(crate) fn html_to_markdown(raw_html: &str, base_url: &str) -> String {
     let bounded = if raw_html.len() > MAX_HTML_PROCESS_BYTES {
-        let cut = raw_html.floor_char_boundary(MAX_HTML_PROCESS_BYTES);
-        raw_html.get(..cut).unwrap_or(raw_html)
+        raw_html
+            .get(..raw_html.floor_char_boundary(MAX_HTML_PROCESS_BYTES))
+            .unwrap_or(raw_html)
     } else {
         raw_html
     };
     let focused = extract_main_region(bounded).unwrap_or(bounded);
-    let mut text = strip_boilerplate_blocks(focused);
+    let mut text = RE_BOILERPLATE.as_ref().map_or_else(
+        || focused.to_owned(),
+        |re| re.replace_all(focused, "\n").into_owned(),
+    );
     text = convert_pre_code_blocks(&text);
     text = convert_headings(&text);
     text = convert_links(&text, base_url);
     text = convert_lists_and_breaks(&text);
-    let stripped = RE_ANY_TAG
-        .as_ref()
-        .map_or_else(|| text.clone(), |re| re.replace_all(&text, "").into_owned());
+    let stripped = strip_html_raw(&text, "");
     collapse_markdown_lines(&decode_html_entities(&stripped))
 }
 
 fn extract_main_region(html: &str) -> Option<&str> {
-    for re in [&*RE_MAIN_REGION, &*RE_ARTICLE_REGION] {
-        if let Some(re) = re.as_ref()
-            && let Some(cap) = re.captures(html)
-            && let Some(inner) = cap.get(1)
-            && inner.as_str().len() >= 200
-        {
-            return Some(inner.as_str());
-        }
-    }
-    None
-}
-
-fn strip_boilerplate_blocks(html: &str) -> String {
-    RE_BOILERPLATE.as_ref().map_or_else(
-        || html.to_owned(),
-        |re| re.replace_all(html, "\n").into_owned(),
-    )
+    [&*RE_MAIN_REGION, &*RE_ARTICLE_REGION]
+        .into_iter()
+        .find_map(|re| {
+            let inner = re.as_ref()?.captures(html)?.get(1)?.as_str();
+            (inner.len() >= 200).then_some(inner)
+        })
 }
 
 fn convert_pre_code_blocks(html: &str) -> String {
     let Some(re) = RE_PRE_CODE.as_ref() else {
         return html.to_owned();
     };
-    re.replace_all(html, |caps: &regex::Captures<'_>| {
-        let raw_code = caps.get(1).map_or("", |m| m.as_str());
-        let plain = RE_ANY_TAG.as_ref().map_or_else(
-            || raw_code.to_owned(),
-            |r| r.replace_all(raw_code, "").into_owned(),
-        );
+    re.replace_all(html, |c: &regex::Captures<'_>| {
+        let plain = strip_html_raw(c.get(1).map_or("", |m| m.as_str()), "");
         format!("\n\n```\n{}\n```\n\n", plain.trim())
     })
     .into_owned()
@@ -322,15 +384,13 @@ fn convert_headings(html: &str) -> String {
         return html.to_owned();
     };
     re.replace_all(html, |caps: &regex::Captures<'_>| {
-        let lvl = if let Some(m) = caps.get(1)
-            && let Ok(n) = m.as_str().parse::<usize>()
-        {
-            n
-        } else {
-            2
-        }
-        .clamp(1, 6);
-        let body = strip_html_tags(caps.get(2).map_or("", |m| m.as_str()));
+        let lvl = caps
+            .get(1)
+            .and_then(|m| m.as_str().bytes().next())
+            .map_or(2, |b| usize::from(b.saturating_sub(b'0')))
+            .clamp(1, 6);
+        let raw_body = strip_html_raw(caps.get(2).map_or("", |m| m.as_str()), " ");
+        let body = raw_body.split_whitespace().collect::<Vec<_>>().join(" ");
         if body.is_empty() {
             String::new()
         } else {
@@ -346,10 +406,13 @@ fn convert_links(html: &str, base_url: &str) -> String {
     };
     let parsed_base = reqwest::Url::parse(base_url);
     re.replace_all(html, |caps: &regex::Captures<'_>| {
-        let raw_href = caps.get(1).map_or("", |m| m.as_str());
-        let clean_href: String = raw_href.chars().filter(|c| !c.is_ascii_control()).collect();
-        let href = clean_href.trim();
-        let label = strip_html_tags(caps.get(2).map_or("", |m| m.as_str()));
+        let decoded = decode_html_entities(caps.get(1).map_or("", |m| m.as_str()));
+        let href: String = decoded.chars().filter(|c| !c.is_ascii_control()).collect();
+        let href = href.trim();
+        let label = strip_html_raw(caps.get(2).map_or("", |m| m.as_str()), " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if label.is_empty() || href.is_empty() || href.starts_with('#') {
             return label;
         }
@@ -366,39 +429,31 @@ fn convert_links(html: &str, base_url: &str) -> String {
 }
 
 fn convert_lists_and_breaks(html: &str) -> String {
-    let mut out = html.to_owned();
-    if let Some(re) = RE_LIST_ITEM.as_ref() {
-        out = re.replace_all(&out, "\n- ").into_owned();
-    }
-    if let Some(re) = RE_BLOCK_BREAK.as_ref() {
-        out = re.replace_all(&out, "\n").into_owned();
-    }
-    if let Some(re) = RE_TABLE_CELL.as_ref() {
-        out = re.replace_all(&out, " | ").into_owned();
-    }
-    if let Some(re) = RE_INLINE_CODE.as_ref() {
-        out = re.replace_all(&out, "`$1`").into_owned();
-    }
-    out
+    let rules = [
+        (&*RE_LIST_ITEM, "\n- "),
+        (&*RE_BLOCK_BREAK, "\n"),
+        (&*RE_TABLE_CELL, " | "),
+        (&*RE_INLINE_CODE, "`$1`"),
+    ];
+    rules
+        .into_iter()
+        .fold(html.to_owned(), |acc, (re, rep)| match re.as_ref() {
+            Some(r) => r.replace_all(&acc, rep).into_owned(),
+            None => acc,
+        })
 }
 
 fn collapse_markdown_lines(raw: &str) -> String {
-    let mut out = Vec::new();
-    let mut blanks = 0_usize;
-    let mut in_fence = false;
+    let (mut out, mut blanks, mut in_fence) = (Vec::new(), 0_usize, false);
     for line in raw.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with("```") {
             in_fence = !in_fence;
             blanks = 0;
             out.push(trimmed.to_owned());
-            continue;
-        }
-        if in_fence {
+        } else if in_fence {
             out.push(line.trim_end().to_owned());
-            continue;
-        }
-        if trimmed.is_empty() {
+        } else if trimmed.is_empty() {
             blanks += 1;
             if blanks <= 1 {
                 out.push(String::new());
@@ -463,5 +518,19 @@ mod tests {
         assert!(clipped.starts_with("START_"), "{clipped}");
         assert!(clipped.ends_with("_END"), "{clipped}");
         assert!(clipped.contains("bytes omitted"), "{clipped}");
+    }
+
+    #[test]
+    fn strip_html_handles_unclosed_scripts_quoted_gt_comments_and_entities() {
+        let messy = concat!(
+            r#"<p title="a > b">Hello<!-- x -> y --> 1 < 2 &rsquo;ok&rsquo;</p>"#,
+            r#"<script>steal();<div class="cut"#
+        );
+        assert_eq!(strip_html_tags(messy), "Hello 1 < 2 'ok'");
+        assert_eq!(strip_html_tags("Keep<STYLE>body{color:red}"), "Keep");
+        assert_eq!(strip_html_tags("Clean<div class=\"truncated"), "Clean");
+        let title = extract_html_title("<title>A &amp;lt;b&amp;gt; B</title>");
+        assert_eq!(title.as_deref(), Some("A &lt;b&gt; B"));
+        assert_eq!(decode_html_entities(&"&".repeat(20_000)).len(), 20_000);
     }
 }

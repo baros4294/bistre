@@ -2,7 +2,7 @@
 //! index for CJK and substrings, the bounded scan used while an index is stale or the
 //! query is shorter than a trigram, and the one-time rebuild at open after corruption.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter, types::Value};
 
 use bistre_protocol::{BistreResult, DiagnosticKey, NodeRole, SearchHit};
 
@@ -48,6 +48,8 @@ const SEARCH_TRI_ALL_SQL: &str = "SELECT n.id, n.thread_id, n.role,
  ORDER BY bm25(nodes_fts_tri)
  LIMIT ?2";
 
+const MAX_SEARCH_TERMS: usize = 16;
+
 impl StorageHandle {
     /// Full-text searches canonical nodes via SQLite FTS5, returning ranked snippets.
     pub fn search_nodes(
@@ -57,10 +59,10 @@ impl StorageHandle {
         limit: u32,
     ) -> BistreResult<Vec<SearchHit>> {
         let trimmed = query.trim();
-        if trimmed.is_empty() {
+        let terms = split_mixed_terms(trimmed);
+        if terms.is_empty() {
             return Ok(Vec::new());
         }
-        let fts_query = sanitize_fts_query(trimmed);
         let capped_limit = i64::from(limit.clamp(1, 200));
         let conn = self.open_reader()?;
         let stale: Option<String> = conn
@@ -72,33 +74,154 @@ impl StorageHandle {
             .optional()
             .map_err(map_sqlite_err)?;
         if stale.as_deref() == Some("1") {
-            return search_nodes_by_scan(&conn, trimmed, thread_id, capped_limit);
+            return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
         }
 
-        // The word index first (ranked); then the trigram index for CJK and mid-word
-        // substrings; queries shorter than a trigram use a bounded scan.
-        let words = run_fts_search(
-            &conn,
-            (SEARCH_IN_THREAD_SQL, SEARCH_ALL_SQL),
-            &fts_query,
-            thread_id,
-            capped_limit,
-        )?;
-        if !words.is_empty() {
-            return Ok(words);
+        let has_cjk = trimmed.chars().any(is_cjk_char);
+        if !has_cjk {
+            let fts_query = sanitize_fts_query(trimmed);
+            let words = run_fts_search(
+                &conn,
+                (SEARCH_IN_THREAD_SQL, SEARCH_ALL_SQL),
+                &fts_query,
+                thread_id,
+                capped_limit,
+            )?;
+            if !words.is_empty() {
+                return Ok(words);
+            }
+            if trimmed.chars().count() < 3 {
+                return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
+            }
         }
-        if trimmed.chars().count() < 3 {
-            return search_nodes_by_scan(&conn, trimmed, thread_id, capped_limit);
-        }
-        let phrase = format!("\"{}\"", trimmed.replace('"', "\"\""));
-        run_fts_search(
-            &conn,
-            (SEARCH_TRI_IN_THREAD_SQL, SEARCH_TRI_ALL_SQL),
-            &phrase,
-            thread_id,
-            capped_limit,
-        )
+        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, capped_limit)
     }
+}
+
+fn is_cjk_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{1100}'..='\u{11FF}'
+            | '\u{3000}'..='\u{30FF}'
+            | '\u{3130}'..='\u{318F}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{AC00}'..='\u{D7AF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FF65}'..='\u{FF9F}'
+            | '\u{20000}'..='\u{2FA1F}'
+    )
+}
+
+/// Splits queries on whitespace and Latin/CJK script boundaries (`"API設計"` -> `["API", "設計"]`,
+/// `"hello世界"` -> `["hello", "世界"]`, `"rust 日本語"` -> `["rust", "日本語"]`).
+fn split_mixed_terms(raw: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    for word in raw.split_whitespace() {
+        let mut cur = String::new();
+        let mut cur_cjk: Option<bool> = None;
+        for ch in word.chars() {
+            let cjk = is_cjk_char(ch);
+            if cur_cjk.is_some_and(|prev| prev != cjk) && !cur.is_empty() {
+                terms.push(std::mem::take(&mut cur));
+                if terms.len() >= MAX_SEARCH_TERMS {
+                    return terms;
+                }
+            }
+            cur_cjk = Some(cjk);
+            cur.push(ch);
+        }
+        if !cur.is_empty() {
+            terms.push(cur);
+            if terms.len() >= MAX_SEARCH_TERMS {
+                return terms;
+            }
+        }
+    }
+    terms
+}
+
+/// Uses `nodes_fts_tri` for all `>= 3`-char terms (indexed BM25) and filters any `< 3`-char
+/// terms (e.g. 2-char CJK like `"設計"`/`"世界"` or 2-char Latin like `"AI"`) via SQL `LIKE`
+/// before `LIMIT`, falling back to a multi-term scan when no term has `>= 3` chars.
+fn search_nodes_trigram_or_hybrid(
+    conn: &Connection,
+    terms: &[String],
+    thread_id: Option<&str>,
+    limit: i64,
+) -> BistreResult<Vec<SearchHit>> {
+    let (tri_terms, short_terms): (Vec<&str>, Vec<&str>) = terms
+        .iter()
+        .map(String::as_str)
+        .partition(|t| t.chars().count() >= 3);
+    if tri_terms.is_empty() {
+        return search_nodes_by_scan(conn, terms, thread_id, limit);
+    }
+    let tri_query = tri_terms
+        .iter()
+        .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if short_terms.is_empty() {
+        return run_fts_search(
+            conn,
+            (SEARCH_TRI_IN_THREAD_SQL, SEARCH_TRI_ALL_SQL),
+            &tri_query,
+            thread_id,
+            limit,
+        );
+    }
+
+    let mut sql = String::from(
+        "SELECT n.id, n.thread_id, n.role,
+                snippet(nodes_fts_tri, 0, '[', ']', '...', 16),
+                n.created_at_ms
+         FROM nodes_fts_tri
+         JOIN nodes n ON n.rowid = nodes_fts_tri.rowid
+         WHERE nodes_fts_tri MATCH ?1",
+    );
+    let mut bind: Vec<Value> = vec![Value::Text(tri_query)];
+    if let Some(tid) = thread_id {
+        bind.push(Value::Text(tid.to_owned()));
+        sql.push_str(&format!(" AND n.thread_id = ?{}", bind.len()));
+    }
+    for term in &short_terms {
+        bind.push(Value::Text(escape_like_pattern(term)));
+        sql.push_str(&format!(" AND n.content LIKE ?{} ESCAPE '\\'", bind.len()));
+    }
+    bind.push(Value::Integer(limit));
+    sql.push_str(&format!(
+        " ORDER BY bm25(nodes_fts_tri) LIMIT ?{}",
+        bind.len()
+    ));
+
+    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
+    let rows = stmt
+        .query_map(params_from_iter(bind), |row| {
+            let role_raw: String = row.get(2)?;
+            Ok(SearchHit {
+                node_id: row.get(0)?,
+                thread_id: row.get(1)?,
+                role: NodeRole::parse(&role_raw),
+                snippet: row.get(3)?,
+                created_at_ms: row.get(4)?,
+            })
+        })
+        .map_err(map_sqlite_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+}
+
+fn escape_like_pattern(term: &str) -> String {
+    let mut escaped = String::with_capacity(term.len().saturating_add(4));
+    escaped.push('%');
+    for c in term.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped.push('%');
+    escaped
 }
 
 /// Quotes user terms safely for FTS5 MATCH so punctuation/operators never cause SQL errors.
@@ -112,32 +235,32 @@ fn sanitize_fts_query(raw: &str) -> String {
         .join(" ")
 }
 
-/// Fallback while the FTS index is stale: a bounded `LIKE` scan (`%` and `_` escaped) with a
-/// short snippet around the first match.
+/// Multi-term bounded `LIKE` scan (`%` and `_` escaped) used when FTS is stale or all terms
+/// are shorter than a trigram (`< 3` chars).
 fn search_nodes_by_scan(
     conn: &Connection,
-    query: &str,
+    terms: &[String],
     thread_id: Option<&str>,
     limit: i64,
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut escaped = String::with_capacity(query.len().saturating_add(4));
-    for c in query.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            escaped.push('\\');
-        }
-        escaped.push(c);
+    let mut sql =
+        String::from("SELECT id, thread_id, role, content, created_at_ms FROM nodes WHERE 1=1");
+    let mut bind: Vec<Value> = Vec::with_capacity(terms.len() + 2);
+    for term in terms {
+        bind.push(Value::Text(escape_like_pattern(term)));
+        sql.push_str(&format!(" AND content LIKE ?{} ESCAPE '\\'", bind.len()));
     }
-    let pattern = format!("%{escaped}%");
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT id, thread_id, role, content, created_at_ms FROM nodes
-             WHERE content LIKE ?1 ESCAPE '\\' AND (?2 IS NULL OR thread_id = ?2)
-             ORDER BY rowid DESC LIMIT ?3",
-        )
-        .map_err(map_sqlite_err)?;
-    let needle = query.to_lowercase();
+    if let Some(tid) = thread_id {
+        bind.push(Value::Text(tid.to_owned()));
+        sql.push_str(&format!(" AND thread_id = ?{}", bind.len()));
+    }
+    bind.push(Value::Integer(limit));
+    sql.push_str(&format!(" ORDER BY rowid DESC LIMIT ?{}", bind.len()));
+
+    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
+    let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
     let rows = stmt
-        .query_map(params![pattern, thread_id, limit], |row| {
+        .query_map(params_from_iter(bind), |row| {
             let role_raw: String = row.get(2)?;
             let content: String = row.get(3)?;
             Ok(SearchHit {
@@ -258,5 +381,33 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) {
             error = %err,
             "search index rebuild failed; search keeps using a plain scan"
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_nodes_handles_mixed_latin_and_cjk_queries() -> BistreResult<()> {
+        let dir = tempfile::tempdir()
+            .map_err(|_| bistre_protocol::BistreError::new(DiagnosticKey::StorageIoError))?;
+        let store = StorageHandle::open(dir.path().join("search_cjk.db"))?;
+        let t = store.create_thread(None, "CJK", bistre_protocol::ThreadMode::Act, None, None)?;
+        for content in [
+            "日本語のrust解説とノート",
+            "新しいAPI設計ガイド",
+            "Greeting: hello世界!",
+            "AI設計のまとめ",
+        ] {
+            store.append_node(t.id.clone(), None, NodeRole::User, content.to_owned(), None)?;
+        }
+
+        assert_eq!(store.search_nodes("rust 日本語", Some(&t.id), 10)?.len(), 1);
+        assert_eq!(store.search_nodes("API設計", Some(&t.id), 10)?.len(), 1);
+        assert_eq!(store.search_nodes("hello世界", Some(&t.id), 10)?.len(), 1);
+        assert_eq!(store.search_nodes("AI設計", Some(&t.id), 10)?.len(), 1);
+        assert!(store.search_nodes("rust 設計", Some(&t.id), 10)?.is_empty());
+        Ok(())
     }
 }

@@ -193,6 +193,14 @@ struct LiteSpec {
     cache_read_input_token_cost: Field<Decimal>,
     cache_creation_input_token_cost: Field<Decimal>,
     cache_creation_input_token_cost_above_1hr: Field<Decimal>,
+    input_cost_per_token_priority: Field<Decimal>,
+    output_cost_per_token_priority: Field<Decimal>,
+    input_cost_per_token_flex: Field<Decimal>,
+    output_cost_per_token_flex: Field<Decimal>,
+    input_cost_per_token_above_200k_tokens: Field<Decimal>,
+    output_cost_per_token_above_200k_tokens: Field<Decimal>,
+    cache_read_input_token_cost_above_200k_tokens: Field<Decimal>,
+    cache_creation_input_token_cost_above_200k_tokens: Field<Decimal>,
     input_cost_per_character: Field<Decimal>,
     /// USD per provider web search by search size (`search_context_size_low` and so on).
     search_context_cost_per_query: Field<BTreeMap<String, Decimal>>,
@@ -495,6 +503,13 @@ fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
     .max();
     let video = output_mods.is_some_and(|m| m.contains(Modality::Video));
     let namespace = field(spec.litellm_provider).map(|p| p.to_ascii_lowercase());
+    let lc_in = per_million(spec.input_cost_per_token_above_200k_tokens);
+    let lc_out = per_million(spec.output_cost_per_token_above_200k_tokens);
+    let lc_read = per_million(spec.cache_read_input_token_cost_above_200k_tokens);
+    let lc_write = per_million(spec.cache_creation_input_token_cost_above_200k_tokens);
+    let lc_threshold =
+        (lc_in.is_some() || lc_out.is_some() || lc_read.is_some() || lc_write.is_some())
+            .then_some(200_000_u64);
     Some(CatalogEntry {
         namespace,
         id: key,
@@ -526,6 +541,15 @@ fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
             per_code_session_micros: per_unit(spec.code_interpreter_cost_per_session),
             image_output_per_mtok: per_million(spec.output_cost_per_image_token),
             audio_output_per_mtok: per_million(spec.output_cost_per_audio_token),
+            priority_input_per_mtok: per_million(spec.input_cost_per_token_priority),
+            priority_output_per_mtok: per_million(spec.output_cost_per_token_priority),
+            flex_input_per_mtok: per_million(spec.input_cost_per_token_flex),
+            flex_output_per_mtok: per_million(spec.output_cost_per_token_flex),
+            long_context_threshold_tokens: lc_threshold,
+            long_context_input_per_mtok: lc_in,
+            long_context_output_per_mtok: lc_out,
+            long_context_cached_input_per_mtok: lc_read,
+            long_context_cache_write_per_mtok: lc_write,
             ..ModelRates::default()
         },
         extras: ModelExtras::default(),

@@ -13,9 +13,10 @@ use std::collections::BTreeMap;
 use bistre_protocol::{DiagnosticKey, ProviderDialect, UsageMetrics};
 use serde_json::Value;
 
-use crate::replay_policy::{ReasoningBlock, StoredToolCall};
+use crate::replay_policy::{ContinuationSegment, ReasoningBlock, StoredToolCall, TurnOriginMeta};
 use crate::sse::StreamingTextBuffer;
-use crate::tools::{heal_and_dedup_tool_calls, sanitize_tool_call_id};
+use crate::tool_call_ids::heal_and_dedup_tool_calls_filtered;
+use crate::tools::sanitize_tool_call_id;
 
 /// Completed SSE stream payload paired with thinking trace, cryptographic reasoning blocks,
 /// parsed tool calls, cancellation flag, and exact usage.
@@ -74,17 +75,37 @@ pub(crate) struct StreamOutcome {
     pub last_sequence_number: Option<u64>,
     /// All applied HTTP 400 heal codes (including silent normalizations) for capability caching.
     pub applied_heals: Vec<String>,
+    /// Per-hop raw pre-stitched segments for lossless stateless continuation replay.
+    pub continuation_segments: Vec<ContinuationSegment>,
+    /// Provenance bound directly to this outcome (populated only when output arrives).
+    pub origin: Option<TurnOriginMeta>,
+    /// Whether server-side state storage was enabled for the latest hop of this outcome.
+    pub store_enabled: bool,
+    /// True when at least one unclosed or malformed tool-call accumulator was dropped.
+    pub dropped_incomplete_tool_calls: bool,
+    /// True once HTTP 200 headers arrived (request accepted and billable by the provider).
+    pub dispatched: bool,
+    /// True when a `background: true` server job was last reported `in_progress` or `queued`.
+    pub background_in_progress: bool,
+}
+
+/// Ordered accumulator key ensuring numeric indices sort numerically (`0 < 1 < 2 < 10`) rather
+/// than lexicographically (`"#10" < "#2"`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum CallSlotKey {
+    Index(usize),
+    Id(String),
 }
 
 #[derive(Debug, Default)]
 pub(super) struct AnthropicBlockAcc {
     pub(super) kind: String,
     pub(super) text: String,
-    signature: String,
-    redacted_data: String,
-    tool_id: String,
-    tool_name: String,
-    tool_json: String,
+    pub(super) signature: String,
+    pub(super) redacted_data: String,
+    pub(super) tool_id: String,
+    pub(super) tool_name: String,
+    pub(super) tool_json: String,
 }
 
 #[derive(Debug, Default)]
@@ -96,6 +117,10 @@ pub(crate) struct OpenAiToolAcc {
 }
 
 /// Mutable accumulator for one streamed reply across all 4 dialects.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent per-dialect streaming and protocol ordering flags."
+)]
 #[derive(Debug, Default)]
 pub(crate) struct StreamState {
     pub(crate) out: StreamOutcome,
@@ -111,21 +136,34 @@ pub(crate) struct StreamState {
     pub(crate) thinking_started: Option<std::time::Instant>,
     pub(crate) terminal: crate::finish::StreamTerminal,
     pub(super) anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
-    openai_calls_by_item: BTreeMap<String, OpenAiToolAcc>,
+    openai_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
     chat_calls_by_index: BTreeMap<usize, OpenAiToolAcc>,
-    pub(crate) gemini_calls_by_key: BTreeMap<String, OpenAiToolAcc>,
+    pub(crate) gemini_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
+    pub(crate) gemini_classic_partial_call: Option<OpenAiToolAcc>,
     pub(crate) gemini_thought_buf: String,
     pub(crate) gemini_thought_sig: Option<String>,
+    pub(crate) gemini_latest_thought_sig: Option<String>,
     /// The latest signature seen on a plain text part (classic `generateContent`).
     pub(crate) gemini_text_sig: Option<String>,
     /// One per picture part of a Gemini reply, empty when it carried no signature.
     pub(crate) gemini_picture_sigs: Vec<String>,
+    /// Streamed Gemini text/thinking tracked to suppress duplicate terminal summary re-emission.
+    gemini_streamed_text: String,
+    gemini_streamed_thinking: String,
     /// `OpenRouter` `reasoning_details` fragments of this reply.
     reasoning_details: crate::reasoning_details::DetailsAssembler,
     media: crate::media_wire::MediaCollector,
     raw_tool_call_ids: std::collections::HashSet<String>,
     openai_streamed_calls: bool,
     pub(crate) gemini_streamed_calls: bool,
+    pub(super) anthropic_message_delta_seen: bool,
+    pub(super) anthropic_message_stop_seen: bool,
+    pub(crate) is_resumed_stream: bool,
+    highest_sequence_number: Option<u64>,
+    seen_gemini_event_ids: std::collections::HashSet<String>,
+    pub(crate) last_semantic_phase: Option<crate::providers::idle_timeout::IdlePhase>,
+    pub(crate) semantic_delta_count: u64,
+    pub(crate) allowed_tool_names: Option<std::collections::HashSet<String>>,
     grounding: crate::grounding::GroundingCollector,
 }
 
@@ -143,6 +181,7 @@ impl StreamState {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn mark_output_token_at(&mut self, now: std::time::Instant) {
         self.mark_output_chunk_at(now, None, false);
     }
@@ -154,6 +193,12 @@ impl StreamState {
         is_visible: bool,
     ) {
         self.resume_server_tool();
+        self.semantic_delta_count = self.semantic_delta_count.saturating_add(1);
+        self.last_semantic_phase = Some(if is_visible {
+            crate::providers::idle_timeout::IdlePhase::InVisibleText
+        } else {
+            crate::providers::idle_timeout::IdlePhase::InThinking
+        });
         self.output_chunks = self.output_chunks.saturating_add(1);
         if self.first_token_at.is_none() {
             self.first_token_at = Some(now);
@@ -232,6 +277,39 @@ impl StreamState {
         }
     }
 
+    fn is_duplicate_stream_event(&mut self, dialect: ProviderDialect, val: &Value) -> bool {
+        match dialect {
+            ProviderDialect::OpenAi => {
+                if let Some(seq) = val.get("sequence_number").and_then(Value::as_u64) {
+                    if self.highest_sequence_number.is_some_and(|hi| seq <= hi) {
+                        return true;
+                    }
+                    self.highest_sequence_number = Some(seq);
+                    self.out.last_sequence_number = Some(seq);
+                }
+            }
+            ProviderDialect::GoogleGemini => {
+                if val.get("event_type").is_some()
+                    && let Some(ev_id) = val
+                        .get("event_id")
+                        .or_else(|| val.get("id"))
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                {
+                    if self.seen_gemini_event_ids.contains(ev_id) {
+                        return true;
+                    }
+                    if self.seen_gemini_event_ids.len() < 8_192 {
+                        self.seen_gemini_event_ids.insert(ev_id.to_owned());
+                    }
+                    self.out.last_event_id = Some(ev_id.to_owned());
+                }
+            }
+            ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => {}
+        }
+        false
+    }
+
     pub(crate) fn handle_payload<F, T>(
         &mut self,
         dialect: ProviderDialect,
@@ -246,13 +324,20 @@ impl StreamState {
             self.terminal.mark_hard();
             return;
         }
-        if self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking) {
+        if !self.is_resumed_stream
+            && dialect != ProviderDialect::GoogleGemini
+            && !(dialect == ProviderDialect::OpenAi && payload.contains("\"sequence_number\""))
+            && self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking)
+        {
             return;
         }
         // Each structural/terminal frame is parsed once; every reader below works on this value.
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
             return;
         };
+        if self.is_duplicate_stream_event(dialect, &val) {
+            return;
+        }
         if crate::wire_parse::is_terminal_frame(dialect, &val) {
             self.terminal.mark_soft();
         }
@@ -260,64 +345,87 @@ impl StreamState {
             self.terminal.mark_hard();
         }
         crate::wire_parse::merge_usage_of_frame(dialect, &val, &mut self.out.usage);
-        {
-            self.capture_structured_frame(dialect, &val);
-            self.grounding.absorb_frame(&val);
-            if let Some(finish) = crate::finish::finish_of_frame(dialect, &val) {
-                if matches!(finish, crate::finish::FinishKind::Error { .. }) {
-                    self.out.error_reason = crate::finish::provider_reason(payload);
-                    self.terminal.mark_soft();
-                }
-                // An error is never overwritten by a later "stop" (it is the real ending).
-                if !matches!(
-                    self.out.finish,
-                    Some(crate::finish::FinishKind::Error { .. })
-                ) {
-                    self.out.finish = Some(finish);
-                }
+        self.capture_structured_frame(dialect, &val);
+        self.grounding.absorb_frame(&val);
+        if let Some(finish) = crate::finish::finish_of_frame(dialect, &val) {
+            if matches!(finish, crate::finish::FinishKind::Error { .. }) {
+                self.out.error_reason = crate::finish::provider_reason(payload);
+                self.terminal.mark_soft();
+            }
+            if !matches!(
+                self.out.finish,
+                Some(crate::finish::FinishKind::Error { .. })
+            ) {
+                self.out.finish = Some(finish);
             }
         }
+        let is_gem_summary = dialect == ProviderDialect::GoogleGemini
+            && crate::wire_parse::is_gemini_interaction_summary_frame(&val);
         if let Some(thought) = crate::wire_parse::thinking_delta_of_frame(dialect, &val)
             && !thought.is_empty()
         {
-            self.emit_thinking_delta(&thought, on_thinking);
+            let emit_thought = if dialect == ProviderDialect::GoogleGemini {
+                dedup_gemini_summary(&mut self.gemini_streamed_thinking, thought, is_gem_summary)
+            } else {
+                Some(thought)
+            };
+            if let Some(t) = emit_thought {
+                self.emit_thinking_delta(&t, on_thinking);
+            }
         }
         // A spoken reply's transcript is its text.
         let spoken = self.media.absorb(dialect, &val);
-        for delta in [crate::wire_parse::delta_of_frame(dialect, &val), spoken]
-            .into_iter()
-            .flatten()
-        {
+        let text_delta = crate::wire_parse::delta_of_frame(dialect, &val).and_then(|d| {
+            if dialect == ProviderDialect::GoogleGemini {
+                dedup_gemini_summary(&mut self.gemini_streamed_text, d, is_gem_summary)
+            } else {
+                Some(d)
+            }
+        });
+        for delta in [text_delta, spoken].into_iter().flatten() {
             self.emit_visible_delta(&delta, on_delta);
         }
     }
 
-    /// Finalizes any buffered blocks/tool calls at stream end and runs self-healing dedup.
+    /// Finalizes buffered blocks at stream end, dropping unclosed in-flight tool accumulators
+    /// and running self-healing dedup.
+    ///
+    /// Chat Completions (`CustomOpenAi` / Chat fallback) does not emit per-call completion frames
+    /// (`output_item.done` / `content_block_stop`), so `chat_calls_by_index` promotes ONLY on a
+    /// clean terminal finish with valid JSON arguments; interrupted streams drop partial calls.
     pub(crate) fn finalize(&mut self, dialect: ProviderDialect) {
         self.out.grounding = core::mem::take(&mut self.grounding).into_sources();
-        // Flush any unclosed Anthropic blocks (e.g. if stream ended before content_block_stop).
+        if dialect == ProviderDialect::Anthropic
+            && self.anthropic_message_stop_seen
+            && !self.anthropic_message_delta_seen
+            && !self.out.plain_json_response
+            && !self.out.cancelled
+            && !matches!(
+                self.out.finish,
+                Some(crate::finish::FinishKind::Error { .. })
+            )
+            && (!self.out.full_text.is_empty()
+                || !self.out.thinking_text.is_empty()
+                || !self.out.tool_calls.is_empty())
+        {
+            self.out.interrupted = true;
+        }
+        self.finalize_pending_blocks_and_tools();
+        self.finalize_media_and_reasoning();
+        self.finalize_xml_and_dedup_tools(dialect);
+        self.finalize_timing_at(std::time::Instant::now());
+    }
+
+    fn finalize_pending_blocks_and_tools(&mut self) {
         let pending_anth = core::mem::take(&mut self.anthropic_blocks);
         for (_, blk) in pending_anth {
-            self.commit_anthropic_block(blk);
+            if blk.kind == "tool_use" {
+                self.out.dropped_incomplete_tool_calls = true;
+            } else {
+                self.commit_anthropic_block(blk);
+            }
         }
-        // Preserve Gemini thought signature before flushing the thought block so streamed
-        // Interactions tool calls still receive it.
-        let gemini_sig_for_calls = self.gemini_thought_sig.clone();
-        // Flush accumulated Gemini thought signature block if present.
-        if (!self.gemini_thought_buf.is_empty() || self.gemini_thought_sig.is_some())
-            && !self
-                .out
-                .reasoning_blocks
-                .iter()
-                .any(|b| matches!(b, ReasoningBlock::GeminiThought { .. }))
-        {
-            self.out
-                .reasoning_blocks
-                .push(ReasoningBlock::GeminiThought {
-                    text: core::mem::take(&mut self.gemini_thought_buf),
-                    signature: self.gemini_thought_sig.take(),
-                });
-        }
+        self.flush_gemini_thought_block();
         if let Some(signature) = self.gemini_text_sig.take() {
             self.out
                 .reasoning_blocks
@@ -329,22 +437,33 @@ impl StreamState {
                 .reasoning_blocks
                 .push(ReasoningBlock::GeminiPictureSignatures { signatures });
         }
-        // Flush OpenAI Responses / Chat Completions tool call accumulators.
-        let oai_items = core::mem::take(&mut self.openai_calls_by_item);
-        for (_, acc) in oai_items {
-            self.push_tool_call(acc.call_id, acc.name, acc.arguments, None);
+        if !self.openai_calls_by_slot.is_empty() {
+            self.openai_calls_by_slot.clear();
+            self.out.dropped_incomplete_tool_calls = true;
+        }
+        if !self.gemini_calls_by_slot.is_empty() || self.gemini_classic_partial_call.is_some() {
+            self.gemini_calls_by_slot.clear();
+            self.gemini_classic_partial_call = None;
+            self.out.dropped_incomplete_tool_calls = true;
         }
         let chat_items = core::mem::take(&mut self.chat_calls_by_index);
+        let chat_clean = !self.out.interrupted
+            && (self.out.finish == Some(crate::finish::FinishKind::ToolUse)
+                || self.terminal.is_seen()
+                || self.out.plain_json_response);
         for (_, acc) in chat_items {
-            self.push_tool_call(acc.call_id, acc.name, acc.arguments, None);
+            if chat_clean
+                && !acc.name.trim().is_empty()
+                && let Some(valid_args) = validate_and_normalize_tool_args(&acc.arguments)
+            {
+                self.push_tool_call_ex(acc.call_id, acc.name, valid_args, None, false);
+            } else {
+                self.out.dropped_incomplete_tool_calls = true;
+            }
         }
-        let gem_items = core::mem::take(&mut self.gemini_calls_by_key);
-        for (_, acc) in gem_items {
-            let sig = acc
-                .thought_signature
-                .or_else(|| gemini_sig_for_calls.clone());
-            self.push_tool_call(acc.call_id, acc.name, acc.arguments, sig);
-        }
+    }
+
+    fn finalize_media_and_reasoning(&mut self) {
         let media = core::mem::take(&mut self.media);
         if media.dropped {
             tracing::warn!(
@@ -360,7 +479,6 @@ impl StreamState {
                 .reasoning_blocks
                 .push(ReasoningBlock::OpenRouterDetails { details });
         }
-        // If CustomOpenAi/plain reasoning produced text without structured blocks, store PlainReasoning.
         if self.out.reasoning_blocks.is_empty() && !self.out.thinking_text.trim().is_empty() {
             self.out
                 .reasoning_blocks
@@ -368,13 +486,19 @@ impl StreamState {
                     text: self.out.thinking_text.clone(),
                 });
         }
-        // Run XML/JSON leaked tool-call healing ONLY when no native tool calls arrived on non-native models.
+    }
+
+    fn finalize_xml_and_dedup_tools(&mut self, dialect: ProviderDialect) {
         if self.out.tool_calls.is_empty()
             && dialect == ProviderDialect::CustomOpenAi
             && (self.out.full_text.contains("<tool_call>")
                 || self.out.full_text.contains("<function_call>"))
         {
-            let (healed, cleaned_text) = heal_and_dedup_tool_calls(Vec::new(), &self.out.full_text);
+            let (healed, cleaned_text) = heal_and_dedup_tool_calls_filtered(
+                Vec::new(),
+                &self.out.full_text,
+                self.allowed_tool_names.as_ref(),
+            );
             if !healed.is_empty() {
                 self.out.full_text = cleaned_text;
                 for call in healed {
@@ -387,17 +511,14 @@ impl StreamState {
                 }
             }
         }
-        // Sanitize every tool call ID to `[A-Za-z0-9_-]{<=64}` and deduplicate.
         let mut seen_ids = std::collections::HashSet::new();
         for (idx, call) in self.out.tool_calls.iter_mut().enumerate() {
-            let clean = sanitize_tool_call_id(&call.call_id, &mut seen_ids, idx);
-            call.call_id = clean;
+            call.call_id = sanitize_tool_call_id(&call.call_id, &mut seen_ids, idx);
         }
         let mut seen_pairs = std::collections::HashSet::new();
         self.out
             .tool_calls
             .retain(|c| seen_pairs.insert((c.call_id.clone(), c.name.clone())));
-        self.finalize_timing_at(std::time::Instant::now());
     }
 
     fn capture_structured_frame(&mut self, dialect: ProviderDialect, val: &Value) {
@@ -411,8 +532,12 @@ impl StreamState {
 
     fn capture_openai(&mut self, val: &Value) {
         let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
-        if let Some(seq) = val.get("sequence_number").and_then(Value::as_u64) {
-            self.out.last_sequence_number = Some(seq);
+        if let Some(status) = val
+            .pointer("/response/status")
+            .or_else(|| val.get("status"))
+            .and_then(Value::as_str)
+        {
+            self.out.background_in_progress = matches!(status, "in_progress" | "queued");
         }
         // Accept any non-empty Responses id (not only `resp_`), supporting xAI and compatible gateways.
         if let Some(id) = val
@@ -434,7 +559,7 @@ impl StreamState {
                     match item.get("type").and_then(Value::as_str) {
                         Some("function_call") => {
                             let key = openai_call_key(val, Some(item));
-                            let entry = self.openai_calls_by_item.entry(key).or_default();
+                            let entry = self.openai_calls_by_slot.entry(key).or_default();
                             if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
                                 cid.clone_into(&mut entry.call_id);
                             }
@@ -460,7 +585,7 @@ impl StreamState {
                     if !delta.is_empty() {
                         self.mark_visible_token(delta);
                     }
-                    self.openai_calls_by_item
+                    self.openai_calls_by_slot
                         .entry(key)
                         .or_default()
                         .arguments
@@ -473,7 +598,7 @@ impl StreamState {
                     && !args.is_empty()
                 {
                     args.clone_into(
-                        &mut self.openai_calls_by_item.entry(key).or_default().arguments,
+                        &mut self.openai_calls_by_slot.entry(key).or_default().arguments,
                     );
                 }
             }
@@ -488,7 +613,7 @@ impl StreamState {
                     let removed =
                         if item.get("type").and_then(Value::as_str) == Some("function_call") {
                             self.openai_streamed_calls = true;
-                            self.openai_calls_by_item
+                            self.openai_calls_by_slot
                                 .remove(&openai_call_key(val, Some(item)))
                         } else {
                             None
@@ -498,6 +623,7 @@ impl StreamState {
             }
             "response.completed" => {
                 self.out.final_usage_seen = true;
+                self.out.background_in_progress = false;
                 if let Some(outputs) = val.pointer("/response/output").and_then(Value::as_array) {
                     for item in outputs {
                         self.capture_openai_output_item(item, None, true);
@@ -505,7 +631,6 @@ impl StreamState {
                 }
             }
             _ => {
-                // Plain-JSON non-streaming OpenAI Responses or Chat fallback.
                 if let Some(outputs) = val.get("output").and_then(Value::as_array) {
                     self.out.plain_json_response = true;
                     self.out.final_usage_seen = true;
@@ -559,6 +684,12 @@ impl StreamState {
                     });
             }
             Some("function_call") => {
+                if let Some(status) = item.get("status").and_then(Value::as_str)
+                    && status != "completed"
+                {
+                    self.out.dropped_incomplete_tool_calls = true;
+                    return;
+                }
                 let call_id = item
                     .get("call_id")
                     .or_else(|| item.get("id"))
@@ -585,7 +716,7 @@ impl StreamState {
                             .filter(|s| !s.is_empty())
                     })
                     .unwrap_or_default();
-                let arguments = item
+                let raw_arguments = item
                     .get("arguments")
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
@@ -595,232 +726,20 @@ impl StreamState {
                             .map(|a| a.arguments.clone())
                             .filter(|s| !s.trim().is_empty())
                     })
-                    .unwrap_or_else(|| "{}".to_owned());
-                // The finished item replaces any partial copy of the same call.
+                    .unwrap_or_default();
                 if !call_id.is_empty() {
-                    self.openai_calls_by_item
+                    self.openai_calls_by_slot
                         .retain(|_, acc| acc.call_id != call_id);
                 }
-                self.push_tool_call(call_id, name, arguments, None);
-            }
-            _ => {}
-        }
-    }
-
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Handles all Anthropic SSE content_block_start/delta/stop and plain-JSON frames linearly."
-    )]
-    fn capture_anthropic(&mut self, val: &Value) {
-        let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
-        match kind {
-            "message_start" => {
-                if let Some(id) = val.pointer("/message/id").and_then(Value::as_str) {
-                    self.out.provider_response_id = Some(id.to_owned());
+                if name.trim().is_empty() {
+                    self.out.dropped_incomplete_tool_calls = true;
+                    return;
                 }
-            }
-            "content_block_start" => {
-                let idx = json_index(val, 0);
-                let Some(cb) = val.get("content_block") else {
+                let Some(arguments) = validate_and_normalize_tool_args(&raw_arguments) else {
+                    self.out.dropped_incomplete_tool_calls = true;
                     return;
                 };
-                let cb_type = cb.get("type").and_then(Value::as_str).unwrap_or("");
-                let mut acc = AnthropicBlockAcc {
-                    kind: cb_type.to_owned(),
-                    ..AnthropicBlockAcc::default()
-                };
-                match cb_type {
-                    "thinking" => {
-                        if let Some(t) = cb.get("thinking").and_then(Value::as_str) {
-                            acc.text.push_str(t);
-                        }
-                        if let Some(s) = cb.get("signature").and_then(Value::as_str) {
-                            acc.signature.push_str(s);
-                        }
-                    }
-                    "redacted_thinking" => {
-                        if let Some(d) = cb.get("data").and_then(Value::as_str) {
-                            d.clone_into(&mut acc.redacted_data);
-                        }
-                    }
-                    "compaction" => {
-                        if let Some(c) = cb.get("content").and_then(Value::as_str) {
-                            acc.text.push_str(c);
-                        }
-                    }
-                    "server_tool_use" => {
-                        self.pause_server_tool();
-                    }
-                    "tool_use" => {
-                        cb.get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .clone_into(&mut acc.tool_id);
-                        cb.get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .clone_into(&mut acc.tool_name);
-                    }
-                    _ => {}
-                }
-                self.anthropic_blocks.insert(idx, acc);
-            }
-            "content_block_delta" => {
-                let idx = json_index(val, 0);
-                let Some(delta) = val.get("delta") else {
-                    return;
-                };
-                let d_type = delta.get("type").and_then(Value::as_str).unwrap_or("");
-                let mut saw_tool_delta = false;
-                let entry = self.anthropic_blocks.entry(idx).or_default();
-                match d_type {
-                    "thinking_delta" => {
-                        if let Some(t) = delta.get("thinking").and_then(Value::as_str) {
-                            entry.text.push_str(t);
-                        }
-                    }
-                    "signature_delta" => {
-                        if let Some(s) = delta.get("signature").and_then(Value::as_str) {
-                            entry.signature.push_str(s);
-                        }
-                    }
-                    "input_json_delta" => {
-                        if let Some(j) = delta.get("partial_json").and_then(Value::as_str) {
-                            if !j.is_empty() {
-                                saw_tool_delta = true;
-                            }
-                            entry.tool_json.push_str(j);
-                        }
-                    }
-                    "compaction_delta" => {
-                        if let Some(c) = delta.get("content").and_then(Value::as_str) {
-                            entry.text.push_str(c);
-                        }
-                    }
-                    _ => {}
-                }
-                if saw_tool_delta && let Some(j) = delta.get("partial_json").and_then(Value::as_str)
-                {
-                    self.mark_visible_token(j);
-                }
-            }
-            "message_delta" => {
-                if val.get("usage").is_some() {
-                    self.out.final_usage_seen = true;
-                }
-            }
-            "content_block_stop" => {
-                let idx = json_index(val, 0);
-                if let Some(blk) = self.anthropic_blocks.remove(&idx) {
-                    if blk.kind == "server_tool_use" {
-                        self.resume_server_tool();
-                    }
-                    self.commit_anthropic_block(blk);
-                }
-            }
-            "message" => {
-                // Plain-JSON non-streaming Anthropic Messages response.
-                self.out.plain_json_response = true;
-                self.out.final_usage_seen = true;
-                if let Some(id) = val.get("id").and_then(Value::as_str) {
-                    self.out.provider_response_id = Some(id.to_owned());
-                }
-                if let Some(blocks) = val.get("content").and_then(Value::as_array) {
-                    for b in blocks {
-                        match b.get("type").and_then(Value::as_str) {
-                            Some("thinking") => {
-                                let thinking = b
-                                    .get("thinking")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_owned();
-                                let signature = b
-                                    .get("signature")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_owned();
-                                if !signature.is_empty() {
-                                    self.out.reasoning_blocks.push(
-                                        ReasoningBlock::AnthropicThinking {
-                                            thinking,
-                                            signature,
-                                        },
-                                    );
-                                }
-                            }
-                            Some("redacted_thinking") => {
-                                if let Some(data) = b.get("data").and_then(Value::as_str)
-                                    && !data.is_empty()
-                                {
-                                    self.out.reasoning_blocks.push(
-                                        ReasoningBlock::AnthropicRedactedThinking {
-                                            data: data.to_owned(),
-                                        },
-                                    );
-                                }
-                            }
-                            Some("compaction") => {
-                                if let Some(content) = b.get("content").and_then(Value::as_str)
-                                    && !content.is_empty()
-                                {
-                                    self.out.reasoning_blocks.push(
-                                        ReasoningBlock::AnthropicCompaction {
-                                            content: content.to_owned(),
-                                        },
-                                    );
-                                }
-                            }
-                            Some("tool_use") => {
-                                let cid =
-                                    b.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-                                let name = b
-                                    .get("name")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_owned();
-                                let args = b
-                                    .get("input")
-                                    .map_or_else(|| "{}".to_owned(), Value::to_string);
-                                self.push_tool_call(cid, name, args, None);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn commit_anthropic_block(&mut self, blk: AnthropicBlockAcc) {
-        match blk.kind.as_str() {
-            "thinking" if !blk.signature.is_empty() => {
-                self.out
-                    .reasoning_blocks
-                    .push(ReasoningBlock::AnthropicThinking {
-                        thinking: blk.text,
-                        signature: blk.signature,
-                    });
-            }
-            "redacted_thinking" if !blk.redacted_data.is_empty() => {
-                self.out
-                    .reasoning_blocks
-                    .push(ReasoningBlock::AnthropicRedactedThinking {
-                        data: blk.redacted_data,
-                    });
-            }
-            "compaction" if !blk.text.is_empty() => {
-                self.out
-                    .reasoning_blocks
-                    .push(ReasoningBlock::AnthropicCompaction { content: blk.text });
-            }
-            "tool_use" if !blk.tool_name.is_empty() => {
-                let args = if blk.tool_json.trim().is_empty() {
-                    "{}".to_owned()
-                } else {
-                    blk.tool_json
-                };
-                self.push_tool_call(blk.tool_id, blk.tool_name, args, None);
+                self.push_tool_call_ex(call_id, name, arguments, None, from_completed);
             }
             _ => {}
         }
@@ -860,7 +779,7 @@ impl StreamState {
                     .and_then(Value::as_str)
                     .is_some()
                 {
-                    self.mark_output_token_at(std::time::Instant::now());
+                    self.mark_output_chunk_at(std::time::Instant::now(), None, true);
                 }
                 let idx = json_index(call, fallback_idx);
                 let entry = self.chat_calls_by_index.entry(idx).or_default();
@@ -889,7 +808,7 @@ impl StreamState {
 
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "All 8 callers already own call_id Strings extracted from SSE JSON frames."
+        reason = "All callers already own call_id Strings extracted from SSE JSON frames."
     )]
     pub(crate) fn push_tool_call(
         &mut self,
@@ -898,11 +817,29 @@ impl StreamState {
         arguments_json: String,
         thought_signature: Option<String>,
     ) {
+        self.push_tool_call_ex(call_id, name, arguments_json, thought_signature, false);
+    }
+
+    /// Promotes a verified completed tool call into `self.out.tool_calls`.
+    /// When `is_summary_replay` is `true` (e.g. `response.completed` / `interaction.completed`),
+    /// an already-seen `call_id` is deduplicated; when `false` (distinct parallel streamed slots),
+    /// colliding IDs synthesize a unique call ID rather than silently dropping the parallel call.
+    pub(crate) fn push_tool_call_ex(
+        &mut self,
+        call_id: String,
+        name: String,
+        arguments_json: String,
+        thought_signature: Option<String>,
+        is_summary_replay: bool,
+    ) {
         if name.trim().is_empty() {
             return;
         }
-        if !call_id.is_empty() && !self.raw_tool_call_ids.insert(call_id.clone()) {
-            return;
+        if !call_id.is_empty() {
+            let inserted = self.raw_tool_call_ids.insert(call_id.clone());
+            if !inserted && is_summary_replay {
+                return;
+            }
         }
         let idx = self.out.tool_calls.len();
         let mut seen: std::collections::HashSet<String> = self
@@ -926,7 +863,36 @@ impl StreamState {
     }
 }
 
-fn json_index(val: &Value, default: usize) -> usize {
+pub(crate) fn validate_and_normalize_tool_args(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Some("{}".to_owned());
+    }
+    serde_json::from_str::<Value>(trimmed)
+        .is_ok()
+        .then(|| raw.to_owned())
+}
+
+fn dedup_gemini_summary(
+    streamed: &mut String,
+    incoming: String,
+    is_summary: bool,
+) -> Option<String> {
+    if !is_summary || streamed.is_empty() {
+        streamed.push_str(&incoming);
+        return Some(incoming);
+    }
+    if let Some(suffix) = incoming.strip_prefix(streamed.as_str()) {
+        if suffix.is_empty() {
+            return None;
+        }
+        streamed.push_str(suffix);
+        return Some(suffix.to_owned());
+    }
+    None
+}
+
+pub(super) fn json_index(val: &Value, default: usize) -> usize {
     if let Some(v) = val.get("index").and_then(Value::as_u64)
         && let Ok(i) = usize::try_from(v)
     {
@@ -936,18 +902,21 @@ fn json_index(val: &Value, default: usize) -> usize {
     }
 }
 
-/// The accumulator key of a streamed Responses function call: its `output_index`, which
-/// every streaming event of the call carries, else the item id, so calls from a gateway that
-/// omits ids never merge.
-fn openai_call_key(frame: &Value, item: Option<&Value>) -> String {
-    if let Some(index) = frame.get("output_index").and_then(Value::as_u64) {
-        return format!("#{index}");
+/// Ordered accumulator key of a streamed Responses function call: numeric `output_index` first,
+/// else item/call ID, so parallel slots sort numerically (`0 < 1 < 2 < 10`).
+fn openai_call_key(frame: &Value, item: Option<&Value>) -> CallSlotKey {
+    if let Some(index) = frame.get("output_index").and_then(Value::as_u64)
+        && let Ok(idx) = usize::try_from(index)
+    {
+        return CallSlotKey::Index(idx);
     }
-    item.and_then(|it| it.get("id").or_else(|| it.get("call_id")))
+    let id = item
+        .and_then(|it| it.get("id").or_else(|| it.get("call_id")))
         .or_else(|| frame.get("item_id"))
         .and_then(Value::as_str)
         .unwrap_or("#?")
-        .to_owned()
+        .to_owned();
+    CallSlotKey::Id(id)
 }
 
 #[cfg(test)]

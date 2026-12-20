@@ -16,7 +16,7 @@ use bistre_protocol::{
     BistreError, DiagnosticKey, EngineEvent, RunStatus, RunStepKind, ToolApprovalDecision,
     ToolRiskTier, TrustPreset, lock_or_recover,
 };
-use bistre_storage::{AgentRunUpdate, StorageHandle};
+use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -584,6 +584,47 @@ pub(crate) async fn execute_tool_batch(
             continue;
         }
 
+        let replay_safe = match crate::durability::begin_tool_execution_intent(
+            storage,
+            run_id,
+            &call.call_id,
+            &call.name,
+            crate::turn_context::utc_now_unix_ms(),
+        ) {
+            Ok(safe) => safe,
+            Err(err) => {
+                note_write::<()>("tool_execution_intent", Err(err));
+                let msg = "Tool execution aborted: durable intent journal unavailable.";
+                if let Some(ref st) = step_rec {
+                    note_write(
+                        "run_step_tool_intent_failed",
+                        storage.complete_run_step(
+                            st.id.clone(),
+                            "failed".to_owned(),
+                            json!({ "error": "intent_journal_failed" }).to_string(),
+                            0,
+                        ),
+                    );
+                }
+                parent_id = commit_tool_result_node(
+                    storage,
+                    events_tx,
+                    thread_id,
+                    run_id,
+                    &parent_id,
+                    call,
+                    risk,
+                    msg,
+                    true,
+                    Vec::new(),
+                    None,
+                    None,
+                    0,
+                );
+                continue;
+            }
+        };
+
         let (exec_res, duration_ms) = if let Some((res, dur)) = prefetched.remove(&call_idx) {
             (res, dur)
         } else {
@@ -624,6 +665,17 @@ pub(crate) async fn execute_tool_batch(
 
         match exec_res {
             Ok(out) => {
+                crate::durability::finish_tool_execution_intent(
+                    storage,
+                    run_id,
+                    &call.call_id,
+                    if out.ok {
+                        ToolIntentState::Completed
+                    } else {
+                        ToolIntentState::Failed
+                    },
+                    crate::turn_context::utc_now_unix_ms(),
+                );
                 crate::diag_log::record(
                     if out.ok { "info" } else { "warn" },
                     "tool",
@@ -690,6 +742,18 @@ pub(crate) async fn execute_tool_batch(
                 );
             }
             Err(err) => {
+                let end_state = if cancelled && !replay_safe {
+                    ToolIntentState::Indeterminate
+                } else {
+                    ToolIntentState::Failed
+                };
+                crate::durability::finish_tool_execution_intent(
+                    storage,
+                    run_id,
+                    &call.call_id,
+                    end_state,
+                    crate::turn_context::utc_now_unix_ms(),
+                );
                 crate::diag_log::record(
                     "warn",
                     "tool",

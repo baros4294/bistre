@@ -20,6 +20,15 @@ use reqwest::{Method, StatusCode, Url};
 
 /// Maximum manually followed redirects.
 pub(crate) const MAX_REDIRECT_HOPS: usize = 6;
+/// Global hard ceiling on post-decompression bytes read by `PublicWebTransport` (`A-135`).
+pub(crate) const MAX_PUBLIC_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
+
+/// Request body payload sent through [`PublicWebTransport::send_strict`].
+pub(crate) enum PublicBody<'a> {
+    Empty,
+    Json(&'a serde_json::Value),
+    Form(&'a [(String, String)]),
+}
 
 /// A fetched public page (body truncated at the caller's cap).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,12 +140,12 @@ impl PublicWebTransport {
                 current = validated;
                 continue;
             }
-            return read_capped(resp, current.as_str(), max_bytes).await;
+            return read_capped_mode(resp, current.as_str(), max_bytes, false).await;
         }
         Err(blocked("too_many_redirects"))
     }
 
-    /// Sends a JSON request (e.g. remote MCP) with redirects disabled and a streamed body cap.
+    /// Sends a JSON request with redirects disabled and a strict post-decompression body cap.
     pub(crate) async fn send_json(
         &self,
         method: Method,
@@ -145,28 +154,46 @@ impl PublicWebTransport {
         body: &serde_json::Value,
         max_bytes: usize,
     ) -> BistreResult<(StatusCode, reqwest::header::HeaderMap, Vec<u8>)> {
-        let client = self.client()?;
-        let target = validate_public_url(url)?;
-        let resp = client
-            .request(method, target)
-            .headers(headers)
-            .json(body)
-            .send()
+        self.send_strict(method, url, headers, PublicBody::Json(body), max_bytes)
             .await
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
-            })?;
+    }
+
+    /// Sends an empty, JSON, or form-encoded request with redirects disabled and a strict
+    /// post-decompression body cap (`A-135`), failing closed on truncation.
+    pub(crate) async fn send_strict(
+        &self,
+        method: Method,
+        url: &str,
+        headers: reqwest::header::HeaderMap,
+        body: PublicBody<'_>,
+        max_bytes: usize,
+    ) -> BistreResult<(StatusCode, reqwest::header::HeaderMap, Vec<u8>)> {
+        let mut req = self
+            .client()?
+            .request(method, validate_public_url(url)?)
+            .headers(headers);
+        req = match body {
+            PublicBody::Empty => req,
+            PublicBody::Json(v) => req.json(v),
+            PublicBody::Form(pairs) => req
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    "application/x-www-form-urlencoded",
+                )
+                .body(encode_form_urlencoded(pairs)),
+        };
+        let resp = req.send().await.map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
+        })?;
         let status = resp.status();
         if status.is_redirection() {
             return Err(blocked("redirect_refused"));
         }
         let resp_headers = resp.headers().clone();
-        let fetched = read_capped(resp, url, max_bytes).await?;
+        let fetched = read_capped_mode(resp, url, max_bytes, true).await?;
         Ok((status, resp_headers, fetched.body))
     }
-}
 
-impl PublicWebTransport {
     /// `POST`s JSON and returns the response before its body is read, redirects refused and
     /// the whole exchange limited to `max_open`; the caller bounds what it reads.
     pub(crate) async fn open_json_stream(
@@ -176,10 +203,9 @@ impl PublicWebTransport {
         body: &serde_json::Value,
         max_open: std::time::Duration,
     ) -> BistreResult<reqwest::Response> {
-        let client = self.stream_client()?;
-        let target = validate_public_url(url)?;
-        let resp = client
-            .post(target)
+        let resp = self
+            .stream_client()?
+            .post(validate_public_url(url)?)
             .headers(headers)
             .json(body)
             .timeout(max_open)
@@ -195,16 +221,31 @@ impl PublicWebTransport {
     }
 }
 
-async fn read_capped(
+/// Encodes `(key, value)` pairs as `application/x-www-form-urlencoded` without requiring extra reqwest features.
+pub(crate) fn encode_form_urlencoded(pairs: &[(String, String)]) -> String {
+    match Url::parse_with_params("https://x.invalid/", pairs) {
+        Ok(u) => u.query().unwrap_or_default().to_owned(),
+        Err(_) => String::new(),
+    }
+}
+
+/// Streams post-decompression bytes from `resp` up to `min(max_bytes, MAX_PUBLIC_DECOMPRESSED_BYTES)`.
+/// When `fail_on_truncate` is true, overflow fails closed with `response_too_large` (`A-135`).
+pub(crate) async fn read_capped_mode(
     mut resp: reqwest::Response,
     final_url: &str,
     max_bytes: usize,
+    fail_on_truncate: bool,
 ) -> BistreResult<PublicFetch> {
+    let cap = max_bytes.min(MAX_PUBLIC_DECOMPRESSED_BYTES);
     let status = resp.status().as_u16();
     let content_type = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())))
+        .and_then(|v| match v.to_str() {
+            Ok(s) => Some(s.to_owned()),
+            Err(_) => None,
+        })
         .unwrap_or_default();
     let mut body = Vec::new();
     let mut truncated = false;
@@ -213,8 +254,14 @@ async fn read_capped(
         .await
         .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "body_read"))?
     {
-        let room = max_bytes.saturating_sub(body.len());
+        let room = cap.saturating_sub(body.len());
         if chunk.len() > room {
+            if fail_on_truncate {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::ProviderRequestFailed,
+                    "response_too_large",
+                ));
+            }
             if let Some(head) = chunk.get(..room) {
                 body.extend_from_slice(head);
             }
@@ -345,9 +392,6 @@ const BLOCKED_V6: [([u16; 8], u32); 12] = [
 ];
 
 fn is_public_v6(ip: Ipv6Addr) -> bool {
-    if let Some(v4) = ip.to_ipv4_mapped() {
-        return is_public_v4(v4);
-    }
     // NAT64 well-known prefix embeds an IPv4 destination in the low 32 bits.
     if in_v6(ip, [0x64, 0xff9b, 0, 0, 0, 0, 0, 0], 96) {
         let low = u32::try_from(u128::from(ip) & 0xffff_ffff).unwrap_or(0);
@@ -381,8 +425,7 @@ impl Resolve for PublicOnlyDnsResolver {
                 return Err(Box::new(blocked("no_public_address"))
                     as Box<dyn std::error::Error + Send + Sync>);
             }
-            let addrs: Addrs = Box::new(resolved.into_iter());
-            Ok(addrs)
+            Ok(Box::new(resolved.into_iter()) as Addrs)
         })
     }
 }
@@ -470,9 +513,10 @@ mod tests {
     async fn transport_refuses_loopback_even_via_dns_names() {
         let transport = PublicWebTransport::new();
         let res = transport.get("http://127.0.0.1:9/", 1024).await;
-        let key = res.err().map(|e| e.key);
-        let blocked = Some(DiagnosticKey::NetworkDestinationBlocked);
-        assert_eq!(key, blocked);
+        assert_eq!(
+            res.err().map(|e| e.key),
+            Some(DiagnosticKey::NetworkDestinationBlocked)
+        );
         assert!(transport.get("http://localhost:9/", 1024).await.is_err());
     }
 

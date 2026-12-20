@@ -101,13 +101,13 @@ fn encodes_multimodal_attachments_across_big_3() -> Result<(), Box<dyn std::erro
 fn multi_key_remote_cache_is_isolated_and_evictable() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let k_a = remote_file_cache_key(
-        bistre_protocol::ProviderDialect::GoogleGemini,
+        ProviderDialect::GoogleGemini,
         "https://example.test",
         "key-alpha",
         "hash123",
     );
     let k_b = remote_file_cache_key(
-        bistre_protocol::ProviderDialect::GoogleGemini,
+        ProviderDialect::GoogleGemini,
         "https://example.test",
         "key-beta",
         "hash123",
@@ -131,7 +131,7 @@ fn multi_key_remote_cache_is_isolated_and_evictable() -> Result<(), Box<dyn std:
 
     evict_remote_file_cache(
         Some(dir.path()),
-        bistre_protocol::ProviderDialect::GoogleGemini,
+        ProviderDialect::GoogleGemini,
         "https://example.test",
         "key-alpha",
     );
@@ -206,7 +206,7 @@ async fn gemini_upload_polls_processing_until_active_and_openai_uploads_file_id(
 
     let oai_id = upload_provider_file_api(
         &client,
-        bistre_protocol::ProviderDialect::OpenAi,
+        ProviderDialect::OpenAi,
         &base,
         "oai-key",
         dir.path(),
@@ -215,6 +215,454 @@ async fn gemini_upload_polls_processing_until_active_and_openai_uploads_file_id(
     )
     .await;
     assert_eq!(oai_id.as_deref(), Some("file-openai-999"));
+    srv.abort();
+    Ok(())
+}
+
+fn build_minimal_pdf(streams: &[(&str, &[u8])], trailer_extra: &str) -> Vec<u8> {
+    let mut out = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n"
+        .to_vec();
+    for (idx, (extra_dict, body)) in streams.iter().enumerate() {
+        let obj_num = idx + 4;
+        let hdr = format!(
+            "{obj_num} 0 obj\n<< /Length {} {extra_dict} >>\nstream\n",
+            body.len()
+        );
+        out.extend_from_slice(hdr.as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+    let trailer = format!("trailer\n<< /Root 1 0 R {trailer_extra} >>\n%%EOF\n");
+    out.extend_from_slice(trailer.as_bytes());
+    out
+}
+
+fn zlib_compress_via_zip(payload: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut zip_buf = Vec::new();
+    {
+        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_buf));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zw.start_file("stream", opts)?;
+        zw.write_all(payload)?;
+        zw.finish()?;
+    }
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&zip_buf))?;
+    let mut raw_deflate = Vec::new();
+    archive.by_index_raw(0)?.read_to_end(&mut raw_deflate)?;
+    let mut zlib = Vec::with_capacity(raw_deflate.len() + 6);
+    zlib.extend_from_slice(&[0x78, 0x9c]);
+    zlib.extend_from_slice(&raw_deflate);
+    let (mut s1, mut s2) = (1_u32, 0_u32);
+    for &b in payload {
+        s1 = (s1 + u32::from(b)) % 65_521;
+        s2 = (s2 + s1) % 65_521;
+    }
+    zlib.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
+    Ok(zlib)
+}
+
+async fn read_http_request_head(
+    sock: &mut tokio::net::TcpStream,
+) -> Result<String, Box<dyn std::error::Error>> {
+    use tokio::io::AsyncReadExt as _;
+    let mut head = Vec::new();
+    let mut chunk = [0_u8; 8192];
+    let mut header_end = None;
+    while header_end.is_none() {
+        let n = sock.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        head.extend_from_slice(chunk.get(..n).unwrap_or(&[]));
+        header_end = head
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|p| p + 4);
+    }
+    let end = header_end.unwrap_or(head.len());
+    let head_str = String::from_utf8_lossy(head.get(..end).unwrap_or(&head)).into_owned();
+    let content_len: usize = head_str
+        .lines()
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.eq_ignore_ascii_case("content-length")
+                .then(|| v.trim().parse::<usize>())
+        })
+        .and_then(|r| match r {
+            Ok(n) => Some(n),
+            Err(_) => None,
+        })
+        .unwrap_or(0);
+    let mut remaining = content_len.saturating_sub(head.len().saturating_sub(end));
+    while remaining > 0 {
+        let n = sock.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        remaining = remaining.saturating_sub(n);
+    }
+    Ok(head_str)
+}
+
+#[test]
+fn extracts_pdf_literal_tj_hex_and_tounicode_cmap() -> Result<(), Box<dyn std::error::Error>> {
+    let cmap =
+        b"/CIDInit begincmap\n2 beginbfchar\n<0001> <005A>\n<0002> <65E5>\nendbfchar\nendcmap";
+    let content = b"BT /F1 12 Tf 72 720 Td (Hello \\(PDF\\) \\101) Tj \
+[(Alpha) -180 (Beta)] TJ (Next line) ' <00010002> Tj ET";
+    let pdf = build_minimal_pdf(&[("", content), ("", cmap)], "");
+    let extracted = extract_pdf_text(&pdf)?;
+    assert!(extracted.contains("Hello (PDF) A"), "{extracted}");
+    assert!(extracted.contains("Alpha Beta"), "{extracted}");
+    assert!(extracted.contains("Next line"), "{extracted}");
+    assert!(extracted.contains("Z\u{65E5}"), "{extracted}");
+    Ok(())
+}
+
+#[test]
+fn extracts_flate_compressed_pdf_and_wires_text_fallback() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir()?;
+    let stream = b"BT /F1 12 Tf (Flate stream OK) Tj 0 -14 Td [(Item) -200 (One)] TJ ET";
+    let compressed = zlib_compress_via_zip(stream)?;
+    let pdf = build_minimal_pdf(&[("/Filter /FlateDecode", &compressed)], "");
+    let extracted = extract_pdf_text(&pdf)?;
+    assert!(extracted.contains("Flate stream OK"), "{extracted}");
+    assert!(extracted.contains("Item One"), "{extracted}");
+
+    let stored = store_attachment_bytes(
+        dir.path(),
+        "report.pdf".to_owned(),
+        "application/pdf".to_owned(),
+        &pdf,
+    )?;
+    let block = read_attachment_as_text_block(dir.path(), &stored)
+        .ok_or("expected PDF text fallback block")?;
+    assert!(block.contains("[Attached document: report.pdf (application/pdf)]"));
+    assert!(block.contains("Flate stream OK"));
+
+    let node = bistre_protocol::NodeRecord {
+        id: "n_pdf".to_owned(),
+        thread_id: "t_pdf".to_owned(),
+        parent_id: None,
+        role: bistre_protocol::NodeRole::User,
+        content: "Summarize".to_owned(),
+        provider_meta_json: Some(json!({ "attachments": [stored] }).to_string()),
+        created_at_ms: 0,
+    };
+    let mut refs = HashMap::new();
+    refs.insert(stored.blake3_hex.clone(), "file_remote_pdf".to_owned());
+    let fallbacks = extract_input_file_fallbacks(dir.path(), &[node], &refs);
+    assert!(
+        fallbacks
+            .get("report.pdf")
+            .is_some_and(|s| s.contains("Item One"))
+    );
+    assert!(
+        fallbacks
+            .get("file_remote_pdf")
+            .is_some_and(|s| s.contains("Flate stream OK"))
+    );
+    Ok(())
+}
+
+#[test]
+fn rejects_encrypted_corrupt_and_truncated_pdfs_with_typed_errors()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let bad_hdr = extract_pdf_text(b"not a pdf")
+        .err()
+        .ok_or("expected header err")?;
+    assert_eq!(bad_hdr.key, DiagnosticKey::InvalidInput);
+    assert_eq!(bad_hdr.detail_code.as_deref(), Some("pdf_invalid_header"));
+
+    let truncated = extract_pdf_text(b"%PDF-1.7\n1 0 obj\n<< >>\nstream\nBT (Hi) Tj ET")
+        .err()
+        .ok_or("expected truncated err")?;
+    assert_eq!(truncated.detail_code.as_deref(), Some("pdf_truncated"));
+
+    let encrypted_pdf = build_minimal_pdf(&[("", b"BT (Secret) Tj ET")], "/Encrypt 9 0 R");
+    let enc_err = extract_pdf_text(&encrypted_pdf)
+        .err()
+        .ok_or("expected encrypt err")?;
+    assert_eq!(enc_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(enc_err.detail_code.as_deref(), Some("pdf_encrypted"));
+
+    let stored_enc = store_attachment_bytes(
+        dir.path(),
+        "locked.pdf".to_owned(),
+        "application/pdf".to_owned(),
+        &encrypted_pdf,
+    )?;
+    assert_eq!(read_attachment_as_text_block(dir.path(), &stored_enc), None);
+
+    let corrupt_pdf = build_minimal_pdf(
+        &[(
+            "/Filter /FlateDecode",
+            &[0x78, 0x9c, 0xff, 0xff, 0xff, 0xff],
+        )],
+        "",
+    );
+    let cor_err = extract_pdf_text(&corrupt_pdf)
+        .err()
+        .ok_or("expected corrupt err")?;
+    assert_eq!(cor_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(cor_err.detail_code.as_deref(), Some("pdf_corrupt_stream"));
+    Ok(())
+}
+
+#[test]
+fn anthropic_inline_image_cap_enforces_5mb_base64_and_raw_ceilings()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    assert_eq!(ANTHROPIC_MAX_INLINE_IMAGE_BASE64_BYTES, 5 * 1024 * 1024);
+    assert_eq!(ANTHROPIC_MAX_INLINE_IMAGE_BYTES, 3_932_160);
+
+    let at_cap = store_attachment_bytes(
+        dir.path(),
+        "at_cap.png".to_owned(),
+        "image/png".to_owned(),
+        &vec![0x42_u8; ANTHROPIC_MAX_INLINE_IMAGE_BYTES],
+    )?;
+    let ok_b64 =
+        read_attachment_base64_for_dialect(dir.path(), &at_cap, ProviderDialect::Anthropic)?;
+    assert_eq!(ok_b64.len(), ANTHROPIC_MAX_INLINE_IMAGE_BASE64_BYTES);
+
+    let over_b64 = store_attachment_bytes(
+        dir.path(),
+        "over_b64.png".to_owned(),
+        "image/png".to_owned(),
+        &vec![0x43_u8; ANTHROPIC_MAX_INLINE_IMAGE_BYTES + 1],
+    )?;
+    let err_b64 =
+        read_attachment_base64_for_dialect(dir.path(), &over_b64, ProviderDialect::Anthropic)
+            .err()
+            .ok_or("expected base64 cap error")?;
+    assert_eq!(err_b64.key, DiagnosticKey::AttachmentNotSent);
+    assert_eq!(
+        err_b64.detail_code.as_deref(),
+        Some("anthropic_inline_image_exceeds_5mb")
+    );
+    assert!(
+        read_attachment_base64_for_dialect(dir.path(), &over_b64, ProviderDialect::OpenAi).is_ok()
+    );
+
+    let over_raw = store_attachment_bytes(
+        dir.path(),
+        "over_5mb.png".to_owned(),
+        "image/png".to_owned(),
+        &vec![0x44_u8; 5 * 1024 * 1024 + 64],
+    )?;
+    let err_raw =
+        read_attachment_base64_for_dialect(dir.path(), &over_raw, ProviderDialect::Anthropic)
+            .err()
+            .ok_or("expected >5 MiB raw cap error")?;
+    assert_eq!(
+        err_raw.detail_code.as_deref(),
+        Some("anthropic_inline_image_exceeds_5mb")
+    );
+
+    let node = bistre_protocol::NodeRecord {
+        id: "n_img".to_owned(),
+        thread_id: "t_img".to_owned(),
+        parent_id: None,
+        role: bistre_protocol::NodeRole::User,
+        content: "Inspect".to_owned(),
+        provider_meta_json: Some(
+            json!({ "attachments": [at_cap, over_b64, over_raw] }).to_string(),
+        ),
+        created_at_ms: 0,
+    };
+    let unsent = unsent_attachment_names_for_target(
+        dir.path(),
+        &[node],
+        &HashMap::new(),
+        ProviderDialect::Anthropic,
+        false,
+        None,
+    );
+    assert_eq!(
+        unsent,
+        vec!["over_b64.png".to_owned(), "over_5mb.png".to_owned()]
+    );
+    Ok(())
+}
+
+async fn spawn_anthropic_files_mock(
+    responses: Vec<(&'static str, &'static str)>,
+) -> Result<
+    (
+        String,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        tokio::task::JoinHandle<()>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let uploads = Arc::new(AtomicUsize::new(0));
+    let uploads_srv = Arc::clone(&uploads);
+    let handle = tokio::spawn(async move {
+        for (status, body) in responses {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let Ok(head) = read_http_request_head(&mut sock).await else {
+                break;
+            };
+            if head.starts_with("POST /files")
+                && head.to_ascii_lowercase().contains("files-api-2025-04-14")
+            {
+                let _prev = uploads_srv.fetch_add(1, Ordering::SeqCst);
+            }
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            if sock.write_all(resp.as_bytes()).await.is_err() {
+                break;
+            }
+        }
+    });
+    Ok((base, uploads, handle))
+}
+
+#[tokio::test]
+async fn preupload_routes_oversized_anthropic_image_to_files_api()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::Ordering;
+
+    let dir = tempfile::tempdir()?;
+    let small = store_attachment_bytes(
+        dir.path(),
+        "small.png".to_owned(),
+        "image/png".to_owned(),
+        &vec![0x11_u8; 1024],
+    )?;
+    let large = store_attachment_bytes(
+        dir.path(),
+        "large.png".to_owned(),
+        "image/png".to_owned(),
+        &vec![0x22_u8; 4 * 1024 * 1024],
+    )?;
+    let (base, uploads, srv) =
+        spawn_anthropic_files_mock(vec![("200 OK", r#"{"id":"file_anth_img_1"}"#)]).await?;
+    let client = crate::providers::build_http_client()?;
+    let node = bistre_protocol::NodeRecord {
+        id: "n_anth".to_owned(),
+        thread_id: "t_anth".to_owned(),
+        parent_id: None,
+        role: bistre_protocol::NodeRole::User,
+        content: "Compare".to_owned(),
+        provider_meta_json: Some(
+            json!({ "attachments": [small.clone(), large.clone()] }).to_string(),
+        ),
+        created_at_ms: 0,
+    };
+    let pre = preupload_attachments_for_dialect(
+        &client,
+        ProviderDialect::Anthropic,
+        &base,
+        "anth-key",
+        Some(dir.path()),
+        &[node],
+        false,
+    )
+    .await;
+    assert_eq!(
+        pre.refs.get(&large.blake3_hex).map(String::as_str),
+        Some("file_anth_img_1")
+    );
+    assert!(!pre.refs.contains_key(&small.blake3_hex));
+    assert_eq!(
+        pre.ephemeral_ids,
+        vec![(ProviderDialect::Anthropic, "file_anth_img_1".to_owned())]
+    );
+    assert_eq!(uploads.load(Ordering::SeqCst), 1);
+    srv.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn prepare_anthropic_image_delivery_enforces_zdr_and_fail_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::Ordering;
+
+    let dir = tempfile::tempdir()?;
+    let small = store_attachment_bytes(
+        dir.path(),
+        "small.png".to_owned(),
+        "image/png".to_owned(),
+        &vec![0x11_u8; 1024],
+    )?;
+    let large = store_attachment_bytes(
+        dir.path(),
+        "large.png".to_owned(),
+        "image/png".to_owned(),
+        &vec![0x22_u8; 4 * 1024 * 1024],
+    )?;
+    let (base, uploads, srv) = spawn_anthropic_files_mock(vec![
+        ("200 OK", r#"{"id":"file_anth_img_2"}"#),
+        ("500 Internal Server Error", r#"{"error":"unavailable"}"#),
+    ])
+    .await?;
+    let client = crate::providers::build_http_client()?;
+
+    let inline =
+        prepare_anthropic_image_delivery(&client, &base, "anth-key", dir.path(), &small, None)
+            .await?;
+    assert!(matches!(inline, AnthropicImageDelivery::InlineBase64(_)));
+
+    let zdr_err =
+        prepare_anthropic_image_delivery(&client, &base, "anth-key", dir.path(), &large, None)
+            .await
+            .err()
+            .ok_or("expected fail-closed ZDR error")?;
+    assert_eq!(zdr_err.key, DiagnosticKey::AttachmentNotSent);
+    assert_eq!(
+        zdr_err.detail_code.as_deref(),
+        Some("anthropic_inline_image_exceeds_5mb")
+    );
+    assert_eq!(uploads.load(Ordering::SeqCst), 0);
+
+    let uploaded = prepare_anthropic_image_delivery(
+        &client,
+        &base,
+        "anth-key",
+        dir.path(),
+        &large,
+        Some(false),
+    )
+    .await?;
+    assert_eq!(
+        uploaded,
+        AnthropicImageDelivery::RemoteFileId("file_anth_img_2".to_owned())
+    );
+
+    let fail_err = prepare_anthropic_image_delivery(
+        &client,
+        &base,
+        "anth-key",
+        dir.path(),
+        &large,
+        Some(false),
+    )
+    .await
+    .err()
+    .ok_or("expected fail-closed upload error")?;
+    assert_eq!(
+        fail_err.detail_code.as_deref(),
+        Some("anthropic_inline_image_exceeds_5mb")
+    );
+    assert_eq!(uploads.load(Ordering::SeqCst), 2);
     srv.abort();
     Ok(())
 }

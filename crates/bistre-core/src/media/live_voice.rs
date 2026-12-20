@@ -1,11 +1,11 @@
-//! Live voice sessions over a TLS WebSocket (split out of `voice.rs`).
+//! Live voice sessions over a TLS `WebSocket` with incremental streaming playback, barge-in,
+//! 16 kHz -> 24 kHz `OpenAI` Realtime resampling, GA event handling, task-abort teardown, and
+//! Wallet Shield usage settlement (`D3-2`, `A-056`, `A-091`).
 
-use crate::credentials::KeyRing;
-use crate::events::emit;
-pub(crate) use crate::voice::{
-    LIVE_VOICE_CHANNEL_CAP, LiveTarget, MAX_WS_FRAME_BYTES, live_ws_target, voice_or_default,
-    wrap_pcm16_as_wav,
-};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use base64::Engine as _;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, ProviderProfile,
@@ -14,31 +14,81 @@ use bistre_protocol::{
 use rustls::pki_types::ServerName;
 use rustls_platform_verifier::ConfigVerifierExt as _;
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinHandle;
 use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
-/// Upper bound for TCP connect, TLS handshake, and WebSocket HTTP upgrade.
+use super::live_voice_wire::handle_live_server_json;
+use super::live_voice_ws::{WsReaderMsg, run_ws_reader, write_ws_frame, ws_handshake};
+use super::media_gen_http::key_attempt_slots;
+use super::pcm_audio::{DEFAULT_PCM_SAMPLE_RATE_HZ, resample_pcm16_16k_to_24k};
+use super::stt_billing::LiveVoiceBilling;
+use crate::credentials::{KeyRing, is_key_failover_status};
+use crate::custom_headers::CustomHeader;
+use crate::events::emit;
+use crate::providers::AuthMode;
+use crate::voice::{
+    LIVE_VOICE_CHANNEL_CAP, LiveTarget, live_ws_target_with_auth, voice_or_default,
+    wrap_pcm16_as_wav,
+};
+
+/// Upper bound for TCP connect, TLS handshake, and `WebSocket` HTTP upgrade.
 const LIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// Bounded reader-to-driver WebSocket frame queue capacity.
+/// Idle deadline for a silent `WebSocket` so half-open sockets never leak tasks (`A-091`).
+const LIVE_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Bounded reader-to-driver `WebSocket` frame queue capacity.
 const WS_INBOUND_QUEUE_CAP: usize = 64;
-/// Maximum buffered PCM audio accumulated for a single assistant turn (16 MiB, ~5.5 min @ 24 kHz).
-const MAX_PCM_ACCUM_BYTES: usize = 16 * 1024 * 1024;
+/// Incremental streaming flush size: 200 ms of 24 kHz 16-bit mono PCM (even-aligned).
+pub(crate) const STREAM_CHUNK_PCM_BYTES: usize = 9_600;
+/// Hard safety cap on unflushed pending PCM bytes per inbound frame.
+const MAX_PENDING_PCM_BYTES: usize = 256 * 1024;
 
 pub(crate) enum LiveOutbound {
     PcmChunk(String),
     Close,
 }
 
-/// Manages active bidirectional Live Voice WebSocket sessions cleanly with bounded channels.
-#[derive(Debug, Default)]
+/// Immutable session configuration passed into [`LiveVoiceManager::start_session`].
+pub(crate) struct LiveVoiceSessionConfig {
+    pub provider: ProviderProfile,
+    pub keys: KeyRing,
+    pub model: String,
+    pub voice: String,
+    pub system_prompt: String,
+    pub auth_mode: AuthMode,
+    pub extra_headers: Vec<CustomHeader>,
+    pub allow_insecure_http: bool,
+    pub billing: Option<LiveVoiceBilling>,
+}
+
+struct ActiveLiveSession {
+    tx: mpsc::Sender<LiveOutbound>,
+    handle: JoinHandle<()>,
+}
+
+/// Manages active bidirectional Live Voice `WebSocket` sessions with bounded channels and
+/// deterministic task-abort cleanup on stop or drop (`A-091`).
+#[derive(Default)]
 pub(crate) struct LiveVoiceManager {
-    sessions: Mutex<HashMap<String, mpsc::Sender<LiveOutbound>>>,
+    sessions: Mutex<HashMap<String, ActiveLiveSession>>,
+}
+
+impl std::fmt::Debug for LiveVoiceManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let count = lock_or_recover(&self.sessions, "live_voice_sessions").len();
+        f.debug_struct("LiveVoiceManager")
+            .field("active_sessions", &count)
+            .finish()
+    }
+}
+
+impl Drop for LiveVoiceManager {
+    fn drop(&mut self) {
+        self.stop_all();
+    }
 }
 
 impl LiveVoiceManager {
@@ -48,24 +98,23 @@ impl LiveVoiceManager {
 
     pub(crate) fn start_session(
         self: &Arc<Self>,
-        provider: ProviderProfile,
-        keys: KeyRing,
-        model: &str,
-        voice: String,
-        system_prompt: String,
+        mut cfg: LiveVoiceSessionConfig,
         events_tx: broadcast::Sender<EngineEvent>,
     ) -> BistreResult<String> {
-        let clean_model = model.trim().to_owned();
+        let clean_model = cfg.model.trim().to_owned();
         if clean_model.is_empty() {
             return Err(BistreError::new(DiagnosticKey::ProviderModelRequired));
         }
+        cfg.model = clean_model;
         let session_id = format!("live_{}", Uuid::now_v7());
+        if let Some(billing) = cfg.billing.as_mut() {
+            billing.set_session_id(&session_id);
+        }
         let (tx, rx) = mpsc::channel::<LiveOutbound>(LIVE_VOICE_CHANNEL_CAP);
-        lock_or_recover(&self.sessions, "live_voice_sessions").insert(session_id.clone(), tx);
-
         let mgr = Arc::clone(self);
         let sid = session_id.clone();
-        tokio::spawn(async move {
+        let mut sessions = lock_or_recover(&self.sessions, "live_voice_sessions");
+        let handle = tokio::spawn(async move {
             emit(
                 &events_tx,
                 EngineEvent::LiveVoiceState {
@@ -74,17 +123,7 @@ impl LiveVoiceManager {
                     detail: None,
                 },
             );
-            let res = run_live_voice_ws(
-                &sid,
-                &provider,
-                &keys,
-                &clean_model,
-                voice_or_default(provider.dialect, &voice),
-                &system_prompt,
-                rx,
-                &events_tx,
-            )
-            .await;
+            let res = run_live_voice_ws(&sid, cfg, rx, &events_tx).await;
             lock_or_recover(&mgr.sessions, "live_voice_sessions").remove(&sid);
             match res {
                 Ok(()) => emit(
@@ -100,19 +139,20 @@ impl LiveVoiceManager {
                     EngineEvent::LiveVoiceState {
                         session_id: sid,
                         state: "error".to_owned(),
-                        // The key first, so the app names the reason in words.
                         detail: Some(err.to_string()),
                     },
                 ),
             }
         });
+        sessions.insert(session_id.clone(), ActiveLiveSession { tx, handle });
+        drop(sessions);
         Ok(session_id)
     }
 
     pub(crate) fn send_pcm_chunk(&self, session_id: &str, pcm_base64: String) -> BistreResult<()> {
         let tx = lock_or_recover(&self.sessions, "live_voice_sessions")
             .get(session_id)
-            .cloned()
+            .map(|s| s.tx.clone())
             .ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "live_no_session")
             })?;
@@ -125,52 +165,110 @@ impl LiveVoiceManager {
         Ok(())
     }
 
+    /// Stops and aborts one live voice session immediately so its task never leaks (`A-091`).
     pub(crate) fn stop_session(&self, session_id: &str) {
-        if let Some(tx) = lock_or_recover(&self.sessions, "live_voice_sessions").remove(session_id)
-            && tx.try_send(LiveOutbound::Close).is_err()
+        if let Some(active) =
+            lock_or_recover(&self.sessions, "live_voice_sessions").remove(session_id)
         {
-            tracing::debug!(session_id, "live voice session already closed");
+            if active.tx.try_send(LiveOutbound::Close).is_err() {
+                tracing::debug!(session_id, "live voice session channel already closed");
+            }
+            active.handle.abort();
         }
     }
 
+    /// Stops and aborts all active live voice sessions cleanly.
     pub(crate) fn stop_all(&self) {
         let all: Vec<_> = lock_or_recover(&self.sessions, "live_voice_sessions")
             .drain()
             .collect();
-        for (sid, tx) in all {
-            if tx.try_send(LiveOutbound::Close).is_err() {
+        for (sid, active) in all {
+            if active.tx.try_send(LiveOutbound::Close).is_err() {
                 tracing::debug!(session_id = %sid, "live voice session already closed");
             }
+            active.handle.abort();
         }
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Live voice runner takes explicit immutable session config without global state."
-)]
+fn handshake_failover_status(err: &BistreError) -> bool {
+    let Some(detail) = err.detail_code.as_deref() else {
+        return false;
+    };
+    let Some(code_str) = detail.strip_prefix("ws_http_") else {
+        return false;
+    };
+    match code_str.parse::<u16>() {
+        Ok(status) => is_key_failover_status(status),
+        Err(_) => false,
+    }
+}
+
 pub(crate) async fn run_live_voice_ws(
     session_id: &str,
-    provider: &ProviderProfile,
-    keys: &KeyRing,
-    model: &str,
-    voice: &str,
-    system_prompt: &str,
+    mut cfg: LiveVoiceSessionConfig,
     mut rx: mpsc::Receiver<LiveOutbound>,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) -> BistreResult<()> {
-    // Keys rotate like every other request (round-robin start).
-    let api_key = keys.rotation().first().copied().unwrap_or("");
-    let LiveTarget {
-        host,
-        port,
-        is_tls,
-        path_and_query: ws_path,
-        headers: extra_headers,
-    } = live_ws_target(provider.dialect, &provider.base_url, model, api_key)?;
+    let slots = key_attempt_slots(&cfg.keys, &cfg.provider.base_url)?;
+    let voice = voice_or_default(cfg.provider.dialect, &cfg.voice).to_owned();
+    let mut last_err = BistreError::new(DiagnosticKey::ProviderNotConfigured);
+    for (idx, key_opt) in slots.iter().enumerate() {
+        let api_key = key_opt.unwrap_or("");
+        let target = live_ws_target_with_auth(
+            cfg.provider.dialect,
+            &cfg.provider.base_url,
+            &cfg.model,
+            api_key,
+            cfg.auth_mode,
+            &cfg.extra_headers,
+            cfg.allow_insecure_http,
+        )?;
+        let res = connect_and_drive(
+            session_id,
+            &target,
+            cfg.provider.dialect,
+            &cfg.model,
+            &voice,
+            &cfg.system_prompt,
+            &mut rx,
+            events_tx,
+            cfg.billing.as_mut(),
+        )
+        .await;
+        match res {
+            Ok(()) => return Ok(()),
+            Err(err) if handshake_failover_status(&err) && idx + 1 < slots.len() => {
+                tracing::debug!(
+                    attempt = idx + 1,
+                    "live voice key failover after HTTP auth/rate"
+                );
+                last_err = err;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Err(last_err)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit transport and session parameters avoid shared mutable state."
+)]
+async fn connect_and_drive(
+    session_id: &str,
+    target: &LiveTarget,
+    dialect: ProviderDialect,
+    model: &str,
+    voice: &str,
+    system_prompt: &str,
+    rx: &mut mpsc::Receiver<LiveOutbound>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    billing: Option<&mut LiveVoiceBilling>,
+) -> BistreResult<()> {
     let tcp = tokio::time::timeout(
         LIVE_CONNECT_TIMEOUT,
-        TcpStream::connect((host.as_str(), port)),
+        TcpStream::connect((target.host.as_str(), target.port)),
     )
     .await
     .map_err(|_| {
@@ -178,13 +276,13 @@ pub(crate) async fn run_live_voice_ws(
     })?
     .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tcp"))?;
 
-    if is_tls {
+    if target.is_tls {
         let mut tls_cfg = rustls::ClientConfig::with_platform_verifier().map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "live_tls_config")
         })?;
         tls_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
         let connector = TlsConnector::from(Arc::new(tls_cfg));
-        let server_name = ServerName::try_from(host.clone()).map_err(|_| {
+        let server_name = ServerName::try_from(target.host.clone()).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InvalidInput, "live_server_name")
         })?;
         let stream =
@@ -201,96 +299,35 @@ pub(crate) async fn run_live_voice_ws(
                 })?;
         drive_ws_protocol(
             stream,
-            &host,
-            &ws_path,
-            &extra_headers,
+            target,
             session_id,
-            provider.dialect,
+            dialect,
             model,
             voice,
             system_prompt,
-            &mut rx,
+            rx,
             events_tx,
+            billing,
         )
         .await
     } else {
         drive_ws_protocol(
             tcp,
-            &host,
-            &ws_path,
-            &extra_headers,
+            target,
             session_id,
-            provider.dialect,
+            dialect,
             model,
             voice,
             system_prompt,
-            &mut rx,
+            rx,
             events_tx,
+            billing,
         )
         .await
     }
 }
 
-pub(crate) async fn ws_handshake<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S,
-    host: &str,
-    path: &str,
-    extra_headers: &[(String, String)],
-) -> BistreResult<()> {
-    let ws_key = base64::engine::general_purpose::STANDARD.encode(Uuid::now_v7().as_bytes());
-    let mut req = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nSec-WebSocket-Version: 13\r\n"
-    );
-    for (k, v) in extra_headers {
-        req.push_str(k);
-        req.push_str(": ");
-        req.push_str(v);
-        req.push_str("\r\n");
-    }
-    req.push_str("\r\n");
-    stream
-        .write_all(req.as_bytes())
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_write"))?;
-    stream
-        .flush()
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_flush"))?;
-
-    let mut header_buf = Vec::with_capacity(512);
-    let mut byte = [0_u8; 1];
-    while header_buf.len() < 16_384 {
-        let n = stream.read(&mut byte).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_hdr")
-        })?;
-        if n == 0 {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "ws_eof_handshake",
-            ));
-        }
-        header_buf.push(byte[0]);
-        if header_buf.ends_with(b"\r\n\r\n") {
-            break;
-        }
-    }
-    if !header_buf.ends_with(b"\r\n\r\n") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "ws_hdr_too_large",
-        ));
-    }
-    let header_str = String::from_utf8_lossy(&header_buf);
-    if !header_str.starts_with("HTTP/1.1 101") && !header_str.starts_with("HTTP/1.0 101") {
-        let status_line = header_str.lines().next().unwrap_or("ws_rejected");
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            status_line.to_owned(),
-        ));
-    }
-    Ok(())
-}
-
+/// Builds the initial session setup frame (`BidiGenerateContent` or `OpenAI` Realtime GA).
 pub(crate) fn build_live_setup_frame(
     dialect: ProviderDialect,
     model: &str,
@@ -303,11 +340,7 @@ pub(crate) fn build_live_setup_frame(
         } else {
             format!("models/{model}")
         };
-        let voice_name = if voice.trim().is_empty() {
-            "Kore"
-        } else {
-            voice.trim()
-        };
+        let voice_name = voice_or_default(dialect, voice);
         let mut setup = json!({
             "model": clean_model,
             "generationConfig": {
@@ -331,49 +364,70 @@ pub(crate) fn build_live_setup_frame(
         }
         json!({ "setup": setup }).to_string()
     } else {
-        let voice_name = if voice.trim().is_empty() {
-            "alloy"
-        } else {
-            voice.trim()
-        };
+        let voice_name = voice_or_default(dialect, voice);
         json!({
             "type": "session.update",
             "session": {
-                "modalities": ["audio", "text"],
+                "type": "realtime",
                 "instructions": system_prompt,
-                "voice": voice_name,
-                "input_audio_format": "pcm16",
-                "output_audio_format": "pcm16",
+                "output_modalities": ["audio"],
+                "audio": {
+                    "input": {
+                        "format": { "type": "audio/pcm", "rate": 24_000 }
+                    },
+                    "output": {
+                        "format": { "type": "audio/pcm", "rate": 24_000 },
+                        "voice": voice_name
+                    }
+                }
             }
         })
         .to_string()
     }
 }
 
+/// Encodes an outbound 16 kHz PCM16 mic chunk for `dialect` (resampling to 24 kHz for `OpenAI`).
+pub(crate) fn build_live_audio_payload(
+    dialect: ProviderDialect,
+    pcm16_16k_base64: &str,
+) -> BistreResult<(String, usize)> {
+    let raw_16k = base64::engine::general_purpose::STANDARD
+        .decode(pcm16_16k_base64.trim())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "live_pcm_b64"))?;
+    let payload = if dialect == ProviderDialect::GoogleGemini {
+        json!({
+            "realtimeInput": {
+                "mediaChunks": [{
+                    "mimeType": "audio/pcm;rate=16000",
+                    "data": pcm16_16k_base64.trim()
+                }]
+            }
+        })
+        .to_string()
+    } else {
+        let resampled = resample_pcm16_16k_to_24k(&raw_16k);
+        let b64_24k = base64::engine::general_purpose::STANDARD.encode(resampled);
+        json!({
+            "type": "input_audio_buffer.append",
+            "audio": b64_24k
+        })
+        .to_string()
+    };
+    Ok((payload, raw_16k.len()))
+}
+
 pub(crate) async fn send_live_outbound<W: AsyncWrite + Unpin>(
     writer: &mut W,
     dialect: ProviderDialect,
     msg: LiveOutbound,
+    billing: Option<&mut LiveVoiceBilling>,
 ) -> BistreResult<bool> {
     match msg {
         LiveOutbound::PcmChunk(b64) => {
-            let payload = if dialect == ProviderDialect::GoogleGemini {
-                json!({
-                    "realtimeInput": {
-                        "mediaChunks": [{
-                            "mimeType": "audio/pcm;rate=16000",
-                            "data": b64
-                        }]
-                    }
-                })
-                .to_string()
-            } else {
-                json!({
-                    "type": "input_audio_buffer.append",
-                    "audio": b64
-                })
-                .to_string()
-            };
+            let (payload, raw_len) = build_live_audio_payload(dialect, &b64)?;
+            if let Some(b) = billing {
+                b.record_input_pcm(raw_len);
+            }
             write_ws_frame(writer, 0x1, payload.as_bytes()).await?;
             Ok(true)
         }
@@ -386,15 +440,193 @@ pub(crate) async fn send_live_outbound<W: AsyncWrite + Unpin>(
     }
 }
 
+/// Incremental streaming audio & barge-in state for one live voice connection.
+#[derive(Debug)]
+pub(crate) struct LiveStreamState {
+    pcm_buf: Vec<u8>,
+    sample_rate_hz: u32,
+    speaking: bool,
+    pub(crate) pending_cancel_response: bool,
+    pub(crate) fatal_error: Option<String>,
+}
+
+impl Default for LiveStreamState {
+    fn default() -> Self {
+        Self {
+            pcm_buf: Vec::new(),
+            sample_rate_hz: DEFAULT_PCM_SAMPLE_RATE_HZ,
+            speaking: false,
+            pending_cancel_response: false,
+            fatal_error: None,
+        }
+    }
+}
+
+impl LiveStreamState {
+    fn emit_wav_slice(
+        &mut self,
+        session_id: &str,
+        pcm_slice: &[u8],
+        events_tx: &broadcast::Sender<EngineEvent>,
+    ) {
+        if pcm_slice.len() < 2 {
+            return;
+        }
+        if !self.speaking {
+            self.speaking = true;
+            emit(
+                events_tx,
+                EngineEvent::LiveVoiceState {
+                    session_id: session_id.to_owned(),
+                    state: "speaking".to_owned(),
+                    detail: None,
+                },
+            );
+        }
+        let wav = wrap_pcm16_as_wav(pcm_slice, self.sample_rate_hz);
+        emit(
+            events_tx,
+            EngineEvent::LiveVoiceAudio {
+                session_id: session_id.to_owned(),
+                wav_base64: base64::engine::general_purpose::STANDARD.encode(wav),
+            },
+        );
+    }
+
+    pub(crate) fn push_audio(
+        &mut self,
+        session_id: &str,
+        pcm: &[u8],
+        sample_rate_hz: u32,
+        events_tx: &broadcast::Sender<EngineEvent>,
+        billing: Option<&mut LiveVoiceBilling>,
+    ) {
+        if let Some(b) = billing {
+            b.record_output_pcm(pcm.len());
+        }
+        if sample_rate_hz != self.sample_rate_hz && self.pcm_buf.len() >= 2 {
+            let even = self.pcm_buf.len() & !1;
+            let flush: Vec<u8> = self.pcm_buf.drain(..even).collect();
+            self.emit_wav_slice(session_id, &flush, events_tx);
+        }
+        self.sample_rate_hz = sample_rate_hz;
+        let room = MAX_PENDING_PCM_BYTES.saturating_sub(self.pcm_buf.len());
+        let take = pcm.len().min(room);
+        if let Some(slice) = pcm.get(..take) {
+            self.pcm_buf.extend_from_slice(slice);
+        }
+        while self.pcm_buf.len() >= STREAM_CHUNK_PCM_BYTES {
+            let chunk: Vec<u8> = self.pcm_buf.drain(..STREAM_CHUNK_PCM_BYTES).collect();
+            self.emit_wav_slice(session_id, &chunk, events_tx);
+        }
+    }
+
+    pub(crate) fn flush_turn_done(
+        &mut self,
+        session_id: &str,
+        events_tx: &broadcast::Sender<EngineEvent>,
+    ) {
+        let even = self.pcm_buf.len() & !1;
+        if even >= 2 {
+            let tail: Vec<u8> = self.pcm_buf.drain(..even).collect();
+            self.emit_wav_slice(session_id, &tail, events_tx);
+        }
+        self.pcm_buf.clear();
+        if self.speaking {
+            self.speaking = false;
+            emit(
+                events_tx,
+                EngineEvent::LiveVoiceState {
+                    session_id: session_id.to_owned(),
+                    state: "listening".to_owned(),
+                    detail: None,
+                },
+            );
+        }
+    }
+
+    pub(crate) fn on_barge_in(
+        &mut self,
+        session_id: &str,
+        cancel_remote_response: bool,
+        events_tx: &broadcast::Sender<EngineEvent>,
+    ) {
+        let was_active = self.speaking || !self.pcm_buf.is_empty();
+        self.pcm_buf.clear();
+        self.speaking = false;
+        if was_active {
+            if cancel_remote_response {
+                self.pending_cancel_response = true;
+            }
+            emit(
+                events_tx,
+                EngineEvent::LiveVoiceState {
+                    session_id: session_id.to_owned(),
+                    state: "interrupted".to_owned(),
+                    detail: None,
+                },
+            );
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn pending_pcm_len(&self) -> usize {
+        self.pcm_buf.len()
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit inbound frame parameters avoid wrapping a borrowed WebSocket writer."
+)]
+async fn process_inbound_ws_msg<W: AsyncWrite + Unpin>(
+    inbound: Option<WsReaderMsg>,
+    writer: &mut W,
+    session_id: &str,
+    dialect: ProviderDialect,
+    state: &mut LiveStreamState,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    billing: Option<&mut LiveVoiceBilling>,
+) -> Option<BistreResult<()>> {
+    match inbound {
+        Some(Ok(Some((opcode, payload)))) => match opcode {
+            0x1 | 0x2 => {
+                if let Ok(text) = std::str::from_utf8(&payload)
+                    && let Ok(val) = serde_json::from_str::<Value>(text)
+                {
+                    handle_live_server_json(session_id, dialect, &val, state, events_tx, billing);
+                    if state.pending_cancel_response {
+                        state.pending_cancel_response = false;
+                        let cancel_msg = json!({ "type": "response.cancel" }).to_string();
+                        if let Err(err) = write_ws_frame(writer, 0x1, cancel_msg.as_bytes()).await {
+                            return Some(Err(err));
+                        }
+                    }
+                    if let Some(err_detail) = state.fatal_error.take() {
+                        return Some(Err(BistreError::with_detail(
+                            DiagnosticKey::ProviderRequestFailed,
+                            err_detail,
+                        )));
+                    }
+                }
+                None
+            }
+            0x8 => Some(Ok(())),
+            0x9 => write_ws_frame(writer, 0xA, &payload).await.err().map(Err),
+            _ => None,
+        },
+        Some(Ok(None)) | None => Some(Ok(())),
+        Some(Err(err)) => Some(Err(err)),
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit protocol parameters avoid shared mutable session state."
 )]
 pub(crate) async fn drive_ws_protocol<S>(
     mut stream: S,
-    host: &str,
-    path: &str,
-    extra_headers: &[(String, String)],
+    target: &LiveTarget,
     session_id: &str,
     dialect: ProviderDialect,
     model: &str,
@@ -402,13 +634,19 @@ pub(crate) async fn drive_ws_protocol<S>(
     system_prompt: &str,
     rx: &mut mpsc::Receiver<LiveOutbound>,
     events_tx: &broadcast::Sender<EngineEvent>,
+    mut billing: Option<&mut LiveVoiceBilling>,
 ) -> BistreResult<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     tokio::time::timeout(
         LIVE_CONNECT_TIMEOUT,
-        ws_handshake(&mut stream, host, path, extra_headers),
+        ws_handshake(
+            &mut stream,
+            &target.host,
+            &target.path_and_query,
+            &target.headers,
+        ),
     )
     .await
     .map_err(|_| {
@@ -416,7 +654,9 @@ where
     })??;
     let setup_frame = build_live_setup_frame(dialect, model, voice, system_prompt);
     write_ws_frame(&mut stream, 0x1, setup_frame.as_bytes()).await?;
-
+    if let Some(b) = billing.as_mut() {
+        b.mark_connected();
+    }
     emit(
         events_tx,
         EngineEvent::LiveVoiceState {
@@ -427,402 +667,45 @@ where
     );
 
     let (reader, mut writer) = tokio::io::split(stream);
-    let (inbound_tx, mut inbound_rx) =
-        mpsc::channel::<BistreResult<Option<(u8, Vec<u8>)>>>(WS_INBOUND_QUEUE_CAP);
-    // Dedicated reader task keeps `tokio::select!` cancel-safe so mid-frame reads are never dropped.
+    let (inbound_tx, mut inbound_rx) = mpsc::channel::<WsReaderMsg>(WS_INBOUND_QUEUE_CAP);
     let reader_task = tokio::spawn(run_ws_reader(reader, inbound_tx));
-    let mut pcm_accum: Vec<u8> = Vec::new();
+    let mut state = LiveStreamState::default();
+    let mut idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
 
     let result = loop {
         tokio::select! {
             inbound = inbound_rx.recv() => {
-                match inbound {
-                    Some(Ok(Some((opcode, payload)))) => match opcode {
-                        0x1 | 0x2 => {
-                            if let Ok(text) = std::str::from_utf8(&payload)
-                                && let Ok(val) = serde_json::from_str::<Value>(text)
-                            {
-                                handle_live_server_json(
-                                    session_id,
-                                    dialect,
-                                    &val,
-                                    &mut pcm_accum,
-                                    events_tx,
-                                );
-                            }
-                        }
-                        0x8 => break Ok(()),
-                        0x9 => {
-                            if let Err(err) = write_ws_frame(&mut writer, 0xA, &payload).await {
-                                break Err(err);
-                            }
-                        }
-                        _ => {}
-                    },
-                    Some(Ok(None)) | None => break Ok(()),
-                    Some(Err(err)) => break Err(err),
+                idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
+                if let Some(done) = process_inbound_ws_msg(
+                    inbound,
+                    &mut writer,
+                    session_id,
+                    dialect,
+                    &mut state,
+                    events_tx,
+                    billing.as_deref_mut(),
+                ).await {
+                    break done;
                 }
             }
             outbound = rx.recv() => {
+                idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
                 let msg = outbound.unwrap_or(LiveOutbound::Close);
-                match send_live_outbound(&mut writer, dialect, msg).await {
+                match send_live_outbound(&mut writer, dialect, msg, billing.as_deref_mut()).await {
                     Ok(true) => {}
                     Ok(false) => break Ok(()),
                     Err(err) => break Err(err),
                 }
             }
+            () = tokio::time::sleep_until(idle_deadline) => {
+                tracing::debug!(session_id, "live voice session idle timeout reached");
+                break Ok(());
+            }
         }
     };
     reader_task.abort();
+    if let Some(b) = billing {
+        b.settle_if_connected();
+    }
     result
-}
-
-type WsReaderMsg = BistreResult<Option<(u8, Vec<u8>)>>;
-
-async fn run_ws_reader<R: AsyncRead + Unpin>(mut reader: R, tx: mpsc::Sender<WsReaderMsg>) {
-    let mut decoder = WsFrameDecoder::default();
-    loop {
-        let item = decoder.next_message(&mut reader).await;
-        let stop = matches!(item, Ok(None) | Err(_));
-        if tx.send(item).await.is_err() || stop {
-            break;
-        }
-    }
-}
-
-fn append_pcm_capped(pcm_accum: &mut Vec<u8>, chunk: &[u8]) {
-    let remaining = MAX_PCM_ACCUM_BYTES.saturating_sub(pcm_accum.len());
-    if remaining == 0 {
-        tracing::warn!(
-            limit_bytes = MAX_PCM_ACCUM_BYTES,
-            "live voice pcm buffer cap reached; dropping trailing audio"
-        );
-        return;
-    }
-    let take = chunk.len().min(remaining);
-    pcm_accum.extend_from_slice(chunk.get(..take).unwrap_or(chunk));
-}
-
-pub(crate) fn handle_live_server_json(
-    session_id: &str,
-    dialect: ProviderDialect,
-    val: &Value,
-    pcm_accum: &mut Vec<u8>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-) {
-    if dialect == ProviderDialect::GoogleGemini {
-        handle_gemini_live_json(session_id, val, pcm_accum, events_tx);
-    } else {
-        handle_openai_live_json(session_id, val, pcm_accum, events_tx);
-    }
-}
-
-pub(crate) fn handle_gemini_live_json(
-    session_id: &str,
-    val: &Value,
-    pcm_accum: &mut Vec<u8>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-) {
-    let Some(sc) = val.get("serverContent") else {
-        return;
-    };
-    if let Some(t) = sc
-        .pointer("/inputTranscription/text")
-        .and_then(Value::as_str)
-        && !t.is_empty()
-    {
-        emit(
-            events_tx,
-            EngineEvent::LiveVoiceTranscript {
-                session_id: session_id.to_owned(),
-                role: "user".to_owned(),
-                text: t.to_owned(),
-                is_final: false,
-            },
-        );
-    }
-    if let Some(t) = sc
-        .pointer("/outputTranscription/text")
-        .and_then(Value::as_str)
-        && !t.is_empty()
-    {
-        emit(
-            events_tx,
-            EngineEvent::LiveVoiceTranscript {
-                session_id: session_id.to_owned(),
-                role: "assistant".to_owned(),
-                text: t.to_owned(),
-                is_final: false,
-            },
-        );
-    }
-    if let Some(parts) = sc.pointer("/modelTurn/parts").and_then(Value::as_array) {
-        for part in parts {
-            if let Some(text) = part.get("text").and_then(Value::as_str)
-                && !text.is_empty()
-            {
-                emit(
-                    events_tx,
-                    EngineEvent::LiveVoiceTranscript {
-                        session_id: session_id.to_owned(),
-                        role: "assistant".to_owned(),
-                        text: text.to_owned(),
-                        is_final: false,
-                    },
-                );
-            }
-            if let Some(data) = part.pointer("/inlineData/data").and_then(Value::as_str)
-                && let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(data)
-            {
-                append_pcm_capped(pcm_accum, &raw);
-            }
-        }
-    }
-    let turn_done = sc
-        .get("turnComplete")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if turn_done && !pcm_accum.is_empty() {
-        let wav = wrap_pcm16_as_wav(pcm_accum, 24_000);
-        pcm_accum.clear();
-        emit(
-            events_tx,
-            EngineEvent::LiveVoiceAudio {
-                session_id: session_id.to_owned(),
-                wav_base64: base64::engine::general_purpose::STANDARD.encode(wav),
-            },
-        );
-        emit(
-            events_tx,
-            EngineEvent::LiveVoiceState {
-                session_id: session_id.to_owned(),
-                state: "listening".to_owned(),
-                detail: None,
-            },
-        );
-    }
-}
-
-pub(crate) fn handle_openai_live_json(
-    session_id: &str,
-    val: &Value,
-    pcm_accum: &mut Vec<u8>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-) {
-    let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
-    match kind {
-        "response.audio.delta" => {
-            if let Some(delta) = val.get("delta").and_then(Value::as_str)
-                && let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(delta)
-            {
-                append_pcm_capped(pcm_accum, &raw);
-            }
-        }
-        "response.audio.done" => {
-            if !pcm_accum.is_empty() {
-                let wav = wrap_pcm16_as_wav(pcm_accum, 24_000);
-                pcm_accum.clear();
-                emit(
-                    events_tx,
-                    EngineEvent::LiveVoiceAudio {
-                        session_id: session_id.to_owned(),
-                        wav_base64: base64::engine::general_purpose::STANDARD.encode(wav),
-                    },
-                );
-            }
-        }
-        "response.audio_transcript.delta" | "response.text.delta" => {
-            if let Some(delta) = val.get("delta").and_then(Value::as_str) {
-                emit(
-                    events_tx,
-                    EngineEvent::LiveVoiceTranscript {
-                        session_id: session_id.to_owned(),
-                        role: "assistant".to_owned(),
-                        text: delta.to_owned(),
-                        is_final: false,
-                    },
-                );
-            }
-        }
-        "conversation.item.input_audio_transcription.completed" => {
-            if let Some(text) = val.get("transcript").and_then(Value::as_str) {
-                emit(
-                    events_tx,
-                    EngineEvent::LiveVoiceTranscript {
-                        session_id: session_id.to_owned(),
-                        role: "user".to_owned(),
-                        text: text.to_owned(),
-                        is_final: true,
-                    },
-                );
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Writes a masked RFC 6455 client frame.
-pub(crate) async fn write_ws_frame<W: AsyncWrite + Unpin>(
-    writer: &mut W,
-    opcode: u8,
-    payload: &[u8],
-) -> BistreResult<()> {
-    let mut header = Vec::with_capacity(14);
-    header.push(0x80 | (opcode & 0x0F));
-    let len = payload.len();
-    if len < 126 {
-        header.push(0x80 | u8::try_from(len).unwrap_or(0));
-    } else if u16::try_from(len).is_ok() {
-        header.push(0x80 | 0x7E);
-        header.extend_from_slice(&u16::try_from(len).unwrap_or(0).to_be_bytes());
-    } else {
-        header.push(0x80 | 0x7F);
-        header.extend_from_slice(&u64::try_from(len).unwrap_or(0).to_be_bytes());
-    }
-    let mask = *Uuid::now_v7().as_bytes();
-    let mask_key = [mask[0], mask[1], mask[2], mask[3]];
-    header.extend_from_slice(&mask_key);
-    let mut masked = Vec::with_capacity(len);
-    for (b, m) in payload.iter().zip(mask_key.iter().cycle()) {
-        masked.push(b ^ m);
-    }
-    writer.write_all(&header).await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_h")
-    })?;
-    writer.write_all(&masked).await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_p")
-    })?;
-    writer.flush().await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_f")
-    })?;
-    Ok(())
-}
-
-/// Reads one raw RFC 6455 frame without allocating the full declared length upfront.
-async fn read_raw_ws_frame<R: AsyncRead + Unpin>(
-    reader: &mut R,
-) -> BistreResult<Option<(bool, u8, Vec<u8>)>> {
-    let mut head = [0_u8; 2];
-    match reader.read_exact(&mut head).await {
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "ws_rx_hdr",
-            ));
-        }
-    }
-    let fin = (head[0] & 0x80) != 0;
-    let opcode = head[0] & 0x0F;
-    let masked = (head[1] & 0x80) != 0;
-    let mut len = u64::from(head[1] & 0x7F);
-    if len == 126 {
-        let mut ext = [0_u8; 2];
-        reader.read_exact(&mut ext).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_len16")
-        })?;
-        len = u64::from(u16::from_be_bytes(ext));
-    } else if len == 127 {
-        let mut ext = [0_u8; 8];
-        reader.read_exact(&mut ext).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_len64")
-        })?;
-        len = u64::from_be_bytes(ext);
-    }
-    let len_usize = usize::try_from(len).unwrap_or(usize::MAX);
-    if len_usize > MAX_WS_FRAME_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderStreamInterrupted,
-            "ws_frame_too_large",
-        ));
-    }
-    let mut mask_key = [0_u8; 4];
-    if masked {
-        reader.read_exact(&mut mask_key).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_mask")
-        })?;
-    }
-    let mut payload = Vec::with_capacity(len_usize.min(64 * 1024));
-    if len_usize > 0 {
-        let read = reader
-            .take(len)
-            .read_to_end(&mut payload)
-            .await
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_body")
-            })?;
-        if read != len_usize {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "ws_rx_eof",
-            ));
-        }
-    }
-    if masked {
-        for (b, m) in payload.iter_mut().zip(mask_key.iter().cycle()) {
-            *b ^= m;
-        }
-    }
-    Ok(Some((fin, opcode, payload)))
-}
-
-/// Stateful RFC 6455 message assembler preserving in-progress fragments across interleaved
-/// control frames (`ping`/`pong`/`close`).
-#[derive(Default)]
-struct WsFrameDecoder {
-    assembled_opcode: Option<u8>,
-    assembled_payload: Vec<u8>,
-}
-
-impl WsFrameDecoder {
-    async fn next_message<R: AsyncRead + Unpin>(
-        &mut self,
-        reader: &mut R,
-    ) -> BistreResult<Option<(u8, Vec<u8>)>> {
-        loop {
-            let Some((fin, opcode, payload)) = read_raw_ws_frame(reader).await? else {
-                return Ok(None);
-            };
-            if opcode >= 0x8 {
-                return Ok(Some((opcode, payload)));
-            }
-            match (self.assembled_opcode, opcode) {
-                (None, 0x0) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderStreamInterrupted,
-                        "ws_unexpected_continuation",
-                    ));
-                }
-                (None, op) => {
-                    if fin {
-                        return Ok(Some((op, payload)));
-                    }
-                    self.assembled_opcode = Some(op);
-                    self.assembled_payload = payload;
-                }
-                (Some(op), 0x0) => {
-                    if self.assembled_payload.len().saturating_add(payload.len())
-                        > MAX_WS_FRAME_BYTES
-                    {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::ProviderStreamInterrupted,
-                            "ws_frame_too_large",
-                        ));
-                    }
-                    self.assembled_payload.extend_from_slice(&payload);
-                    if fin {
-                        self.assembled_opcode = None;
-                        return Ok(Some((op, core::mem::take(&mut self.assembled_payload))));
-                    }
-                }
-                (Some(_), _) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderStreamInterrupted,
-                        "ws_interleaved_data_frame",
-                    ));
-                }
-            }
-        }
-    }
 }

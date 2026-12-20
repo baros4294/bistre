@@ -16,6 +16,77 @@ pub(crate) fn milli_to_json_number(milli: u32) -> Value {
     serde_json::from_str::<Value>(&text).unwrap_or_else(|_| Value::from(whole))
 }
 
+/// Verified Anthropic Messages API production version (`YYYY-MM-DD`).
+pub(crate) const VERIFIED_ANTHROPIC_API_VERSION: &str = "2023-06-01";
+/// Upper bound for verified provider protocol date headers (`YYYY-MM-DD`).
+const MAX_VERIFIED_PROTOCOL_DATE: &str = "2026-03-01";
+
+/// Validates a `YYYY-MM-DD` protocol date header, rejecting malformed or unverified future dates.
+#[must_use]
+pub(crate) fn is_verified_protocol_date(raw: &str) -> bool {
+    let s = raw.trim();
+    let bytes = s.as_bytes();
+    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
+        return false;
+    }
+    let Some((y_s, rest)) = s.split_once('-') else {
+        return false;
+    };
+    let Some((m_s, d_s)) = rest.split_once('-') else {
+        return false;
+    };
+    let (Ok(year), Ok(month), Ok(day)) = (y_s.parse::<u16>(), m_s.parse::<u8>(), d_s.parse::<u8>())
+    else {
+        return false;
+    };
+    (2020..=2099).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && s <= MAX_VERIFIED_PROTOCOL_DATE
+}
+
+/// Resolves the validated Anthropic `anthropic-version` header value.
+#[must_use]
+pub(crate) fn resolved_anthropic_api_version() -> &'static str {
+    let configured = bistre_protocol::dialect::ANTHROPIC_API_VERSION;
+    if is_verified_protocol_date(configured) {
+        configured
+    } else {
+        VERIFIED_ANTHROPIC_API_VERSION
+    }
+}
+
+/// Resolves the validated Gemini Interactions `Api-Revision` header value, or `None` if unverified.
+#[must_use]
+pub(crate) fn resolved_gemini_api_revision() -> Option<&'static str> {
+    let configured = bistre_protocol::dialect::GEMINI_API_REVISION;
+    is_verified_protocol_date(configured).then_some(configured)
+}
+
+/// Validates any `anthropic-version` or `Api-Revision` headers on an outbound request, rejecting
+/// malformed or unverified future dates cleanly.
+pub(crate) fn validate_protocol_version_headers(
+    headers: &HeaderMap,
+) -> bistre_protocol::BistreResult<()> {
+    for name in ["anthropic-version", "api-revision"] {
+        if let Some(val) = headers.get(name) {
+            let Ok(text) = val.to_str() else {
+                return Err(bistre_protocol::BistreError::with_detail(
+                    bistre_protocol::DiagnosticKey::InvalidInput,
+                    "protocol_version_encoding",
+                ));
+            };
+            if !is_verified_protocol_date(text) {
+                return Err(bistre_protocol::BistreError::with_detail(
+                    bistre_protocol::DiagnosticKey::InvalidInput,
+                    "protocol_version_unverified",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn stream_headers(
     dialect: ProviderDialect,
     url: &str,
@@ -25,15 +96,10 @@ pub(crate) fn stream_headers(
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
     if dialect == ProviderDialect::Anthropic {
-        let use_legacy = options
-            .cached_caps
-            .contains(&crate::capability_cache::CachedCapability::NoAnthropicApiVersion2026);
-        let ver = if use_legacy {
-            bistre_protocol::dialect::ANTHROPIC_API_VERSION_LEGACY
-        } else {
-            bistre_protocol::dialect::ANTHROPIC_API_VERSION
-        };
-        headers.insert("anthropic-version", HeaderValue::from_static(ver));
+        headers.insert(
+            "anthropic-version",
+            HeaderValue::from_static(resolved_anthropic_api_version()),
+        );
         if !options.anthropic_beta_headers.is_empty()
             && let Ok(val) = HeaderValue::from_str(&options.anthropic_beta_headers.join(","))
         {
@@ -44,11 +110,9 @@ pub(crate) fn stream_headers(
         && !options
             .cached_caps
             .contains(&crate::capability_cache::CachedCapability::NoGeminiApiRevision)
+        && let Some(rev) = resolved_gemini_api_revision()
     {
-        headers.insert(
-            "Api-Revision",
-            HeaderValue::from_static(bistre_protocol::dialect::GEMINI_API_REVISION),
-        );
+        headers.insert("Api-Revision", HeaderValue::from_static(rev));
     } else if dialect == ProviderDialect::CustomOpenAi
         && !options.private_requests
         && bistre_protocol::dialect::is_openrouter_base(url)
@@ -360,10 +424,9 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
             json!({ "effort": effort, "summary": "auto" }),
         );
     }
-    // Under stateless `store: false`, request encrypted reasoning blobs whenever reasoning is
-    // not explicitly disabled (including `Adaptive`) so stateless multi-turn reasoning and
-    // tool continuity stay intact by default.
-    if !store && gen_params.reasoning_effort != ReasoningEffort::Off {
+    // Request encrypted reasoning blobs whenever reasoning is not explicitly disabled (including
+    // `store: true`) so stateless turns AND Tier-1A -> Tier-1B/1C chain fallbacks stay lossless.
+    if gen_params.reasoning_effort != ReasoningEffort::Off {
         obj.insert("include".to_owned(), json!(["reasoning.encrypted_content"]));
     }
     match options.service_tier {
@@ -644,10 +707,9 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
     body
 }
 
-/// Anthropic's link reader and code runner (wire-protocol versions). With this `web_fetch`
-/// version in the request, code execution has no charge beyond tokens.
-const ANTHROPIC_WEB_FETCH: &str = "web_fetch_20260318";
-const ANTHROPIC_CODE_EXECUTION: &str = "code_execution_20260521";
+/// Anthropic's verified production link reader and code runner tool versions.
+pub(crate) const ANTHROPIC_WEB_FETCH: &str = "web_fetch_20250910";
+pub(crate) const ANTHROPIC_CODE_EXECUTION: &str = "code_execution_20250825";
 
 /// Most links Anthropic's `web_fetch` reads in one request, and the most tokens each one
 /// adds.
@@ -686,6 +748,37 @@ pub(crate) fn anthropic_cache_control(cache_1h: bool) -> Value {
     }
 }
 
+/// Resolves Anthropic `max_tokens` and optional manual `thinking.budget_tokens` safely:
+/// - Defaults thinking `max_tokens` to `model_max_output.unwrap_or(32_000).min(64_000)`.
+/// - Never clamps `max_tokens` upward past `model_max_output`.
+/// - Guarantees `budget_tokens < max_tokens` whenever a manual thinking budget is active.
+#[must_use]
+pub(crate) fn resolve_anthropic_max_tokens_and_budget(
+    gen_params: &GenerationParams,
+    thinking_active: bool,
+    model_max_output: Option<u32>,
+) -> (u32, Option<u32>) {
+    let model_cap = model_max_output.filter(|&m| m > 0);
+    let default_max_tokens = if thinking_active {
+        model_cap.unwrap_or(32_000).min(64_000)
+    } else {
+        model_cap.map_or(4_096, |cap| cap.min(4_096))
+    };
+    let mut max_tokens = gen_params.max_output_tokens.unwrap_or(default_max_tokens);
+    let mut effective_budget = gen_params.reasoning_effort.budget_tokens();
+    if let Some(budget) = effective_budget {
+        let desired = max_tokens.max(budget.saturating_add(1_024));
+        max_tokens = model_cap.map_or(desired, |cap| desired.min(cap));
+        if budget >= max_tokens {
+            let clamped = max_tokens.saturating_sub(1);
+            effective_budget = (clamped > 0).then_some(clamped);
+        }
+    } else if let Some(cap) = model_cap {
+        max_tokens = max_tokens.min(cap);
+    }
+    (max_tokens, effective_budget)
+}
+
 pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     model: &str,
     system_prompt: &str,
@@ -722,11 +815,11 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
         _ => true,
     };
-    let default_max_tokens = if thinking_active { 16_384 } else { 4_096 };
-    let mut max_tokens = gen_params.max_output_tokens.unwrap_or(default_max_tokens);
-    if let Some(budget) = gen_params.reasoning_effort.budget_tokens() {
-        max_tokens = max_tokens.max(budget.saturating_add(1_024));
-    }
+    let (max_tokens, effective_budget) = resolve_anthropic_max_tokens_and_budget(
+        gen_params,
+        thinking_active,
+        options.model_max_output,
+    );
     let cc = anthropic_cache_control(options.anthropic_cache_1h);
 
     let mut obj = serde_json::Map::new();
@@ -792,26 +885,23 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
             }),
         );
     }
-    apply_anthropic_thinking_and_tier(&mut obj, gen_params, options);
+    apply_anthropic_thinking_and_tier(&mut obj, gen_params, effective_budget, options);
     Value::Object(obj)
 }
 
 fn apply_anthropic_thinking_and_tier(
     obj: &mut serde_json::Map<String, Value>,
     gen_params: &GenerationParams,
+    effective_budget: Option<u32>,
     options: &StreamRequestOptions<'_>,
 ) {
     let emit_thinking = match &gen_params.reasoning_effort {
         ReasoningEffort::Off => false,
         ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
-        _ => true,
+        effort => effort.budget_tokens().is_none() || effective_budget.is_some(),
     };
-    // Anthropic API 2026-10-21 removes `temperature` and `top_p` on all models (400 error even
-    // at defaults); emit them only when running on legacy `2023-06-01` with thinking off.
-    let legacy_api = options
-        .cached_caps
-        .contains(&crate::capability_cache::CachedCapability::NoAnthropicApiVersion2026);
-    if legacy_api && !emit_thinking {
+    // Unconditionally honor valid Anthropic sampling parameters whenever thinking is off.
+    if !emit_thinking {
         if let Some(t) = gen_params.temperature_milli {
             obj.insert("temperature".to_owned(), milli_to_json_number(t));
         }
@@ -832,11 +922,13 @@ fn apply_anthropic_thinking_and_tier(
             }
         }
         effort => {
-            if let Some(budget) = effort.budget_tokens() {
-                obj.insert(
-                    "thinking".to_owned(),
-                    json!({ "type": "enabled", "budget_tokens": budget }),
-                );
+            if effort.budget_tokens().is_some() {
+                if let Some(budget) = effective_budget {
+                    obj.insert(
+                        "thinking".to_owned(),
+                        json!({ "type": "enabled", "budget_tokens": budget }),
+                    );
+                }
             } else {
                 obj.insert(
                     "thinking".to_owned(),

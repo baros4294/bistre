@@ -113,10 +113,16 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
   static String _formatCronMeta(
     BistreLocalizationController l10n,
     EngineCronJob job,
+    DateTime now,
   ) {
     final status = scheduleStatusInWords(l10n, job.lastStatus);
     return l10n.joinMeta(<String>[
-      scheduleInWords(l10n, job.scheduleExpr),
+      scheduleInWords(
+        l10n,
+        job.scheduleExpr,
+        timezone: formatLocalTimezoneLabel(now),
+        utcOffset: now.timeZoneOffset,
+      ),
       if (status != null) status,
     ]);
   }
@@ -335,7 +341,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               for (final job in jobs)
                 BistreSettingRow(
                   label: job.name,
-                  description: _formatCronMeta(l10n, job),
+                  description: _formatCronMeta(l10n, job, ctrl.now()),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

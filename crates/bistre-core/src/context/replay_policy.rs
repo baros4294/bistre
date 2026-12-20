@@ -138,6 +138,34 @@ impl ReplayContext {
     }
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// One hop of a multi-hop continued assistant reply, stored raw (pre-stitch) so turn `N+1`
+/// replays `[Assistant(hop0), User(resume0), Assistant(hop1), ...]` with per-hop cryptographic
+/// reasoning signatures intact and without cross-prefix concatenation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContinuationSegment {
+    pub raw_text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning_blocks: Vec<ReasoningBlock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<TurnOriginMeta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder_assistant: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_text: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub replay_reasoning_content: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prune_resume_on_commit: bool,
+    #[serde(default)]
+    pub created_at_ms: i64,
+}
+
 /// Parsed subset of `NodeRecord.provider_meta_json` relevant to wire replay.
 #[derive(Debug, Clone, Default)]
 pub struct ParsedTurnWireMeta {
@@ -147,6 +175,8 @@ pub struct ParsedTurnWireMeta {
     pub tool_calls: Vec<StoredToolCall>,
     pub tool_result: Option<StoredToolResult>,
     pub thinking_text: Option<String>,
+    pub continuation_segments: Vec<ContinuationSegment>,
+    pub replay_reasoning_content: bool,
 }
 
 /// Short 16-hex-char lowercase `blake3` fingerprint for prefix hashes and cache keys.
@@ -164,7 +194,7 @@ fn decode_meta_field<T: serde::de::DeserializeOwned>(val: &Value, key: &str) -> 
 }
 
 /// Parses wire replay metadata from `NodeRecord.provider_meta_json` leniently (backward compatible
-/// with pre-Wave-1 nodes that only stored `thinking_text` / `attachments`).
+/// with legacy nodes that only stored `thinking_text` / `attachments`).
 #[must_use]
 pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
     let Some(raw) = meta_json else {
@@ -183,6 +213,12 @@ pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
         .map(ToOwned::to_owned);
+    let continuation_segments =
+        decode_meta_field(&val, "continuation_segments").unwrap_or_default();
+    let replay_reasoning_content = val
+        .get("replay_reasoning_content")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     ParsedTurnWireMeta {
         origin,
         server_state,
@@ -190,6 +226,8 @@ pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
         tool_calls,
         tool_result,
         thinking_text,
+        continuation_segments,
+        replay_reasoning_content,
     }
 }
 
@@ -446,12 +484,18 @@ pub fn safe_reasoning_blocks_for_target(
     target: &ReplayContext,
     history_compacted: bool,
 ) -> Vec<ReasoningBlock> {
-    if !can_replay_opaque_reasoning(meta.origin.as_ref(), target, history_compacted) {
+    let opaque_ok = can_replay_opaque_reasoning(meta.origin.as_ref(), target, history_compacted);
+    let compaction_ok = can_replay_opaque_reasoning(meta.origin.as_ref(), target, false);
+    if !opaque_ok && !compaction_ok {
         return Vec::new();
     }
     meta.reasoning_blocks
         .iter()
         .filter(|blk| match (target.dialect, blk) {
+            (ProviderDialect::Anthropic, ReasoningBlock::AnthropicCompaction { content }) => {
+                compaction_ok && !content.is_empty()
+            }
+            _ if !opaque_ok => false,
             (
                 ProviderDialect::OpenAi,
                 ReasoningBlock::OpenAiReasoning {

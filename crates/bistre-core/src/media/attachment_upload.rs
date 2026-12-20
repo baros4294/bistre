@@ -1,8 +1,9 @@
 //! Provider file uploads for attachments (split out of `attachments.rs`).
 
 use crate::attachments::{
-    GEMINI_POLL_MAX_WAIT, GEMINI_URI_TTL_MS, MAX_INLINE_BYTES, REMOTE_FILE_TTL_MS,
-    gemini_needs_files_api, lookup_remote_cache, parse_node_attachments, remote_file_cache_key,
+    GEMINI_POLL_MAX_WAIT, GEMINI_URI_TTL_MS, REMOTE_FILE_TTL_MS, gemini_needs_files_api,
+    inline_byte_limit_for_attachment, lookup_remote_cache, parse_node_attachments,
+    read_attachment_base64_for_dialect, remote_file_cache_key, resolve_blob_path,
     store_remote_cache,
 };
 use crate::credentials::apply_auth_header;
@@ -10,18 +11,28 @@ use crate::media::attachment_multipart::{
     build_gemini_multipart_upload, build_provider_files_multipart_upload,
 };
 pub(crate) use crate::remote_cleanup::DurablePreuploadCtx;
-use bistre_protocol::StoredAttachment;
+use bistre_protocol::{BistreResult, ProviderDialect, StoredAttachment};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+/// Resolved delivery strategy for an Anthropic image attachment after enforcing Anthropic's
+/// `5 MiB` inline base64 ceiling (`ANTHROPIC_MAX_INLINE_IMAGE_BYTES`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AnthropicImageDelivery {
+    /// Image fits within Anthropic's `5 MiB` base64 cap and may be sent inline.
+    InlineBase64(String),
+    /// Image exceeded Anthropic's inline cap and was uploaded via the Anthropic Files API.
+    RemoteFileId(String),
+}
+
 /// Pre-uploaded remote file references (`blake3_hex -> uri_or_file_id`) plus ephemeral file IDs
-/// uploaded solely because an attachment exceeded `MAX_INLINE_BYTES` (`16 MiB`) under `store: false`.
+/// uploaded when an attachment exceeds its inline cap under `store: false`.
 #[derive(Debug, Default, Clone)]
 pub struct UploadedAttachmentRefs {
     pub refs: HashMap<String, String>,
-    pub ephemeral_ids: Vec<(bistre_protocol::ProviderDialect, String)>,
+    pub ephemeral_ids: Vec<(ProviderDialect, String)>,
 }
 
 /// Uploads a file via the Google Gemini Files API (`POST {base}/upload/v1beta/files`), polls
@@ -36,7 +47,7 @@ pub async fn gemini_upload_file(
 ) -> Option<String> {
     let ctx = DurablePreuploadCtx::standalone(
         client,
-        bistre_protocol::ProviderDialect::GoogleGemini,
+        ProviderDialect::GoogleGemini,
         base,
         api_key,
         Some(data_dir),
@@ -67,7 +78,7 @@ pub(crate) async fn gemini_upload_file_durable(
     let (client, base, api_key, store_server_state) =
         (ctx.client, ctx.base, ctx.api_key, ctx.store_server_state);
     let cache_key = remote_file_cache_key(
-        bistre_protocol::ProviderDialect::GoogleGemini,
+        ProviderDialect::GoogleGemini,
         base,
         api_key,
         &att.blake3_hex,
@@ -77,7 +88,7 @@ pub(crate) async fn gemini_upload_file_durable(
     }
 
     let (headers, body) = build_gemini_multipart_upload(data_dir, att, api_key)?;
-    let clean_base = bistre_protocol::ProviderDialect::GoogleGemini.api_root(base);
+    let clean_base = ProviderDialect::GoogleGemini.api_root(base);
     let upload_url = format!("{clean_base}/upload/v1beta/files?uploadType=multipart");
 
     let resp = match client
@@ -142,7 +153,7 @@ async fn finalize_gemini_upload(
             ctx.storage,
             ctx.ephemeral_tracker,
             ctx.provider_id,
-            bistre_protocol::ProviderDialect::GoogleGemini,
+            ProviderDialect::GoogleGemini,
             name,
         );
     }
@@ -157,7 +168,7 @@ async fn finalize_gemini_upload(
         if !ctx.store_server_state
             && let Some(name) = file_name
         {
-            ctx.spawn_failed_cleanup(bistre_protocol::ProviderDialect::GoogleGemini, name);
+            ctx.spawn_failed_cleanup(ProviderDialect::GoogleGemini, name);
         }
         return None;
     }
@@ -177,11 +188,7 @@ pub(crate) async fn poll_gemini_file_active(
     while Instant::now() < deadline {
         tokio::time::sleep(delay).await;
         let mut headers = reqwest::header::HeaderMap::new();
-        if let Err(err) = apply_auth_header(
-            bistre_protocol::ProviderDialect::GoogleGemini,
-            api_key,
-            &mut headers,
-        ) {
+        if let Err(err) = apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers) {
             tracing::warn!(key = err.key.as_key(), "gemini poll auth header invalid");
             return false;
         }
@@ -210,15 +217,16 @@ pub(crate) async fn poll_gemini_file_active(
     false
 }
 
-/// Uploads an oversized (`> 16 MiB`) attachment to `OpenAI` (`/v1/files`, `purpose="user_data"`)
-/// or Anthropic (`/v1/files`, `anthropic-beta: files-api-2025-04-14`) returning its `file_id`.
+/// Uploads an oversized attachment (`> 16 MiB`, or `> 3.75 MiB` raw / `5 MiB` base64 for
+/// Anthropic images) to `OpenAI` (`/v1/files`, `purpose="user_data"`) or Anthropic (`/v1/files`,
+/// `anthropic-beta: files-api-2025-04-14`), returning its `file_id`.
 #[expect(
     clippy::too_many_arguments,
     reason = "Public upload entrypoint preserving explicit transport, key, path, and cache inputs."
 )]
 pub async fn upload_provider_file_api(
     client: &reqwest::Client,
-    dialect: bistre_protocol::ProviderDialect,
+    dialect: ProviderDialect,
     base: &str,
     api_key: &str,
     data_dir: &Path,
@@ -244,7 +252,7 @@ async fn upload_provider_file_api_with_policy(
     );
     if !matches!(
         dialect,
-        bistre_protocol::ProviderDialect::OpenAi | bistre_protocol::ProviderDialect::Anthropic
+        ProviderDialect::OpenAi | ProviderDialect::Anthropic
     ) {
         return None;
     }
@@ -298,7 +306,7 @@ async fn upload_provider_file_api_with_policy(
 /// uploaded under `store: false` (enforcing HTTPS-by-default for non-loopback endpoints).
 pub async fn delete_remote_file(
     client: &reqwest::Client,
-    dialect: bistre_protocol::ProviderDialect,
+    dialect: ProviderDialect,
     base: &str,
     api_key: &str,
     file_id: &str,
@@ -313,16 +321,57 @@ pub async fn delete_remote_file(
     let _outcome = crate::remote_cleanup::attempt_delete_remote_file(client, &target).await;
 }
 
+/// Resolves an Anthropic image attachment under Anthropic's `5 MiB` base64 inline ceiling:
+/// - Within cap: returns `AnthropicImageDelivery::InlineBase64`.
+/// - Over cap with `files_api_cache == Some(use_cache)`: uploads via Anthropic Files API and
+///   returns `AnthropicImageDelivery::RemoteFileId`.
+/// - Over cap with `files_api_cache == None` (inline-only / ZDR) or failed upload: fails closed
+///   with `DiagnosticKey::AttachmentNotSent` (`anthropic_inline_image_exceeds_5mb`).
+pub async fn prepare_anthropic_image_delivery(
+    client: &reqwest::Client,
+    base: &str,
+    api_key: &str,
+    data_dir: &Path,
+    att: &StoredAttachment,
+    files_api_cache: Option<bool>,
+) -> BistreResult<AnthropicImageDelivery> {
+    match read_attachment_base64_for_dialect(data_dir, att, ProviderDialect::Anthropic) {
+        Ok(b64) => Ok(AnthropicImageDelivery::InlineBase64(b64)),
+        Err(err) if err.detail_code.as_deref() == Some("anthropic_inline_image_exceeds_5mb") => {
+            if let Some(use_cache) = files_api_cache
+                && !api_key.trim().is_empty()
+                && let Some(file_id) = upload_provider_file_api(
+                    client,
+                    ProviderDialect::Anthropic,
+                    base,
+                    api_key,
+                    data_dir,
+                    att,
+                    use_cache,
+                )
+                .await
+            {
+                Ok(AnthropicImageDelivery::RemoteFileId(file_id))
+            } else {
+                Err(err)
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
 /// Pre-uploads attachments for the active dialect:
-/// - Gemini: Office, PDF, audio, video, and `> 4 MiB` via Gemini Files API (with `PROCESSING -> ACTIVE` poll).
-/// - `OpenAI` & Anthropic: attachments exceeding `MAX_INLINE_BYTES` (`16 MiB`) via provider Files API.
+/// - Gemini: PDF, audio, video, and `> 4 MiB` images via Gemini Files API (polling until `ACTIVE`).
+/// - `OpenAI`: attachments exceeding `MAX_INLINE_BYTES` (`16 MiB`) via `OpenAI` Files API.
+/// - Anthropic: images exceeding `ANTHROPIC_MAX_INLINE_IMAGE_BYTES` (`3.75 MiB` raw / `5 MiB`
+///   base64) and other attachments exceeding `MAX_INLINE_BYTES` via Anthropic Files API.
 #[expect(
     clippy::too_many_arguments,
     reason = "Public pre-upload entrypoint preserving explicit transport, history, and storage inputs."
 )]
 pub async fn preupload_attachments_for_dialect(
     client: &reqwest::Client,
-    dialect: bistre_protocol::ProviderDialect,
+    dialect: ProviderDialect,
     base: &str,
     api_key: &str,
     data_dir: Option<&Path>,
@@ -340,8 +389,24 @@ pub async fn preupload_attachments_for_dialect(
     preupload_attachments_durable(&ctx, history).await
 }
 
-/// Durable pre-upload variant that persists ephemeral remote `file_id`s in `pending_remote_deletions`
-/// immediately upon upload response (prior to Gemini polling or inference).
+async fn effective_attachment_size(dir: &Path, att: &StoredAttachment) -> u64 {
+    let fallback = att.size_bytes;
+    let Some(path) = resolve_blob_path(dir, att) else {
+        return fallback;
+    };
+    match tokio::task::spawn_blocking(move || match std::fs::metadata(&path) {
+        Ok(m) if m.is_file() => Some(m.len()),
+        _ => None,
+    })
+    .await
+    {
+        Ok(Some(len)) => len.max(fallback),
+        Ok(None) | Err(_) => fallback,
+    }
+}
+
+/// Durable pre-upload variant that persists ephemeral remote `file_id`s in
+/// `pending_remote_deletions` immediately upon upload response (before polling or inference).
 pub(crate) async fn preupload_attachments_durable(
     ctx: &DurablePreuploadCtx<'_>,
     history: &[bistre_protocol::NodeRecord],
@@ -356,7 +421,6 @@ pub(crate) async fn preupload_attachments_durable(
     {
         return out;
     }
-    let inline_limit = u64::try_from(MAX_INLINE_BYTES).unwrap_or(u64::MAX);
     for node in history {
         if node.role != bistre_protocol::NodeRole::User {
             continue;
@@ -366,7 +430,7 @@ pub(crate) async fn preupload_attachments_durable(
                 continue;
             }
             match ctx.dialect {
-                bistre_protocol::ProviderDialect::GoogleGemini => {
+                ProviderDialect::GoogleGemini => {
                     if gemini_needs_files_api(&att)
                         && let Some((uri, file_name)) =
                             gemini_upload_file_durable(ctx, dir, &att).await
@@ -379,12 +443,13 @@ pub(crate) async fn preupload_attachments_durable(
                         }
                     }
                 }
-                bistre_protocol::ProviderDialect::OpenAi
-                | bistre_protocol::ProviderDialect::Anthropic => {
+                ProviderDialect::OpenAi | ProviderDialect::Anthropic => {
                     let is_av =
                         att.mime_type.starts_with("audio/") || att.mime_type.starts_with("video/");
+                    let limit = u64::try_from(inline_byte_limit_for_attachment(&att, ctx.dialect))
+                        .unwrap_or(u64::MAX);
                     if !is_av
-                        && att.size_bytes > inline_limit
+                        && effective_attachment_size(dir, &att).await > limit
                         && let Some(file_id) =
                             upload_provider_file_api_with_policy(ctx, dir, &att).await
                     {
@@ -401,7 +466,7 @@ pub(crate) async fn preupload_attachments_durable(
                         out.refs.insert(att.blake3_hex.clone(), file_id);
                     }
                 }
-                bistre_protocol::ProviderDialect::CustomOpenAi => {}
+                ProviderDialect::CustomOpenAi => {}
             }
         }
     }

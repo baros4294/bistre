@@ -137,3 +137,53 @@ async fn hanging_title_generation_times_out_cleanly_at_30s() -> TestResult {
     assert_eq!(err.detail_code.as_deref(), Some("title_timeout"));
     Ok(())
 }
+
+/// Paid title generation that hangs after streaming partial output times out at 30s and
+/// settles estimated input + partial output spend into `wallet_ledger` (never releasing at `$0`).
+#[tokio::test(start_paused = true)]
+async fn hanging_paid_title_generation_settles_estimated_spend_on_timeout() -> TestResult {
+    use crate::registry::{CatalogEntry, ModelExtras, ModelRates};
+    use crate::wallet_flow_tests::paid_chat;
+
+    let partial =
+        b"data: {\"choices\":[{\"delta\":{\"content\":\"Partial title chunk\"}}]}\n\n".to_vec();
+    let server = MockServer::start(vec![Scripted {
+        status: 200,
+        headers: vec![("Content-Type".to_owned(), "text/event-stream".to_owned())],
+        body: ScriptedBody::PartialThenHang(partial),
+    }])
+    .await?;
+    let chat = paid_chat(&server, "test-chat-model").await?;
+    chat.engine.pricing.publish(vec![CatalogEntry {
+        namespace: None,
+        id: "test-chat-model".to_owned(),
+        rates: ModelRates {
+            input_per_mtok: 1_000_000,
+            output_per_mtok: 2_000_000,
+            ..ModelRates::default()
+        },
+        extras: ModelExtras::default(),
+    }]);
+    chat.engine.storage.append_node(
+        chat.thread_id.clone(),
+        None,
+        NodeRole::User,
+        "Explain SQLite WAL checkpointing in detail.".to_owned(),
+        None,
+    )?;
+
+    let err = chat
+        .engine
+        .generate_thread_title_inner(&chat.thread_id)
+        .await
+        .err()
+        .ok_or("expected title_timeout error")?;
+    assert_eq!(err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(err.detail_code.as_deref(), Some("title_timeout"));
+    let settled = chat.engine.storage.sum_wallet_spend_micros()?.as_micros();
+    assert!(
+        settled > 0,
+        "timeout must settle estimated input + partial output spend"
+    );
+    Ok(())
+}

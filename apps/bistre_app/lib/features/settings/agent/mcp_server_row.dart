@@ -11,6 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'mcp_env_editor.dart';
 import 'mcp_token_row.dart';
 
 /// One MCP server in Settings > Agent: its name and what was found, on or off, Refresh
@@ -87,8 +88,13 @@ class McpServerRow extends StatelessWidget {
                   value: server.enabled,
                   semanticsLabel: server.name,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onChanged: (v) =>
-                      unawaited(ctrl.setMcpServerEnabled(server.id, v)),
+                  onChanged: (v) => unawaited(
+                    updateMcpServerConfig(
+                      ctrl,
+                      server.copyWith(enabled: v),
+                      quiet: true,
+                    ),
+                  ),
                 ),
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsAgentMcpDiscover),
@@ -105,14 +111,27 @@ class McpServerRow extends StatelessWidget {
               ],
             ),
           ),
-          if (server.transport != 'stdio') ...[
-            const SizedBox(height: 8),
+          const SizedBox(height: 8),
+          if (server.transport == 'stdio')
+            McpEnvEditor(
+              key: ValueKey<String>('mcp_env_${server.id}'),
+              controller: ctrl,
+              server: server,
+            )
+          else
             McpTokenRow(
               key: ValueKey<String>(server.id),
               controller: ctrl,
               serverId: server.id,
+              authMode: server.authMode,
+              onAuthModeChanged: (mode) => unawaited(
+                updateMcpServerConfig(
+                  ctrl,
+                  server.copyWith(authMode: mode),
+                  quiet: true,
+                ),
+              ),
             ),
-          ],
         ],
       ),
     );

@@ -539,35 +539,7 @@ impl InProcessEngine {
                 .into_iter()
                 .find(|n| n.id == assistant_node_id && n.role == NodeRole::Assistant)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let meta = target.provider_meta_json.as_deref().and_then(|raw| {
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
-                    return None;
-                };
-                Some(v)
-            });
-            let thinking_text = meta
-                .as_ref()
-                .and_then(|v| v.get("thinking_text"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let truncated = meta
-                .as_ref()
-                .and_then(|v| v.get("truncated"))
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false);
-            let reason = if target.content.trim().is_empty() && !thinking_text.trim().is_empty() {
-                crate::continuation::IncompleteReason::ThinkingOnlyStop
-            } else if truncated {
-                crate::continuation::IncompleteReason::LengthTruncated
-            } else {
-                crate::continuation::IncompleteReason::StreamInterrupted
-            };
-            let parent_id = if target.content.trim().is_empty() {
-                target.parent_id.unwrap_or(assistant_node_id)
-            } else {
-                assistant_node_id
-            };
+            let (parent_id, seed) = crate::continuation::build_continuation_seed(target)?;
             let system_prompt = thread
                 .system_prompt_override
                 .clone()
@@ -588,11 +560,7 @@ impl InProcessEngine {
                 gen_params,
                 settings.provider_stateless_default,
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
-                Some(crate::continuation::ContinuationSeed {
-                    partial_text: target.content,
-                    thinking_text,
-                    reason,
-                }),
+                Some(seed),
             )
         })
     }
@@ -642,6 +610,7 @@ impl InProcessEngine {
                 &node_id,
                 &[
                     crate::context_exclusion::KEY_PREFIX,
+                    crate::context_prune::MASKED_TOOL_KEY_PREFIX,
                     crate::goal::KEY_PREFIX,
                 ],
             )
@@ -812,7 +781,16 @@ impl InProcessEngine {
     }
 
     pub fn retry_run_now(&self, thread_id: String) -> BoxFuture<'_, BistreResult<bool>> {
-        Box::pin(async move { Ok(self.wake_run(&thread_id)) })
+        Box::pin(async move {
+            let active = self.storage.list_agent_runs(Some(&thread_id), true, 10)?;
+            if active
+                .iter()
+                .any(|r| r.status == bistre_protocol::RunStatus::WaitingForTasks)
+            {
+                return Ok(false);
+            }
+            Ok(self.wake_run(&thread_id))
+        })
     }
 
     pub fn list_nodes(&self, thread_id: String) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>> {

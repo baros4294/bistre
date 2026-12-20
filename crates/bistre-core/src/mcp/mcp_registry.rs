@@ -2,16 +2,20 @@
 //!
 //! The registry is fetched through `PublicWebTransport` with a body cap, parsed once into
 //! [`McpRegistryEntry`] values, and entries Bistre cannot run as they are (required secrets,
-//! environment variables, headers, URL templates, unknown package types, or package names that
-//! could be read as options) are left out. A profile from here starts turned off, so the user
-//! sees the command or address before anything starts.
+//! environment variables, headers, URL templates, non-public/loopback remote addresses, unknown
+//! package types, or package names that violate strict npm/PyPI grammars) are left out. A
+//! profile from here starts turned off, so the user sees the command or address before anything
+//! starts.
+
+use std::sync::LazyLock;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::mcp::McpServerConfig;
-use crate::ssrf::PublicWebTransport;
+use crate::ssrf::{PublicWebTransport, validate_public_url};
 
 /// The registry's server search endpoint.
 const REGISTRY_SERVERS_URL: &str = "https://registry.modelcontextprotocol.io/v0.1/servers";
@@ -23,6 +27,28 @@ const MAX_REGISTRY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_TEXT_CHARS: usize = 300;
 /// Longest search text sent.
 const MAX_QUERY_CHARS: usize = 100;
+/// Longest package identifier accepted (`npm` spec ceiling).
+const MAX_PACKAGE_LEN: usize = 214;
+/// Longest package version accepted.
+const MAX_VERSION_LEN: usize = 64;
+
+static RE_NPM_PACKAGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    crate::compile_static_regex!(
+        r"^(?:@[a-z0-9~][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*(?:@[a-zA-Z0-9._+-]+)?$",
+        "mcp_registry"
+    )
+});
+
+static RE_PYPI_PACKAGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    crate::compile_static_regex!(
+        r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$",
+        "mcp_registry"
+    )
+});
+
+static RE_PACKAGE_VERSION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    crate::compile_static_regex!(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$", "mcp_registry")
+});
 
 /// One server from the registry, ready to add.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +156,8 @@ fn entry(server: &Value) -> Option<McpRegistryEntry> {
             url,
             enabled: false,
             env: std::collections::BTreeMap::new(),
+            env_secret_keys: Vec::new(),
+            auth_mode: String::new(),
         },
         name,
         version,
@@ -149,27 +177,47 @@ fn needs_input(list: Option<&Value>) -> bool {
     })
 }
 
-/// A Streamable HTTP address over HTTPS with nothing to fill in.
+/// A Streamable HTTP address over HTTPS pointing to a public non-loopback host (`A-030`).
 fn remote(server: &Value) -> Option<Launch> {
     server.get("remotes")?.as_array()?.iter().find_map(|r| {
         let url = r.get("url")?.as_str()?.trim();
         let ok = r.get("type")?.as_str()? == "streamable-http"
-            && url.starts_with("https://")
             && !url.contains('{')
+            && validate_public_url(url).is_ok_and(|parsed| parsed.scheme() == "https")
             && !needs_input(r.get("headers"))
             && !needs_input(r.get("variables"));
         ok.then(|| ("http".to_owned(), String::new(), Vec::new(), url.to_owned()))
     })
 }
 
-/// A package name or version that cannot be read as an option or carry shell syntax.
-fn safe_token(raw: &str) -> bool {
+/// Validates a scoped or unscoped npm package name, rejecting leading dots, `..`, and non-scoped
+/// slashes (`owner/repo`, `./evil`, `../evil`, `@scope/..`) (`A-136`).
+pub(crate) fn is_safe_npm_package(raw: &str) -> bool {
     !raw.is_empty()
+        && raw.len() <= MAX_PACKAGE_LEN
         && !raw.starts_with('-')
-        && raw.len() <= 214
-        && raw
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '@' | '/' | '.' | '_' | '-' | '+'))
+        && !raw.starts_with('.')
+        && !raw.contains("..")
+        && !raw.contains("/.")
+        && RE_NPM_PACKAGE.as_ref().is_some_and(|re| re.is_match(raw))
+}
+
+/// Validates a PEP 508 PyPI package name, rejecting path traversal and slashes (`A-136`).
+pub(crate) fn is_safe_pypi_package(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= MAX_PACKAGE_LEN
+        && !raw.contains("..")
+        && RE_PYPI_PACKAGE.as_ref().is_some_and(|re| re.is_match(raw))
+}
+
+/// Validates a package version string (`A-136`).
+fn is_safe_version(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= MAX_VERSION_LEN
+        && !raw.contains("..")
+        && RE_PACKAGE_VERSION
+            .as_ref()
+            .is_some_and(|re| re.is_match(raw))
 }
 
 /// An `npm` or `PyPI` package that runs over stdio with nothing to fill in.
@@ -177,18 +225,34 @@ fn package(server: &Value) -> Option<Launch> {
     server.get("packages")?.as_array()?.iter().find_map(|p| {
         let stdio = p.pointer("/transport/type")?.as_str()? == "stdio";
         let id = p.get("identifier")?.as_str()?.trim();
-        let version = p.get("version").and_then(Value::as_str).unwrap_or("");
+        let version = p
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         let fillable = needs_input(p.get("environmentVariables"))
             || needs_input(p.get("packageArguments"))
             || needs_input(p.get("runtimeArguments"));
-        if !stdio || fillable || !safe_token(id) || !(version.is_empty() || safe_token(version)) {
+        if !stdio || fillable || !(version.is_empty() || is_safe_version(version)) {
             return None;
         }
         let (command, spec) = match p.get("registryType")?.as_str()? {
-            "npm" if version.is_empty() => ("npx", id.to_owned()),
-            "npm" => ("npx", format!("{id}@{version}")),
-            "pypi" if version.is_empty() => ("uvx", id.to_owned()),
-            "pypi" => ("uvx", format!("{id}=={version}")),
+            "npm" if is_safe_npm_package(id) => {
+                if version.is_empty() {
+                    ("npx", id.to_owned())
+                } else if id.strip_prefix('@').unwrap_or(id).contains('@') {
+                    return None;
+                } else {
+                    ("npx", format!("{id}@{version}"))
+                }
+            }
+            "pypi" if is_safe_pypi_package(id) => {
+                if version.is_empty() {
+                    ("uvx", id.to_owned())
+                } else {
+                    ("uvx", format!("{id}=={version}"))
+                }
+            }
             _ => return None,
         };
         let mut args = Vec::new();
@@ -202,7 +266,7 @@ fn package(server: &Value) -> Option<Launch> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_registry_page;
+    use super::{is_safe_npm_package, is_safe_pypi_package, parse_registry_page};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -326,6 +390,46 @@ mod tests {
         assert_eq!(parse_registry_page(&body)?.entries, Vec::new());
         assert!(parse_registry_page(b"{\"items\": []}").is_err());
         assert!(parse_registry_page(b"not json").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn registry_rejects_loopback_private_remotes_and_traversal_package_tokens() -> TestResult {
+        let body = page(&serde_json::json!([
+            { "server": { "name": "x/loop1", "remotes": [
+                { "type": "streamable-http", "url": "https://127.0.0.1:8443/mcp" }
+            ]}},
+            { "server": { "name": "x/loop2", "remotes": [
+                { "type": "streamable-http", "url": "https://localhost/mcp" }
+            ]}},
+            { "server": { "name": "x/loop3", "remotes": [
+                { "type": "streamable-http", "url": "https://[::1]/mcp" }
+            ]}},
+            { "server": { "name": "x/lan", "remotes": [
+                { "type": "streamable-http", "url": "https://192.168.1.5/mcp" }
+            ]}},
+            { "server": { "name": "x/dot", "packages": [{
+                "registryType": "npm", "identifier": "./evil", "transport": { "type": "stdio" }
+            }]}},
+            { "server": { "name": "x/parent", "packages": [{
+                "registryType": "npm", "identifier": "../evil", "transport": { "type": "stdio" }
+            }]}},
+            { "server": { "name": "x/gh", "packages": [{
+                "registryType": "npm", "identifier": "owner/repo", "transport": { "type": "stdio" }
+            }]}},
+            { "server": { "name": "x/py-slash", "packages": [{
+                "registryType": "pypi", "identifier": "owner/repo", "transport": { "type": "stdio" }
+            }]}}
+        ]))?;
+        assert_eq!(parse_registry_page(&body)?.entries, Vec::new());
+        assert!(is_safe_npm_package("@acme/mcp-server"));
+        assert!(is_safe_npm_package("mcp-server@1.2.3"));
+        assert!(!is_safe_npm_package("./evil"));
+        assert!(!is_safe_npm_package("@acme/.."));
+        assert!(!is_safe_npm_package("owner/repo"));
+        assert!(is_safe_pypi_package("acme-mcp_1"));
+        assert!(!is_safe_pypi_package("./evil"));
+        assert!(!is_safe_pypi_package("a..b"));
         Ok(())
     }
 }

@@ -16,10 +16,9 @@ use bistre_protocol::{
 };
 use rusqlite::{TransactionBehavior, params};
 
-use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
 use crate::harness::{AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS, map_agent_run_row};
-use crate::now_unix_ms;
+use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
 pub(crate) fn seed_latest_cursor(conn: &rusqlite::Connection) -> BistreResult<u64> {
@@ -198,6 +197,10 @@ pub struct InterruptedRecoveryBatch {
     pub interrupted_replay_safe_steps: u32,
     /// Orphaned `"started"` cron jobs transitioned to `"interrupted"`.
     pub recovered_cron_jobs: u32,
+    /// Non-replay-safe `executing` tool intents transitioned fail-closed to `indeterminate`.
+    pub indeterminate_tool_intents: u32,
+    /// Replay-safe `pending`/`executing` tool intents reset to `pending` for explicit caller replay.
+    pub replayable_tool_intents: Vec<ToolExecutionIntent>,
 }
 
 impl StorageHandle {
@@ -242,6 +245,9 @@ impl StorageHandle {
                 logged_events = append_recovery_event_logs(&tx, &runs, now)?;
             }
 
+            let (indeterminate_tool_intents, replayable_tool_intents) =
+                crate::schema_v18::recover_tool_intents_in_tx(&tx, now)?;
+
             let recovered_cron = tx
                 .execute(
                     "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status = 'started'",
@@ -262,6 +268,8 @@ impl StorageHandle {
                 interrupted_non_idempotent_steps: non_idempotent_steps,
                 interrupted_replay_safe_steps: replay_safe_steps,
                 recovered_cron_jobs: u32::try_from(recovered_cron).unwrap_or(u32::MAX),
+                indeterminate_tool_intents,
+                replayable_tool_intents,
             })
         })
     }

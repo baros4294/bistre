@@ -13,6 +13,8 @@ use crate::error_policy::MAX_ERROR_BODY_SCAN_BYTES;
 /// The most providers tracked at once (entries are dropped when they expire).
 const MAX_TRACKED_PROVIDERS: usize = 256;
 const MIN_HINT_MS: u64 = 1_000;
+/// Sane ceiling on server-supplied `Retry-After` hints (120 s) so one huge header never stalls runs.
+pub(crate) const MAX_HINT_MS: u64 = 120_000;
 
 /// Extracts `retry_after_ms=N` from a failure detail code.
 pub(crate) fn retry_after_from_detail(detail: Option<&str>) -> Option<u64> {
@@ -25,7 +27,7 @@ pub(crate) fn retry_after_from_detail(detail: Option<&str>) -> Option<u64> {
     Some(ms)
 }
 
-/// Parses the server retry hint in milliseconds (`>= 1 s`, unclamped above so long waits fail fast).
+/// Parses the server retry hint in milliseconds, clamped to `1 s..=120 s`.
 pub(crate) fn parse_retry_hint(headers: &HeaderMap, body: &str, now: SystemTime) -> Option<u64> {
     let header = |name: &str| {
         let Ok(s) = headers.get(name)?.to_str() else {
@@ -42,7 +44,7 @@ pub(crate) fn parse_retry_hint(headers: &HeaderMap, body: &str, now: SystemTime)
     let raw_ms = header_ms
         .or_else(|| header("retry-after").and_then(|v| parse_retry_after_value(v, now)))
         .or_else(|| parse_gemini_retry_delay(body))?;
-    Some(raw_ms.max(MIN_HINT_MS))
+    Some(raw_ms.clamp(MIN_HINT_MS, MAX_HINT_MS))
 }
 
 /// `Retry-After`: delta-seconds or an RFC 7231 IMF-fixdate.
@@ -140,7 +142,26 @@ pub(crate) struct ProviderBackoff {
 }
 
 impl ProviderBackoff {
-    /// Records that `provider_id` should not be sent to for `wait`, from `now`.
+    /// Builds a scoped cooldown key (`provider:model:key_hash`) so rate limits on one key or model
+    /// do not needlessly block unrelated keys or models on the same provider without storing raw keys.
+    #[must_use]
+    pub(crate) fn scope_key(
+        provider_id: &str,
+        model_id: &str,
+        key_material: Option<&str>,
+    ) -> String {
+        let m = model_id.trim();
+        let k = match key_material.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => {
+                let hex = blake3::hash(raw.as_bytes()).to_hex();
+                hex.get(..12).unwrap_or(hex.as_str()).to_owned()
+            }
+            None => "*".to_owned(),
+        };
+        format!("{provider_id}:{m}:{k}")
+    }
+
+    /// Records that `scope` should not be sent to for `wait`, from `now`.
     pub(crate) fn note(&self, provider_id: &str, now: Instant, wait: Duration) {
         let until = now + wait;
         let mut map = bistre_protocol::lock_or_recover(&self.not_before, "provider_backoff");

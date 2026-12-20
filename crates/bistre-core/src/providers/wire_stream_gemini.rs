@@ -1,10 +1,11 @@
-//! Google Gemini Interactions and classic `generateContent` SSE frame capture
-//! (split out of `wire_stream.rs` to keep every module <= 1,000 lines).
+//! Google Gemini Interactions and classic `generateContent` SSE frame capture.
 
 use serde_json::Value;
 
 use crate::replay_policy::ReasoningBlock;
-use crate::wire_stream::StreamState;
+use crate::wire_stream::{
+    CallSlotKey, OpenAiToolAcc, StreamState, validate_and_normalize_tool_args,
+};
 
 /// Extracts readable text from a Gemini Interactions `thought.summary`, which may be an array
 /// of `{"type": "text", "text": "..."}` content blocks (live schema) or a plain string.
@@ -50,52 +51,77 @@ fn is_empty_args_json(raw: &str) -> bool {
 }
 
 impl StreamState {
-    /// Resolves the accumulator key for a streamed Gemini Interactions function call.
-    /// Prefers top-level `index` (present on both `step.start` and `step.delta`), while still
-    /// matching an existing slot by `call_id` / `step_id` if a gateway omits `index` on deltas.
-    fn resolve_gemini_call_key(&self, val: &Value, inner: Option<&Value>) -> String {
-        let idx_key = val
-            .get("index")
-            .and_then(Value::as_u64)
-            .map(|index| format!("step#{index}"));
+    /// Flushes any buffered Gemini thought text/signature into `reasoning_blocks` in arrival order,
+    /// preserving `gemini_latest_thought_sig` for subsequent function calls in the same turn.
+    pub(crate) fn flush_gemini_thought_block(&mut self) {
+        if let Some(ref sig) = self.gemini_thought_sig {
+            self.gemini_latest_thought_sig = Some(sig.clone());
+        }
+        if self.gemini_thought_buf.is_empty() && self.gemini_thought_sig.is_none() {
+            return;
+        }
+        let text = core::mem::take(&mut self.gemini_thought_buf);
+        let signature = self.gemini_thought_sig.take();
+        if let Some(ref sig) = signature
+            && let Some(ReasoningBlock::GeminiThought {
+                text: prev_text,
+                signature: Some(prev_sig),
+            }) = self.out.reasoning_blocks.last_mut()
+            && prev_sig == sig
+        {
+            if prev_text.is_empty() && !text.is_empty() {
+                *prev_text = text;
+            }
+            return;
+        }
+        self.out
+            .reasoning_blocks
+            .push(ReasoningBlock::GeminiThought { text, signature });
+    }
+
+    fn resolve_gemini_call_key(&self, val: &Value, inner: Option<&Value>) -> CallSlotKey {
+        let idx_key = if let Some(v) = val.get("index").and_then(Value::as_u64)
+            && let Ok(idx) = usize::try_from(v)
+        {
+            Some(CallSlotKey::Index(idx))
+        } else {
+            None
+        };
         let id = inner
             .and_then(|obj| obj.get("id"))
             .or_else(|| val.get("step_id"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
-        if let Some(ref key) = idx_key
-            && self.gemini_calls_by_key.contains_key(key)
-        {
-            return key.clone();
+        if let Some(key) = idx_key {
+            return key;
         }
         if let Some(cid) = id {
-            if self.gemini_calls_by_key.contains_key(cid) {
-                return cid.to_owned();
+            let id_key = CallSlotKey::Id(cid.to_owned());
+            if self.gemini_calls_by_slot.contains_key(&id_key) {
+                return id_key;
             }
             if let Some((existing_key, _)) = self
-                .gemini_calls_by_key
+                .gemini_calls_by_slot
                 .iter()
                 .find(|(_, acc)| acc.call_id == cid)
             {
                 return existing_key.clone();
             }
+            return id_key;
         }
-        idx_key
-            .or_else(|| id.map(ToOwned::to_owned))
-            .unwrap_or_else(|| "step#0".to_owned())
+        CallSlotKey::Index(0)
     }
 
     pub(crate) fn capture_gemini(&mut self, val: &Value) {
-        if let Some(ev_id) = val
-            .get("event_id")
-            .or_else(|| val.get("id"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty() && val.get("event_type").is_some())
-        {
-            self.out.last_event_id = Some(ev_id.to_owned());
-        }
         if let Some(token) = crate::long_decode::extract_gemini_continuation_token(val) {
             self.out.continuation_token = Some(token);
+        }
+        if let Some(status) = val
+            .pointer("/interaction/status")
+            .or_else(|| val.get("status"))
+            .and_then(Value::as_str)
+        {
+            self.out.background_in_progress = matches!(status, "in_progress" | "queued");
         }
         if let Some(id) = val
             .pointer("/interaction/id")
@@ -108,8 +134,15 @@ impl StreamState {
         let event_type = val.get("event_type").and_then(Value::as_str).unwrap_or("");
         match event_type {
             "step.start" | "content.start" => self.capture_gemini_step_start(val),
-            "step.stop" | "content.stop" => self.resume_server_tool(),
+            "step.stop" | "content.stop" => self.capture_gemini_step_stop(val),
             "step.delta" | "content.delta" => self.capture_gemini_step_delta(val),
+            "interaction.completed" | "interaction.complete" | "interaction.requires_action" => {
+                self.flush_gemini_thought_block();
+                let pending = core::mem::take(&mut self.gemini_calls_by_slot);
+                for (_, acc) in pending {
+                    self.promote_gemini_call_acc(acc);
+                }
+            }
             _ => {}
         }
         if let Some(outputs) = val
@@ -128,6 +161,29 @@ impl StreamState {
         }
     }
 
+    fn promote_gemini_call_acc(&mut self, acc: OpenAiToolAcc) {
+        if !acc.name.trim().is_empty()
+            && let Some(valid_args) = validate_and_normalize_tool_args(&acc.arguments)
+        {
+            let sig = acc
+                .thought_signature
+                .or_else(|| self.gemini_latest_thought_sig.clone());
+            self.push_tool_call_ex(acc.call_id, acc.name, valid_args, sig, false);
+        } else {
+            self.out.dropped_incomplete_tool_calls = true;
+        }
+    }
+
+    fn capture_gemini_step_stop(&mut self, val: &Value) {
+        self.resume_server_tool();
+        self.flush_gemini_thought_block();
+        let inner = val.get("step").or_else(|| val.get("content"));
+        let key = self.resolve_gemini_call_key(val, inner);
+        if let Some(acc) = self.gemini_calls_by_slot.remove(&key) {
+            self.promote_gemini_call_acc(acc);
+        }
+    }
+
     fn capture_gemini_step_start(&mut self, val: &Value) {
         let Some(step) = val.get("step").or_else(|| val.get("content")) else {
             return;
@@ -135,6 +191,7 @@ impl StreamState {
         let st = step.get("type").and_then(Value::as_str).unwrap_or("");
         match st {
             "thought" => {
+                self.flush_gemini_thought_block();
                 if let Some(summary) = step.get("summary") {
                     let initial = extract_gemini_thought_summary(summary);
                     if !initial.is_empty() {
@@ -149,11 +206,12 @@ impl StreamState {
                     .filter(|s| !s.is_empty())
                 {
                     self.gemini_thought_sig = Some(sig.to_owned());
+                    self.gemini_latest_thought_sig = Some(sig.to_owned());
                 }
             }
             "function_call" => {
                 let key = self.resolve_gemini_call_key(val, Some(step));
-                let entry = self.gemini_calls_by_key.entry(key).or_default();
+                let entry = self.gemini_calls_by_slot.entry(key).or_default();
                 if let Some(cid) = step.get("id").and_then(Value::as_str) {
                     cid.clone_into(&mut entry.call_id);
                 }
@@ -193,6 +251,7 @@ impl StreamState {
             .filter(|s| !s.is_empty())
         {
             self.gemini_thought_sig = Some(sig.to_owned());
+            self.gemini_latest_thought_sig = Some(sig.to_owned());
         }
         let d_type = delta.get("type").and_then(Value::as_str).unwrap_or("");
         match d_type {
@@ -214,14 +273,14 @@ impl StreamState {
                 match raw_arg {
                     Some(Value::String(chunk)) if !chunk.is_empty() => {
                         self.mark_visible_token(chunk);
-                        let entry = self.gemini_calls_by_key.entry(key).or_default();
+                        let entry = self.gemini_calls_by_slot.entry(key).or_default();
                         entry.arguments.push_str(chunk);
                         self.gemini_streamed_calls = true;
                     }
                     Some(Value::Object(obj)) if !obj.is_empty() => {
                         let serialized = Value::Object(obj.clone()).to_string();
                         self.mark_visible_token(&serialized);
-                        let entry = self.gemini_calls_by_key.entry(key).or_default();
+                        let entry = self.gemini_calls_by_slot.entry(key).or_default();
                         entry.arguments = serialized;
                         self.gemini_streamed_calls = true;
                     }
@@ -247,9 +306,10 @@ impl StreamState {
                     .or_else(|| delta.get("thoughtSignature"))
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned)
-                    .or_else(|| self.gemini_thought_sig.clone());
+                    .or_else(|| self.gemini_thought_sig.clone())
+                    .or_else(|| self.gemini_latest_thought_sig.clone());
                 let key = self.resolve_gemini_call_key(val, Some(delta));
-                let prior = self.gemini_calls_by_key.remove(&key);
+                let prior = self.gemini_calls_by_slot.remove(&key);
                 let final_args = if is_empty_args_json(&args)
                     && let Some(ref acc) = prior
                     && !is_empty_args_json(&acc.arguments)
@@ -258,7 +318,11 @@ impl StreamState {
                 } else {
                     args
                 };
-                self.push_tool_call(cid, name, final_args, sig);
+                if let Some(valid) = validate_and_normalize_tool_args(&final_args) {
+                    self.push_tool_call_ex(cid, name, valid, sig, false);
+                } else {
+                    self.out.dropped_incomplete_tool_calls = true;
+                }
             }
             _ => {}
         }
@@ -284,7 +348,7 @@ impl StreamState {
                             .map(ToOwned::to_owned)
                     })
                     .unwrap_or_default();
-                self.gemini_thought_sig = Some(sig.to_owned());
+                self.gemini_latest_thought_sig = Some(sig.to_owned());
                 if !self.out.reasoning_blocks.iter().any(|b| {
                     matches!(b, ReasoningBlock::GeminiThought { signature: Some(s), .. } if s == sig)
                 }) {
@@ -316,15 +380,13 @@ impl StreamState {
                     .or_else(|| out_item.get("thoughtSignature"))
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
-                // Reconcile against any streamed slot with the same call_id so an empty `{}` in
-                // the final summary never overwrites real streamed arguments.
                 if !cid.is_empty()
                     && let Some(matched_key) = self
-                        .gemini_calls_by_key
+                        .gemini_calls_by_slot
                         .iter()
                         .find(|(_, acc)| acc.call_id == cid)
                         .map(|(k, _)| k.clone())
-                    && let Some(acc) = self.gemini_calls_by_key.remove(&matched_key)
+                    && let Some(acc) = self.gemini_calls_by_slot.remove(&matched_key)
                 {
                     if is_empty_args_json(&args) && !is_empty_args_json(&acc.arguments) {
                         args = acc.arguments;
@@ -333,65 +395,14 @@ impl StreamState {
                         sig = acc.thought_signature;
                     }
                 }
-                let sig = sig.or_else(|| self.gemini_thought_sig.clone());
-                self.push_tool_call(cid, name, args, sig);
-            }
-        }
-    }
-
-    fn capture_gemini_classic_parts(&mut self, parts: &[Value]) {
-        for part in parts {
-            let part_sig = part
-                .get("thoughtSignature")
-                .or_else(|| part.get("thought_signature"))
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned);
-            let is_thought = part.get("thought").and_then(Value::as_bool) == Some(true);
-            let is_call = part.get("functionCall").is_some();
-            if !is_thought
-                && part.get("inlineData").is_some()
-                && self.gemini_picture_sigs.len() < crate::media_wire::MAX_MEDIA_ITEMS
-            {
-                self.gemini_picture_sigs
-                    .push(part_sig.clone().unwrap_or_default());
-            }
-            if let Some(ref sig) = part_sig {
-                if !is_thought && !is_call && part.get("text").is_some() {
-                    self.gemini_text_sig = Some(sig.clone());
-                } else if is_thought {
-                    self.gemini_thought_sig = Some(sig.clone());
+                let sig = sig
+                    .or_else(|| self.gemini_thought_sig.clone())
+                    .or_else(|| self.gemini_latest_thought_sig.clone());
+                if let Some(valid) = validate_and_normalize_tool_args(&args) {
+                    self.push_tool_call_ex(cid, name, valid, sig, true);
+                } else {
+                    self.out.dropped_incomplete_tool_calls = true;
                 }
-            }
-            if is_thought {
-                if let Some(t) = part.get("text").and_then(Value::as_str) {
-                    self.gemini_thought_buf.push_str(t);
-                }
-                if let Some(sig) = part_sig.clone() {
-                    self.out
-                        .reasoning_blocks
-                        .push(ReasoningBlock::GeminiThought {
-                            text: core::mem::take(&mut self.gemini_thought_buf),
-                            signature: Some(sig),
-                        });
-                }
-            }
-            if let Some(fc) = part.get("functionCall") {
-                let args = fc
-                    .get("args")
-                    .map_or_else(|| "{}".to_owned(), Value::to_string);
-                self.mark_visible_token(&args);
-                let name = fc
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let cid = fc
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                self.push_tool_call(cid, name, args, part_sig);
             }
         }
     }

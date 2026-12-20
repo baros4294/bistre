@@ -150,15 +150,26 @@ fn apply_migrations_v9_to_current(
         run_tx_migration(conn, db_path, 13, "v12_to_v13", apply_v13_wallet_repair_tx)?;
     }
     if v < 14 {
-        let sql = crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL;
-        apply_batch_step(conn, db_path, 14, "v13_to_v14", sql)?;
+        apply_batch_step(
+            conn,
+            db_path,
+            14,
+            "v13_to_v14",
+            crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL,
+        )?;
     }
     if v < 15 {
-        let sql = crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL;
-        apply_batch_step(conn, db_path, 15, "v14_to_v15", sql)?;
+        apply_batch_step(
+            conn,
+            db_path,
+            15,
+            "v14_to_v15",
+            crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
+        )?;
     }
     crate::schema_v16::apply_if_needed(conn, db_path, v)?;
-    crate::schema_v17::apply_if_needed(conn, db_path, v)
+    crate::schema_v17::apply_if_needed(conn, db_path, v)?;
+    crate::schema_v18::apply_if_needed(conn, db_path, v)
 }
 
 fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {

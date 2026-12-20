@@ -57,13 +57,18 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
     reads: Option<crate::registry::ModalitySet>,
     has_tools: bool,
 ) -> Vec<Value> {
+    let (history_cow, chain_skip) =
+        crate::engine::continuation_segments::expand_continuation_segments_with_skip(
+            history, chain_skip,
+        );
+    let history = history_cow.as_ref();
     let compaction_at = latest_compaction_ms(history);
     let foreign_idx = replay_ctx.and_then(|ctx| latest_foreign_turn_index(history, ctx));
     let ids = ToolIdPlan::new(history);
     let last_asst = latest_assistant_index(history);
     let retained_images =
         crate::compaction::plan_image_retention(history, MAX_REPLAYED_IMAGE_TURNS);
-    let mut out = Vec::with_capacity(history.len());
+    let mut out: Vec<Value> = Vec::with_capacity(history.len());
 
     // As in the `OpenAI` builder, chained requests send only the new items.
     for (idx, node) in history.iter().enumerate().skip(chain_skip) {
@@ -458,6 +463,7 @@ fn own_pictures<S: std::hash::BuildHasher>(
     gemini_uris: &HashMap<String, String, S>,
     replay_ctx: Option<&ReplayContext>,
     compaction_at: Option<i64>,
+    foreign_idx: Option<usize>,
     retained_images: &HashSet<String>,
 ) -> HashMap<usize, (Vec<String>, Vec<Value>)> {
     let mut out = HashMap::new();
@@ -467,7 +473,8 @@ fn own_pictures<S: std::hash::BuildHasher>(
             continue;
         }
         let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
-        let stale = made_before_compaction(compaction_at, node);
+        let stale =
+            made_before_compaction(compaction_at, node) || foreign_idx.is_some_and(|fi| idx <= fi);
         let Some(signatures) = safe_reasoning_blocks_for_target(&meta, ctx, stale)
             .into_iter()
             .find_map(|b| match b {
@@ -525,6 +532,9 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
     reads: Option<crate::registry::ModalitySet>,
     has_tools: bool,
 ) -> Vec<Value> {
+    let (history_cow, _) =
+        crate::engine::continuation_segments::expand_continuation_segments_with_skip(history, 0);
+    let history = history_cow.as_ref();
     let compaction_at = latest_compaction_ms(history);
     let foreign_idx = replay_ctx.and_then(|ctx| latest_foreign_turn_index(history, ctx));
     let ids = ToolIdPlan::new(history);
@@ -537,18 +547,27 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
         gemini_uris,
         replay_ctx,
         compaction_at,
+        foreign_idx,
         &retained_images,
     );
     let resent: HashSet<String> = pictures
         .values()
         .flat_map(|(paths, _)| paths.iter().cloned())
         .collect();
-    let mut out = Vec::with_capacity(history.len());
+    let mut out: Vec<Value> = Vec::with_capacity(history.len());
 
     for (idx, node) in history.iter().enumerate() {
         match node.role {
             NodeRole::System => {}
             NodeRole::User | NodeRole::CompactionSummary => {
+                if crate::goal::is_goal_reminder(node)
+                    && let Some(prev) = out.last_mut()
+                    && prev.get("role").and_then(Value::as_str) == Some("user")
+                    && let Some(parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
+                {
+                    parts.push(json!({ "text": node.content }));
+                    continue;
+                }
                 let mut raw_atts = parse_node_attachments(node.provider_meta_json.as_deref());
                 // A picture its reply sends back is not sent twice.
                 raw_atts.retain(|a| !resent.contains(&a.blob_rel_path));

@@ -376,9 +376,13 @@ async fn a_truncated_reply_raises_the_truncated_notice() -> TestResult {
         "choices": [{ "delta": { "content": "half" }, "finish_reason": "length" }],
         "usage": { "prompt_tokens": 3, "completion_tokens": 1 }
     });
-    let server = MockServer::start(vec![Scripted::sse(format!(
-        "data: {chunk}\n\ndata: [DONE]\n\n"
-    ))])
+    let sse = format!("data: {chunk}\n\ndata: [DONE]\n\n");
+    let server = MockServer::start(vec![
+        Scripted::sse(sse.clone()),
+        Scripted::sse(sse.clone()),
+        Scripted::sse(sse.clone()),
+        Scripted::sse(sse),
+    ])
     .await?;
     let chat = local_chat(&server).await?;
     let mut rx = chat.engine.subscribe_events();
@@ -867,7 +871,7 @@ fn node_meta_flag(node: &bistre_protocol::NodeRecord, key: &str) -> bool {
 }
 
 #[tokio::test]
-async fn thinking_only_eof_auto_continues_steps_down_effort_and_stitches_reply() -> TestResult {
+async fn thinking_only_eof_auto_continues_preserves_effort_and_stitches_reply() -> TestResult {
     let server = MockServer::start(vec![
         thinking_only_eof("Analyzing the first phase."),
         thinking_only_eof("Still checking details."),
@@ -893,14 +897,19 @@ async fn thinking_only_eof_auto_continues_steps_down_effort_and_stitches_reply()
         "expected ProviderAutoContinuing diagnostic: {diags:?}"
     );
     let body0 = seen.first().ok_or("first request")?.body_json()?;
+    let body1 = seen.get(1).ok_or("second request")?.body_json()?;
     let body2 = seen.get(2).ok_or("third request")?.body_json()?;
     assert_eq!(
         body0.get("reasoning_effort"),
         Some(&serde_json::json!("high"))
     );
     assert_eq!(
+        body1.get("reasoning_effort"),
+        Some(&serde_json::json!("high"))
+    );
+    assert_eq!(
         body2.get("reasoning_effort"),
-        Some(&serde_json::json!("medium"))
+        Some(&serde_json::json!("high"))
     );
     let nodes = chat.engine.list_nodes(chat.thread_id.clone()).await?;
     let assistant = nodes
@@ -928,8 +937,12 @@ fn last_asst(ns: &[bistre_protocol::NodeRecord]) -> Option<&bistre_protocol::Nod
 #[tokio::test]
 async fn incomplete_turn_when_persistent_off_marks_incomplete_and_continue_turn_resumes()
 -> TestResult {
+    let long_thought = format!(
+        "{} Working through step 1 carefully.",
+        "Detailed reasoning trace. ".repeat(70)
+    );
     let server = MockServer::start(vec![
-        thinking_only_eof("Working through step 1 carefully."),
+        thinking_only_eof(&long_thought),
         chat_reply("Resumed cleanly from thought tail."),
     ])
     .await?;

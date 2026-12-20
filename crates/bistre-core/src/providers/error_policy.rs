@@ -183,7 +183,6 @@ pub enum Http400Heal {
     StripReplyPrefill,
     DowngradeAnthropicTopLevelCacheToBlock,
     StripPromptCacheControl,
-    DowngradeAnthropicApiVersion,
     StripGeminiApiRevision,
     StripInclude,
     FallbackInputFileToExtractedText,
@@ -219,7 +218,6 @@ impl Http400Heal {
             Self::StripReplyPrefill => "heal_strip_reply_prefill",
             Self::DowngradeAnthropicTopLevelCacheToBlock => "heal_downgrade_anthropic_top_cache",
             Self::StripPromptCacheControl => "heal_strip_prompt_cache_control",
-            Self::DowngradeAnthropicApiVersion => "heal_anthropic_api_version_legacy",
             Self::StripGeminiApiRevision => "heal_strip_gemini_api_revision",
             Self::StripInclude => "heal_strip_include",
             Self::FallbackInputFileToExtractedText => "heal_fallback_input_file",
@@ -246,7 +244,6 @@ impl Http400Heal {
                 | Self::ToggleMaxTokensField
                 | Self::StripContextManagement
                 | Self::DowngradeAnthropicTopLevelCacheToBlock
-                | Self::DowngradeAnthropicApiVersion
                 | Self::StripGeminiApiRevision
                 | Self::StripAnthropicThinkingDisplay
                 | Self::GeminiThinkingLevelToBudget
@@ -292,53 +289,15 @@ impl Http400Heal {
                 downgrade_anthropic_top_level_cache(obj)
             }
             Self::StripPromptCacheControl => strip_prompt_cache_controls(obj),
-            Self::DowngradeAnthropicApiVersion | Self::StripGeminiApiRevision => false,
+            Self::StripGeminiApiRevision => false,
             Self::StripInclude => obj.remove("include").is_some(),
             Self::FallbackInputFileToExtractedText => fallback_input_files_to_text(obj),
             Self::StripAnthropicThinkingDisplay => obj
                 .get_mut("thinking")
                 .and_then(Value::as_object_mut)
                 .is_some_and(|t| t.remove("display").is_some()),
-            Self::StripAnthropicAdaptiveThinking => obj
-                .get_mut("thinking")
-                .and_then(Value::as_object_mut)
-                .is_some_and(|t| {
-                    if t.get("type").and_then(Value::as_str) == Some("adaptive") {
-                        t.insert("type".to_owned(), Value::from("enabled"));
-                        t.remove("display");
-                        t.entry("budget_tokens".to_owned())
-                            .or_insert_with(|| Value::from(8_192));
-                        true
-                    } else {
-                        false
-                    }
-                }),
-            Self::GeminiThinkingLevelToBudget => ["generationConfig", "generation_config"]
-                .iter()
-                .any(|cfg_key| {
-                    let Some(thinking) = obj
-                        .get_mut(*cfg_key)
-                        .and_then(|c| c.get_mut("thinkingConfig"))
-                        .and_then(Value::as_object_mut)
-                    else {
-                        return false;
-                    };
-                    let Some(level) = thinking.remove("thinkingLevel") else {
-                        return false;
-                    };
-                    let budget = match level
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_ascii_lowercase()
-                        .as_str()
-                    {
-                        "minimal" | "low" => 1_024,
-                        "medium" => 8_192,
-                        _ => 24_576,
-                    };
-                    thinking.insert("thinkingBudget".to_owned(), Value::from(budget));
-                    true
-                }),
+            Self::StripAnthropicAdaptiveThinking => heal_anthropic_adaptive_and_budget(obj),
+            Self::GeminiThinkingLevelToBudget => heal_gemini_thinking_level_to_budget(obj),
             Self::StripStreamOptions => obj.remove("stream_options").is_some(),
             Self::ToggleMaxTokensField => {
                 if let Some(v) = obj.remove("max_completion_tokens") {
@@ -416,6 +375,86 @@ impl Http400Heal {
     }
 }
 
+/// Converts Anthropic `thinking.type = "adaptive"` to `"enabled"` (or clamps an existing
+/// `budget_tokens`) while strictly enforcing `budget_tokens < max_tokens`.
+fn heal_anthropic_adaptive_and_budget(obj: &mut serde_json::Map<String, Value>) -> bool {
+    let max_tokens = obj.get("max_tokens").and_then(Value::as_u64);
+    let max_budget = max_tokens.map(|m| m.saturating_sub(1));
+    let mut changed = false;
+    let mut remove_thinking = false;
+    if let Some(t) = obj.get_mut("thinking").and_then(Value::as_object_mut) {
+        if t.get("type").and_then(Value::as_str) == Some("adaptive") {
+            let budget = max_budget.map_or(8_192, |cap| 8_192_u64.min(cap));
+            if budget == 0 {
+                remove_thinking = true;
+            } else {
+                t.insert("type".to_owned(), Value::from("enabled"));
+                t.remove("display");
+                t.insert("budget_tokens".to_owned(), Value::from(budget));
+            }
+            changed = true;
+        } else if let (Some(cur), Some(cap)) =
+            (t.get("budget_tokens").and_then(Value::as_u64), max_budget)
+            && cur > cap
+        {
+            if cap == 0 {
+                remove_thinking = true;
+            } else {
+                t.insert("budget_tokens".to_owned(), Value::from(cap));
+            }
+            changed = true;
+        }
+    }
+    if remove_thinking {
+        obj.remove("thinking");
+        obj.remove("output_config");
+    }
+    changed
+}
+
+fn level_to_gemini_budget(level: &Value) -> u64 {
+    match level
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "minimal" | "low" => 1_024,
+        "medium" => 8_192,
+        _ => 24_576,
+    }
+}
+
+/// Rewrites both classic `generationConfig.thinkingConfig.thinkingLevel` AND Gemini Interactions
+/// `generation_config.thinking_level` into their corresponding numeric budget fields.
+fn heal_gemini_thinking_level_to_budget(obj: &mut serde_json::Map<String, Value>) -> bool {
+    let mut changed = false;
+    for cfg_key in ["generationConfig", "generation_config"] {
+        if let Some(thinking) = obj
+            .get_mut(cfg_key)
+            .and_then(|c| c.get_mut("thinkingConfig"))
+            .and_then(Value::as_object_mut)
+            && let Some(level) = thinking.remove("thinkingLevel")
+        {
+            thinking.insert(
+                "thinkingBudget".to_owned(),
+                Value::from(level_to_gemini_budget(&level)),
+            );
+            changed = true;
+        }
+        if let Some(cfg) = obj.get_mut(cfg_key).and_then(Value::as_object_mut)
+            && let Some(level) = cfg.remove("thinking_level")
+        {
+            cfg.insert(
+                "thinking_budget".to_owned(),
+                Value::from(level_to_gemini_budget(&level)),
+            );
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn strip_sig_fields(obj: &mut serde_json::Map<String, Value>) -> bool {
     remove_keys(obj, &["signature", "thought_signature", "thoughtSignature"])
 }
@@ -449,13 +488,33 @@ fn strip_opaque_thought_signatures(obj: &mut serde_json::Map<String, Value>) -> 
             }
         }
     }
-    // Anthropic Messages: strip `thinking` and `redacted_thinking` content blocks from `messages`.
+    // Anthropic Messages: strip `thinking` and `redacted_thinking` blocks, drop empty text blocks
+    // and empty-content messages, and disable thinking so the signature-stripped resend succeeds.
     if let Some(messages) = obj.get_mut("messages").and_then(Value::as_array_mut) {
+        let mut stripped_anthropic = false;
         for blocks in messages
             .iter_mut()
             .filter_map(|m| m.get_mut("content").and_then(Value::as_array_mut))
         {
-            changed |= retain_not_type(blocks, &["thinking", "redacted_thinking"]);
+            if retain_not_type(blocks, &["thinking", "redacted_thinking"]) {
+                stripped_anthropic = true;
+                blocks.retain(|b| {
+                    !(b.get("type").and_then(Value::as_str) == Some("text")
+                        && b.get("text")
+                            .and_then(Value::as_str)
+                            .is_some_and(str::is_empty))
+                });
+            }
+        }
+        if stripped_anthropic {
+            messages.retain(|m| {
+                m.get("content")
+                    .and_then(Value::as_array)
+                    .is_none_or(|arr| !arr.is_empty())
+            });
+            obj.remove("thinking");
+            obj.remove("output_config");
+            changed = true;
         }
     }
     // Gemini generateContent: strip `thought: true` parts and replace any `thoughtSignature`
@@ -621,7 +680,7 @@ pub(crate) fn apply_next_heal_for_dialect(
     apply_next_heal_with_extracted(dialect, body, cursor, error_body, &empty)
 }
 
-fn targeted_http_400_heals(dialect: ProviderDialect, lower: &str) -> [(bool, Http400Heal); 15] {
+fn targeted_http_400_heals(dialect: ProviderDialect, lower: &str) -> [(bool, Http400Heal); 16] {
     let has = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
     let gemini = dialect == ProviderDialect::GoogleGemini;
     let anthropic = dialect == ProviderDialect::Anthropic;
@@ -673,8 +732,16 @@ fn targeted_http_400_heals(dialect: ProviderDialect, lower: &str) -> [(bool, Htt
             Http400Heal::StripAnthropicThinkingDisplay,
         ),
         (
-            anthropic && lower.contains("adaptive"),
+            anthropic
+                && (lower.contains("adaptive")
+                    || (lower.contains("budget_tokens") && lower.contains("max_tokens"))),
             Http400Heal::StripAnthropicAdaptiveThinking,
+        ),
+        (
+            gemini
+                && lower.contains("thinking_level")
+                && has(&["unknown", "unrecognized", "unsupported", "not supported"]),
+            Http400Heal::GeminiThinkingLevelToBudget,
         ),
         (
             has(&[
@@ -729,23 +796,35 @@ pub fn apply_next_heal_with_extracted<S: BuildHasher>(
     None
 }
 
-pub(crate) fn strip_anthropic_context_management_beta(headers: &mut HeaderMap) {
+pub(crate) fn strip_anthropic_beta_prefixes(headers: &mut HeaderMap, prefixes: &[&str]) -> bool {
     let Some(val) = headers.get("anthropic-beta") else {
-        return;
+        return false;
     };
     let Ok(raw) = val.to_str() else {
-        return;
+        return headers.remove("anthropic-beta").is_some();
     };
-    let kept: Vec<&str> = raw
+    let all: Vec<&str> = raw
         .split(',')
         .map(str::trim)
-        .filter(|tok| !tok.is_empty() && !tok.starts_with("context-management"))
+        .filter(|tok| !tok.is_empty())
         .collect();
+    let kept: Vec<&str> = if prefixes.is_empty() {
+        Vec::new()
+    } else {
+        all.iter()
+            .copied()
+            .filter(|tok| !prefixes.iter().any(|p| tok.starts_with(p)))
+            .collect()
+    };
+    if kept.len() == all.len() {
+        return false;
+    }
     if kept.is_empty() {
         headers.remove("anthropic-beta");
     } else if let Ok(val) = HeaderValue::from_str(&kept.join(",")) {
         headers.insert("anthropic-beta", val);
     }
+    true
 }
 
 pub(crate) fn log_http_status_error(
@@ -782,8 +861,17 @@ pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
     else {
         return false;
     };
-    if heal == Http400Heal::StripContextManagement {
-        strip_anthropic_context_management_beta(&mut wire.headers);
+    match heal {
+        Http400Heal::StripContextManagement => {
+            strip_anthropic_beta_prefixes(&mut wire.headers, &["context-management"]);
+        }
+        Http400Heal::StripBuiltinTools => {
+            strip_anthropic_beta_prefixes(&mut wire.headers, &["web-fetch", "code-execution"]);
+        }
+        Http400Heal::FallbackInputFileToExtractedText => {
+            strip_anthropic_beta_prefixes(&mut wire.headers, &["files-api"]);
+        }
+        _ => {}
     }
     let code = if heal == Http400Heal::DropReasoning && !says_reasoning_unsupported(body_text) {
         "heal_drop_reasoning_once".to_owned()
@@ -808,18 +896,27 @@ pub(crate) fn try_heal_header_error(
     applied_heals: &mut Vec<String>,
 ) -> bool {
     let lower_err = body_text.to_ascii_lowercase();
-    if wire.dialect == ProviderDialect::Anthropic
-        && lower_err.contains("anthropic-version")
-        && let Some(val) = wire.headers.get("anthropic-version")
-        && let Ok(ver) = val.to_str()
-        && ver == bistre_protocol::dialect::ANTHROPIC_API_VERSION
-    {
-        wire.headers.insert(
-            "anthropic-version",
-            HeaderValue::from_static(bistre_protocol::dialect::ANTHROPIC_API_VERSION_LEGACY),
-        );
-        applied_heals.push(Http400Heal::DowngradeAnthropicApiVersion.code().to_owned());
-        return true;
+    if wire.dialect == ProviderDialect::Anthropic && wire.headers.contains_key("anthropic-beta") {
+        let mut stripped = false;
+        if lower_err.contains("context_management") || lower_err.contains("context-management") {
+            stripped |= strip_anthropic_beta_prefixes(&mut wire.headers, &["context-management"]);
+            if let Some(obj) = wire.body.as_mut().and_then(Value::as_object_mut) {
+                obj.remove("context_management");
+            }
+        }
+        if lower_err.contains("files-api") || lower_err.contains("files_api") {
+            stripped |= strip_anthropic_beta_prefixes(&mut wire.headers, &["files-api"]);
+        }
+        if !stripped && (lower_err.contains("anthropic-beta") || lower_err.contains("beta")) {
+            stripped = strip_anthropic_beta_prefixes(&mut wire.headers, &[]);
+            if let Some(obj) = wire.body.as_mut().and_then(Value::as_object_mut) {
+                obj.remove("context_management");
+            }
+        }
+        if stripped {
+            applied_heals.push(Http400Heal::StripContextManagement.code().to_owned());
+            return true;
+        }
     }
     if wire.dialect == ProviderDialect::GoogleGemini
         && lower_err.contains("api-revision")

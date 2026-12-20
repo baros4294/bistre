@@ -15,10 +15,14 @@ class McpTokenRow extends StatefulWidget {
     super.key,
     required this.controller,
     required this.serverId,
+    this.authMode = 'bearer',
+    this.onAuthModeChanged,
   });
 
   final FolioController controller;
   final String serverId;
+  final String authMode;
+  final ValueChanged<String>? onAuthModeChanged;
 
   @override
   State<McpTokenRow> createState() => _McpTokenRowState();
@@ -78,14 +82,38 @@ class _McpTokenRowState extends State<McpTokenRow> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     if (!_editing) {
+      final isOauth = widget.authMode == 'oauth';
+      final onModeChanged = widget.onAuthModeChanged;
       return Wrap(
         spacing: 8,
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (onModeChanged != null) ...[
+            InkChip(
+              label: l10n.t(L10nKey.settingsAgentMcpAuthBearer),
+              selected: !isOauth,
+              onSelected: () {
+                if (isOauth) onModeChanged('bearer');
+              },
+            ),
+            InkChip(
+              label: l10n.t(L10nKey.settingsAgentMcpAuthOauth),
+              selected: isOauth,
+              onSelected: () {
+                if (!isOauth) onModeChanged('oauth');
+              },
+            ),
+          ],
           if (_saved)
             InkText(
               l10n.t(L10nKey.settingsAgentMcpTokenSaved),
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            )
+          else if (isOauth)
+            InkText(
+              l10n.t(L10nKey.settingsAgentMcpOauthUnset),
               role: InkTextRole.captionMeta,
               color: theme.inkMuted,
             ),

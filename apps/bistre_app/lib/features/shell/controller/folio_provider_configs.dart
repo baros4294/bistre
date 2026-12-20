@@ -21,6 +21,8 @@ class DefaultModelsConfig {
     this.translationTargetLanguage = 'English',
     this.speechProviderId = '',
     this.speechModelId = '',
+    this.sttProviderId = '',
+    this.sttModelId = '',
   });
 
   final String globalProviderId;
@@ -38,6 +40,8 @@ class DefaultModelsConfig {
   final String translationTargetLanguage;
   final String speechProviderId;
   final String speechModelId;
+  final String sttProviderId;
+  final String sttModelId;
 
   DefaultModelsConfig copyWith({
     String? globalProviderId,
@@ -55,6 +59,8 @@ class DefaultModelsConfig {
     String? translationTargetLanguage,
     String? speechProviderId,
     String? speechModelId,
+    String? sttProviderId,
+    String? sttModelId,
   }) => DefaultModelsConfig(
     globalProviderId: globalProviderId ?? this.globalProviderId,
     globalModelId: globalModelId ?? this.globalModelId,
@@ -73,6 +79,8 @@ class DefaultModelsConfig {
         translationTargetLanguage ?? this.translationTargetLanguage,
     speechProviderId: speechProviderId ?? this.speechProviderId,
     speechModelId: speechModelId ?? this.speechModelId,
+    sttProviderId: sttProviderId ?? this.sttProviderId,
+    sttModelId: sttModelId ?? this.sttModelId,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -91,6 +99,8 @@ class DefaultModelsConfig {
     'translationTargetLanguage': translationTargetLanguage,
     'speechProviderId': speechProviderId,
     'speechModelId': speechModelId,
+    'sttProviderId': sttProviderId,
+    'sttModelId': sttModelId,
   };
 
   static DefaultModelsConfig fromJson(Map<String, Object?> m) =>
@@ -111,6 +121,8 @@ class DefaultModelsConfig {
             m['translationTargetLanguage'] as String? ?? 'English',
         speechProviderId: m['speechProviderId'] as String? ?? '',
         speechModelId: m['speechModelId'] as String? ?? '',
+        sttProviderId: m['sttProviderId'] as String? ?? '',
+        sttModelId: m['sttModelId'] as String? ?? '',
       );
 }
 

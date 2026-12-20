@@ -554,14 +554,28 @@ fn anthropic_one_hour_cache_writes_use_their_own_rate_or_fail_closed() {
             .map(MoneyMicros::as_micros),
         Some(8_000_000)
     );
+    // Missing 1h write rate falls back to 5m write rate, and missing both falls back to base input
+    // rate so a partial catalog entry never zeroes out turn settlement.
     let no_1h_rate = ModelRates {
         cache_write_1h_per_mtok: None,
         ..rates
     };
     assert_eq!(
-        no_1h_rate.cost_for_dialect(ProviderDialect::Anthropic, &usage),
-        None,
-        "an unknown 1-hour write rate is an unknown price, never a guessed multiplier"
+        no_1h_rate
+            .cost_for_dialect(ProviderDialect::Anthropic, &usage)
+            .map(MoneyMicros::as_micros),
+        Some(5_000_000)
+    );
+    let no_write_rates = ModelRates {
+        cache_write_per_mtok: None,
+        cache_write_1h_per_mtok: None,
+        ..rates
+    };
+    assert_eq!(
+        no_write_rates
+            .cost_for_dialect(ProviderDialect::Anthropic, &usage)
+            .map(MoneyMicros::as_micros),
+        Some(4_000_000)
     );
     // An unknown read rate bills reads at the full input rate (upper bound, no guess).
     let reads = bistre_protocol::UsageMetrics {

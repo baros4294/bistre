@@ -1,4 +1,7 @@
+pub(crate) mod background_resume;
 pub(crate) mod chat_extras;
+pub(crate) mod continuation_plan;
+pub(crate) mod continuation_segments;
 pub(crate) mod durability;
 pub(crate) mod engine_client;
 pub(crate) mod engine_extras;
@@ -10,6 +13,8 @@ pub(crate) mod engine_rpc;
 pub(crate) mod engine_runs;
 mod engine_runs_outcome;
 mod engine_runs_step;
+mod engine_runs_stream;
 pub(crate) mod events;
 pub(crate) mod run_commit;
+pub(crate) mod stream_stitch;
 pub(crate) mod wallet;

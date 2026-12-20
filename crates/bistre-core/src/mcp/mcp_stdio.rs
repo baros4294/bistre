@@ -1,63 +1,32 @@
-//! Stdio MCP transport (`AGENTS.md` §7, ADR-0006).
-//!
-//! - Spawns every child exclusively via `process_util::no_window_command` + `spawn_contained`
-//!   (Windows `CREATE_NO_WINDOW` + `KILL_ON_JOB_CLOSE`; Unix process group + `PR_SET_PDEATHSIG`).
-//! - Quarantines noisy non-JSON stdout banner lines (bounded at 64 lines).
-//! - Drains `stderr` in a 4 KiB read-and-discard loop so children never deadlock on pipe pressure.
-//! - Keeps ONE long-lived session (process) per server (MCP 2026-07-28 stdio: clients
-//!   "SHOULD NOT use an individual task, thread, or conversation as the lifetime boundary").
-//!   A broken session (crash, timeout, endless line) is dropped, killing its tree, and the next
-//!   call starts a new one; a config change closes the old client before replacing it.
-//! - Probes with `server/discover` (MCP 2026-07-28 stdio backward compatibility): a modern
-//!   server gets `_meta` on every request and no handshake, a legacy one gets `initialize`.
-//! - A call whose caller stops waiting sends `notifications/cancelled`; closing a session
-//!   closes stdin and waits [`STDIO_SHUTDOWN_GRACE`] before killing the tree.
-//! - Reads stdout lines bounded at [`MAX_STDIO_LINE_BYTES`] and answers server requests
-//!   by method (`ping` -> `{}`, anything not negotiated -> `-32601`), never taking one as our
-//!   response.
-//! - Enforces a strict `3 starts / 10 min` restart budget per server and never resends a crashed call.
-//! - Parses rich MCP `content[]` (`text`, `image`, `audio`, `resource`, `resource_link`) + `isError`,
-//!   persisting binary media into `<data_dir>/attachments/` so multimodal models see tool screenshots.
+//! Stdio MCP session pool, discovery, and tool invocation (`D2-3`, `D2-6`, `A-001`, `A-133`).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
-use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, StoredAttachment, lock_or_recover,
-};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex as AsyncMutex;
 
+pub(crate) use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result};
+use crate::mcp::stdio_io::{StdioTransport, stdio_err};
 use crate::mcp::{
-    MAX_MCP_HTTP_RESPONSE_BYTES, MAX_MCP_TOOL_RESULT_BYTES, MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025,
-    MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig, normalize_and_sort_tools,
+    MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig,
+    normalize_and_sort_tools,
 };
 use crate::mcp_era::{
     MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, complete_result, probe_verdict, with_modern_meta,
 };
-use crate::process_util::{ChildContainment, no_window_command, spawn_contained};
 
-/// Maximum quarantined non-JSON stdout banner lines collected per stdio session.
-const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
-/// Restart budget: at most 3 starts within a 10-minute sliding window.
+const MAX_STDIO_SESSIONS: usize = 64;
 pub(crate) const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
 pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_secs(600);
-
-/// Longest stdout line (one JSON-RPC message) accepted from a stdio server.
-pub(crate) const MAX_STDIO_LINE_BYTES: usize = MAX_MCP_HTTP_RESPONSE_BYTES;
-/// Most stdio servers holding a live session at once.
-const MAX_STDIO_SESSIONS: usize = 64;
-/// How long a closed session's server may take to exit after its stdin closes.
-pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
-
-/// Names each started process, so a late cancel never reaches a replacement process.
-static NEXT_PROCESS_TOKEN: AtomicU64 = AtomicU64::new(1);
+/// Default deadline for stdio `ping` liveness checks (`A-133`).
+const STDIO_PING_TIMEOUT: Duration = Duration::from_secs(5);
+/// Idle duration after which a reused stdio session is verified with a bounded `ping` (`A-133`).
+const STDIO_IDLE_PING_AFTER: Duration = Duration::from_secs(60);
 
 static RESTART_BUDGET: LazyLock<Mutex<HashMap<String, VecDeque<Instant>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -74,473 +43,91 @@ pub(crate) fn check_and_record_stdio_start(server_id: &str, now: Instant) -> Bis
         }
     }
     if window.len() >= MAX_STDIO_STARTS_PER_WINDOW {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "mcp_restart_budget_exhausted",
-        ));
+        return Err(stdio_err("mcp_restart_budget_exhausted"));
     }
     window.push_back(now);
     Ok(())
 }
 
-/// Clears restart budget state for a server (e.g. after explicit user edit or in unit tests).
+/// Clears restart budget state for a server (after explicit user edit or in unit tests).
 pub(crate) fn reset_stdio_restart_budget(server_id: &str) {
     lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget").remove(server_id);
 }
 
-/// Parsed rich outcome of an MCP `tools/call` invocation (`content[]` + `isError`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct McpToolCallOutput {
-    pub text: String,
-    pub is_error: bool,
-    pub media_attachments: Vec<StoredAttachment>,
-}
-
-/// Parses an MCP `tools/call` JSON-RPC `result` object (`content[]`, `isError`), persisting any
-/// base64 `image` / `audio` payloads into `<data_dir>/attachments/` and capping text at `256 KiB`.
-pub(crate) fn parse_mcp_call_result(result: &Value, data_dir: Option<&Path>) -> McpToolCallOutput {
-    let is_error = result
-        .get("isError")
-        .or_else(|| result.get("is_error"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-
-    let mut text_parts: Vec<String> = Vec::new();
-    let mut media_attachments: Vec<StoredAttachment> = Vec::new();
-
-    if let Some(items) = result.get("content").and_then(Value::as_array) {
-        for item in items {
-            let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
-            match kind {
-                "text" => {
-                    if let Some(t) = item.get("text").and_then(Value::as_str) {
-                        text_parts.push(t.to_owned());
-                    }
-                }
-                "image" | "audio" => {
-                    let mime = item
-                        .get("mimeType")
-                        .or_else(|| item.get("mime_type"))
-                        .and_then(Value::as_str)
-                        .unwrap_or(if kind == "image" {
-                            "image/png"
-                        } else {
-                            "audio/wav"
-                        });
-                    if let Some(b64) = item.get("data").and_then(Value::as_str)
-                        && let Some(dir) = data_dir
-                        && let Some(att) = persist_mcp_media_blob(dir, kind, mime, b64)
-                    {
-                        text_parts.push(format!("[MCP {kind}: {} ({mime})]", att.name));
-                        media_attachments.push(att);
-                    } else {
-                        text_parts.push(format!("[MCP {kind} content ({mime})]"));
-                    }
-                }
-                "resource" => {
-                    if let Some(res) = item.get("resource") {
-                        let uri = res.get("uri").and_then(Value::as_str).unwrap_or("resource");
-                        if let Some(t) = res.get("text").and_then(Value::as_str) {
-                            text_parts.push(format!("[Resource: {uri}]\n{t}"));
-                        } else {
-                            text_parts.push(format!("[Binary resource: {uri}]"));
-                        }
-                    }
-                }
-                "resource_link" => {
-                    let uri = item.get("uri").and_then(Value::as_str).unwrap_or("");
-                    let name = item.get("name").and_then(Value::as_str).unwrap_or(uri);
-                    text_parts.push(format!("[Resource link: {name} ({uri})]"));
-                }
-                _ => {
-                    text_parts.push(item.to_string());
-                }
-            }
-        }
+async fn verify_idle_liveness(transport: &StdioTransport) -> bool {
+    let now = crate::engine_runs::utc_now_unix_ms();
+    let idle_ms = i64::try_from(STDIO_IDLE_PING_AFTER.as_millis()).unwrap_or(i64::MAX);
+    if now.saturating_sub(transport.last_activity_ms()) < idle_ms {
+        return true;
     }
-
-    let mut rendered = if text_parts.is_empty() {
-        result.to_string()
-    } else {
-        text_parts.join("\n")
-    };
-    if rendered.len() > MAX_MCP_TOOL_RESULT_BYTES {
-        let cut = rendered.floor_char_boundary(MAX_MCP_TOOL_RESULT_BYTES);
-        rendered.truncate(cut);
-        rendered.push_str("...[truncated_256kib]");
-    }
-    McpToolCallOutput {
-        text: rendered,
-        is_error,
-        media_attachments,
+    match transport.rpc("ping", json!({}), STDIO_PING_TIMEOUT).await {
+        Ok(_) => true,
+        Err(err) => err
+            .detail_code
+            .as_deref()
+            .is_some_and(|d| d.starts_with("mcp_rpc_error_")),
     }
 }
 
-fn persist_mcp_media_blob(
-    data_dir: &Path,
-    kind: &str,
-    mime: &str,
-    b64: &str,
-) -> Option<StoredAttachment> {
-    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
-        return None;
-    };
-    if bytes.is_empty() || bytes.len() > 16 * 1024 * 1024 {
-        return None;
-    }
-    let ext = match crate::media_wire::extension_for(mime) {
-        "bin" if kind == "image" => "png",
-        ext => ext,
-    };
-    let name = format!("mcp_{kind}.{ext}");
-    match crate::attachments::store_attachment_bytes(data_dir, name, mime.to_owned(), &bytes) {
-        Ok(stored) => Some(stored),
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "mcp media result not saved");
-            None
-        }
-    }
-}
-
-/// RAII stdio MCP child process handle. Dropping it kills the whole tree at once (a broken
-/// session); a closed one ([`Self::graceful`]) first gets [`STDIO_SHUTDOWN_GRACE`] to exit.
-struct StdioMcpProcess {
-    /// Held for the session's life: the command sets `kill_on_drop`, so dropping it kills the
-    /// server. `None` only inside `drop`.
-    child: Option<tokio::process::Child>,
-    stdin: tokio::process::ChildStdin,
-    stdout: BufReader<tokio::process::ChildStdout>,
-    containment: Option<ChildContainment>,
-    quarantined_stdout: Vec<String>,
-    next_id: u64,
-    token: u64,
-    graceful: bool,
-    server_id: String,
-}
-
-impl Drop for StdioMcpProcess {
-    fn drop(&mut self) {
-        let (Some(mut child), Some(containment)) = (self.child.take(), self.containment.take())
-        else {
-            return;
-        };
-        let runtime = match tokio::runtime::Handle::try_current() {
-            Ok(rt) if self.graceful => rt,
-            _ => {
-                containment.kill_tree();
-                return;
-            }
-        };
-        // `stdin` closes when this drop returns: the server's signal to exit.
-        runtime.spawn(async move {
-            match tokio::time::timeout(STDIO_SHUTDOWN_GRACE, child.wait()).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(err)) => tracing::debug!(%err, "mcp stdio wait failed"),
-                Err(_) => tracing::debug!("mcp stdio server ignored stdin close; killing"),
-            }
-            // Also ends anything the server left running in its tree.
-            containment.kill_tree();
-        });
-    }
-}
-
-impl StdioMcpProcess {
-    fn spawn(server: &McpServerConfig) -> BistreResult<Self> {
-        let cmd_str = server.command.trim();
-        if cmd_str.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "mcp_stdio_command_empty",
-            ));
-        }
-        check_and_record_stdio_start(&server.id, Instant::now())?;
-        let mut cmd = no_window_command(cmd_str);
-        crate::process_util::apply_user_env_overlay(&mut cmd, &server.env);
-        cmd.args(&server.args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let (mut child, containment) = spawn_contained(&mut cmd).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_stdio_spawn")
-        })?;
-        let stdin = child.stdin.take().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdin")
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdout")
-        })?;
-        // Drain stderr in a small fixed buffer so the child never deadlocks on pipe pressure.
-        if let Some(mut stderr) = child.stderr.take() {
-            tokio::spawn(async move {
-                let mut chunk = [0_u8; 4096];
-                while let Ok(n) = stderr.read(&mut chunk).await {
-                    if n == 0 {
-                        break;
-                    }
-                }
-            });
-        }
-        Ok(Self {
-            child: Some(child),
-            stdin,
-            stdout: BufReader::new(stdout),
-            containment: Some(containment),
-            quarantined_stdout: Vec::new(),
-            next_id: 1,
-            token: NEXT_PROCESS_TOKEN.fetch_add(1, Ordering::Relaxed),
-            graceful: false,
-            server_id: server.id.clone(),
-        })
-    }
-
-    /// Whether the server process is still running.
-    fn is_alive(&mut self) -> bool {
-        self.child
-            .as_mut()
-            .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
-    }
-
-    /// Reads one line (without its newline) into `out`, never holding more than
-    /// [`MAX_STDIO_LINE_BYTES`]. Returns `false` at end of stream.
-    async fn read_bounded_line(&mut self, out: &mut Vec<u8>) -> BistreResult<bool> {
-        let read_err =
-            || BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_stdio_read");
-        loop {
-            let buf = self.stdout.fill_buf().await.map_err(|_| read_err())?;
-            if buf.is_empty() {
-                return Ok(!out.is_empty());
-            }
-            let (take, done) = buf
-                .iter()
-                .position(|&b| b == b'\n')
-                .map_or((buf.len(), false), |pos| (pos + 1, true));
-            if out.len().saturating_add(take) > MAX_STDIO_LINE_BYTES.saturating_add(1) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "mcp_stdio_line_too_long",
-                ));
-            }
-            out.extend_from_slice(buf.get(..take).unwrap_or(buf));
-            self.stdout.consume(take);
-            if done {
-                out.pop();
-                return Ok(true);
-            }
-        }
-    }
-
-    /// Answers a request the server sent us, by method.
-    async fn answer_server_request(&mut self, id: &Value, method: &str) -> BistreResult<()> {
-        let reply = if method == "ping" {
-            json!({ "jsonrpc": "2.0", "id": id, "result": {} })
-        } else {
-            json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": -32601, "message": "Method not found" }
-            })
-        };
-        self.send_line(&reply).await
-    }
-
-    async fn send_line(&mut self, msg: &Value) -> BistreResult<()> {
-        let mut line = msg.to_string();
-        line.push('\n');
-        self.stdin.write_all(line.as_bytes()).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_stdio_write")
-        })?;
-        self.stdin.flush().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_stdio_flush")
-        })?;
-        Ok(())
-    }
-
-    /// Tells the server to stop request `id`; its late answer is ignored by [`Self::rpc`].
-    /// Sends `subscriptions/listen` for `toolsListChanged` without waiting: the session shares
-    /// one channel, so its acknowledgement and change notices arrive among later answers, and
-    /// [`Self::rpc`] notes each change. A refusal answers an id nothing waits for.
-    async fn open_listen(&mut self) -> BistreResult<()> {
-        let id = self.next_id;
-        self.next_id = self.next_id.saturating_add(1);
-        self.send_line(&json!({
+async fn open_listen(transport: &StdioTransport) -> BistreResult<()> {
+    let id = transport.next_request_id();
+    transport
+        .send_line(&json!({
             "jsonrpc": "2.0",
             "id": id,
             "method": "subscriptions/listen",
             "params": with_modern_meta(json!({ "notifications": { "toolsListChanged": true } })),
         }))
         .await
+}
+
+async fn handshake(transport: &StdioTransport) -> BistreResult<String> {
+    let probe = transport
+        .rpc(
+            "server/discover",
+            with_modern_meta(json!({})),
+            MCP_DISCOVER_PROBE_TIMEOUT,
+        )
+        .await;
+    if probe_verdict(probe)? == ProbeVerdict::Modern {
+        return Ok(MCP_PROTOCOL_2026.to_owned());
     }
-
-    async fn send_cancel(&mut self, id: u64) -> BistreResult<()> {
-        self.send_line(&json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/cancelled",
-            "params": { "requestId": id, "reason": "The caller stopped waiting." },
-        }))
-        .await
-    }
-
-    async fn rpc(&mut self, method: &str, params: Value, timeout: Duration) -> BistreResult<Value> {
-        let id = self.next_id;
-        self.next_id = self.next_id.saturating_add(1);
-        let req = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
-        self.send_line(&req).await?;
-
-        let deadline = Instant::now() + timeout;
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "mcp_stdio_timeout",
-                ));
-            }
-            let mut raw = Vec::new();
-            let got = match tokio::time::timeout(remaining, self.read_bounded_line(&mut raw)).await
-            {
-                Ok(read) => read?,
-                Err(_) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderRequestFailed,
-                        "mcp_stdio_timeout",
-                    ));
-                }
-            };
-            if !got {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "mcp_stdio_eof",
-                ));
-            }
-            let line = String::from_utf8_lossy(&raw);
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            match serde_json::from_str::<Value>(trimmed) {
-                // A message with a `method` is the server's request or notification, never
-                // our response, even when it reuses our id.
-                Ok(val) if val.get("method").is_some() => {
-                    let method = val.get("method").and_then(Value::as_str);
-                    if method == Some("notifications/tools/list_changed") {
-                        crate::mcp_refresh::note_list_changed(&self.server_id);
-                    }
-                    if let (Some(req_id), Some(m)) = (val.get("id"), method) {
-                        let m = m.to_owned();
-                        self.answer_server_request(&req_id.clone(), &m).await?;
-                    }
-                }
-                Ok(val) if val.get("id").and_then(Value::as_u64) == Some(id) => {
-                    return crate::mcp::json_rpc_result(val);
-                }
-                Ok(_) => {
-                    // A response to an earlier, abandoned request; ignore safely.
-                }
-                Err(_) => {
-                    // Noisy stdout banner line: quarantine without crashing the session.
-                    if self.quarantined_stdout.len() < MAX_QUARANTINED_STDOUT_LINES {
-                        self.quarantined_stdout.push(trimmed.to_owned());
-                    }
-                }
-            }
-        }
-    }
-
-    /// Probes the server's era with `server/discover` (MCP 2026-07-28 stdio backward
-    /// compatibility) and, for a legacy server only, runs the `initialize` handshake.
-    /// Returns the protocol revision every later request uses.
-    async fn handshake(&mut self) -> BistreResult<String> {
-        let probe = self
-            .rpc(
-                "server/discover",
-                with_modern_meta(json!({})),
-                MCP_DISCOVER_PROBE_TIMEOUT,
-            )
-            .await;
-        if probe_verdict(probe)? == ProbeVerdict::Modern {
-            return Ok(MCP_PROTOCOL_2026.to_owned());
-        }
-        let init_params = json!({
-            "protocolVersion": MCP_PROTOCOL_2025,
-            "capabilities": {},
-            "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
-        });
-        let resp = self
-            .rpc("initialize", init_params, MCP_CALL_TIMEOUT)
-            .await?;
-        let negotiated = complete_result(&resp)?
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "mcp_initialize_no_version",
-                )
-            })?
-            .to_owned();
-        self.send_line(&json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-        }))
+    let init_params = json!({
+        "protocolVersion": MCP_PROTOCOL_2025,
+        "capabilities": {},
+        "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
+    });
+    let resp = transport
+        .rpc("initialize", init_params, MCP_CALL_TIMEOUT)
         .await?;
-        Ok(negotiated)
-    }
+    let negotiated = complete_result(&resp)?
+        .get("protocolVersion")
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| stdio_err("mcp_initialize_no_version"))?
+        .to_owned();
+    transport
+        .send_line(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+        .await?;
+    Ok(negotiated)
 }
 
-/// Sends `notifications/cancelled` when the caller drops a call before its answer (a cancelled
-/// run), so the server stops work nobody will read (MCP 2026-07-28 stdio: the client MUST).
-struct CancelOnDrop {
-    slot: SessionSlot,
-    token: u64,
-    request_id: u64,
-    armed: bool,
-}
-
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            tracing::debug!("mcp cancel not sent: no runtime");
-            return;
-        };
-        let (slot, token, id) = (Arc::clone(&self.slot), self.token, self.request_id);
-        runtime.spawn(async move {
-            let mut guard = slot.lock().await;
-            let Some(session) = guard.as_mut().filter(|s| s.proc.token == token) else {
-                return;
-            };
-            if let Err(err) = session.proc.send_cancel(id).await {
-                tracing::debug!(
-                    key = err.key.as_key(),
-                    "mcp cancel not sent; dropping session"
-                );
-                *guard = None;
-            }
-        });
-    }
-}
-
-/// One live session: the process, what it was started from, and the negotiated protocol.
 struct StdioSession {
-    proc: StdioMcpProcess,
+    transport: Arc<StdioTransport>,
     fingerprint: String,
     negotiated: String,
 }
 
-type SessionSlot = Arc<AsyncMutex<Option<StdioSession>>>;
+struct SessionSlot {
+    init_lock: AsyncMutex<()>,
+    closed: AtomicBool,
+    live: Mutex<Option<Arc<StdioSession>>>,
+}
 
-static SESSIONS: LazyLock<Mutex<HashMap<String, SessionSlot>>> =
+static SESSIONS: LazyLock<Mutex<HashMap<String, Arc<SessionSlot>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn session_slot(server_id: &str) -> BistreResult<SessionSlot> {
+fn session_slot(server_id: &str) -> BistreResult<Arc<SessionSlot>> {
     let mut map = lock_or_recover(&SESSIONS, "mcp_stdio_sessions");
     if let Some(slot) = map.get(server_id) {
         return Ok(Arc::clone(slot));
@@ -551,24 +138,24 @@ fn session_slot(server_id: &str) -> BistreResult<SessionSlot> {
             "mcp_stdio_too_many_servers",
         ));
     }
-    let slot: SessionSlot = Arc::new(AsyncMutex::new(None));
+    let slot = Arc::new(SessionSlot {
+        init_lock: AsyncMutex::new(()),
+        closed: AtomicBool::new(false),
+        live: Mutex::new(None),
+    });
     map.insert(server_id.to_owned(), Arc::clone(&slot));
     Ok(slot)
 }
 
-/// Closes `slot`'s session gracefully when no call holds it; a call still using it finishes
-/// first, and the process dies when that call lets go.
 fn close_slot(slot: &SessionSlot) {
-    if let Ok(mut guard) = slot.try_lock()
-        && let Some(mut session) = guard.take()
-    {
-        session.proc.graceful = true;
+    slot.closed.store(true, Ordering::SeqCst);
+    let active = lock_or_recover(&slot.live, "mcp_stdio_live").take();
+    if let Some(session) = active {
+        session.transport.shutdown(true);
     }
 }
 
-/// Closes the live session of `server_id`, if any: stdin closes, then the tree is killed
-/// after [`STDIO_SHUTDOWN_GRACE`].
-#[cfg(test)]
+/// Closes the live session of `server_id`, if any (never skipping busy sessions, `D2-6`).
 pub(crate) fn close_stdio_session(server_id: &str) {
     let slot = lock_or_recover(&SESSIONS, "mcp_stdio_sessions").remove(server_id);
     if let Some(slot) = slot {
@@ -576,11 +163,9 @@ pub(crate) fn close_stdio_session(server_id: &str) {
     }
 }
 
-/// Closes every live stdio session: the server list changed (the user's edit also resets the
-/// restart budgets), or the engine is shutting down. Child pipe reads run on the blocking
-/// pool, so a session left open would also keep the runtime from shutting down.
+/// Closes every live stdio session cleanly without skipping busy sessions (`D2-6`).
 pub(crate) fn close_all_stdio_sessions() {
-    let slots: Vec<(String, SessionSlot)> = lock_or_recover(&SESSIONS, "mcp_stdio_sessions")
+    let slots: Vec<(String, Arc<SessionSlot>)> = lock_or_recover(&SESSIONS, "mcp_stdio_sessions")
         .drain()
         .collect();
     for (id, slot) in slots {
@@ -589,77 +174,118 @@ pub(crate) fn close_all_stdio_sessions() {
     }
 }
 
-/// Sends one request on the server's live session, starting one if needed (a modern session
-/// adds `_meta` to `params`). Returns the response, the negotiated protocol, and any
-/// quarantined stdout lines.
+async fn get_or_spawn_session(
+    server: &McpServerConfig,
+    resolved_env: &BTreeMap<String, String>,
+) -> BistreResult<(Arc<SessionSlot>, Arc<StdioSession>)> {
+    let slot = session_slot(&server.id)?;
+    let fingerprint = crate::mcp_era::stdio_session_fingerprint(server, resolved_env);
+    let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
+        .as_ref()
+        .filter(|s| s.fingerprint == fingerprint && s.transport.is_alive())
+        .cloned();
+    if let Some(existing) = existing {
+        if verify_idle_liveness(&existing.transport).await {
+            return Ok((Arc::clone(&slot), existing));
+        }
+        drop_broken_session(&slot, &existing);
+    }
+    let _init = slot.init_lock.lock().await;
+    let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
+        .as_ref()
+        .filter(|s| s.fingerprint == fingerprint && s.transport.is_alive())
+        .cloned();
+    if let Some(existing) = existing {
+        if verify_idle_liveness(&existing.transport).await {
+            return Ok((Arc::clone(&slot), existing));
+        }
+        drop_broken_session(&slot, &existing);
+    }
+    let replaced = lock_or_recover(&slot.live, "mcp_stdio_live").take();
+    if let Some(old) = replaced {
+        old.transport.shutdown(false);
+    }
+    let transport = StdioTransport::spawn(server, resolved_env)?;
+    let negotiated = handshake(&transport).await?;
+    if negotiated == MCP_PROTOCOL_2026 {
+        open_listen(&transport).await?;
+    }
+    let session = Arc::new(StdioSession {
+        transport,
+        fingerprint,
+        negotiated,
+    });
+    if slot.closed.load(Ordering::SeqCst) {
+        session.transport.shutdown(false);
+        return Err(stdio_err("mcp_stdio_closed"));
+    }
+    *lock_or_recover(&slot.live, "mcp_stdio_live") = Some(Arc::clone(&session));
+    Ok((Arc::clone(&slot), session))
+}
+
+fn drop_broken_session(slot: &SessionSlot, session: &Arc<StdioSession>) {
+    let mut live = lock_or_recover(&slot.live, "mcp_stdio_live");
+    if live.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, session)) {
+        *live = None;
+    }
+    drop(live);
+    session.transport.shutdown(false);
+}
+
 async fn session_rpc(
     server: &McpServerConfig,
+    resolved_env: &BTreeMap<String, String>,
     method: &str,
     params: Value,
+    timeout: Duration,
 ) -> BistreResult<(Value, String, Vec<String>)> {
-    let slot = session_slot(&server.id)?;
-    let mut guard = slot.lock().await;
-    let fingerprint = crate::mcp_era::stdio_session_fingerprint(server);
-    let reusable = guard
-        .as_mut()
-        .is_some_and(|s| s.fingerprint == fingerprint && s.proc.is_alive());
-    if !reusable {
-        // Close (kill) the old client before replacing it (AGENTS section 7).
-        *guard = None;
-        let mut proc = StdioMcpProcess::spawn(server)?;
-        let negotiated = proc.handshake().await?;
-        if negotiated == MCP_PROTOCOL_2026 {
-            proc.open_listen().await?;
-        }
-        *guard = Some(StdioSession {
-            proc,
-            fingerprint,
-            negotiated,
-        });
-    }
-    let Some(session) = guard.as_mut() else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "mcp_stdio_session",
-        ));
-    };
-    let params = if session.negotiated == MCP_PROTOCOL_2026 {
+    let (slot, session) = get_or_spawn_session(server, resolved_env).await?;
+    let payload = if session.negotiated == MCP_PROTOCOL_2026 {
         with_modern_meta(params)
     } else {
         params
     };
-    let mut cancel = CancelOnDrop {
-        slot: Arc::clone(&slot),
-        token: session.proc.token,
-        request_id: session.proc.next_id,
-        armed: true,
-    };
-    let answer = session.proc.rpc(method, params, MCP_CALL_TIMEOUT).await;
-    cancel.armed = false;
-    match answer {
+    match session.transport.rpc(method, payload, timeout).await {
         Ok(resp) => Ok((
             resp,
             session.negotiated.clone(),
-            std::mem::take(&mut session.proc.quarantined_stdout),
+            session.transport.take_quarantined(),
         )),
         Err(err) => {
-            // A JSON-RPC error answer leaves the session healthy; anything else (crash,
-            // timeout, endless line) drops it, killing the process tree.
             let rpc = err
                 .detail_code
                 .as_deref()
                 .is_some_and(|d| d.starts_with("mcp_rpc_error_"));
             if !rpc {
-                *guard = None;
+                drop_broken_session(&slot, &session);
             }
             Err(err)
         }
     }
 }
 
-/// Discovers tools from a local `stdio` MCP server, quarantining noisy stdout banners cleanly.
+/// Sends a bounded `ping` on `server`'s stdio session, recycling the child on timeout (`A-133`).
+#[cfg(test)]
+pub(crate) async fn ping_stdio_session(
+    server: &McpServerConfig,
+    resolved_env: &BTreeMap<String, String>,
+    timeout: Duration,
+) -> BistreResult<()> {
+    drop(session_rpc(server, resolved_env, "ping", json!({}), timeout).await?);
+    Ok(())
+}
+
+/// Discovers tools from a local `stdio` MCP server using `server.env`.
 pub(crate) async fn discover_stdio_mcp_server(
     server: &McpServerConfig,
+) -> BistreResult<McpDiscoveryReport> {
+    discover_stdio_mcp_server_with_env(server, &server.env).await
+}
+
+/// Discovers tools from a local `stdio` MCP server with a vault-resolved Stage-2 `env` overlay.
+pub(crate) async fn discover_stdio_mcp_server_with_env(
+    server: &McpServerConfig,
+    resolved_env: &BTreeMap<String, String>,
 ) -> BistreResult<McpDiscoveryReport> {
     let mut raw_tools = Vec::new();
     let mut quarantined = Vec::new();
@@ -668,7 +294,8 @@ pub(crate) async fn discover_stdio_mcp_server(
     let mut cursor: Option<String> = None;
     for _ in 0..crate::mcp_era::MAX_TOOL_LIST_PAGES {
         let params = crate::mcp_era::tools_list_params(cursor.as_deref());
-        let (list_resp, era, noise) = session_rpc(server, "tools/list", params).await?;
+        let (list_resp, era, noise) =
+            session_rpc(server, resolved_env, "tools/list", params, MCP_CALL_TIMEOUT).await?;
         negotiated = era;
         quarantined.extend(noise);
         let result = complete_result(&list_resp)?;
@@ -688,20 +315,34 @@ pub(crate) async fn discover_stdio_mcp_server(
     })
 }
 
-/// Calls a tool on a local `stdio` MCP server (never resending a crashed call) and parses rich
-/// `content[]` results (`text`, `image`, `audio`, `resource`, `isError`).
+/// Calls a tool on a local `stdio` MCP server using `server.env`.
 pub(crate) async fn call_stdio_mcp_tool(
     server: &McpServerConfig,
     tool_name: &str,
     arguments: &Value,
     data_dir: Option<&Path>,
 ) -> BistreResult<McpToolCallOutput> {
+    call_stdio_mcp_tool_with_env(server, &server.env, tool_name, arguments, data_dir).await
+}
+
+/// Calls a tool on a local `stdio` MCP server with a vault-resolved Stage-2 `env` overlay.
+pub(crate) async fn call_stdio_mcp_tool_with_env(
+    server: &McpServerConfig,
+    resolved_env: &BTreeMap<String, String>,
+    tool_name: &str,
+    arguments: &Value,
+    data_dir: Option<&Path>,
+) -> BistreResult<McpToolCallOutput> {
     let args = json!({ "name": tool_name, "arguments": arguments });
-    let (resp, _negotiated, _quarantined) = session_rpc(server, "tools/call", args).await?;
+    let (resp, _negotiated, _quarantined) =
+        session_rpc(server, resolved_env, "tools/call", args, MCP_CALL_TIMEOUT).await?;
     let result = match crate::mcp_tasks::read_call_answer(&resp)? {
         crate::mcp_tasks::CallAnswer::Result(result) => result.clone(),
         crate::mcp_tasks::CallAnswer::Task { task_id, poll } => {
-            let mut rpc = StdioTaskRpc { server };
+            let mut rpc = StdioTaskRpc {
+                server,
+                resolved_env,
+            };
             crate::mcp_tasks::await_task(&mut rpc, &task_id, poll, crate::mcp_tasks::MAX_TASK_WAIT)
                 .await?
         }
@@ -709,22 +350,29 @@ pub(crate) async fn call_stdio_mcp_tool(
     Ok(parse_mcp_call_result(&result, data_dir))
 }
 
-/// Task polls on the server's one session.
 struct StdioTaskRpc<'a> {
     server: &'a McpServerConfig,
+    resolved_env: &'a BTreeMap<String, String>,
 }
 
 impl crate::mcp_tasks::TaskRpc for StdioTaskRpc<'_> {
     async fn call(&mut self, method: &'static str, params: Value) -> BistreResult<Value> {
-        session_rpc(self.server, method, params)
-            .await
-            .map(|(resp, _, _)| resp)
+        session_rpc(
+            self.server,
+            self.resolved_env,
+            method,
+            params,
+            MCP_CALL_TIMEOUT,
+        )
+        .await
+        .map(|(resp, _, _)| resp)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine as _;
     use tempfile::tempdir;
 
     #[test]
@@ -738,7 +386,6 @@ mod tests {
         let fourth = check_and_record_stdio_start(id, t0 + Duration::from_secs(30));
         let code = fourth.err().and_then(|e| e.detail_code);
         assert_eq!(code.as_deref(), Some("mcp_restart_budget_exhausted"));
-        // After 10 minutes pass, budget resets cleanly.
         assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(605)).is_ok());
         reset_stdio_restart_budget(id);
     }

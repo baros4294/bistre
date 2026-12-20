@@ -13,7 +13,17 @@ use bistre_crypto::fs_confinement::{random_hex, unlink_confined_file};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 
 use crate::platform::path_policy::{checked_open_file_path, write_private_chime_wav};
-use crate::process_util::{desktop_host_command, find_on_path, run_bounded, spawn_contained};
+use crate::process_util::{
+    ChildContainment, desktop_host_command, find_on_path, run_bounded, spawn_contained,
+};
+
+fn helper_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
+fn owned(args: &[&str]) -> Vec<String> {
+    args.iter().map(|a| (*a).to_owned()).collect()
+}
 
 /// The folder picker waits for the user, but never forever.
 pub const PICKER_TIMEOUT: Duration = Duration::from_secs(600);
@@ -26,23 +36,15 @@ pub const MAX_NOTIFICATION_CHARS: usize = 512;
 #[must_use]
 pub fn folder_picker_commands(title: &str) -> [(&'static str, Vec<String>); 2] {
     let title = clip(title);
+    let z_title = format!("--title={title}");
     [
         (
             "zenity",
-            vec![
-                "--file-selection".to_owned(),
-                "--directory".to_owned(),
-                format!("--title={title}"),
-            ],
+            owned(&["--file-selection", "--directory", &z_title]),
         ),
         (
             "kdialog",
-            vec![
-                "--title".to_owned(),
-                title,
-                "--getexistingdirectory".to_owned(),
-                ".".to_owned(),
-            ],
+            owned(&["--title", &title, "--getexistingdirectory", "."]),
         ),
     ]
 }
@@ -52,17 +54,13 @@ pub fn folder_picker_commands(title: &str) -> [(&'static str, Vec<String>); 2] {
 /// default chime so Bistre's own calm chime plays cleanly without overlap.
 #[must_use]
 pub fn notification_args(title: &str, body: &str, play_sound: bool) -> Vec<String> {
-    let mut args = vec!["--app-name=Bistre".to_owned()];
-    args.push("--hint".to_owned());
-    if play_sound {
-        args.push("string:sound-name:message-new-instant".to_owned());
+    let hint = if play_sound {
+        "string:sound-name:message-new-instant"
     } else {
-        args.push("boolean:suppress-sound:true".to_owned());
-    }
-    args.push("--".to_owned());
-    args.push(clip(title));
-    args.push(clip(body));
-    args
+        "boolean:suppress-sound:true"
+    };
+    let (t, b) = (clip(title), clip(body));
+    owned(&["--app-name=Bistre", "--hint", hint, "--", &t, &b])
 }
 
 fn clip(text: &str) -> String {
@@ -85,9 +83,8 @@ pub async fn pick_folder(title: &str) -> BistreResult<Option<String>> {
         if !out.status.success() {
             return Ok(None);
         }
-        let chosen = String::from_utf8(out.stdout).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "picked_path_not_utf8")
-        })?;
+        let chosen = String::from_utf8(out.stdout)
+            .map_err(|_| helper_err(DiagnosticKey::InvalidInput, "picked_path_not_utf8"))?;
         let chosen = chosen.trim_end_matches(['\r', '\n']);
         return Ok((!chosen.is_empty()).then(|| chosen.to_owned()));
     }
@@ -105,49 +102,41 @@ pub async fn notify(title: &str, body: &str, play_sound: bool) -> BistreResult<(
     )
 }
 
+async fn run_xdg_open(arg: impl AsRef<std::ffi::OsStr>) -> BistreResult<()> {
+    let mut cmd = desktop_host_command("xdg-open");
+    cmd.arg(arg);
+    finished_ok(&run_bounded(cmd, HANDOFF_TIMEOUT).await?, "xdg_open_failed")
+}
+
 /// Opens an existing local folder in the file manager through `xdg-open`.
 pub async fn open_folder(path: &str) -> BistreResult<()> {
     let dir = Path::new(path);
     if !dir.is_absolute() || !std::fs::metadata(dir).is_ok_and(|m| m.is_dir()) {
-        return Err(BistreError::with_detail(
+        return Err(helper_err(
             DiagnosticKey::InvalidInput,
             "open_folder_not_a_directory",
         ));
     }
-    let mut cmd = desktop_host_command("xdg-open");
-    cmd.arg(dir);
-    finished_ok(&run_bounded(cmd, HANDOFF_TIMEOUT).await?, "xdg_open_failed")
+    run_xdg_open(dir).await
 }
 
 /// Opens an existing local file in its default app through `xdg-open`; executables, scripts,
 /// shortcuts, and network paths are refused (`process_util::is_blocked_open_path`).
 pub async fn open_file(path: &str) -> BistreResult<()> {
-    let file = checked_open_file(path)?;
-    let mut cmd = desktop_host_command("xdg-open");
-    cmd.arg(&file);
-    finished_ok(&run_bounded(cmd, HANDOFF_TIMEOUT).await?, "xdg_open_failed")
+    run_xdg_open(checked_open_file_path(path)?).await
 }
 
 /// Opens a web page in the default browser through `xdg-open`.
 pub async fn open_web_link(url: &str) -> BistreResult<()> {
     let link = crate::process_util::validate_web_link(url)?;
-    let mut cmd = desktop_host_command("xdg-open");
-    cmd.arg(link.as_str());
-    finished_ok(&run_bounded(cmd, HANDOFF_TIMEOUT).await?, "xdg_open_failed")
-}
-
-fn checked_open_file(path: &str) -> BistreResult<PathBuf> {
-    checked_open_file_path(path)
+    run_xdg_open(link.as_str()).await
 }
 
 fn finished_ok(out: &std::process::Output, detail: &'static str) -> BistreResult<()> {
     if out.status.success() {
         Ok(())
     } else {
-        Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            detail,
-        ))
+        Err(helper_err(DiagnosticKey::InternalError, detail))
     }
 }
 
@@ -167,7 +156,6 @@ pub struct ClipboardAttachments {
 /// on Wayland, else `xclip`.
 #[must_use]
 pub fn clipboard_command(wayland: bool, mime: Option<&str>) -> (&'static str, Vec<String>) {
-    let owned = |v: &[&str]| v.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
     match (wayland, mime) {
         (true, None) => ("wl-paste", owned(&["--list-types"])),
         (true, Some(m)) => ("wl-paste", owned(&["--no-newline", "--type", m])),
@@ -280,10 +268,17 @@ pub const MAX_SPEAK_CHARS: usize = 4_000;
 /// Hard ceiling on one read-aloud invocation so a hung synthesizer is always reaped.
 pub const SPEAK_TIMEOUT: Duration = Duration::from_mins(15);
 
-static ACTIVE_SPEECH_CANCEL: OnceLock<Mutex<Option<tokio::sync::oneshot::Sender<()>>>> =
-    OnceLock::new();
+/// Hard ceiling on `spd-say --cancel` handoff.
+const SPD_CANCEL_TIMEOUT: Duration = Duration::from_secs(3);
 
-fn speech_cancel_slot() -> &'static Mutex<Option<tokio::sync::oneshot::Sender<()>>> {
+struct ActiveSpeech {
+    cancel: tokio::sync::oneshot::Sender<()>,
+    program: &'static str,
+}
+
+static ACTIVE_SPEECH_CANCEL: OnceLock<Mutex<Option<ActiveSpeech>>> = OnceLock::new();
+
+fn speech_cancel_slot() -> &'static Mutex<Option<ActiveSpeech>> {
     ACTIVE_SPEECH_CANCEL.get_or_init(|| Mutex::new(None))
 }
 
@@ -302,28 +297,63 @@ fn clip_speech(text: &str) -> String {
 pub fn speak_commands(text: &str) -> [(&'static str, Vec<String>); 3] {
     let spoken = clip_speech(text);
     [
-        (
-            "spd-say",
-            vec!["--wait".to_owned(), "--".to_owned(), spoken.clone()],
-        ),
-        ("espeak-ng", vec!["--".to_owned(), spoken.clone()]),
-        ("espeak", vec!["--".to_owned(), spoken]),
+        ("spd-say", owned(&["--wait", "--", &spoken])),
+        ("espeak-ng", owned(&["--", &spoken])),
+        ("espeak", owned(&["--", &spoken])),
     ]
 }
 
-/// Stops any active Linux read-aloud process immediately.
-pub fn stop_speaking() {
-    let cancel = lock_or_recover(speech_cancel_slot(), "speech_cancel").take();
-    if let Some(tx) = cancel
-        && tx.send(()).is_err()
+/// Command used to cancel active `speech-dispatcher` playback on Linux (`spd-say --cancel`).
+#[must_use]
+pub fn stop_speech_command() -> (&'static str, Vec<String>) {
+    ("spd-say", owned(&["--cancel"]))
+}
+
+async fn cancel_spd_say() {
+    let (program, args) = stop_speech_command();
+    let mut cmd = desktop_host_command(program);
+    cmd.args(&args);
+    if let Err(err) = run_bounded(cmd, SPD_CANCEL_TIMEOUT).await {
+        tracing::debug!(key = err.key.as_key(), "spd-say --cancel failed");
+    }
+}
+
+async fn abort_speech(
+    program: &'static str,
+    guard: &ChildContainment,
+    child: &mut tokio::process::Child,
+    context: &'static str,
+) {
+    if !guard.kill_tree()
+        && let Err(err) = child.start_kill()
     {
-        tracing::debug!("linux speech process had already ended before cancel");
+        tracing::debug!(error = %err, context, "speech child kill after exit");
+    }
+    if program == "spd-say" {
+        cancel_spd_say().await;
+    }
+}
+
+/// Stops any active Linux read-aloud process immediately (sending `spd-say --cancel` when
+/// `speech-dispatcher` is active so daemon-queued speech stops immediately).
+pub fn stop_speaking() {
+    let active = lock_or_recover(speech_cancel_slot(), "speech_cancel").take();
+    let need_cancel = match active {
+        Some(speech) => {
+            if speech.cancel.send(()).is_err() {
+                tracing::debug!("linux speech process had already ended before cancel");
+            }
+            speech.program == "spd-say"
+        }
+        None => cfg!(target_os = "linux") && find_on_path("spd-say").is_some(),
+    };
+    if need_cancel && let Ok(rt) = tokio::runtime::Handle::try_current() {
+        rt.spawn(cancel_spd_say());
     }
 }
 
 /// Speaks `text` on Linux using the first installed synthesizer (`spd-say`, `espeak-ng`, `espeak`),
-/// contained with whole-tree kill on stop or timeout. Returns `Ok(false)` when no synthesizer is
-/// installed on `PATH`.
+/// contained with whole-tree kill and `spd-say --cancel` on stop or timeout.
 pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
     let spoken = clip_speech(text);
     if spoken.is_empty() {
@@ -338,44 +368,38 @@ pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
         return Ok(false);
     };
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    let previous = lock_or_recover(speech_cancel_slot(), "speech_cancel").replace(cancel_tx);
+    let previous = lock_or_recover(speech_cancel_slot(), "speech_cancel").replace(ActiveSpeech {
+        cancel: cancel_tx,
+        program,
+    });
     if let Some(prev) = previous
-        && prev.send(()).is_err()
+        && prev.cancel.send(()).is_err()
     {
         tracing::debug!("prior linux speech process already finished");
     }
     let mut cmd = desktop_host_command(program);
     cmd.args(&args);
     let (mut child, guard) = spawn_contained(&mut cmd).map_err(|err| {
-        BistreError::with_detail(
+        helper_err(
             DiagnosticKey::InternalError,
             format!("speech_spawn_failed:{err}"),
         )
     })?;
     let finished = tokio::select! {
-        res = child.wait() => {
-            match res {
-                Ok(status) => Ok(status.success()),
-                Err(err) => Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    format!("speech_wait_failed:{err}"),
-                )),
+        res = child.wait() => res
+            .map(|status| status.success())
+            .map_err(|err| {
+                helper_err(DiagnosticKey::InternalError, format!("speech_wait_failed:{err}"))
+            }),
+        res = cancel_rx => {
+            if res.is_err() {
+                tracing::debug!("speech cancel channel closed");
             }
-        }
-        _ = cancel_rx => {
-            if !guard.kill_tree()
-                && let Err(err) = child.start_kill()
-            {
-                tracing::debug!(error = %err, "speech child kill after exit");
-            }
+            abort_speech(program, &guard, &mut child, "cancel").await;
             Ok(true)
         }
         () = tokio::time::sleep(SPEAK_TIMEOUT) => {
-            if !guard.kill_tree()
-                && let Err(err) = child.start_kill()
-            {
-                tracing::debug!(error = %err, "speech child kill on timeout");
-            }
+            abort_speech(program, &guard, &mut child, "timeout").await;
             Ok(false)
         }
     };
@@ -391,11 +415,11 @@ pub const SOUND_PLAY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Linux short-clip WAV players tried in order (`PipeWire`, `PulseAudio`, ALSA).
 #[must_use]
 pub fn wav_player_commands(path: &Path) -> [(&'static str, Vec<String>); 3] {
-    let p = path.to_string_lossy().into_owned();
+    let p = path.to_string_lossy();
     [
-        ("pw-play", vec![p.clone()]),
-        ("paplay", vec![p.clone()]),
-        ("aplay", vec!["-q".to_owned(), p]),
+        ("pw-play", owned(&[&p])),
+        ("paplay", owned(&[&p])),
+        ("aplay", owned(&["-q", &p])),
     ]
 }
 
@@ -419,17 +443,14 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
         || wav.get(..4) != Some(b"RIFF".as_slice())
         || wav.get(8..12) != Some(b"WAVE".as_slice())
     {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_wav_clip",
-        ));
+        return Err(helper_err(DiagnosticKey::InvalidInput, "invalid_wav_clip"));
     }
     let Some(base_dir) = private_runtime_dir() else {
         tracing::info!("no private user runtime/cache dir for chime wav");
         return Ok(false);
     };
-    let nonce = random_hex(16)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "chime_rng"))?;
+    let nonce =
+        random_hex(16).map_err(|_| helper_err(DiagnosticKey::InternalError, "chime_rng"))?;
     let file_name = format!("bistre_chime_{nonce}.wav");
     let tmp_path = base_dir.join(&file_name);
     let Some((program, args)) = wav_player_commands(&tmp_path)
@@ -448,12 +469,12 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
     let mut cmd = desktop_host_command(program);
     cmd.args(&args);
     let run_result = run_bounded(cmd, SOUND_PLAY_TIMEOUT).await;
-    if let Err(err) = crate::off_worker::blocking(move || {
+    let cleanup = crate::off_worker::blocking(move || {
         unlink_confined_file(&base_dir, Path::new(&file_name))
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "chime_cleanup"))
+            .map_err(|_| helper_err(DiagnosticKey::StorageIoError, "chime_cleanup"))
     })
-    .await
-    {
+    .await;
+    if let Err(err) = cleanup {
         tracing::debug!(
             key = err.key.as_key(),
             "failed to remove temporary chime wav"
@@ -508,14 +529,14 @@ mod tests {
             bistre_protocol::atomic_write_bytes(f, b"x")?;
         }
         let text = |p: &Path| p.to_string_lossy().into_owned();
-        assert!(checked_open_file(&text(&note)).is_ok());
+        assert!(checked_open_file_path(&text(&note)).is_ok());
         for refused in [
             text(&script),
             text(dir.path()),
             "note.txt".to_owned(),
             r"\\server\share\note.txt".to_owned(),
         ] {
-            assert!(checked_open_file(&refused).is_err(), "{refused}");
+            assert!(checked_open_file_path(&refused).is_err(), "{refused}");
         }
         Ok(())
     }
@@ -573,6 +594,9 @@ mod tests {
         assert_eq!(a.1, ["--wait", "--", "--rate=99 hello"]);
         assert_eq!(b.1, ["--", "--rate=99 hello"]);
         assert_eq!(c.1, ["--", "--rate=99 hello"]);
+        let (stop_prog, stop_args) = stop_speech_command();
+        assert_eq!(stop_prog, "spd-say");
+        assert_eq!(stop_args, ["--cancel"]);
     }
 
     #[tokio::test]

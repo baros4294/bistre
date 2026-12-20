@@ -5,10 +5,10 @@ use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
 use crate::events::{emit, emit_logged};
 use crate::off_worker::{in_place, off_worker};
 use crate::{
-    AgentRunRecord, BistreError, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord,
-    CursorEventRecord, DiagnosticKey, EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord,
-    Path, PowerGuardStatus, ProviderProfile, RunStepRecord, SteeringMessage, SystemPowerEvent,
-    ThreadSummary, agent, broadcast, compaction, cron, hooks, mcp, skills, tools,
+    AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
+    EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
+    ProviderProfile, RunStepRecord, SteeringMessage, SystemPowerEvent, ThreadSummary, agent,
+    broadcast, compaction, cron, hooks, mcp, skills, tools,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -361,49 +361,69 @@ impl InProcessEngine {
         server: mcp::McpServerConfig,
     ) -> BoxFuture<'_, BistreResult<mcp::McpDiscoveryReport>> {
         Box::pin(async move {
-            let bearer = self.load_mcp_bearer(&server.id);
             let report =
-                mcp::discover_mcp_server(&self.mcp_http, &server, bearer.as_deref()).await?;
+                mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?;
+            let static_bearer = self.load_mcp_bearer(&server.id);
+            let effective = crate::mcp_refresh::effective_bearer_token(
+                &self.vault,
+                &server.id,
+                static_bearer.as_deref(),
+            );
             crate::mcp_refresh::store_tools(
                 &self.storage,
                 &server.id,
                 &report.tools,
                 utc_now_unix_ms(),
-                &crate::mcp_refresh::auth_context(bearer.as_deref()),
+                &crate::mcp_refresh::auth_context(effective.as_deref()),
             );
             Ok(report)
         })
     }
 
-    /// Saves `token` as the server's Bearer token in the vault; a blank token removes it. It is
-    /// sent only over HTTPS or to a loopback host (`mcp::mcp_headers`).
+    /// Saves `token` as the server's Bearer token in the vault; a blank token removes bearer and
+    /// OAuth tokens. Immediately bumps the auth epoch and closes active HTTP/SSE sessions (`A-134`).
     pub fn set_mcp_token(
         &self,
         server_id: String,
         token: String,
     ) -> BoxFuture<'_, BistreResult<()>> {
+        let storage = std::sync::Arc::clone(&self.storage);
         let vault = std::sync::Arc::clone(&self.vault);
+        let transport = self.mcp_http.clone();
         Box::pin(crate::off_worker::blocking(move || {
-            let key = mcp::bearer_vault_key(&server_id);
-            let clean = crate::credentials::sanitize_secret(&token);
-            if clean.is_empty() {
-                return vault.delete(&key);
-            }
-            if clean.len() > mcp::MAX_MCP_TOKEN_BYTES {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "mcp_token_too_long",
-                ));
-            }
-            vault.put(&key, clean.as_bytes())
+            mcp::mcp_engine::rotate_mcp_token(&storage, &vault, &transport, &server_id, &token)
         }))
     }
 
-    /// Whether the server has a token saved.
+    /// Whether the server has a Bearer or OAuth 2.1 token saved in the vault.
     pub fn has_mcp_token(&self, server_id: String) -> BoxFuture<'_, BistreResult<bool>> {
         let vault = std::sync::Arc::clone(&self.vault);
         Box::pin(crate::off_worker::blocking(move || {
-            vault.contains(&mcp::bearer_vault_key(&server_id))
+            Ok(vault.contains(&mcp::bearer_vault_key(&server_id))?
+                || vault.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)
+        }))
+    }
+
+    /// Stores or deletes one stdio MCP environment secret in `LocalSecretVault`, updating
+    /// `env_secret_keys` on the server profile without persisting plaintext secrets in SQLite (`A-001`).
+    pub fn set_mcp_env_var(
+        &self,
+        server_id: String,
+        key: String,
+        value: String,
+    ) -> BoxFuture<'_, BistreResult<Vec<String>>> {
+        let storage = std::sync::Arc::clone(&self.storage);
+        let vault = std::sync::Arc::clone(&self.vault);
+        Box::pin(crate::off_worker::blocking(move || {
+            mcp::mcp_engine::set_mcp_env_var(&storage, &vault, &server_id, &key, &value)
+        }))
+    }
+
+    /// Lists the vault-backed stdio environment variable key names (never values) for `server_id`.
+    pub fn list_mcp_env_keys(&self, server_id: String) -> BoxFuture<'_, BistreResult<Vec<String>>> {
+        let storage = std::sync::Arc::clone(&self.storage);
+        Box::pin(crate::off_worker::blocking(move || {
+            Ok(mcp::mcp_engine::list_mcp_env_keys(&storage, &server_id))
         }))
     }
 
@@ -414,12 +434,16 @@ impl InProcessEngine {
     pub fn set_kv_meta(&self, key: String, value: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
             self.revoke_approvals_for_key(&key);
-            if key == "agent.mcp_servers" {
-                crate::mcp_stdio::close_all_stdio_sessions();
-                crate::mcp_listen::stop_all();
-                self.close_dropped_http_sessions(&value);
-                self.forget_dropped_tokens(&value);
-            }
+            let value = if key == "agent.mcp_servers" {
+                mcp::mcp_engine::prepare_mcp_servers_kv_write(
+                    &self.storage,
+                    &self.vault,
+                    &self.mcp_http,
+                    value,
+                )?
+            } else {
+                value
+            };
             let affects_tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels");
             self.storage.set_kv_meta(key, value)?;
             if affects_tray {
@@ -427,95 +451,6 @@ impl InProcessEngine {
             }
             Ok(())
         })
-    }
-
-    /// Before the MCP server list becomes `next`: removes the tokens of servers that were removed
-    /// or whose URL origin changed. A list that does not parse removes none.
-    fn forget_dropped_tokens(&self, next: &str) {
-        let parse = |raw: &str| serde_json::from_str::<Vec<mcp::McpServerConfig>>(raw);
-        let origin_of = |url: &str| -> Option<(String, String, Option<u16>)> {
-            let Ok(parsed) = reqwest::Url::parse(url.trim()) else {
-                return None;
-            };
-            let host = parsed.host_str()?.to_ascii_lowercase();
-            Some((
-                parsed.scheme().to_ascii_lowercase(),
-                host,
-                parsed.port_or_known_default(),
-            ))
-        };
-        let kept: std::collections::HashMap<String, Option<(String, String, Option<u16>)>> =
-            match parse(next) {
-                Ok(servers) => servers
-                    .into_iter()
-                    .map(|s| (s.id, origin_of(&s.url)))
-                    .collect(),
-                Err(err) => {
-                    tracing::warn!(%err, "new mcp server list unreadable; tokens kept");
-                    return;
-                }
-            };
-        let previous = match self.storage.get_kv_meta("agent.mcp_servers") {
-            Ok(Some(raw)) => match parse(&raw) {
-                Ok(servers) => servers,
-                Err(err) => {
-                    tracing::warn!(%err, "old mcp server list unreadable; tokens kept");
-                    return;
-                }
-            },
-            Ok(None) => return,
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "old mcp server list unreadable");
-                return;
-            }
-        };
-        for server in &previous {
-            let keep_token = kept
-                .get(&server.id)
-                .is_some_and(|next_origin| *next_origin == origin_of(&server.url));
-            if !keep_token && let Err(err) = self.vault.delete(&mcp::bearer_vault_key(&server.id)) {
-                tracing::warn!(key = err.key.as_key(), server = %server.id, "mcp token not removed");
-            }
-        }
-    }
-
-    /// Before the MCP server list becomes `next`: forgets the HTTP eras of servers it no longer
-    /// has (or whose URL changed) and closes their legacy sessions in the background. A list
-    /// that does not parse forgets and closes every one.
-    fn close_dropped_http_sessions(&self, next: &str) {
-        let parse = |raw: &str| serde_json::from_str::<Vec<mcp::McpServerConfig>>(raw);
-        let kept: Option<std::collections::HashSet<String>> = match parse(next) {
-            Ok(servers) => Some(servers.iter().map(crate::mcp_era::http_era_key).collect()),
-            Err(err) => {
-                tracing::warn!(%err, "new mcp server list unreadable; every session closes");
-                None
-            }
-        };
-        let previous = match self.storage.get_kv_meta("agent.mcp_servers") {
-            Ok(Some(raw)) => parse(&raw).unwrap_or_else(|err| {
-                tracing::warn!(%err, "old mcp server list unreadable; its sessions expire");
-                Vec::new()
-            }),
-            Ok(None) => Vec::new(),
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "old mcp server list unreadable");
-                Vec::new()
-            }
-        };
-        for (era_key, era) in crate::mcp_era::forget_http_eras_except(kept.as_ref()) {
-            let Some(server) = previous
-                .iter()
-                .find(|s| crate::mcp_era::http_era_key(s) == era_key)
-                .cloned()
-            else {
-                continue;
-            };
-            let bearer = self.load_mcp_bearer(&server.id);
-            let transport = self.mcp_http.clone();
-            tokio::spawn(async move {
-                mcp::close_http_session(&transport, &server, bearer.as_deref(), era).await;
-            });
-        }
     }
 
     pub fn list_memory_entries(

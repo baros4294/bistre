@@ -181,6 +181,15 @@ mixin FolioCatalogMixin on FolioControllerBase {
     }
   }
 
+  void _replaceThread(EngineThread updated) {
+    if (threadStore.activeThread?.id == updated.id) {
+      threadStore.activeThread = updated;
+    }
+    threadStore.threads = threadStore.threads
+        .map((t) => t.id == updated.id ? updated : t)
+        .toList(growable: false);
+  }
+
   /// [forOpenChat]: picked in the chat's model picker, so it becomes that chat's own model
   /// without mutating the global default model (Settings > Default models).
   Future<void> setActiveProviderAndModel(
@@ -197,11 +206,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
           providerIdOverride: providerId,
           modelIdOverride: cleanModel,
         );
-        if (threadStore.activeThread?.id == updated.id)
-          threadStore.activeThread = updated;
-        threadStore.threads = threadStore.threads
-            .map((t) => t.id == updated.id ? updated : t)
-            .toList(growable: false);
+        _replaceThread(updated);
         session.lastDiagnosticKey = null;
         showToast(L10nKey.toastSettingsSaved);
         notify();
@@ -230,16 +235,13 @@ mixin FolioCatalogMixin on FolioControllerBase {
               (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
               (assistant?.defaultModelId.trim().isNotEmpty ?? false));
       if (hasOverride) {
-        final updated = await gateway.updateThread(
-          threadId: active.id,
-          providerIdOverride: providerId,
-          modelIdOverride: cleanModel,
+        _replaceThread(
+          await gateway.updateThread(
+            threadId: active.id,
+            providerIdOverride: providerId,
+            modelIdOverride: cleanModel,
+          ),
         );
-        if (threadStore.activeThread?.id == updated.id)
-          threadStore.activeThread = updated;
-        threadStore.threads = threadStore.threads
-            .map((t) => t.id == updated.id ? updated : t)
-            .toList(growable: false);
       }
       session.lastDiagnosticKey = null;
       showToast(L10nKey.toastSettingsSaved);
@@ -325,6 +327,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
     notify();
   }
 
+  void _recordOtaError(Object e) {
+    catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
+    catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
+  }
+
   Future<void> checkForUpdates({
     String? feedUrlOverride,
     bool background = false,
@@ -344,10 +351,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       notify();
     } catch (e) {
       catalog.checkingUpdates = false;
-      if (!background) {
-        catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
-        catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
-      }
+      if (!background) _recordOtaError(e);
       notify();
     }
   }
@@ -390,8 +394,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       // The reason goes to Updates; the banner's download gets a way there.
       catalog.stagingUpdate = false;
       updateDownloadProgress.value = null;
-      catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
-      catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
+      _recordOtaError(e);
       showToast(
         L10nKey.toastUpdateStageFailed,
         tone: ToastTone.error,
@@ -409,8 +412,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     try {
       catalog.pendingUpdateVersion = await gateway.pendingUpdateVersion();
     } catch (e) {
-      catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
-      catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
+      _recordOtaError(e);
     }
     notify();
   }
@@ -434,8 +436,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         throw Exception('diag.ota.install_failed');
       }
     } catch (e) {
-      catalog.lastOtaDiagnostic = FolioControllerBase.extractDiagKey(e);
-      catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
+      _recordOtaError(e);
     }
     catalog.installingUpdate = false;
     notify();
@@ -506,15 +507,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         }
       },
     );
-    switch (outcome) {
-      case SaveFileResult.saved:
-        showToast(L10nKey.viewerSaved, tone: ToastTone.ok);
-      case SaveFileResult.writeFailed:
-      case SaveFileResult.commitFailed:
-        showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
-      case SaveFileResult.cancelled:
-        break;
-    }
+    _reportSaveOutcome(outcome, L10nKey.viewerSaved, okTone: ToastTone.ok);
   }
 
   /// A sound or video plays in the app on Windows, Linux, and Android.
@@ -572,6 +565,25 @@ mixin FolioCatalogMixin on FolioControllerBase {
     }
   }
 
+  void _reportSaveOutcome(
+    SaveFileResult outcome,
+    L10nKey okKey, {
+    ToastTone okTone = ToastTone.info,
+    String? failDiag,
+  }) {
+    switch (outcome) {
+      case SaveFileResult.saved:
+        showToast(okKey, tone: okTone);
+      case SaveFileResult.writeFailed:
+      case SaveFileResult.commitFailed:
+        if (failDiag != null) session.lastDiagnosticKey = failDiag;
+        showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+        if (failDiag != null) notify();
+      case SaveFileResult.cancelled:
+        break;
+    }
+  }
+
   /// Saves one code block to a file via the OS save dialog (or copies when unavailable).
   Future<void> saveCodeBlock(
     String code,
@@ -599,15 +611,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         }
       },
     );
-    switch (outcome) {
-      case SaveFileResult.saved:
-        showToast(L10nKey.toastSettingsSaved);
-      case SaveFileResult.writeFailed:
-      case SaveFileResult.commitFailed:
-        showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
-      case SaveFileResult.cancelled:
-        break;
-    }
+    _reportSaveOutcome(outcome, L10nKey.toastSettingsSaved);
   }
 
   Future<String?> exportActiveThread(String format) async {
@@ -663,17 +667,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
         }
       },
     );
-    switch (outcome) {
-      case SaveFileResult.saved:
-        showToast(L10nKey.toastExported);
-      case SaveFileResult.writeFailed:
-      case SaveFileResult.commitFailed:
-        session.lastDiagnosticKey = 'diag.export.failed';
-        showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
-        notify();
-      case SaveFileResult.cancelled:
-        break;
-    }
+    _reportSaveOutcome(
+      outcome,
+      L10nKey.toastExported,
+      failDiag: 'diag.export.failed',
+    );
   }
 
   // --- Assistants CRUD (zero hardcoded mode presets) ---

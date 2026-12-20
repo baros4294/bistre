@@ -186,11 +186,35 @@ pub(crate) async fn resolve_turn_continuation(
             None,
         );
         let notifier = services.bg_tasks.wakeup_notifier(thread_id);
-        tokio::select! {
-            () = notifier.notified() => {}
-            () = services.wake.notified() => {}
-            () = until_cancelled(cancel_flag) => {
+        loop {
+            if cancel_flag.load(Ordering::SeqCst) {
                 return (Steering::Done, true);
+            }
+            let has_steering = match storage.list_pending_steering(thread_id) {
+                Ok(pending) => !pending.is_empty(),
+                Err(err) => {
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        thread_id,
+                        "failed to read pending steering during reactive wait"
+                    );
+                    false
+                }
+            };
+            if has_steering {
+                break;
+            }
+            wakeups = services.bg_tasks.drain_wakeups(thread_id);
+            if !wakeups.is_empty() || !services.bg_tasks.has_active_non_daemon_tasks(thread_id) {
+                break;
+            }
+            tokio::select! {
+                biased;
+                () = until_cancelled(cancel_flag) => {
+                    return (Steering::Done, true);
+                }
+                () = notifier.notified() => {}
+                () = services.wake.notified() => {}
             }
         }
         if cancel_flag.load(Ordering::SeqCst) {
@@ -212,7 +236,9 @@ pub(crate) async fn resolve_turn_continuation(
                 );
             }
         }
-        wakeups = services.bg_tasks.drain_wakeups(thread_id);
+        if wakeups.is_empty() {
+            wakeups = services.bg_tasks.drain_wakeups(thread_id);
+        }
         if !wakeups.is_empty() {
             *reactive_wakeups = reactive_wakeups.saturating_add(1);
             crate::goal::update_live_status(
@@ -326,9 +352,11 @@ pub(crate) async fn wait_retry_backoff(
         std::time::Instant::now(),
         std::time::Duration::from_millis(wait_ms),
     );
-    // `Retry now` and cancel both notify `wake`, ending the wait immediately;
-    // cancel preserves the shared provider backoff for other runs.
+    // `Retry now` and cancel both end the wait immediately; cancel uses `until_cancelled`
+    // directly and preserves the shared provider backoff for other runs.
     tokio::select! {
+        biased;
+        () = until_cancelled(cancel_flag) => {}
         () = tokio::time::sleep(std::time::Duration::from_millis(wait_ms)) => {}
         () = services.wake.notified() => {
             if !cancel_flag.load(Ordering::SeqCst) {

@@ -1,16 +1,44 @@
-//! Authenticated provider HTTP transport and media download helpers for [`super::media_gen`].
+//! Authenticated provider HTTP transport, `KeyRing` rotation, `ProviderAdvancedPrefs` request
+//! builders, and media/STT helpers shared by `media_gen`, `media_fallback`, and `voice`.
 //!
 //! Enforces HTTPS-by-default (`A-029`) on every same-origin provider endpoint and routes
 //! third-party media URLs strictly through credential-free `PublicWebTransport`.
 
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile};
+use bistre_storage::StorageHandle;
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
 use super::media_gen::{MEDIA_REQUEST_TIMEOUT, MediaTurn};
-use crate::credentials::apply_auth_header;
+use crate::credentials::{KeyRing, apply_auth_header, is_key_failover_status};
+use crate::custom_headers::CustomHeader;
 use crate::media_wire::{GeneratedMedia, MAX_MEDIA_BYTES, MediaRef};
+use crate::providers::AuthMode;
+
+/// Validated transport preferences loaded from `ProviderAdvancedPrefs` and custom overrides.
+#[derive(Debug, Clone)]
+pub(crate) struct MediaHttpConfig {
+    pub dialect: ProviderDialect,
+    pub auth_mode: AuthMode,
+    pub allow_insecure_http: bool,
+    pub extra_headers: Vec<CustomHeader>,
+}
+
+impl MediaHttpConfig {
+    /// Loads advanced provider settings and validated custom headers fail-closed.
+    pub(crate) fn load(storage: &StorageHandle, provider: &ProviderProfile) -> BistreResult<Self> {
+        let adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
+        let overrides = crate::provider_prefs::load_provider_overrides(storage, &provider.id)?;
+        Ok(Self {
+            dialect: adv.speaking(provider).dialect,
+            auth_mode: adv.auth_mode,
+            allow_insecure_http: adv.allow_insecure_http,
+            extra_headers: overrides.headers,
+        })
+    }
+}
 
 fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
     BistreError::with_detail(key, detail)
@@ -23,17 +51,47 @@ pub(super) fn is_official_openai_base(base: &str) -> bool {
     })
 }
 
-pub(super) fn provider_headers(
-    turn: &MediaTurn<'_>,
-    key: &str,
+/// Validates HTTPS policy, attaches validated custom headers, and applies `AuthMode`
+/// (`Native`, `Bearer`, or send-time `Query`) without mutating persisted URLs.
+pub(crate) fn build_media_url_and_headers(
     url: &str,
-) -> BistreResult<reqwest::header::HeaderMap> {
-    let allow = crate::provider_prefs::load_provider_advanced(turn.storage, &turn.provider.id)
-        .allow_insecure_http;
-    crate::privacy_policy::require_secure_provider_url(url, allow)?;
-    let mut headers = reqwest::header::HeaderMap::new();
-    apply_auth_header(turn.provider.dialect, key, &mut headers)?;
-    Ok(headers)
+    cfg: &MediaHttpConfig,
+    api_key: Option<&str>,
+    headers: &mut HeaderMap,
+) -> BistreResult<reqwest::Url> {
+    crate::privacy_policy::require_secure_provider_url(url, cfg.allow_insecure_http)?;
+    for custom in &cfg.extra_headers {
+        headers.insert(custom.name().clone(), custom.value().clone());
+    }
+    let clean_key = api_key.map(str::trim).filter(|k| !k.is_empty());
+    match (cfg.auth_mode, clean_key) {
+        (AuthMode::Native, Some(k)) => apply_auth_header(cfg.dialect, k, headers)?,
+        (AuthMode::Bearer, Some(k)) => {
+            apply_auth_header(ProviderDialect::CustomOpenAi, k, headers)?
+        }
+        (AuthMode::Query, _) | (_, None) => {}
+    }
+    let mut parsed =
+        reqwest::Url::parse(url).map_err(|_| fail(DiagnosticKey::InvalidInput, "provider_url"))?;
+    if let (AuthMode::Query, Some(k)) = (cfg.auth_mode, clean_key) {
+        parsed.query_pairs_mut().append_pair("key", k);
+    }
+    Ok(parsed)
+}
+
+/// Returns rotated API keys for a paid host, or `[None]` for a keyless loopback host.
+pub(crate) fn key_attempt_slots<'a>(
+    keys: &'a KeyRing,
+    base_url: &str,
+) -> BistreResult<Vec<Option<&'a str>>> {
+    let order = keys.rotation();
+    if order.is_empty() {
+        if crate::net::is_loopback_url(base_url) {
+            return Ok(vec![None]);
+        }
+        return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
+    }
+    Ok(order.into_iter().map(Some).collect())
 }
 
 async fn parse_json_response(resp: reqwest::Response) -> BistreResult<Value> {
@@ -41,14 +99,13 @@ async fn parse_json_response(resp: reqwest::Response) -> BistreResult<Value> {
     let bytes = read_bounded(resp).await?;
     if !(200..300).contains(&status) {
         let words = crate::finish::provider_reason(&String::from_utf8_lossy(&bytes));
-        let detail = match words {
-            Some(w) => format!("media_http_{status};reason={w}"),
-            None => format!("media_http_{status}"),
-        };
         let detail = if matches!(status, 404 | 405) {
             format!("media_http_{status}")
         } else {
-            detail
+            match words {
+                Some(w) => format!("media_http_{status};reason={w}"),
+                None => format!("media_http_{status}"),
+            }
         };
         return Err(fail(DiagnosticKey::ProviderRequestFailed, detail));
     }
@@ -61,59 +118,74 @@ async fn parse_json_response(resp: reqwest::Response) -> BistreResult<Value> {
     })
 }
 
-/// One multipart/form-data POST to the provider (used for official `OpenAI` `/images/edits`).
+/// One multipart/form-data POST to the provider with `KeyRing` failover and `ProviderAdvancedPrefs`.
 pub(super) async fn send_multipart(
     turn: &MediaTurn<'_>,
-    key: &str,
     url: &str,
     content_type: &str,
     body: Vec<u8>,
     timeout: Duration,
 ) -> BistreResult<Value> {
-    let mut headers = provider_headers(turn, key, url)?;
-    let ct = reqwest::header::HeaderValue::from_str(content_type)
+    let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
+    let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
+    let ct = HeaderValue::from_str(content_type)
         .map_err(|_| fail(DiagnosticKey::InvalidInput, "media_content_type_invalid"))?;
-    headers.insert(reqwest::header::CONTENT_TYPE, ct);
-    let resp = turn
-        .services
-        .http
-        .post(url)
-        .headers(headers)
-        .body(body)
-        .timeout(timeout)
-        .send()
-        .await
-        .map_err(|err| {
-            tracing::debug!(%err, "media multipart request failed to send");
-            fail(DiagnosticKey::ProviderRequestFailed, "connect")
-        })?;
-    parse_json_response(resp).await
+    for (idx, key) in slots.iter().enumerate() {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_TYPE, ct.clone());
+        let target = build_media_url_and_headers(url, &cfg, *key, &mut headers)?;
+        let resp = turn
+            .services
+            .http
+            .post(target)
+            .headers(headers)
+            .body(body.clone())
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|err| {
+                tracing::debug!(%err, "media multipart request failed to send");
+                fail(DiagnosticKey::ProviderRequestFailed, "connect")
+            })?;
+        if is_key_failover_status(resp.status().as_u16()) && idx + 1 < slots.len() {
+            continue;
+        }
+        return parse_json_response(resp).await;
+    }
+    Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
 }
 
-/// One JSON request to the provider (POST with a body, else GET); a non-2xx status is an
-/// error named `media_http_<status>` with the provider's own words.
+/// One JSON request to the provider (POST with a body, else GET) with `KeyRing` rotation.
 pub(super) async fn send_json(
     turn: &MediaTurn<'_>,
-    key: &str,
     url: &str,
     body: Option<&Value>,
     timeout: Duration,
 ) -> BistreResult<Value> {
-    let http = &turn.services.http;
-    let builder = match body {
-        Some(b) => http.post(url).json(b),
-        None => http.get(url),
-    };
-    let resp = builder
-        .headers(provider_headers(turn, key, url)?)
-        .timeout(timeout)
-        .send()
-        .await
-        .map_err(|err| {
-            tracing::debug!(%err, "media request failed to send");
-            fail(DiagnosticKey::ProviderRequestFailed, "connect")
-        })?;
-    parse_json_response(resp).await
+    let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
+    let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
+    for (idx, key) in slots.iter().enumerate() {
+        let mut headers = HeaderMap::new();
+        let target = build_media_url_and_headers(url, &cfg, *key, &mut headers)?;
+        let builder = match body {
+            Some(b) => turn.services.http.post(target).json(b),
+            None => turn.services.http.get(target),
+        };
+        let resp = builder
+            .headers(headers)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|err| {
+                tracing::debug!(%err, "media request failed to send");
+                fail(DiagnosticKey::ProviderRequestFailed, "connect")
+            })?;
+        if is_key_failover_status(resp.status().as_u16()) && idx + 1 < slots.len() {
+            continue;
+        }
+        return parse_json_response(resp).await;
+    }
+    Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
 }
 
 async fn read_bounded(resp: reqwest::Response) -> BistreResult<Vec<u8>> {
@@ -138,13 +210,50 @@ fn same_origin(a: &str, b: &str) -> bool {
     origin(a).is_some_and(|o| Some(o) == origin(b))
 }
 
+async fn fetch_same_origin_media(
+    turn: &MediaTurn<'_>,
+    cfg: &MediaHttpConfig,
+    url: &str,
+) -> BistreResult<(Vec<u8>, Option<String>)> {
+    let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
+    for (idx, key) in slots.iter().enumerate() {
+        let mut headers = HeaderMap::new();
+        let target = build_media_url_and_headers(url, cfg, *key, &mut headers)?;
+        let resp = turn
+            .services
+            .http
+            .get(target)
+            .headers(headers)
+            .timeout(MEDIA_REQUEST_TIMEOUT)
+            .send()
+            .await
+            .map_err(|_| fail(DiagnosticKey::ProviderRequestFailed, "media_download"))?;
+        let status = resp.status().as_u16();
+        if is_key_failover_status(status) && idx + 1 < slots.len() {
+            continue;
+        }
+        if !resp.status().is_success() {
+            return Err(fail(
+                DiagnosticKey::ProviderRequestFailed,
+                format!("media_download_http_{status}"),
+            ));
+        }
+        let served = resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())));
+        return Ok((read_bounded(resp).await?, served));
+    }
+    Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
+}
+
 /// Downloads generated media references (same-origin authenticated, third-party via SSRF guard).
 pub(super) async fn download_all(
     turn: &MediaTurn<'_>,
     base: &str,
-    key: &str,
     refs: Vec<MediaRef>,
 ) -> BistreResult<Vec<GeneratedMedia>> {
+    let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
     let mut files = Vec::with_capacity(refs.len());
     let mut total = 0_usize;
     for r in refs {
@@ -152,28 +261,7 @@ pub(super) async fn download_all(
             MediaRef::Inline(media) => media,
             MediaRef::Url { url, mime_type } => {
                 let (bytes, served_type) = if same_origin(&url, base) {
-                    let resp = turn
-                        .services
-                        .http
-                        .get(&url)
-                        .headers(provider_headers(turn, key, &url)?)
-                        .timeout(MEDIA_REQUEST_TIMEOUT)
-                        .send()
-                        .await
-                        .map_err(|_| {
-                            fail(DiagnosticKey::ProviderRequestFailed, "media_download")
-                        })?;
-                    if !resp.status().is_success() {
-                        return Err(fail(
-                            DiagnosticKey::ProviderRequestFailed,
-                            format!("media_download_http_{}", resp.status().as_u16()),
-                        ));
-                    }
-                    let served = resp
-                        .headers()
-                        .get(reqwest::header::CONTENT_TYPE)
-                        .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())));
-                    (read_bounded(resp).await?, served)
+                    fetch_same_origin_media(turn, &cfg, &url).await?
                 } else {
                     let fetched = turn.services.web.get(&url, MAX_MEDIA_BYTES).await?;
                     if fetched.truncated || !(200..300).contains(&fetched.status) {
@@ -205,179 +293,4 @@ pub(super) async fn download_all(
         ));
     }
     Ok(files)
-}
-
-fn allow_fallback_url(base: &str, allow_insecure_http: bool) -> bool {
-    match crate::privacy_policy::require_secure_provider_url(base, allow_insecure_http) {
-        Ok(()) => true,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "audio fallback blocked by HTTPS policy"
-            );
-            false
-        }
-    }
-}
-
-/// Transcribes audio via an `OpenAI`-compatible `/audio/transcriptions` endpoint (`A-029`).
-pub(super) async fn transcribe_openai_audio(
-    client: &reqwest::Client,
-    provider: &bistre_protocol::ProviderProfile,
-    api_key: &str,
-    att: &bistre_protocol::StoredAttachment,
-    bytes: &[u8],
-    allow_insecure_http: bool,
-) -> Option<String> {
-    let base = provider.dialect.api_root(&provider.base_url);
-    if !allow_fallback_url(base, allow_insecure_http) {
-        return None;
-    }
-    let url = format!("{}/audio/transcriptions", base.trim_end_matches('/'));
-    let model = provider.default_model.trim();
-    if model.is_empty() {
-        return None;
-    }
-    let boundary = format!("bistre_stt_{}", uuid::Uuid::now_v7().simple());
-    let mut body = Vec::with_capacity(bytes.len() + 512);
-    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
-    body.extend_from_slice(
-        format!(
-            "Content-Disposition: form-data; name=\"model\"\r\n\r\n{model}\r\n--{boundary}\r\n"
-        )
-        .as_bytes(),
-    );
-    let safe_name: String = att
-        .name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        .take(64)
-        .collect();
-    let filename = if safe_name.is_empty() {
-        "audio.mp3".to_owned()
-    } else {
-        safe_name
-    };
-    body.extend_from_slice(
-        format!("Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n")
-            .as_bytes(),
-    );
-    body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", att.mime_type).as_bytes());
-    body.extend_from_slice(bytes);
-    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-
-    let mut headers = reqwest::header::HeaderMap::new();
-    let ct = match reqwest::header::HeaderValue::from_str(&format!(
-        "multipart/form-data; boundary={boundary}"
-    )) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(%err, "stt multipart content-type invalid");
-            return None;
-        }
-    };
-    headers.insert(reqwest::header::CONTENT_TYPE, ct);
-    if !api_key.is_empty()
-        && let Err(err) = apply_auth_header(provider.dialect, api_key, &mut headers)
-    {
-        tracing::warn!(key = err.key.as_key(), "stt auth header invalid");
-        return None;
-    }
-    let resp = match client.post(&url).headers(headers).body(body).send().await {
-        Ok(r) => r,
-        Err(err) => {
-            tracing::warn!(%err, "stt transcription request failed");
-            return None;
-        }
-    };
-    if !resp.status().is_success() {
-        tracing::warn!(
-            status = resp.status().as_u16(),
-            "stt transcription rejected"
-        );
-        return None;
-    }
-    let val: Value = match resp.json().await {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(%err, "stt transcription response unreadable");
-            return None;
-        }
-    };
-    val.get("text")
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned)
-}
-
-/// Transcribes audio via a Google Gemini `:generateContent` endpoint (`A-029`).
-pub(super) async fn transcribe_gemini_audio(
-    client: &reqwest::Client,
-    provider: &bistre_protocol::ProviderProfile,
-    api_key: &str,
-    att: &bistre_protocol::StoredAttachment,
-    bytes: &[u8],
-    allow_insecure_http: bool,
-) -> Option<String> {
-    use base64::Engine as _;
-    let model = provider.default_model.trim();
-    if model.is_empty() {
-        return None;
-    }
-    let clean_model = model.strip_prefix("models/").unwrap_or(model);
-    let base = provider.dialect.api_root(&provider.base_url);
-    if !allow_fallback_url(base, allow_insecure_http) {
-        return None;
-    }
-    let url = format!("{base}/v1beta/models/{clean_model}:generateContent");
-    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-    let payload = serde_json::json!({
-        "contents": [{
-            "role": "user",
-            "parts": [
-                { "inline_data": { "mime_type": att.mime_type, "data": b64 } },
-                { "text": "Transcribe the spoken audio verbatim. Output only the transcript." }
-            ]
-        }]
-    });
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::CONTENT_TYPE,
-        reqwest::header::HeaderValue::from_static("application/json"),
-    );
-    if let Err(err) = apply_auth_header(
-        bistre_protocol::ProviderDialect::GoogleGemini,
-        api_key,
-        &mut headers,
-    ) {
-        tracing::warn!(key = err.key.as_key(), "gemini audio fallback auth invalid");
-        return None;
-    }
-    let resp = match client
-        .post(&url)
-        .headers(headers)
-        .json(&payload)
-        .send()
-        .await
-    {
-        Ok(r) => r,
-        Err(err) => {
-            tracing::warn!(%err, "gemini audio fallback request failed");
-            return None;
-        }
-    };
-    if !resp.status().is_success() {
-        tracing::warn!(
-            status = resp.status().as_u16(),
-            "gemini audio fallback rejected"
-        );
-        return None;
-    }
-    let val: Value = match resp.json().await {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(%err, "gemini audio fallback json unreadable");
-            return None;
-        }
-    };
-    crate::wire_parse::delta_of_frame(bistre_protocol::ProviderDialect::GoogleGemini, &val)
 }

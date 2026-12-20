@@ -142,50 +142,40 @@ fn walk_bounded(root: &Path, dir: &Path, depth: u8, out: &mut Vec<StorageFileEnt
 
 /// Deletes a single non-protected file strictly inside `data_dir`.
 pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResult<bool> {
+    let protected =
+        || BistreError::with_detail(DiagnosticKey::InvalidInput, "storage_file_protected");
     let raw = rel_path.trim().replace('\\', "/");
     if raw.is_empty() || raw.starts_with('/') || raw.contains(':') || is_windows_unc_path(&raw) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "storage_file_protected",
-        ));
+        return Err(protected());
     }
     let mut parts = Vec::new();
     for comp in Path::new(&raw).components() {
         match comp {
             std::path::Component::Normal(seg) => {
-                let s = seg.to_str().ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "storage_file_protected")
-                })?;
+                let s = seg.to_str().ok_or_else(protected)?;
                 if s.is_empty() {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::InvalidInput,
-                        "storage_file_protected",
-                    ));
+                    return Err(protected());
                 }
                 parts.push(s);
             }
-            _ => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "storage_file_protected",
-                ));
-            }
+            _ => return Err(protected()),
         }
     }
     let clean = parts.join("/");
     if clean.is_empty() || is_protected_file(&clean) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "storage_file_protected",
-        ));
+        return Err(protected());
     }
     match bistre_crypto::fs_confinement::unlink_confined_file(data_dir, Path::new(&clean)) {
         Ok(()) => Ok(true),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(err) if err.kind() == std::io::ErrorKind::InvalidInput => Ok(false),
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => Err(
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "storage_file_protected"),
-        ),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidInput
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => Err(protected()),
         Err(_) => Err(BistreError::with_detail(
             DiagnosticKey::InternalError,
             "storage_delete_file",
@@ -220,11 +210,27 @@ struct ChatArchiveBundle {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-struct ExportedThreadBundle {
+struct ExportedThreadMeta {
     title: String,
     mode: ThreadMode,
+    #[serde(default)]
     topic: String,
+    #[serde(default)]
     is_pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    active_head_node_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ExportedThreadBundle {
+    #[serde(flatten)]
+    meta: ExportedThreadMeta,
+    nodes: Vec<ExportedNodeBundle>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LegacySingleThreadExport {
+    thread: ExportedThreadMeta,
     nodes: Vec<ExportedNodeBundle>,
 }
 
@@ -259,10 +265,13 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
             ));
         }
         exported.push(ExportedThreadBundle {
-            title: thread.title,
-            mode: thread.mode,
-            topic: thread.topic,
-            is_pinned: thread.is_pinned,
+            meta: ExportedThreadMeta {
+                title: thread.title,
+                mode: thread.mode,
+                topic: thread.topic,
+                is_pinned: thread.is_pinned,
+                active_head_node_id: thread.active_head_node_id,
+            },
             nodes: nodes
                 .into_iter()
                 .map(|n| ExportedNodeBundle {
@@ -291,11 +300,9 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
 /// inside one atomic SQLite transaction with explicit cap enforcement, version checking (`A-175`),
 /// and attachment confinement (`D3-05`).
 pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreResult<u32> {
+    let invalid = |detail: &str| BistreError::with_detail(DiagnosticKey::InvalidInput, detail);
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_too_large",
-        ));
+        return Err(invalid("import_too_large"));
     }
     let bundles: Vec<ExportedThreadBundle> = if let Ok(multi) =
         serde_json::from_str::<ChatArchiveBundle>(raw_json)
@@ -309,28 +316,23 @@ pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> Bi
         multi.threads
     } else if let Ok(single) = serde_json::from_str::<ExportedThreadBundle>(raw_json) {
         vec![single]
+    } else if let Ok(legacy) = serde_json::from_str::<LegacySingleThreadExport>(raw_json) {
+        vec![ExportedThreadBundle {
+            meta: legacy.thread,
+            nodes: legacy.nodes,
+        }]
     } else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_threads_invalid_json",
-        ));
+        return Err(invalid("import_threads_invalid_json"));
     };
-
     if bundles.len() > MAX_IMPORT_THREADS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_thread_cap_exceeded",
-        ));
+        return Err(invalid("import_thread_cap_exceeded"));
     }
 
     let data_dir = storage.db_path().parent();
     let mut prepared = Vec::with_capacity(bundles.len());
     for bundle in bundles {
         if bundle.nodes.len() > MAX_IMPORT_NODES_PER_THREAD {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "import_node_cap_exceeded",
-            ));
+            return Err(invalid("import_node_cap_exceeded"));
         }
         let mut nodes = Vec::with_capacity(bundle.nodes.len());
         for node in bundle.nodes {
@@ -344,10 +346,11 @@ pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> Bi
             });
         }
         prepared.push(ImportedThreadInput {
-            title: bundle.title,
-            mode: bundle.mode,
-            topic: bundle.topic,
-            is_pinned: bundle.is_pinned,
+            title: bundle.meta.title,
+            mode: bundle.meta.mode,
+            topic: bundle.meta.topic,
+            is_pinned: bundle.meta.is_pinned,
+            active_head_old_id: bundle.meta.active_head_node_id,
             nodes,
         });
     }

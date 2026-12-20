@@ -32,7 +32,7 @@ use crate::ssrf::PublicWebTransport;
 /// Freshness window for a successful sync.
 pub(crate) const REGISTRY_TTL: Duration = Duration::from_hours(24);
 /// Version of the on-disk price cache; a different version is ignored and rebuilt.
-pub(crate) const PRICE_CACHE_FORMAT: u32 = 9;
+pub(crate) const PRICE_CACHE_FORMAT: u32 = 10;
 /// Cooldown after a sync that yielded no rates.
 pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_secs(60);
 /// Maximum wait for one model's rate.
@@ -174,6 +174,21 @@ pub(crate) struct ModelRates {
     pub per_search_micros: Option<i64>,
     /// Micro-USD per provider code session (`OpenAI` code interpreter container).
     pub per_code_session_micros: Option<i64>,
+    /// Catalog priority-tier rates (micro-USD per 1M tokens) when reported.
+    pub priority_input_per_mtok: Option<i64>,
+    pub priority_output_per_mtok: Option<i64>,
+    /// Catalog flex-tier rates (micro-USD per 1M tokens) when reported.
+    pub flex_input_per_mtok: Option<i64>,
+    pub flex_output_per_mtok: Option<i64>,
+    /// Catalog fast-mode multiplier in basis points (`10_000` = 1.0x), when defined.
+    pub fast_speed_bps: Option<u32>,
+    /// Long-context input token threshold (e.g. `200_000`) above which long-context rates apply.
+    pub long_context_threshold_tokens: Option<u64>,
+    /// Long-context rates above `long_context_threshold_tokens` (micro-USD per 1M tokens).
+    pub long_context_input_per_mtok: Option<i64>,
+    pub long_context_output_per_mtok: Option<i64>,
+    pub long_context_cached_input_per_mtok: Option<i64>,
+    pub long_context_cache_write_per_mtok: Option<i64>,
 }
 
 impl ModelRates {
@@ -203,6 +218,30 @@ impl ModelRates {
         self.per_code_session_micros = self
             .per_code_session_micros
             .or(other.per_code_session_micros);
+        self.priority_input_per_mtok = self
+            .priority_input_per_mtok
+            .or(other.priority_input_per_mtok);
+        self.priority_output_per_mtok = self
+            .priority_output_per_mtok
+            .or(other.priority_output_per_mtok);
+        self.flex_input_per_mtok = self.flex_input_per_mtok.or(other.flex_input_per_mtok);
+        self.flex_output_per_mtok = self.flex_output_per_mtok.or(other.flex_output_per_mtok);
+        self.fast_speed_bps = self.fast_speed_bps.or(other.fast_speed_bps);
+        self.long_context_threshold_tokens = self
+            .long_context_threshold_tokens
+            .or(other.long_context_threshold_tokens);
+        self.long_context_input_per_mtok = self
+            .long_context_input_per_mtok
+            .or(other.long_context_input_per_mtok);
+        self.long_context_output_per_mtok = self
+            .long_context_output_per_mtok
+            .or(other.long_context_output_per_mtok);
+        self.long_context_cached_input_per_mtok = self
+            .long_context_cached_input_per_mtok
+            .or(other.long_context_cached_input_per_mtok);
+        self.long_context_cache_write_per_mtok = self
+            .long_context_cache_write_per_mtok
+            .or(other.long_context_cache_write_per_mtok);
     }
 
     /// Whether the model writes text (an unknown model is treated as a text model).
@@ -248,40 +287,138 @@ impl ModelRates {
         ))
     }
 
-    /// `tokens` of a reply at the output rate, except its picture and sound tokens, which use
-    /// their own rates when the catalog lists them (else the output rate, as before).
-    fn output_cost(&self, tokens: u64, usage: &bistre_protocol::UsageMetrics) -> u128 {
+    /// `tokens` of a reply at `out_per_mtok`, except its picture and sound tokens, which use
+    /// their own rates when the catalog lists them.
+    fn output_cost_with_rate(
+        &self,
+        tokens: u64,
+        out_per_mtok: i64,
+        usage: &bistre_protocol::UsageMetrics,
+    ) -> u128 {
         let rate = |r: i64| u128::try_from(r).unwrap_or(0);
         let image = usage.output_image_tokens.min(tokens);
         let audio = usage.output_audio_tokens.min(tokens - image);
         let text = tokens - image - audio;
-        let own = |r: Option<i64>| rate(r.unwrap_or(self.output_per_mtok));
-        u128::from(text) * rate(self.output_per_mtok)
+        let own = |r: Option<i64>| rate(r.unwrap_or(out_per_mtok));
+        u128::from(text) * rate(out_per_mtok)
             + u128::from(image) * own(self.image_output_per_mtok)
             + u128::from(audio) * own(self.audio_output_per_mtok)
     }
 
-    /// Dialect-accurate exact micro-USD cost, or `None` when a rate it needs is unknown.
+    /// Catalog-derived multiplier in basis points (`10_000` = 1.0x) for pre-flight Wallet Shield
+    /// reservations under a requested service tier.
+    #[must_use]
+    pub(crate) fn tier_reserve_bps(&self, tier: bistre_protocol::ServiceTier) -> u64 {
+        match tier {
+            bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Standard => 10_000,
+            bistre_protocol::ServiceTier::Flex => {
+                if let (Some(fi), true) = (self.flex_input_per_mtok, self.input_per_mtok > 0) {
+                    u64::try_from((i128::from(fi) * 10_000) / i128::from(self.input_per_mtok))
+                        .unwrap_or(5_000)
+                        .max(1)
+                } else {
+                    5_000
+                }
+            }
+            bistre_protocol::ServiceTier::Priority => {
+                if let (Some(pi), true) = (self.priority_input_per_mtok, self.input_per_mtok > 0) {
+                    u64::try_from((i128::from(pi) * 10_000) / i128::from(self.input_per_mtok))
+                        .unwrap_or(20_000)
+                        .max(10_000)
+                } else {
+                    20_000
+                }
+            }
+            bistre_protocol::ServiceTier::Fast => {
+                u64::from(self.fast_speed_bps.unwrap_or(10_000)).max(10_000)
+            }
+        }
+    }
+
+    fn resolve_tier_rates(
+        &self,
+        dialect: ProviderDialect,
+        usage: &bistre_protocol::UsageMetrics,
+    ) -> (i64, i64, Option<i64>, Option<i64>, u128) {
+        let prompt_tokens = if dialect == ProviderDialect::Anthropic {
+            usage
+                .input_tokens
+                .saturating_add(usage.cached_input_tokens)
+                .saturating_add(usage.cache_creation_input_tokens)
+        } else {
+            usage.input_tokens
+        };
+        let long_ctx = self
+            .long_context_threshold_tokens
+            .is_some_and(|thr| prompt_tokens > thr);
+        let mut in_rate = if long_ctx {
+            self.long_context_input_per_mtok
+                .unwrap_or(self.input_per_mtok)
+        } else {
+            self.input_per_mtok
+        };
+        let mut out_rate = if long_ctx {
+            self.long_context_output_per_mtok
+                .unwrap_or(self.output_per_mtok)
+        } else {
+            self.output_per_mtok
+        };
+        let read_rate = if long_ctx {
+            self.long_context_cached_input_per_mtok
+                .or(self.cached_input_per_mtok)
+        } else {
+            self.cached_input_per_mtok
+        };
+        let write_rate = if long_ctx {
+            self.long_context_cache_write_per_mtok
+                .or(self.cache_write_per_mtok)
+        } else {
+            self.cache_write_per_mtok
+        };
+        let mut scale_bps: u128 = 10_000;
+        if usage.priority_tier {
+            if self.priority_input_per_mtok.is_some() || self.priority_output_per_mtok.is_some() {
+                in_rate = self.priority_input_per_mtok.unwrap_or(in_rate);
+                out_rate = self.priority_output_per_mtok.unwrap_or(out_rate);
+            } else {
+                scale_bps = 20_000;
+            }
+        } else if usage.flex_tier {
+            if self.flex_input_per_mtok.is_some() || self.flex_output_per_mtok.is_some() {
+                in_rate = self.flex_input_per_mtok.unwrap_or(in_rate);
+                out_rate = self.flex_output_per_mtok.unwrap_or(out_rate);
+            } else {
+                scale_bps = 5_000;
+            }
+        }
+        if usage.fast_speed
+            && let Some(bps) = self.fast_speed_bps
+        {
+            scale_bps = scale_bps.saturating_mul(u128::from(bps)) / 10_000;
+        }
+        (in_rate, out_rate, read_rate, write_rate, scale_bps)
+    }
+
+    /// Dialect-accurate exact micro-USD cost using catalog-defined tier & long-context rates.
     ///
     /// - Anthropic's `input_tokens` **excludes** `cache_read_input_tokens` and
-    ///   `cache_creation_input_tokens` (additive billing). Cache writes are billed per TTL at the
-    ///   registry's 5-minute / 1-hour write rates; an unknown write rate makes the cost unknown
-    ///   (fail closed, never a guessed multiplier).
+    ///   `cache_creation_input_tokens` (additive billing). Missing cache-write rates fall back
+    ///   to the base input rate so a partial catalog entry never zeroes out turn settlement.
     /// - `OpenAI`, Gemini, and `CustomOpenAi` report `input_tokens` **inclusive** of cached tokens.
     /// - Gemini thinking tokens are billed as output on top of `output_tokens`.
-    /// - An unknown cache-read rate bills cached tokens at the full input rate (an upper bound).
     pub(crate) fn cost_for_dialect(
         &self,
         dialect: ProviderDialect,
         usage: &bistre_protocol::UsageMetrics,
     ) -> Option<MoneyMicros> {
-        use bistre_protocol::ProviderDialect;
+        if self.input_per_mtok < 0 || self.output_per_mtok < 0 {
+            return None;
+        }
         let rate = |r: i64| u128::try_from(r).unwrap_or(0);
-        let base_in = rate(self.input_per_mtok);
-        let read_rate = rate(self.cached_input_per_mtok.unwrap_or(self.input_per_mtok));
-        // Gemini bills thinking as output but reports it apart from the answer
-        // (`thoughtsTokenCount` / `total_thought_tokens`); other dialects already include it.
-        // When a per-model override gives a separate reasoning rate, bill reasoning tokens at it.
+        let (in_per_mtok, out_per_mtok, read_opt, write_opt, scale_bps) =
+            self.resolve_tier_rates(dialect, usage);
+        let base_in = rate(in_per_mtok);
+        let read_rate = rate(read_opt.unwrap_or(in_per_mtok));
         let out_cost = if let Some(reason_rate) = self.reasoning_per_mtok {
             let r_cost = u128::from(usage.reasoning_tokens) * rate(reason_rate);
             let non_reason_out = if dialect == ProviderDialect::GoogleGemini {
@@ -289,31 +426,30 @@ impl ModelRates {
             } else {
                 usage.output_tokens.saturating_sub(usage.reasoning_tokens)
             };
-            r_cost + self.output_cost(non_reason_out, usage)
+            r_cost + self.output_cost_with_rate(non_reason_out, out_per_mtok, usage)
         } else {
             let billed_output = if dialect == ProviderDialect::GoogleGemini {
                 usage.output_tokens.saturating_add(usage.reasoning_tokens)
             } else {
                 usage.output_tokens
             };
-            self.output_cost(billed_output, usage)
+            self.output_cost_with_rate(billed_output, out_per_mtok, usage)
         };
-        let total = if dialect == ProviderDialect::Anthropic {
-            let one_hour_writes = usage
+        let token_total = if dialect == ProviderDialect::Anthropic {
+            let one_hour = usage
                 .cache_creation_1h_input_tokens
                 .min(usage.cache_creation_input_tokens);
-            let five_minute_writes = usage.cache_creation_input_tokens - one_hour_writes;
-            let write_cost = |tokens: u64, r: Option<i64>| -> Option<u128> {
-                if tokens == 0 {
-                    Some(0)
-                } else {
-                    r.map(|r| u128::from(tokens) * rate(r))
-                }
-            };
+            let five_min = usage.cache_creation_input_tokens - one_hour;
+            let short_write = rate(write_opt.unwrap_or(in_per_mtok));
+            let long_write = rate(
+                self.cache_write_1h_per_mtok
+                    .or(write_opt)
+                    .unwrap_or(in_per_mtok),
+            );
             u128::from(usage.input_tokens) * base_in
                 + u128::from(usage.cached_input_tokens) * read_rate
-                + write_cost(five_minute_writes, self.cache_write_per_mtok)?
-                + write_cost(one_hour_writes, self.cache_write_1h_per_mtok)?
+                + u128::from(five_min) * short_write
+                + u128::from(one_hour) * long_write
                 + out_cost
         } else {
             let cached = usage.cached_input_tokens.min(usage.input_tokens);
@@ -322,11 +458,7 @@ impl ModelRates {
             let long_writes = usage.cache_creation_1h_input_tokens.min(writes);
             let short_writes = writes - long_writes;
             let fresh = remaining - writes;
-            // Default cache-write multipliers when the catalog omits explicit write rates:
-            // 1.25x for standard 30m/5m writes and 2.5x for extended 12h writes.
-            let short_write_rate = self
-                .cache_write_per_mtok
-                .map_or_else(|| base_in.saturating_mul(5) / 4, rate);
+            let short_write_rate = write_opt.map_or_else(|| base_in.saturating_mul(5) / 4, rate);
             let long_write_rate = self
                 .cache_write_1h_per_mtok
                 .map_or_else(|| base_in.saturating_mul(5) / 2, rate);
@@ -336,18 +468,14 @@ impl ModelRates {
                 + u128::from(long_writes) * long_write_rate
                 + out_cost
         };
-        // Per-call fees are micro-USD per call; `total` is micro-USD per million tokens.
-        let fee = |calls: u64, r: Option<i64>| -> Option<u128> {
-            if calls == 0 {
-                Some(0)
-            } else {
-                r.map(|r| u128::from(calls) * rate(r) * 1_000_000)
-            }
-        };
-        let fees = fee(usage.web_searches, self.per_search_micros)?
-            + fee(usage.code_sessions, self.per_code_session_micros)?;
+        let scaled_tokens = token_total.saturating_mul(scale_bps) / 10_000;
+        let search_fee =
+            u128::from(usage.web_searches) * rate(self.per_search_micros.unwrap_or(0)) * 1_000_000;
+        let code_fee = u128::from(usage.code_sessions)
+            * rate(self.per_code_session_micros.unwrap_or(0))
+            * 1_000_000;
         Some(MoneyMicros::from_micros(
-            i64::try_from((total + fees) / 1_000_000).unwrap_or(i64::MAX),
+            i64::try_from((scaled_tokens + search_fee + code_fee) / 1_000_000).unwrap_or(i64::MAX),
         ))
     }
 }

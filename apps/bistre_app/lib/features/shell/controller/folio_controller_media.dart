@@ -47,17 +47,23 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<bool> addProviderApiKey(String providerId, String rawInput) async {
-    final clean = rawInput.trim();
-    if (clean.isEmpty) return false;
-    final List<String> existing;
+  int _ttsEpoch = 0;
+
+  Future<List<String>?> _readProviderKeysOrFail(String providerId) async {
     try {
-      existing = await gateway.getProviderApiKeys(providerId);
+      return List<String>.of(await gateway.getProviderApiKeys(providerId));
     } catch (e) {
       // Fail closed: never overwrite existing keys when the OS vault cannot be read.
       fail(e);
-      return false;
+      return null;
     }
+  }
+
+  Future<bool> addProviderApiKey(String providerId, String rawInput) async {
+    final clean = rawInput.trim();
+    if (clean.isEmpty) return false;
+    final existing = await _readProviderKeysOrFail(providerId);
+    if (existing == null) return false;
     final merged = <String>[
       ...existing,
       for (final part in clean.split(RegExp(r'[\s,;]+')))
@@ -69,14 +75,8 @@ mixin FolioMediaMixin on FolioControllerBase {
   }
 
   Future<bool> removeProviderApiKeyAt(String providerId, int index) async {
-    final List<String> existing;
-    try {
-      existing = List<String>.of(await gateway.getProviderApiKeys(providerId));
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-    if (index < 0 || index >= existing.length) return false;
+    final existing = await _readProviderKeysOrFail(providerId);
+    if (existing == null || index < 0 || index >= existing.length) return false;
     existing.removeAt(index);
     if (existing.isEmpty) {
       await clearProviderApiKey(providerId);
@@ -86,14 +86,10 @@ mixin FolioMediaMixin on FolioControllerBase {
   }
 
   Future<bool> promoteProviderApiKey(String providerId, int index) async {
-    final List<String> existing;
-    try {
-      existing = List<String>.of(await gateway.getProviderApiKeys(providerId));
-    } catch (e) {
-      fail(e);
+    final existing = await _readProviderKeysOrFail(providerId);
+    if (existing == null || index <= 0 || index >= existing.length) {
       return false;
     }
-    if (index <= 0 || index >= existing.length) return false;
     final promoted = existing.removeAt(index);
     existing.insert(0, promoted);
     return saveProviderApiKey(providerId, existing.join('\n'));
@@ -330,12 +326,7 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         return false;
       }
-      session.lastDiagnosticKey = key;
-      showToast(
-        L10nKey.byKey[key] ?? L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
-      notify();
+      _failWithToast(e);
       return false;
     }
   }
@@ -705,6 +696,18 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Live TTS Playback & Live Voice Audio-to-Audio Pill ---
 
+  Future<void> _speakWithSystemVoice(
+    String nodeId,
+    String plain,
+    int epoch,
+  ) async {
+    if (_ttsEpoch != epoch || session.disposed) return;
+    final spoke = await BistreDesktopHost.speakTextAloud(plain);
+    if (!spoke && _ttsEpoch == epoch && media.speakingNodeId == nodeId) {
+      showToast(L10nKey.toastReadAloudUnavailable);
+    }
+  }
+
   Future<void> speakAssistantMessage(String nodeId, String text) async {
     if (media.speakingNodeId == nodeId) {
       await stopSpeaking();
@@ -713,6 +716,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     await stopSpeaking();
     final plain = markdownToPlainText(text).trim();
     if (plain.isEmpty) return;
+    final epoch = ++_ttsEpoch;
     media.speakingNodeId = nodeId;
     _notifyVoice();
     try {
@@ -724,6 +728,7 @@ mixin FolioMediaMixin on FolioControllerBase {
           modelId: speech.modelId,
           text: plain,
         );
+        if (_ttsEpoch != epoch || session.disposed) return;
         if (wavBytes.isNotEmpty) {
           await BistreDesktopHost.playWavBytes(
             wavBytes,
@@ -732,18 +737,12 @@ mixin FolioMediaMixin on FolioControllerBase {
           return;
         }
       }
-      final spoke = await BistreDesktopHost.speakTextAloud(plain);
-      if (!spoke && media.speakingNodeId == nodeId) {
-        showToast(L10nKey.toastReadAloudUnavailable);
-      }
+      await _speakWithSystemVoice(nodeId, plain, epoch);
     } catch (e) {
       noteNonFatal('speak_assistant_message', e);
-      final spoke = await BistreDesktopHost.speakTextAloud(plain);
-      if (!spoke && media.speakingNodeId == nodeId) {
-        showToast(L10nKey.toastReadAloudUnavailable);
-      }
+      await _speakWithSystemVoice(nodeId, plain, epoch);
     } finally {
-      if (media.speakingNodeId == nodeId) {
+      if (_ttsEpoch == epoch && media.speakingNodeId == nodeId) {
         media.speakingNodeId = null;
         _notifyVoice();
       }
@@ -751,6 +750,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   }
 
   Future<void> stopSpeaking() async {
+    _ttsEpoch++;
     media.speakingNodeId = null;
     await BistreDesktopHost.stopAudioPlayback();
     _notifyVoice();
@@ -889,14 +889,15 @@ mixin FolioMediaMixin on FolioControllerBase {
       return;
     }
     media.liveVoiceState = event.state;
-    if (event.state == 'error') {
-      media.liveVoiceError = FolioControllerBase.extractDiagKey(
-        event.detail ?? '',
-      );
-      media.liveVoiceSessionId = null;
-      BistreDesktopHost.detachMicPcmListener();
-      unawaited(BistreDesktopHost.stopMicCapture());
-    } else if (event.state == 'closed') {
+    if (event.state == 'interrupted') {
+      unawaited(BistreDesktopHost.stopAudioPlayback());
+      media.liveVoiceState = 'listening';
+    } else if (event.state == 'error' || event.state == 'closed') {
+      if (event.state == 'error') {
+        media.liveVoiceError = FolioControllerBase.extractDiagKey(
+          event.detail ?? '',
+        );
+      }
       media.liveVoiceSessionId = null;
       BistreDesktopHost.detachMicPcmListener();
       unawaited(BistreDesktopHost.stopMicCapture());

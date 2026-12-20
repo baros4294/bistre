@@ -1,10 +1,19 @@
+pub(crate) mod agent_dispatch;
 mod client;
+mod http_session;
 mod http_transport;
+pub(crate) mod mcp_engine;
 pub(crate) mod mcp_era;
 pub(crate) mod mcp_listen;
 pub(crate) mod mcp_refresh;
 pub(crate) mod mcp_registry;
 pub(crate) mod mcp_stdio;
 pub(crate) mod mcp_tasks;
+pub(crate) mod mcp_vault;
+pub mod oauth;
+mod oauth_discovery;
+pub(crate) mod sanitize;
+mod stdio_io;
 
 pub use client::*;
+pub use sanitize::McpToolCallOutput;

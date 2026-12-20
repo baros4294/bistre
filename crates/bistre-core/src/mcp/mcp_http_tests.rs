@@ -1,0 +1,439 @@
+//! Extended Streamable HTTP MCP tests: stateless MRTR, session init deduplication & recovery,
+//! incremental SSE with case-insensitive Content-Type, bodiless DELETE, gzip decompression bomb
+//! fail-closed cap, remote loopback rejection, token rotation invalidation, and settings export
+//! credential scrubbing.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use bistre_protocol::DiagnosticKey;
+use serde_json::{Map, Value, json};
+use tempfile::tempdir;
+
+use crate::mcp::client::{
+    MCP_PROTOCOL_2025, MCP_PROTOCOL_2026, McpCallRequest, McpHttpTransport, McpServerConfig,
+    call_http_mcp_tool_with_mrtr, call_mcp_tool_rich, close_http_session,
+    discover_http_mcp_server_with_auth, normalize_and_sort_tools,
+};
+use crate::mcp::http_transport::{McpHeaderSpec, mcp_headers, validate_remote_mcp_url};
+use crate::mcp_era::{
+    HttpEra, MAX_MCP_TOOLS_PER_SERVER, auth_epoch, cached_http_era, http_era_key, remember_http_era,
+};
+use crate::test_support::{MockServer, Scripted, ScriptedBody};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// Valid GZIP stream (96 compressed bytes -> 65,536 zero bytes decompressed).
+const GZIP_64K_ZEROS: &[u8] = &[
+    0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0xed, 0xc1, 0x01, 0x01, 0x00, 0x00,
+    0x00, 0x80, 0x90, 0xfe, 0xaf, 0xee, 0x08, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x6a, 0xeb, 0x8e, 0x97, 0xd7, 0x00, 0x00, 0x01, 0x00,
+];
+
+fn http_cfg(id: &str, base: &str) -> McpServerConfig {
+    McpServerConfig {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        transport: "http".to_owned(),
+        command: String::new(),
+        args: Vec::new(),
+        url: format!("{base}/mcp"),
+        enabled: true,
+        env: BTreeMap::new(),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
+    }
+}
+
+fn modern_discover_resp() -> Scripted {
+    Scripted::json(
+        200,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "resultType": "complete",
+                "supportedVersions": [MCP_PROTOCOL_2026],
+                "capabilities": { "tools": {} }
+            }
+        }),
+    )
+}
+
+fn mrtr_cap_scripts() -> Vec<Scripted> {
+    let mut responses = vec![modern_discover_resp()];
+    for i in 0..=crate::mcp_era::MAX_MRTR_ROUNDS {
+        responses.push(Scripted::json(
+            200,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3 + u64::try_from(i).unwrap_or(0),
+                "result": {
+                    "resultType": "input_required",
+                    "requestState": format!("s-{i}"),
+                    "inputRequests": { "k": { "method": "custom/ask" } }
+                }
+            }),
+        ));
+    }
+    responses
+}
+
+#[tokio::test]
+async fn stateless_mrtr_auto_pings_resumes_and_enforces_round_cap() -> TestResult {
+    let ping_ir = json!({
+        "jsonrpc": "2.0", "id": 3,
+        "result": {
+            "resultType": "input_required",
+            "requestState": "tok-round-1",
+            "inputRequests": { "p1": { "method": "ping" } }
+        }
+    });
+    let final_ok = json!({
+        "jsonrpc": "2.0", "id": 4,
+        "result": { "isError": false, "content": [{ "type": "text", "text": "mrtr-done" }] }
+    });
+    let srv1 = MockServer::start(vec![
+        modern_discover_resp(),
+        Scripted::json(200, &ping_ir),
+        Scripted::json(200, &final_ok),
+    ])
+    .await?;
+    let cfg1 = http_cfg("mrtr-ping", srv1.base());
+    let out = call_mcp_tool_rich(
+        &McpHttpTransport::new(),
+        &cfg1,
+        None,
+        "run",
+        &json!({}),
+        None,
+    )
+    .await?;
+    assert_eq!(out.text, "mrtr-done");
+    let seen = srv1.finish().await;
+    let resume = seen.get(2).ok_or("missing resume")?.body_json()?;
+    assert_eq!(
+        resume
+            .pointer("/params/_meta/io.modelcontextprotocol~1requestState")
+            .and_then(Value::as_str),
+        Some("tok-round-1")
+    );
+    assert_eq!(
+        resume.pointer("/params/_meta/io.modelcontextprotocol~1inputResponses/p1/result"),
+        Some(&json!({}))
+    );
+
+    let srv2 = MockServer::start(mrtr_cap_scripts()).await?;
+    let cfg2 = http_cfg("mrtr-cap", srv2.base());
+    let req = McpCallRequest {
+        tool_name: "looping",
+        arguments: &json!({}),
+        data_dir: None,
+    };
+    let err = call_http_mcp_tool_with_mrtr(&McpHttpTransport::new(), &cfg2, None, &req, |reqs| {
+        let mut ans = Map::new();
+        for k in reqs.keys() {
+            ans.insert(k.clone(), json!({ "result": { "ok": true } }));
+        }
+        Some(ans)
+    })
+    .await
+    .err()
+    .ok_or("expected mrtr cap error")?;
+    assert_eq!(err.detail_code.as_deref(), Some("mcp_mrtr_limit"));
+    drop(srv2.finish().await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_session_deduplicates_init_and_recovers_non_404_expiry() -> TestResult {
+    let init_ok = json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}});
+    let call_ok =
+        json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ok"}]}});
+    let srv_dedup = MockServer::start(vec![
+        Scripted::status(404),
+        Scripted::json(200, &init_ok).with_header("Mcp-Session-Id", "sess-dedup"),
+        Scripted::status(202),
+        Scripted::json(200, &call_ok),
+        Scripted::json(200, &call_ok),
+    ])
+    .await?;
+    let cfg = http_cfg("dedup-legacy", srv_dedup.base());
+    let transport = McpHttpTransport::new();
+    let empty_args = json!({});
+    let (r1, r2) = tokio::join!(
+        call_mcp_tool_rich(&transport, &cfg, None, "t", &empty_args, None),
+        call_mcp_tool_rich(&transport, &cfg, None, "t", &empty_args, None),
+    );
+    assert_eq!(r1?.text, "ok");
+    assert_eq!(r2?.text, "ok");
+    let seen = srv_dedup.finish().await;
+    assert_eq!(
+        seen.iter()
+            .filter(|r| r.header("mcp-method") == Some("initialize"))
+            .count(),
+        1
+    );
+
+    // Non-404 expired-session (HTTP 400 with "Session expired") recovers on tools/list cleanly.
+    let list_ok = json!({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"alpha"}]}});
+    let srv_exp = MockServer::start(vec![
+        Scripted::status(404),
+        Scripted::json(200, &init_ok).with_header("Mcp-Session-Id", "sess-old"),
+        Scripted::status(202),
+        Scripted::json(400, &json!({"error":"Session expired"})),
+        Scripted::json(200, &init_ok).with_header("Mcp-Session-Id", "sess-new"),
+        Scripted::status(202),
+        Scripted::json(200, &list_ok),
+    ])
+    .await?;
+    let cfg_exp = http_cfg("non404-exp", srv_exp.base());
+    let report = discover_http_mcp_server_with_auth(&transport, &cfg_exp, None).await?;
+    assert_eq!(report.tools.len(), 1);
+    let exp_seen = srv_exp.finish().await;
+    let last_list = exp_seen
+        .iter()
+        .rfind(|r| r.header("mcp-method") == Some("tools/list"))
+        .ok_or("missing retried list")?;
+    assert_eq!(last_list.header("mcp-session-id"), Some("sess-new"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn incremental_sse_uppercase_content_type_and_bodiless_delete() -> TestResult {
+    let sse = concat!(
+        "event: message\n",
+        "data: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"fast-sse\"}]}}\n\n",
+    );
+    let upper_sse = Scripted {
+        status: 200,
+        headers: vec![(
+            "CONTENT-TYPE".to_owned(),
+            "TEXT/EVENT-STREAM; charset=utf-8".to_owned(),
+        )],
+        body: ScriptedBody::PartialThenHang(sse.as_bytes().to_vec()),
+    };
+    let srv = MockServer::start(vec![
+        modern_discover_resp(),
+        upper_sse,
+        Scripted::status(204),
+    ])
+    .await?;
+    let cfg = http_cfg("sse-upper", srv.base());
+    let transport = McpHttpTransport::new();
+    let out = tokio::time::timeout(
+        Duration::from_secs(3),
+        call_mcp_tool_rich(&transport, &cfg, None, "stream", &json!({}), None),
+    )
+    .await??;
+    assert_eq!(out.text, "fast-sse");
+
+    close_http_session(
+        &transport,
+        &cfg,
+        None,
+        HttpEra::Legacy {
+            session_id: Some("del-1".to_owned()),
+            protocol_version: MCP_PROTOCOL_2025.to_owned(),
+        },
+    )
+    .await;
+    let seen = srv.finish().await;
+    let del = seen.last().ok_or("missing DELETE")?;
+    assert_eq!(del.method, "DELETE");
+    assert!(del.body.is_empty(), "DELETE must carry no body");
+    assert!(del.header("content-type").is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult {
+    let gzip_resp = Scripted {
+        status: 200,
+        headers: vec![
+            ("Content-Encoding".to_owned(), "gzip".to_owned()),
+            ("Content-Type".to_owned(), "application/json".to_owned()),
+        ],
+        body: ScriptedBody::Full(GZIP_64K_ZEROS.to_vec()),
+    };
+    let huge_json = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{}\"}}]}}}}\n",
+        "x".repeat(crate::mcp::MAX_MCP_HTTP_RESPONSE_BYTES + 1024)
+    );
+    let srv = MockServer::start(vec![
+        gzip_resp,
+        modern_discover_resp(),
+        Scripted {
+            status: 200,
+            headers: vec![("Content-Type".to_owned(), "application/json".to_owned())],
+            body: ScriptedBody::Full(huge_json.into_bytes()),
+        },
+    ])
+    .await?;
+    let transport = McpHttpTransport::new();
+    let url = format!("{}/mcp", srv.base());
+    let spec = McpHeaderSpec {
+        method: "tools/call",
+        tool_name: None,
+        session_id: None,
+        protocol_version: MCP_PROTOCOL_2026,
+        has_json_body: true,
+    };
+    let headers = mcp_headers(&url, None, &spec)?;
+    let resp = transport
+        .post_response(&url, headers, &json!({}), Duration::from_secs(5))
+        .await?;
+    let bomb_err = crate::ssrf::read_capped_mode(resp, &url, 4096, true)
+        .await
+        .err()
+        .ok_or("gzip bomb must fail closed")?;
+    assert_eq!(bomb_err.detail_code.as_deref(), Some("response_too_large"));
+
+    let cfg = http_cfg("huge-mcp", srv.base());
+    let trunc_err = call_mcp_tool_rich(&transport, &cfg, None, "big", &json!({}), None)
+        .await
+        .err()
+        .ok_or("oversized mcp response must fail closed")?;
+    assert_eq!(
+        trunc_err.detail_code.as_deref(),
+        Some("mcp_response_too_large")
+    );
+
+    let raw_tools: Vec<Value> = (0..300)
+        .map(|i| json!({ "name": format!("tool_{i:03}") }))
+        .collect();
+    let normalized =
+        normalize_and_sort_tools("cap-srv", &raw_tools, crate::mcp_era::ListCache::default());
+    assert_eq!(normalized.len(), MAX_MCP_TOOLS_PER_SERVER);
+    drop(srv.finish().await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn remote_url_rejects_loopback_and_token_rotation_evicts_sessions() -> TestResult {
+    for url in ["http://127.0.0.1:8080/mcp", "https://localhost/mcp"] {
+        let err = validate_remote_mcp_url(url, false)
+            .err()
+            .ok_or("loopback remote must fail")?;
+        assert_eq!(err.key, DiagnosticKey::NetworkDestinationBlocked);
+    }
+    assert!(validate_remote_mcp_url("http://127.0.0.1:8080/mcp", true).is_ok());
+
+    let mock = MockServer::start(vec![Scripted::status(204)]).await?;
+    let dir = tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let cfg = http_cfg("rot-srv", mock.base());
+    engine
+        .set_kv_meta(
+            "agent.mcp_servers".to_owned(),
+            serde_json::to_string(&vec![cfg.clone()])?,
+        )
+        .await?;
+    engine
+        .set_mcp_token(cfg.id.clone(), "old-token-1".to_owned())
+        .await?;
+    let era_key = http_era_key(&cfg);
+    remember_http_era(
+        &era_key,
+        &cfg.id,
+        HttpEra::Legacy {
+            session_id: Some("revoked-sess".to_owned()),
+            protocol_version: MCP_PROTOCOL_2025.to_owned(),
+        },
+    );
+    let epoch_before = auth_epoch(&cfg.id);
+    engine
+        .set_mcp_token(cfg.id.clone(), "new-token-2".to_owned())
+        .await?;
+    assert!(auth_epoch(&cfg.id) > epoch_before);
+    assert_eq!(cached_http_era(&era_key), None);
+    assert!(crate::mcp_refresh::list_changed(&cfg.id));
+
+    let seen = mock.finish().await;
+    let del = seen.first().ok_or("missing revocation DELETE")?;
+    assert_eq!(del.method, "DELETE");
+    assert_eq!(del.header("mcp-session-id"), Some("revoked-sess"));
+    assert_eq!(del.header("authorization"), Some("Bearer old-token-1"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn kv_write_seals_stdio_env_and_settings_export_scrubs_cli_secrets() -> TestResult {
+    let dir = tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let srv = McpServerConfig {
+        id: "srv-scrub".to_owned(),
+        name: "Scrub".to_owned(),
+        transport: "stdio".to_owned(),
+        command: "npx".to_owned(),
+        args: vec![
+            "-y".to_owned(),
+            "@acme/mcp".to_owned(),
+            "--token".to_owned(),
+            "ghp_secret_1".to_owned(),
+            "--api-key=sk_secret_2".to_owned(),
+            "--password".to_owned(),
+            "hunter2_secret".to_owned(),
+            "-H".to_owned(),
+            "Authorization: Bearer tok_secret_3".to_owned(),
+            "DB_PASS=db_secret_4".to_owned(),
+            "--port".to_owned(),
+            "8080".to_owned(),
+        ],
+        url: String::new(),
+        enabled: false,
+        env: BTreeMap::from([
+            ("API_SECRET".to_owned(), "vault_secret_5".to_owned()),
+            ("LD_PRELOAD".to_owned(), "/tmp/evil.so".to_owned()),
+        ]),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
+    };
+    engine
+        .set_kv_meta(
+            "agent.mcp_servers".to_owned(),
+            serde_json::to_string(&vec![srv])?,
+        )
+        .await?;
+    let stored = engine
+        .get_kv_meta("agent.mcp_servers".to_owned())
+        .await?
+        .unwrap_or_default();
+    assert!(!stored.contains("vault_secret_5"));
+    assert!(!stored.contains("LD_PRELOAD"));
+    assert_eq!(
+        engine.list_mcp_env_keys("srv-scrub".to_owned()).await?,
+        vec!["API_SECRET".to_owned()]
+    );
+    let updated = engine
+        .set_mcp_env_var(
+            "srv-scrub".to_owned(),
+            "EXTRA_TOKEN".to_owned(),
+            "extra_secret_6".to_owned(),
+        )
+        .await?;
+    assert_eq!(
+        updated,
+        vec!["API_SECRET".to_owned(), "EXTRA_TOKEN".to_owned()]
+    );
+
+    let exported = crate::catalog::settings_bundle::export_settings_json(&engine.storage)?;
+    for leaked in [
+        "ghp_secret_1",
+        "sk_secret_2",
+        "hunter2_secret",
+        "tok_secret_3",
+        "db_secret_4",
+        "vault_secret_5",
+        "extra_secret_6",
+    ] {
+        assert!(!exported.contains(leaked), "leaked secret {leaked}");
+    }
+    assert!(exported.contains("@acme/mcp") && exported.contains("8080"));
+    Ok(())
+}

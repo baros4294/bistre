@@ -10,16 +10,12 @@
 //!   whole body is yielded once at EOF.
 //! - Hard `64 MiB` cap on buffered, undispatched bytes.
 
-use std::time::Duration;
-
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
-/// Idle timeout before the first byte (slow-first-token reasoning models).
-pub(crate) const INITIAL_LINE_TIMEOUT: Duration = Duration::from_secs(300);
-/// Idle timeout between chunks once streaming started.
-pub(crate) const STREAMING_LINE_TIMEOUT: Duration = Duration::from_secs(90);
 /// Maximum buffered, not-yet-dispatched bytes.
 pub(crate) const MAX_SSE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
+/// Default first-delta stream timeout alias used by provider HTTP client read budgets.
+pub(crate) use crate::providers::idle_timeout::IDLE_AWAITING_DEFAULT as INITIAL_LINE_TIMEOUT;
 
 /// Incremental Server-Sent Events framer.
 #[derive(Debug, Default)]

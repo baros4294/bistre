@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, ProviderDialect,
@@ -30,8 +29,8 @@ use crate::tools::{ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_w
 /// Spill threshold for persisted tool outputs (`32 KiB`).
 pub(crate) const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
 
-/// Maximum direct MCP tool schemas exposed before deferring the rest behind `mcp_schema`.
-pub(crate) const MAX_DIRECT_MCP_TOOLS: usize = 2;
+/// Maximum direct MCP tool schemas exposed before deferring the rest behind `mcp_schema`/`mcp_call`.
+pub(crate) const MAX_DIRECT_MCP_TOOLS: usize = 6;
 /// Consecutive tool failures that trip the loop safety breaker.
 pub(crate) const MAX_CONSECUTIVE_TOOL_FAILURES: u32 = 4;
 
@@ -163,6 +162,7 @@ pub(crate) fn permission_key(tool_name: &str) -> &str {
     match tool_name {
         "fs_list" => "glob",
         "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => "edit",
+        "mcp_call" => "mcp",
         other => other,
     }
 }
@@ -251,8 +251,8 @@ pub(crate) fn load_cached_mcp_tools(
     }
 }
 
-/// Enabled MCP server tools under deterministic names `mcp__<server_id>__<tool_name>`, minus
-/// the ones turned off, sorted by name.
+/// Enabled MCP server tools under deterministic collision-free wire names (`<= 64` chars),
+/// minus the ones turned off, sorted by name (`D2-2`).
 fn enabled_mcp_entries(
     storage: &StorageHandle,
     permissions: &HashMap<String, ToolPermission>,
@@ -262,20 +262,8 @@ fn enabled_mcp_entries(
     }
     let mut mcp_entries: Vec<(String, McpServerConfig, McpDiscoveredTool)> = Vec::new();
     for srv in load_enabled_mcp_servers(storage) {
-        let safe_srv: String = srv
-            .id
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-            .take(24)
-            .collect();
         for def in load_cached_mcp_tools(storage, &srv.id) {
-            let safe_tool: String = def
-                .name
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-                .take(36)
-                .collect();
-            let exposed = format!("mcp__{safe_srv}__{safe_tool}");
+            let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
             if permissions.get(&exposed) == Some(&ToolPermission::Off) {
                 continue;
             }
@@ -328,12 +316,10 @@ pub(crate) fn offer_dynamic_turn_tools(
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("task_control"))
         {
-            let at = catalog
-                .canonical_schemas
-                .partition_point(|s| s.get("name").and_then(Value::as_str) < Some("task_control"));
+            // Append at tail so unlocking `task_control` mid-run never shifts earlier tool indices.
             catalog
                 .canonical_schemas
-                .insert(at, crate::tools::task_control_schema());
+                .push(crate::tools::task_control_schema());
         }
         *task_control_offered = true;
     }
@@ -445,10 +431,11 @@ pub(crate) fn resolve_active_tool_catalog(
     let defer_excess = mcp_entries.len() > MAX_DIRECT_MCP_TOOLS;
     for (idx, (exposed, srv, def)) in mcp_entries.into_iter().enumerate() {
         mcp_dispatch.insert(exposed.clone(), (srv, def.name.clone()));
+        let parameters = crate::mcp::sanitize::sanitize_mcp_input_schema(Some(def.input_schema));
         let schema = json!({
             "name": exposed,
             "description": def.description,
-            "parameters": def.input_schema,
+            "parameters": parameters,
         });
         if defer_excess && idx >= MAX_DIRECT_MCP_TOOLS {
             deferred_mcp_schemas.insert(exposed, schema);
@@ -457,24 +444,9 @@ pub(crate) fn resolve_active_tool_catalog(
         }
     }
 
-    if !deferred_mcp_schemas.is_empty() {
-        let mut names: Vec<&str> = deferred_mcp_schemas.keys().map(String::as_str).collect();
-        names.sort_unstable();
-        schemas.push(json!({
-            "name": "mcp_schema",
-            "description": format!(
-                "Inspect the full parameter schema for deferred MCP tools before calling them. Available deferred tools: {}",
-                names.join(", ")
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "tool_name": { "type": "string" }
-                },
-                "required": ["tool_name"]
-            }
-        }));
-    }
+    schemas.extend(crate::mcp::agent_dispatch::deferred_mcp_meta_schemas(
+        &deferred_mcp_schemas,
+    ));
 
     schemas.sort_by(|a, b| {
         let an = a.get("name").and_then(Value::as_str).unwrap_or("");
@@ -666,63 +638,21 @@ async fn dispatch_single_tool(
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<ToolExecutionOutput> {
     if tool_name == "mcp_schema" {
-        let wanted = args
-            .get("tool_name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-        let schema = catalog.deferred_mcp_schemas.get(wanted).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
-        })?;
-        return Ok(ToolExecutionOutput {
-            tool_name: "mcp_schema".to_owned(),
-            risk_tier: ToolRiskTier::Tier0ReadOnly,
-            ok: true,
-            summary: format!("Loaded schema for {wanted}"),
-            output_text: serde_json::to_string_pretty(schema)
-                .unwrap_or_else(|_| schema.to_string()),
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: 0,
-            media_attachments: Vec::new(),
-        });
+        return crate::mcp::agent_dispatch::dispatch_mcp_schema(catalog, args);
+    }
+    if tool_name == "mcp_call" {
+        return crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args).await;
     }
 
     if let Some((srv, remote_name)) = catalog.mcp_dispatch.get(tool_name) {
-        let started = Instant::now();
-        let bearer = match services.vault.get(&crate::mcp::bearer_vault_key(&srv.id)) {
-            Ok(Some(b)) => match String::from_utf8(b.to_vec()) {
-                Ok(s) => Some(s),
-                Err(err) => {
-                    tracing::warn!(%err, "mcp bearer utf8 decode failed");
-                    None
-                }
-            },
-            Ok(None) => None,
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "mcp bearer lookup failed");
-                None
-            }
-        };
-        let out = crate::mcp::call_mcp_tool_rich(
-            &services.mcp_http,
+        return crate::mcp::agent_dispatch::invoke_mcp_tool(
+            services,
+            tool_name,
             srv,
-            bearer.as_deref(),
             remote_name,
             args,
-            Some(&services.data_dir),
         )
-        .await?;
-        return Ok(ToolExecutionOutput {
-            tool_name: tool_name.to_owned(),
-            risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-            ok: !out.is_error,
-            summary: format!("{} ({})", remote_name, srv.name),
-            output_text: crate::mcp_era::wrap_mcp_result(&srv.name, remote_name, &out.text),
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-            media_attachments: out.media_attachments,
-        });
+        .await;
     }
 
     match tool_name {

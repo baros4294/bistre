@@ -290,6 +290,8 @@ pub(crate) struct DefaultModelsPrefs {
     pub translation_provider_id: String,
     pub translation_model_id: String,
     pub translation_target_language: String,
+    pub stt_provider_id: String,
+    pub stt_model_id: String,
 }
 
 impl Default for DefaultModelsPrefs {
@@ -308,6 +310,8 @@ impl Default for DefaultModelsPrefs {
             translation_provider_id: String::new(),
             translation_model_id: String::new(),
             translation_target_language: "English".to_owned(),
+            stt_provider_id: String::new(),
+            stt_model_id: String::new(),
         }
     }
 }
@@ -351,6 +355,8 @@ pub(crate) fn load_provider_advanced(
                 })
                 .collect()
         });
+    let flag =
+        |name: &str, default: bool| val.get(name).and_then(Value::as_bool).unwrap_or(default);
     ProviderAdvancedPrefs {
         custom_dialect: CUSTOM_DIALECTS
             .iter()
@@ -363,35 +369,14 @@ pub(crate) fn load_provider_advanced(
             _ => AuthMode::Native,
         },
         default_thinking_effort: ReasoningEffort::parse(text("defaultThinkingEffort")),
-        use_stateful_chaining: val
-            .get("useStatefulChaining")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        use_legacy_fallback: val
-            .get("useLegacyFallback")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        anthropic_cache_1h: val
-            .get("anthropicCache1h")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        enable_server_compaction: val
-            .get("enableServerCompaction")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        provider_tools: val
-            .get("providerTools")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        paid_provider_tools: val
-            .get("paidProviderTools")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        use_stateful_chaining: flag("useStatefulChaining", false),
+        use_legacy_fallback: flag("useLegacyFallback", true),
+        anthropic_cache_1h: flag("anthropicCache1h", false),
+        enable_server_compaction: flag("enableServerCompaction", true),
+        provider_tools: flag("providerTools", false),
+        paid_provider_tools: flag("paidProviderTools", false),
         service_tier: bistre_protocol::ServiceTier::parse(text("serviceTier")),
-        background_long_decode: val
-            .get("backgroundLongDecode")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        background_long_decode: flag("backgroundLongDecode", false),
         allow_insecure_http: val
             .get("allowInsecureHttp")
             .or_else(|| val.get("allow_insecure_http"))
@@ -497,27 +482,19 @@ pub(crate) fn load_default_models(storage: &StorageHandle) -> DefaultModelsPrefs
             .trim()
             .to_owned()
     };
+    let get_b = |k: &str| val.get(k).and_then(Value::as_bool).unwrap_or(true);
     let target_lang = get_s("translationTargetLanguage");
     DefaultModelsPrefs {
         global_provider_id: get_s("globalProviderId"),
         global_model_id: get_s("globalModelId"),
-        title_follow_global: val
-            .get("titleFollowGlobal")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
+        title_follow_global: get_b("titleFollowGlobal"),
         title_provider_id: get_s("titleProviderId"),
         title_model_id: get_s("titleModelId"),
         title_prompt_template: get_s("titlePromptTemplate"),
-        summary_follow_global: val
-            .get("summaryFollowGlobal")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
+        summary_follow_global: get_b("summaryFollowGlobal"),
         summary_provider_id: get_s("summaryProviderId"),
         summary_model_id: get_s("summaryModelId"),
-        translation_follow_global: val
-            .get("translationFollowGlobal")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
+        translation_follow_global: get_b("translationFollowGlobal"),
         translation_provider_id: get_s("translationProviderId"),
         translation_model_id: get_s("translationModelId"),
         translation_target_language: if target_lang.is_empty() {
@@ -525,6 +502,8 @@ pub(crate) fn load_default_models(storage: &StorageHandle) -> DefaultModelsPrefs
         } else {
             target_lang
         },
+        stt_provider_id: get_s("sttProviderId"),
+        stt_model_id: get_s("sttModelId"),
     }
 }
 
@@ -680,6 +659,14 @@ mod tests {
         }
         storage.set_kv_meta("thread_spend_limit:t1".to_owned(), String::new())?;
         assert_eq!(load_thread_spend_limit(&storage, "t1")?, None);
+
+        storage.set_kv_meta(
+            "settings.default_models".to_owned(),
+            r#"{"sttProviderId":"openai","sttModelId":"test-stt-model"}"#.to_owned(),
+        )?;
+        let dm = load_default_models(&storage);
+        assert_eq!(dm.stt_provider_id, "openai");
+        assert_eq!(dm.stt_model_id, "test-stt-model");
         Ok(())
     }
 

@@ -1,4 +1,5 @@
 mod attachment_send_tests;
+mod continuation_tiers_tests;
 mod core_tests;
 mod daemon_ipc_tests;
 pub(crate) mod egress_tests;
@@ -9,4 +10,6 @@ mod prompt_surface_tests;
 mod slot_and_agent_tests;
 mod storage_and_ipc_tests;
 pub(crate) mod test_support;
+mod wallet_and_resilience_tests;
 pub(crate) mod wallet_flow_tests;
+mod wire_integrity_tests;

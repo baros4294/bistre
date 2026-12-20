@@ -95,6 +95,7 @@ fn captures_openai_encrypted_reasoning_and_function_call() {
         r#"{"type":"response.output_item.done","item":{"id":"rs_1","type":"reasoning","summary":[{"type":"summary_text","text":"checked"}],"encrypted_content":"enc_blob_xyz"}}"#,
         r#"{"type":"response.output_item.added","item":{"id":"fc_1","type":"function_call","call_id":"call_42","name":"grep"}}"#,
         r#"{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"pattern\":\"WAL\"}"}"#,
+        r#"{"type":"response.output_item.done","item":{"id":"fc_1","type":"function_call","status":"completed","call_id":"call_42","name":"grep","arguments":"{\"pattern\":\"WAL\"}"}}"#,
         r#"{"type":"response.completed","response":{"id":"resp_99","output":[]}}"#,
     ];
     for f in frames {
@@ -210,6 +211,8 @@ fn responses_calls_without_ids_stay_separate_by_output_index() {
             r#"{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"grep"}}"#,
             r#"{"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\"path\":\"a\"}"}"#,
             r#"{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"pattern\":\"b\"}"}"#,
+            r#"{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","status":"completed","name":"read","arguments":"{\"path\":\"a\"}"}}"#,
+            r#"{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","status":"completed","name":"grep","arguments":"{\"pattern\":\"b\"}"}}"#,
         ],
     );
     let calls: Vec<(&str, &str)> = st
@@ -235,6 +238,7 @@ fn a_resent_chat_function_name_is_not_doubled() {
             r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"grep","arguments":"{}"}}]}}]}"#,
             r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"re","arguments":""}}]}}]}"#,
             r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"name":"ad","arguments":"{}"}}]}}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
         ],
     );
     let names: Vec<&str> = st.out.tool_calls.iter().map(|c| c.name.as_str()).collect();

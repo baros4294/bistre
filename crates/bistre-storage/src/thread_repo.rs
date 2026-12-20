@@ -9,7 +9,7 @@ use super::{
 use rusqlite::TransactionBehavior;
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
-const THREAD_KV_PREFIXES: [&str; 9] = [
+const THREAD_KV_PREFIXES: [&str; 10] = [
     "thread_todos:",
     "thread_reply_prefill:",
     "thread.last_viewed_rev:",
@@ -17,6 +17,7 @@ const THREAD_KV_PREFIXES: [&str; 9] = [
     "thread_spend_limit:",
     "thread_context_start:",
     "thread_excluded:",
+    "thread_masked_tools:",
     "thread_goal:",
     "thread_persistent:",
 ];
@@ -264,6 +265,11 @@ impl StorageHandle {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
+            tx.execute(
+                "DELETE FROM tool_execution_intents WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
+                [&thread_id],
+            )
+            .map_err(map_sqlite_err)?;
             tx.execute(
                 "DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
                 [&thread_id],

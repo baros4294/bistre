@@ -373,7 +373,7 @@ fn tool_rows(
     for schema in &catalog.canonical_schemas {
         let name = schema_name(schema);
         let tokens = tool_schema_tokens(schema, model);
-        if name.starts_with("mcp__") || name == "mcp_schema" {
+        if name.starts_with("mcp__") || name == "mcp_schema" || name == "mcp_call" {
             rows.mcp_sent = bump(rows.mcp_sent, tokens);
             add(&mut rows, name, tokens, false);
         } else {

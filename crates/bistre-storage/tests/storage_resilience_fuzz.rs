@@ -8,7 +8,10 @@ use bistre_storage::durability::{
     ConnectionRole, StorageErrorKind, classify_storage_error, configure_sqlite_connection,
     map_sqlite_err, verify_db_integrity,
 };
-use bistre_storage::{CURRENT_SCHEMA_VERSION, StorageHandle};
+use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite};
+use bistre_storage::{
+    CURRENT_SCHEMA_VERSION, CreateAgentRunParams, StorageHandle, ToolIntentState,
+};
 use rusqlite::{Connection, OpenFlags};
 use tempfile::tempdir;
 
@@ -147,10 +150,16 @@ fn full_schema_upgrade_matrix_reaches_current_and_rejects_downgrade() -> TestRes
             &matrix_path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        if from_v == CURRENT_SCHEMA_VERSION - 1 {
+        if from_v == 16 {
             conn.execute_batch(
                 "DROP INDEX IF EXISTS idx_pending_remote_deletions_due;
                  DROP TABLE IF EXISTS pending_remote_deletions;",
+            )?;
+        }
+        if from_v == CURRENT_SCHEMA_VERSION - 1 {
+            conn.execute_batch(
+                "DROP INDEX IF EXISTS idx_tool_execution_intents_state;
+                 DROP TABLE IF EXISTS tool_execution_intents;",
             )?;
         }
         conn.pragma_update(None, "user_version", from_v)?;
@@ -161,23 +170,31 @@ fn full_schema_upgrade_matrix_reaches_current_and_rejects_downgrade() -> TestRes
         let _stats = upgraded.shutdown()?;
     }
 
-    // Verify pending_remote_deletions table + index exist as a standard rowid-backed table.
+    // Verify pending_remote_deletions and tool_execution_intents exist as standard rowid tables.
     let verify_conn = Connection::open_with_flags(
         &matrix_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    let table_ddl: String = verify_conn.query_row(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pending_remote_deletions'",
-        [],
-        |r| r.get(0),
-    )?;
-    let due_idx_exists: bool = verify_conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_pending_remote_deletions_due')",
-        [],
-        |r| r.get(0),
-    )?;
-    assert!(!table_ddl.to_ascii_uppercase().contains("WITHOUT"));
-    assert!(due_idx_exists);
+    for (tbl, idx) in [
+        (
+            "pending_remote_deletions",
+            "idx_pending_remote_deletions_due",
+        ),
+        ("tool_execution_intents", "idx_tool_execution_intents_state"),
+    ] {
+        let ddl: String = verify_conn.query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [tbl],
+            |r| r.get(0),
+        )?;
+        let idx_exists: bool = verify_conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+            [idx],
+            |r| r.get(0),
+        )?;
+        assert!(!ddl.to_ascii_uppercase().contains("WITHOUT"));
+        assert!(idx_exists);
+    }
     drop(verify_conn);
 
     // Future schema downgrade (`CURRENT_SCHEMA_VERSION + 1`) fails closed.
@@ -296,5 +313,217 @@ fn pending_remote_deletions_queue_idempotency_backoff_and_reopen() -> TestResult
         0
     );
     let _stats = reopened.shutdown()?;
+    Ok(())
+}
+
+/// Verifies `v18` `tool_execution_intents` upsert/transition/list and crash recovery:
+/// non-replay-safe `executing` transitions fail-closed to `indeterminate` (never replayed),
+/// non-replay-safe `pending` becomes `failed`, and replay-safe `pending`/`executing` become
+/// `pending` and return in `replayable_tool_intents`.
+#[test]
+fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("intents.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(storage.health()?.schema_version, 18);
+
+    storage.upsert_tool_execution_intent(
+        "r1".to_owned(),
+        "c_shell".to_owned(),
+        "k1".to_owned(),
+        false,
+        ToolIntentState::Executing,
+        100,
+    )?;
+    storage.upsert_tool_execution_intent(
+        "r1".to_owned(),
+        "c_edit".to_owned(),
+        "k2".to_owned(),
+        false,
+        ToolIntentState::Pending,
+        101,
+    )?;
+    storage.upsert_tool_execution_intent(
+        "r1".to_owned(),
+        "c_read".to_owned(),
+        "k3".to_owned(),
+        true,
+        ToolIntentState::Executing,
+        102,
+    )?;
+    storage.upsert_tool_execution_intent(
+        "r1".to_owned(),
+        "c_grep".to_owned(),
+        "k4".to_owned(),
+        true,
+        ToolIntentState::Pending,
+        103,
+    )?;
+    storage.upsert_tool_execution_intent(
+        "r1".to_owned(),
+        "c_done".to_owned(),
+        "k5".to_owned(),
+        false,
+        ToolIntentState::Completed,
+        104,
+    )?;
+
+    assert!(storage.transition_tool_execution_intent(
+        "r1".to_owned(),
+        "c_done".to_owned(),
+        ToolIntentState::Completed,
+        105
+    )?);
+    assert!(!storage.transition_tool_execution_intent(
+        "r1".to_owned(),
+        "missing".to_owned(),
+        ToolIntentState::Failed,
+        106
+    )?);
+
+    let batch = storage.recover_interrupted_runs_atomic(&["read", "grep"])?;
+    assert_eq!(batch.indeterminate_tool_intents, 1);
+    assert_eq!(batch.replayable_tool_intents.len(), 2);
+    assert!(
+        batch
+            .replayable_tool_intents
+            .iter()
+            .all(|i| i.replay_safe && i.state == ToolIntentState::Pending)
+    );
+
+    let intents = storage.list_tool_execution_intents("r1".to_owned())?;
+    let state_of = |call_id: &str| {
+        intents
+            .iter()
+            .find(|i| i.tool_call_id == call_id)
+            .map(|i| i.state)
+    };
+    assert_eq!(state_of("c_shell"), Some(ToolIntentState::Indeterminate));
+    assert_eq!(state_of("c_edit"), Some(ToolIntentState::Failed));
+    assert_eq!(state_of("c_read"), Some(ToolIntentState::Pending));
+    assert_eq!(state_of("c_grep"), Some(ToolIntentState::Pending));
+    assert_eq!(state_of("c_done"), Some(ToolIntentState::Completed));
+    assert_eq!(
+        ToolIntentState::parse("indeterminate"),
+        Some(ToolIntentState::Indeterminate)
+    );
+    assert_eq!(ToolIntentState::parse("unknown"), None);
+    let _stats = storage.shutdown()?;
+    Ok(())
+}
+
+/// Verifies single-transaction assistant commit + WAL clear and manual continue in-place vs sibling branch.
+#[test]
+fn atomic_assistant_commit_and_manual_continue_clear_wal_chunks() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("atomic_commit.sqlite"))?;
+    let thread = storage.create_thread(None, "Atomic", ThreadMode::Act, None, None)?;
+    let user = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Prompt".to_owned(),
+        None,
+    )?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(user.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+    storage.append_agent_run_chunks(vec![StagedChunkWrite {
+        run_id: run.id.clone(),
+        kind: ChunkKind::Text,
+        seq: 0,
+        payload: "partial ".to_owned(),
+    }])?;
+
+    let committed = storage.commit_assistant_node_and_clear_wal(
+        run.id.clone(),
+        thread.id.clone(),
+        Some(user.id.clone()),
+        "partial answer".to_owned(),
+        Some(r#"{"truncated":true}"#.to_owned()),
+        1_000,
+    )?;
+    assert_eq!(
+        storage
+            .get_thread(&thread.id)?
+            .and_then(|t| t.active_head_node_id),
+        Some(committed.id.clone())
+    );
+    assert_eq!(
+        storage
+            .get_agent_run(&run.id)?
+            .map(|r| r.partial_text_buffer),
+        Some(String::new())
+    );
+
+    // Leaf with zero children updates in place and clears WAL chunks atomically.
+    storage.append_agent_run_chunks(vec![StagedChunkWrite {
+        run_id: run.id.clone(),
+        kind: ChunkKind::Text,
+        seq: 1,
+        payload: "more".to_owned(),
+    }])?;
+    let in_place = storage.commit_manual_continue_atomic(
+        run.id.clone(),
+        thread.id.clone(),
+        committed.id.clone(),
+        user.id.clone(),
+        "partial answer more".to_owned(),
+        Some(r#"{"truncated":false}"#.to_owned()),
+        2_000,
+    )?;
+    assert_eq!(in_place.id, committed.id);
+    assert_eq!(in_place.content, "partial answer more");
+    assert_eq!(
+        storage
+            .get_agent_run(&run.id)?
+            .map(|r| r.partial_text_buffer),
+        Some(String::new())
+    );
+
+    // Once a child exists, manual continue inserts a sibling assistant node and advances head.
+    let _child = storage.append_node(
+        thread.id.clone(),
+        Some(committed.id.clone()),
+        NodeRole::User,
+        "next".to_owned(),
+        None,
+    )?;
+    storage.append_agent_run_chunks(vec![StagedChunkWrite {
+        run_id: run.id.clone(),
+        kind: ChunkKind::Text,
+        seq: 2,
+        payload: "branch".to_owned(),
+    }])?;
+    let sibling = storage.commit_manual_continue_atomic(
+        run.id.clone(),
+        thread.id.clone(),
+        committed.id.clone(),
+        user.id.clone(),
+        "branched continuation".to_owned(),
+        None,
+        3_000,
+    )?;
+    assert_ne!(sibling.id, committed.id);
+    assert_eq!(sibling.parent_id.as_deref(), Some(user.id.as_str()));
+    assert_eq!(
+        storage
+            .get_thread(&thread.id)?
+            .and_then(|t| t.active_head_node_id),
+        Some(sibling.id)
+    );
+    assert_eq!(
+        storage
+            .get_agent_run(&run.id)?
+            .map(|r| r.partial_text_buffer),
+        Some(String::new())
+    );
+    let _stats = storage.shutdown()?;
     Ok(())
 }

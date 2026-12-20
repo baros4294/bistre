@@ -464,3 +464,140 @@ async fn model_override_output_kind_routes_uncataloged_image_model_and_fails_clo
     assert!(server.finish().await.is_empty());
     Ok(())
 }
+
+/// STT model discovery uses configured `DefaultModelsPrefs.stt_model_id` first, then catalog
+/// audio-to-text metadata, then cached capability keywords, and finally `provider.default_model`.
+#[tokio::test]
+async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never_hardcoded() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let prof = crate::test_support::provider(ProviderDialect::OpenAi, "https://paid.test/v1");
+    engine
+        .set_kv_meta(
+            format!("provider.cached_models:{}", prof.id),
+            json!({"models": [{"id": "test-chat-model"}, {"id": "test-audio-catalog"}]})
+                .to_string(),
+        )
+        .await?;
+    engine.pricing.publish(catalog(
+        "test-audio-catalog",
+        ModelRates {
+            input_modalities: Some(writes(&[Modality::Audio])),
+            output_modalities: Some(writes(&[Modality::Text])),
+            ..ModelRates::default()
+        },
+    ));
+    let snap = engine.pricing.snapshot();
+    let from_catalog =
+        crate::media::stt_billing::resolve_stt_model(&engine.storage, &prof, Some(&snap));
+    assert_eq!(from_catalog.as_deref(), Some("test-audio-catalog"));
+
+    engine
+        .set_kv_meta(
+            "settings.default_models".to_owned(),
+            json!({"sttProviderId": prof.id, "sttModelId": "test-pinned-stt"}).to_string(),
+        )
+        .await?;
+    let from_prefs =
+        crate::media::stt_billing::resolve_stt_model(&engine.storage, &prof, Some(&snap));
+    assert_eq!(from_prefs.as_deref(), Some("test-pinned-stt"));
+    Ok(())
+}
+
+/// OpenAI `/audio/transcriptions` honors configured STT model, `KeyRing` 401 failover, custom
+/// headers, and Wallet Shield audio-duration billing (settles on success, releases at `$0` on
+/// HTTP 500, and fails closed when unpriced under a daily ceiling).
+#[tokio::test]
+async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_error() -> TestResult
+{
+    let server = MockServer::start(vec![
+        Scripted::status(401),
+        Scripted::json(
+            200,
+            &json!({"text": "spoken words", "usage": {"seconds": 2}}),
+        ),
+        Scripted::status(500),
+        Scripted::status(500),
+        Scripted::status(500),
+    ])
+    .await?;
+    let chat = paid_chat(&server, "test-stt-model").await?;
+    chat.engine
+        .set_kv_meta(
+            format!("provider.overrides:{}", chat.provider_id),
+            json!({"headers_json": r#"{"X-Bistre-Stt":"active"}"#}).to_string(),
+        )
+        .await?;
+    let prof = chat
+        .engine
+        .list_providers()
+        .await?
+        .into_iter()
+        .find(|p| p.id == chat.provider_id)
+        .ok_or("missing paid provider")?;
+    let wav = crate::media::pcm_audio::wrap_pcm16_as_wav(&vec![0_u8; 64_000], 16_000);
+    let rates = ModelRates {
+        input_per_mtok: 1_000_000,
+        output_per_mtok: 2_000_000,
+        ..ModelRates::default()
+    };
+    let ring = crate::test_support::keys(&["sk-bad", "sk-good"]);
+
+    let http = chat.engine.http_client()?;
+    // 1. Success path: 401 rotates to second key, sends configured model & header, settles spend.
+    let text = crate::media_fallback::transcribe_ephemeral_wav(
+        &chat.engine.storage,
+        http,
+        &prof,
+        &ring,
+        "test-stt-model",
+        Some(rates),
+        &wav,
+    )
+    .await?;
+    assert_eq!(text, "spoken words");
+    let spend_after_ok = chat.engine.storage.sum_wallet_spend_micros()?.as_micros();
+    assert!(spend_after_ok > 0);
+
+    // 2. Provider 500 error releases reservation cleanly (spend unchanged).
+    let err = crate::media_fallback::transcribe_ephemeral_wav(
+        &chat.engine.storage,
+        http,
+        &prof,
+        &ring,
+        "test-stt-model",
+        Some(rates),
+        &wav,
+    )
+    .await;
+    assert!(err.is_err());
+    assert_eq!(
+        chat.engine.storage.sum_wallet_spend_micros()?.as_micros(),
+        spend_after_ok
+    );
+
+    // 3. Unpriced STT under a daily ceiling fails closed without touching the server.
+    set_daily_ceiling(&chat.engine, 5_000_000).await?;
+    let unpriced = crate::media_fallback::transcribe_ephemeral_wav(
+        &chat.engine.storage,
+        http,
+        &prof,
+        &ring,
+        "test-stt-model",
+        None,
+        &wav,
+    )
+    .await;
+    assert_eq!(
+        unpriced.err().map(|e| e.key),
+        Some(DiagnosticKey::WalletPriceUnknown)
+    );
+
+    let reqs = server.finish().await;
+    let ok_req = reqs.get(1).ok_or("missing failover request")?;
+    assert_eq!(ok_req.header("authorization"), Some("Bearer sk-good"));
+    assert_eq!(ok_req.header("x-bistre-stt"), Some("active"));
+    assert!(String::from_utf8_lossy(&ok_req.body).contains("test-stt-model"));
+    Ok(())
+}

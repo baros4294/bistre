@@ -154,6 +154,45 @@ pub(crate) fn billable_usage(
     }
     (usage, estimated)
 }
+
+/// Computes the incremental pre-flight Wallet Shield surcharge beyond base history input tokens:
+/// tool schema input tokens, paid server-tool fees (search / code execution), and service-tier
+/// multiplier delta (priority / fast > 1x).
+#[must_use]
+pub(crate) fn estimate_preflight_tool_and_tier_surcharge(
+    rates: &crate::registry::ModelRates,
+    base_input_tokens: u64,
+    schema_tokens: u64,
+    paid_tools: crate::paid_tools::PaidTools,
+    service_tier: bistre_protocol::ServiceTier,
+) -> MoneyMicros {
+    let mut extra: i64 = 0;
+    if schema_tokens > 0 && rates.input_per_mtok > 0 {
+        let schema_cost =
+            (i128::from(schema_tokens) * i128::from(rates.input_per_mtok)) / 1_000_000;
+        extra = extra.saturating_add(i64::try_from(schema_cost).unwrap_or(i64::MAX));
+    }
+    if paid_tools.search
+        && let Some(search_fee) = rates.per_search_micros.filter(|&v| v > 0)
+    {
+        extra = extra.saturating_add(search_fee);
+    }
+    if paid_tools.any()
+        && !paid_tools.search
+        && let Some(code_fee) = rates.per_code_session_micros.filter(|&v| v > 0)
+    {
+        extra = extra.saturating_add(code_fee);
+    }
+    let bps = rates.tier_reserve_bps(service_tier);
+    if bps > 10_000 && rates.input_per_mtok > 0 {
+        let total_in = base_input_tokens.saturating_add(schema_tokens);
+        let base_in_cost = (i128::from(total_in) * i128::from(rates.input_per_mtok)) / 1_000_000;
+        let delta_bps = i128::from(bps - 10_000);
+        let tier_delta = (base_in_cost * delta_bps) / 10_000;
+        extra = extra.saturating_add(i64::try_from(tier_delta).unwrap_or(i64::MAX));
+    }
+    MoneyMicros::from_micros(extra.max(0))
+}
 #[cfg(test)]
 mod tests {
     use super::*;

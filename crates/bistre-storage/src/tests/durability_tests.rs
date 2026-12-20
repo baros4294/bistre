@@ -362,3 +362,39 @@ fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
     assert_eq!(page.get(1).map(|e| e.cursor), Some(c3));
     Ok(())
 }
+
+#[test]
+fn sanitize_portable_meta_scrubs_continuation_segments_and_keeps_portable_fields() -> TestResult {
+    let raw = serde_json::json!({
+        "thinking_text": "outer",
+        "response_id": "resp_outer",
+        "continuation_segments": [
+            {
+                "segment_index": 0,
+                "model_id": "test-chat-model",
+                "thinking_text": "seg0",
+                "signature": "sig_secret",
+                "encrypted_content": "enc_secret",
+                "server_state": { "response_id": "resp_0" },
+                "tool_calls": [{ "call_id": "c1", "name": "read", "thought_signature": "ts_secret" }]
+            },
+            { "signature": "only_opaque_dropped" }
+        ]
+    })
+    .to_string();
+    let cleaned = crate::sanitize_portable_meta(Some(&raw)).ok_or("expected portable meta")?;
+    assert!(
+        cleaned.contains("outer")
+            && cleaned.contains("seg0")
+            && cleaned.contains("test-chat-model")
+    );
+    assert!(!cleaned.contains("resp_outer") && !cleaned.contains("sig_secret"));
+    assert!(!cleaned.contains("enc_secret") && !cleaned.contains("ts_secret"));
+    let parsed: serde_json::Value = serde_json::from_str(&cleaned)?;
+    let segs = parsed
+        .get("continuation_segments")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("expected continuation_segments")?;
+    assert_eq!(segs.len(), 1);
+    Ok(())
+}

@@ -32,7 +32,6 @@ pub enum CachedCapability {
     NoServiceTier,
     NoAnthropicAdaptiveThinking,
     NoAnthropicTopLevelCache,
-    NoAnthropicApiVersion2026,
     NoGeminiApiRevision,
 }
 
@@ -51,7 +50,6 @@ impl CachedCapability {
             Self::NoServiceTier => "no_service_tier",
             Self::NoAnthropicAdaptiveThinking => "no_anthropic_adaptive_thinking",
             Self::NoAnthropicTopLevelCache => "no_anthropic_top_level_cache",
-            Self::NoAnthropicApiVersion2026 => "no_anthropic_api_version_2026",
             Self::NoGeminiApiRevision => "no_gemini_api_revision",
         }
     }
@@ -71,7 +69,6 @@ impl CachedCapability {
             "heal_strip_service_tier" => Some(Self::NoServiceTier),
             "heal_strip_adaptive_thinking" => Some(Self::NoAnthropicAdaptiveThinking),
             "heal_downgrade_anthropic_top_cache" => Some(Self::NoAnthropicTopLevelCache),
-            "heal_anthropic_api_version_legacy" => Some(Self::NoAnthropicApiVersion2026),
             "heal_strip_gemini_api_revision" => Some(Self::NoGeminiApiRevision),
             _ => None,
         }
@@ -140,7 +137,6 @@ pub fn active_capabilities(
         CachedCapability::NoServiceTier,
         CachedCapability::NoAnthropicAdaptiveThinking,
         CachedCapability::NoAnthropicTopLevelCache,
-        CachedCapability::NoAnthropicApiVersion2026,
         CachedCapability::NoGeminiApiRevision,
     ];
     all.into_iter()
@@ -232,8 +228,7 @@ pub fn apply_cached_capabilities(caps: &[CachedCapability], body: &mut Value) ->
             CachedCapability::NoAnthropicTopLevelCache => {
                 changed |= Http400Heal::DowngradeAnthropicTopLevelCacheToBlock.apply(body);
             }
-            CachedCapability::NoAnthropicApiVersion2026 | CachedCapability::NoGeminiApiRevision => {
-            }
+            CachedCapability::NoGeminiApiRevision => {}
         }
     }
     changed

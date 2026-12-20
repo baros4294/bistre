@@ -36,11 +36,55 @@ class EngineMcpServerConfig {
     this.args = const <String>[],
     this.url = '',
     this.enabled = true,
+    this.env = const <String, String>{},
+    this.envSecretKeys = const <String>[],
+    this.authMode = 'bearer',
   });
 
-  final String id, name, transport, command, url;
-  final List<String> args;
+  final String id, name, transport, command, url, authMode;
+  final List<String> args, envSecretKeys;
+  final Map<String, String> env;
   final bool enabled;
+
+  EngineMcpServerConfig copyWith({
+    String? name,
+    String? transport,
+    String? command,
+    List<String>? args,
+    String? url,
+    bool? enabled,
+    Map<String, String>? env,
+    List<String>? envSecretKeys,
+    String? authMode,
+  }) => EngineMcpServerConfig(
+    id: id,
+    name: name ?? this.name,
+    transport: transport ?? this.transport,
+    command: command ?? this.command,
+    args: args ?? this.args,
+    url: url ?? this.url,
+    enabled: enabled ?? this.enabled,
+    env: env ?? this.env,
+    envSecretKeys: envSecretKeys ?? this.envSecretKeys,
+    authMode: authMode ?? this.authMode,
+  );
+
+  /// Returns a heap-safe copy after `agent.mcp_servers` has been saved to core: folds newly
+  /// submitted non-empty `env` keys into sorted `envSecretKeys` and drops plaintext values.
+  EngineMcpServerConfig withoutPlaintextEnv() {
+    final keys = <String>{...envSecretKeys};
+    for (final entry in env.entries) {
+      if (entry.value.isEmpty) {
+        keys.remove(entry.key);
+      } else {
+        keys.add(entry.key);
+      }
+    }
+    return copyWith(
+      env: const <String, String>{},
+      envSecretKeys: keys.toList()..sort(),
+    );
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
@@ -50,18 +94,32 @@ class EngineMcpServerConfig {
     'args': args,
     'url': url,
     'enabled': enabled,
+    if (env.isNotEmpty) 'env': env,
+    if (envSecretKeys.isNotEmpty) 'env_secret_keys': envSecretKeys,
+    if (authMode.isNotEmpty && authMode != 'bearer') 'auth_mode': authMode,
   };
 
-  static EngineMcpServerConfig fromJson(Map<String, Object?> m) =>
-      EngineMcpServerConfig(
-        id: jsonStr(m, 'id'),
-        name: jsonStr(m, 'name'),
-        transport: jsonStr(m, 'transport', 'http'),
-        command: jsonStr(m, 'command'),
-        args: jsonStrList(m, 'args'),
-        url: jsonStr(m, 'url'),
-        enabled: jsonBool(m, 'enabled', true),
-      );
+  static EngineMcpServerConfig fromJson(Map<String, Object?> m) {
+    final rawEnv = m['env'];
+    final parsedEnv = <String, String>{
+      if (rawEnv is Map<Object?, Object?>)
+        for (final entry in rawEnv.entries)
+          if (entry.key is String && entry.value is String)
+            entry.key! as String: entry.value! as String,
+    };
+    return EngineMcpServerConfig(
+      id: jsonStr(m, 'id'),
+      name: jsonStr(m, 'name'),
+      transport: jsonStr(m, 'transport', 'http'),
+      command: jsonStr(m, 'command'),
+      args: jsonStrList(m, 'args'),
+      url: jsonStr(m, 'url'),
+      enabled: jsonBool(m, 'enabled', true),
+      env: parsedEnv,
+      envSecretKeys: jsonStrList(m, 'env_secret_keys'),
+      authMode: jsonStr(m, 'auth_mode', 'bearer'),
+    );
+  }
 }
 
 class EngineMcpRegistryPage {

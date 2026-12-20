@@ -1,0 +1,284 @@
+//! Authenticated STT HTTP transport (`/audio/transcriptions` and Gemini `:generateContent`)
+//! with `KeyRing` failover, `ProviderAdvancedPrefs`, custom headers, explicit timeouts, and retries.
+
+use std::time::Duration;
+
+use base64::Engine as _;
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile, StoredAttachment,
+    UsageMetrics,
+};
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use serde_json::Value;
+
+use super::media_gen_http::{MediaHttpConfig, build_media_url_and_headers, key_attempt_slots};
+use crate::credentials::{KeyRing, is_key_failover_status};
+
+/// Per-attempt timeout for STT HTTP requests (`/audio/transcriptions` or Gemini audio).
+const STT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+/// Body-read deadline for an STT JSON response.
+const STT_BODY_READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Maximum STT JSON response payload (2 MiB).
+const MAX_STT_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum retry attempts after transient 5xx/429/transport errors on STT requests.
+const MAX_STT_TRANSIENT_RETRIES: usize = 2;
+
+/// Result of one STT HTTP call with optional provider-reported duration or token usage.
+#[derive(Debug, Clone)]
+pub(crate) struct TranscriptionResult {
+    pub text: String,
+    pub reported_seconds: Option<u64>,
+    pub usage: UsageMetrics,
+}
+
+fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
+fn is_transient_stt_status(status: u16) -> bool {
+    matches!(status, 429 | 500 | 502 | 503 | 504)
+}
+
+struct SttPayload<'a> {
+    url: &'a str,
+    base_url: &'a str,
+    content_type: &'a HeaderValue,
+    body: &'a [u8],
+}
+
+async fn read_stt_json_response(resp: reqwest::Response) -> BistreResult<Value> {
+    let raw = tokio::time::timeout(
+        STT_BODY_READ_TIMEOUT,
+        crate::http_clients::read_body_capped(
+            resp,
+            MAX_STT_RESPONSE_BYTES,
+            fail(DiagnosticKey::ProviderStreamInterrupted, "stt_read"),
+            fail(DiagnosticKey::InvalidInput, "stt_response_too_large"),
+        ),
+    )
+    .await
+    .map_err(|_| fail(DiagnosticKey::ProviderStreamInterrupted, "stt_read_timeout"))??;
+    serde_json::from_slice(&raw)
+        .map_err(|_| fail(DiagnosticKey::ProviderRequestFailed, "stt_reply_unreadable"))
+}
+
+async fn send_stt_with_rotation_and_retry(
+    client: &reqwest::Client,
+    keys: &KeyRing,
+    cfg: &MediaHttpConfig,
+    payload: SttPayload<'_>,
+) -> BistreResult<Value> {
+    let slots = key_attempt_slots(keys, payload.base_url)?;
+    let mut last_err = fail(DiagnosticKey::ProviderRequestFailed, "stt_failed");
+    for retry in 0..=MAX_STT_TRANSIENT_RETRIES {
+        if retry > 0 {
+            let delay_ms = if retry == 1 { 150 } else { 400 };
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        }
+        let mut should_retry = false;
+        for (idx, key) in slots.iter().enumerate() {
+            let mut headers = HeaderMap::new();
+            headers.insert(CONTENT_TYPE, payload.content_type.clone());
+            let target = build_media_url_and_headers(payload.url, cfg, *key, &mut headers)?;
+            let resp = match client
+                .post(target)
+                .headers(headers)
+                .body(payload.body.to_vec())
+                .timeout(STT_REQUEST_TIMEOUT)
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(err) => {
+                    tracing::warn!(%err, retry, "stt transcription connect failed");
+                    last_err = fail(DiagnosticKey::ProviderRequestFailed, "stt_connect");
+                    should_retry = true;
+                    break;
+                }
+            };
+            let status = resp.status().as_u16();
+            if resp.status().is_success() {
+                return read_stt_json_response(resp).await;
+            }
+            if is_key_failover_status(status) && idx + 1 < slots.len() {
+                continue;
+            }
+            last_err = fail(
+                DiagnosticKey::ProviderRequestFailed,
+                format!("stt_http_{status}"),
+            );
+            should_retry = is_transient_stt_status(status);
+            break;
+        }
+        if !should_retry {
+            break;
+        }
+    }
+    Err(last_err)
+}
+
+fn parse_positive_secs(val: Option<&Value>) -> Option<u64> {
+    let v = val?;
+    if let Some(n) = v.as_u64() {
+        return (n > 0).then_some(n);
+    }
+    let f = v.as_f64().filter(|d| d.is_finite() && *d > 0.0)?;
+    let rounded = format!("{:.0}", f.ceil());
+    match rounded.parse::<u64>() {
+        Ok(n) if n > 0 => Some(n),
+        _ => None,
+    }
+}
+
+fn parse_openai_stt_usage(val: &Value) -> (Option<u64>, UsageMetrics) {
+    let mut usage = UsageMetrics::default();
+    let Some(u) = val.get("usage") else {
+        return (parse_positive_secs(val.get("duration")), usage);
+    };
+    let secs = parse_positive_secs(u.get("seconds"));
+    usage.input_tokens = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+    usage.output_tokens = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+    (secs, usage)
+}
+
+/// Transcribes audio via an `OpenAI`-compatible `/audio/transcriptions` endpoint using the
+/// resolved `model`, `KeyRing` rotation, `ProviderAdvancedPrefs`, custom headers, and timeouts.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable STT parameters keep multipart transport pure and testable."
+)]
+pub(super) async fn transcribe_openai_audio(
+    client: &reqwest::Client,
+    provider: &ProviderProfile,
+    keys: &KeyRing,
+    model: &str,
+    att: &StoredAttachment,
+    bytes: &[u8],
+    cfg: &MediaHttpConfig,
+) -> BistreResult<TranscriptionResult> {
+    let clean_model = model.trim();
+    if clean_model.is_empty() {
+        return Err(BistreError::new(DiagnosticKey::ProviderModelRequired));
+    }
+    let base = crate::credentials::resolve_base_url(cfg.dialect, &provider.base_url);
+    let url = format!("{}/audio/transcriptions", base.trim_end_matches('/'));
+    let boundary = format!("bistre_stt_{}", uuid::Uuid::now_v7().simple());
+    let mut body = Vec::with_capacity(bytes.len().saturating_add(512));
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        format!(
+            "Content-Disposition: form-data; name=\"model\"\r\n\r\n{clean_model}\r\n--{boundary}\r\n"
+        )
+        .as_bytes(),
+    );
+    let safe_name: String = att
+        .name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .take(64)
+        .collect();
+    let filename = if safe_name.is_empty() {
+        "audio.wav".to_owned()
+    } else {
+        safe_name
+    };
+    body.extend_from_slice(
+        format!("Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", att.mime_type).as_bytes());
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let ct = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}"))
+        .map_err(|_| fail(DiagnosticKey::InvalidInput, "stt_content_type_invalid"))?;
+    let val = send_stt_with_rotation_and_retry(
+        client,
+        keys,
+        cfg,
+        SttPayload {
+            url: &url,
+            base_url: &provider.base_url,
+            content_type: &ct,
+            body: &body,
+        },
+    )
+    .await?;
+    let text = val
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?
+        .to_owned();
+    let (reported_seconds, usage) = parse_openai_stt_usage(&val);
+    Ok(TranscriptionResult {
+        text,
+        reported_seconds,
+        usage,
+    })
+}
+
+/// Transcribes audio via Google Gemini `:generateContent` with `KeyRing` rotation and timeouts.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable STT parameters keep Gemini audio transport pure and testable."
+)]
+pub(super) async fn transcribe_gemini_audio(
+    client: &reqwest::Client,
+    provider: &ProviderProfile,
+    keys: &KeyRing,
+    model: &str,
+    att: &StoredAttachment,
+    bytes: &[u8],
+    cfg: &MediaHttpConfig,
+) -> BistreResult<TranscriptionResult> {
+    let clean_model = model.trim().strip_prefix("models/").unwrap_or(model.trim());
+    if clean_model.is_empty() {
+        return Err(BistreError::new(DiagnosticKey::ProviderModelRequired));
+    }
+    let resolved =
+        crate::credentials::resolve_base_url(ProviderDialect::GoogleGemini, &provider.base_url);
+    let base = ProviderDialect::GoogleGemini.api_root(&resolved);
+    let url = format!("{base}/v1beta/models/{clean_model}:generateContent");
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let payload = serde_json::json!({
+        "contents": [{
+            "role": "user",
+            "parts": [
+                { "inline_data": { "mime_type": att.mime_type, "data": b64 } },
+                { "text": "Transcribe the spoken audio verbatim. Output only the transcript." }
+            ]
+        }]
+    });
+    let body = serde_json::to_vec(&payload)
+        .map_err(|_| fail(DiagnosticKey::InternalError, "stt_encode"))?;
+    let ct = HeaderValue::from_static("application/json");
+    let val = send_stt_with_rotation_and_retry(
+        client,
+        keys,
+        cfg,
+        SttPayload {
+            url: &url,
+            base_url: &provider.base_url,
+            content_type: &ct,
+            body: &body,
+        },
+    )
+    .await?;
+    let text = crate::wire_parse::delta_of_frame(ProviderDialect::GoogleGemini, &val)
+        .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?;
+    let mut usage = UsageMetrics::default();
+    if let Some(meta) = val.get("usageMetadata") {
+        usage.input_tokens = meta
+            .get("promptTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        usage.output_tokens = meta
+            .get("candidatesTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+    }
+    Ok(TranscriptionResult {
+        text,
+        reported_seconds: None,
+        usage,
+    })
+}

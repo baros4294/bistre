@@ -9,11 +9,24 @@
 //! - Stale tool outputs compact in 16-step batches so prompt-cache prefixes remain stable between
 //!   compaction boundaries, and cross-provider reasoning handoffs preserve up to 8,000 chars.
 
+mod tool_compaction;
+mod turn_groups;
+
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::tokenizer::{count_node_tokens, count_tokens};
+pub(crate) use tool_compaction::{TurnToolCompactionPolicy, compact_tool_outputs_for_turn};
+#[cfg(test)]
+pub(crate) use tool_compaction::{cache_break_even_allows, compact_tool_outputs_quantized};
+use tool_compaction::{evict_superseded_reads_for_summary, read_header_path};
+#[cfg(test)]
+pub(crate) use turn_groups::enforce_role_alternation;
+pub(crate) use turn_groups::{
+    CompactionPolicy, DEFAULT_MIN_RECENT_TURN_GROUPS, enforce_role_alternation_with,
+    partition_atomic_turn_groups, split_branch_with_policy,
+};
 
 /// Exact offline BPE token count (`o200k_base` default) for compaction and prompt budgets.
 pub(crate) fn estimate_tokens_for_text(text: &str) -> u64 {
@@ -128,19 +141,31 @@ fn parse_meta_json(raw: Option<&str>) -> Option<Value> {
 
 /// Projects raw branch ancestry into the effective prompt window, honoring:
 /// 1. Any user-pinned **Fixed Context Start** node (`pinned_start_node_id`), AND
-/// 2. The latest active `NodeRole::CompactionSummary` node (sending `[CompactionSummary]` + kept suffix).
+/// 2. The latest active `NodeRole::CompactionSummary` node (preserving any pinned start prefix
+///    before `covered_span[0]` + `[CompactionSummary]` + kept suffix).
 pub(crate) fn project_effective_history(
     branch: &[NodeRecord],
     pinned_start_node_id: Option<&str>,
 ) -> Vec<NodeRecord> {
     let start_slice = from_pin(branch, pinned_start_node_id);
-    let Some((summary_pos, kept_pos)) = latest_summary_split(start_slice) else {
+    let Some((summary_pos, kept_pos, cover_start)) = latest_summary_split(start_slice) else {
         return start_slice.to_vec();
     };
     let Some(summary) = start_slice.get(summary_pos) else {
         return start_slice.to_vec();
     };
-    let mut effective = vec![summary.clone()];
+    let mut effective = Vec::new();
+    if cover_start > 0 {
+        effective.extend(
+            start_slice
+                .get(..cover_start)
+                .unwrap_or_default()
+                .iter()
+                .filter(|n| n.role != NodeRole::CompactionSummary)
+                .cloned(),
+        );
+    }
+    effective.push(summary.clone());
     effective.extend(
         start_slice
             .get(kept_pos..)
@@ -153,27 +178,27 @@ pub(crate) fn project_effective_history(
 }
 
 /// The messages the latest summary stands in for: on the branch from the context-start pin,
-/// every message before the summary's first kept one. Their full text stays saved; the prompt
-/// carries only the summary. Empty when nothing is condensed.
+/// every message in the compacted span before the summary's first kept one. Their full text
+/// stays saved; the prompt carries only the summary. Empty when nothing is condensed.
 pub(crate) fn condensed_messages(
     branch: &[NodeRecord],
     pinned_start_node_id: Option<&str>,
 ) -> Vec<NodeRecord> {
     let start_slice = from_pin(branch, pinned_start_node_id);
-    let Some((_, kept_pos)) = latest_summary_split(start_slice) else {
+    let Some((_, kept_pos, cover_start)) = latest_summary_split(start_slice) else {
         return Vec::new();
     };
-    let head = start_slice.get(..kept_pos).unwrap_or(start_slice);
-    head.iter()
+    let span = start_slice.get(cover_start..kept_pos).unwrap_or_default();
+    span.iter()
         .filter(|n| n.role != NodeRole::CompactionSummary)
         .cloned()
         .collect()
 }
 
-/// Whether a summary leads the history about to be sent. Role alternation may have merged it
-/// with the next user message, so its `compaction` mark counts as well as its role.
+/// Whether a summary is active in the history about to be sent. Role alternation may have merged
+/// it with an adjacent user message, so its `compaction` mark counts as well as its role.
 pub(crate) fn history_opens_with_summary(history: &[NodeRecord]) -> bool {
-    history.first().is_some_and(|n| {
+    history.iter().any(|n| {
         n.role == NodeRole::CompactionSummary
             || parse_meta_json(n.provider_meta_json.as_deref())
                 .is_some_and(|v| v.get("compaction") == Some(&Value::Bool(true)))
@@ -187,187 +212,38 @@ fn from_pin<'a>(branch: &'a [NodeRecord], pinned_start_node_id: Option<&str>) ->
         .unwrap_or(branch)
 }
 
-/// The latest summary's position and where the messages it keeps begin: its
-/// `first_kept_node_id`, or the node right after the summary when that id is not on the branch.
-fn latest_summary_split(nodes: &[NodeRecord]) -> Option<(usize, usize)> {
+/// Returns `(summary_pos, kept_pos, cover_start)` inside `nodes`. `cover_start > 0` when a
+/// Fixed Context Start pin was preserved verbatim before `covered_span[0]`.
+fn latest_summary_split(nodes: &[NodeRecord]) -> Option<(usize, usize, usize)> {
     let summary_pos = nodes
         .iter()
         .rposition(|n| n.role == NodeRole::CompactionSummary)?;
-    let kept_pos = parse_meta_json(nodes.get(summary_pos)?.provider_meta_json.as_deref())
-        .and_then(|v| {
-            v.get("first_kept_node_id")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+    let meta = parse_meta_json(nodes.get(summary_pos)?.provider_meta_json.as_deref());
+    let kept_pos = meta
+        .as_ref()
+        .and_then(|v| v.get("first_kept_node_id").and_then(Value::as_str))
         .and_then(|kept_id| nodes.iter().position(|n| n.id == kept_id))
         .unwrap_or(summary_pos + 1);
-    Some((summary_pos, kept_pos))
+    let has_pin_marker = meta
+        .as_ref()
+        .and_then(|v| v.get("pinned_start_node_id").and_then(Value::as_str))
+        .is_some();
+    let cover_start = if has_pin_marker {
+        meta.as_ref()
+            .and_then(|v| v.get("covered_span")?.as_array()?.first()?.as_str())
+            .and_then(|first_id| nodes.get(..kept_pos)?.iter().position(|n| n.id == first_id))
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    Some((summary_pos, kept_pos, cover_start))
 }
 
-/// Replay role used for alternation checks (`CompactionSummary` is replayed as a user turn).
-const fn replay_role(role: NodeRole) -> Option<bool> {
-    match role {
-        NodeRole::User | NodeRole::CompactionSummary => Some(true),
-        NodeRole::Assistant => Some(false),
-        NodeRole::System | NodeRole::Tool => None,
-    }
-}
-
-/// Batch size for quantized tool-output compaction on low-cache-price cloud APIs (`c <= 0.25`).
-pub(crate) const TOOL_COMPACTION_STEP_QUANTUM: usize = 16;
-/// Faster batch quantum for uncached / local endpoints (`c > 0.25`) where prefix rewrites are cheap.
-pub(crate) const TOOL_COMPACTION_LOCAL_QUANTUM: usize = 8;
 /// Default token budget retained verbatim at the tail during compaction.
 pub(crate) const DEFAULT_KEEP_RECENT_TOKENS: u64 = 15_000;
 
 /// Character budget for cross-provider reasoning handoff (head + tail, never opaque signatures).
 pub(crate) const MAX_CROSS_PROVIDER_REASONING_CHARS: usize = 8_000;
-
-/// Closed-form prefix-cache break-even test (`arXiv:2611.22238`):
-/// returns `true` only when `R * c * B > (1 - c) * S`, where `c = cache_ratio_permille / 1000`.
-#[must_use]
-pub(crate) fn cache_break_even_allows(
-    removed_tokens: u64,
-    suffix_tokens: u64,
-    remaining_turns_est: u64,
-    cache_ratio_permille: u64,
-) -> bool {
-    if removed_tokens == 0 {
-        return false;
-    }
-    let c = if cache_ratio_permille > 1_000 {
-        1_000
-    } else {
-        cache_ratio_permille
-    };
-    let lhs = u128::from(remaining_turns_est)
-        .saturating_mul(u128::from(c))
-        .saturating_mul(u128::from(removed_tokens));
-    let rhs = u128::from(1_000 - c).saturating_mul(u128::from(suffix_tokens));
-    lhs > rhs
-}
-
-/// Compacts stale `NodeRole::Tool` outputs in discrete 16-step batches (head + tail + dedup)
-/// so the shared prompt-cache prefix stays byte-identical across 15 consecutive tool turns.
-pub(crate) fn compact_tool_outputs_quantized(
-    history: &[NodeRecord],
-    max_tool_chars: usize,
-) -> Vec<NodeRecord> {
-    compact_tool_outputs_cache_aware(history, max_tool_chars, 100, true)
-}
-
-/// Tier-1 deterministic chunked deduplication + head/tail observation masking.
-/// Uses `K = 16` for discounted cloud caches (`c <= 0.25`) and `K = 8` for uncached/local
-/// endpoints (`c > 0.25`), and verifies [`cache_break_even_allows`] unless `force_chunk` is set.
-pub(crate) fn compact_tool_outputs_cache_aware(
-    history: &[NodeRecord],
-    max_tool_chars: usize,
-    cache_ratio_permille: u64,
-    force_chunk: bool,
-) -> Vec<NodeRecord> {
-    let quantum = if cache_ratio_permille <= 250 {
-        TOOL_COMPACTION_STEP_QUANTUM
-    } else {
-        TOOL_COMPACTION_LOCAL_QUANTUM
-    };
-    let tool_positions: Vec<usize> = history
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, node)| (node.role == NodeRole::Tool).then_some(idx))
-        .collect();
-    let compact_batches = tool_positions.len() / quantum;
-    let compact_count = compact_batches * quantum;
-    if compact_count == 0 {
-        return history.to_vec();
-    }
-    let Some(&compact_upto_idx) = tool_positions.get(compact_count - 1) else {
-        return history.to_vec();
-    };
-    let cap = max_tool_chars.max(128);
-    // F-01: scan ONLY the already-frozen quantum prefix so live-tail reads never mutate cached prefix nodes.
-    let latest_read_idx =
-        collect_latest_read_positions(history.get(..=compact_upto_idx).unwrap_or(history));
-
-    if !force_chunk {
-        let mut removed_chars = 0_usize;
-        let mut suffix_chars = 0_usize;
-        for (idx, node) in history.iter().enumerate() {
-            if idx <= compact_upto_idx && node.role == NodeRole::Tool {
-                let len = node.content.len();
-                if is_superseded_read(node, idx, &latest_read_idx).is_some() {
-                    removed_chars = removed_chars.saturating_add(len.saturating_sub(120));
-                } else if len > cap {
-                    removed_chars = removed_chars.saturating_add(len.saturating_sub(cap));
-                }
-            } else if idx > compact_upto_idx {
-                suffix_chars = suffix_chars.saturating_add(node.content.len());
-            }
-        }
-        let est_removed = u64::try_from(removed_chars / 4).unwrap_or(u64::MAX);
-        let est_suffix = u64::try_from(suffix_chars / 4).unwrap_or(u64::MAX);
-        if !cache_break_even_allows(est_removed, est_suffix, 12, cache_ratio_permille) {
-            return history.to_vec();
-        }
-    }
-
-    history
-        .iter()
-        .enumerate()
-        .map(|(idx, node)| {
-            if idx <= compact_upto_idx && node.role == NodeRole::Tool {
-                if let Some((path, newer_id)) = is_superseded_read(node, idx, &latest_read_idx) {
-                    let mut cloned = node.clone();
-                    cloned.content = format!(
-                        "[dedup: read `{path}` superseded by node {newer_id}; history_open(\"{}\") restores]",
-                        node.id
-                    );
-                    return cloned;
-                }
-                let char_len = node.content.chars().count();
-                if char_len > cap {
-                    let mut cloned = node.clone();
-                    cloned.content = crate::compaction_salience::compact_tool_salience(
-                        &node.content,
-                        &node.id,
-                        cap,
-                    );
-                    return cloned;
-                }
-            }
-            node.clone()
-        })
-        .collect()
-}
-
-fn read_header_path(content: &str) -> Option<&str> {
-    let first = content.lines().next()?.strip_prefix("# ")?;
-    let path = first.split(" (lines ").next()?.trim();
-    (!path.is_empty() && !path.starts_with("blob:")).then_some(path)
-}
-
-fn collect_latest_read_positions(
-    history: &[NodeRecord],
-) -> std::collections::HashMap<String, (usize, String)> {
-    let mut latest = std::collections::HashMap::new();
-    for (idx, node) in history.iter().enumerate() {
-        if node.role == NodeRole::Tool
-            && let Some(path) = read_header_path(&node.content)
-        {
-            latest.insert(path.to_owned(), (idx, node.id.clone()));
-        }
-    }
-    latest
-}
-
-fn is_superseded_read<'a>(
-    node: &NodeRecord,
-    idx: usize,
-    latest: &'a std::collections::HashMap<String, (usize, String)>,
-) -> Option<(&'a str, &'a str)> {
-    let path = read_header_path(&node.content)?;
-    let (key, (latest_idx, latest_id)) = latest.get_key_value(path)?;
-    (*latest_idx > idx).then_some((key.as_str(), latest_id.as_str()))
-}
 
 /// Formats reasoning text for replay when switching providers or wire dialects: preserves up to
 /// [`MAX_CROSS_PROVIDER_REASONING_CHARS`] (head + tail) and never forwards opaque signatures.
@@ -387,111 +263,152 @@ pub(crate) fn format_cross_provider_reasoning_handoff(reasoning: &str) -> String
     )
 }
 
-/// Merges `attachments` arrays inside `provider_meta_json` when two consecutive user-side turns
-/// are coalesced, so deleting an assistant reply or compacting never silently drops attachments.
-fn merge_node_attachments(prev: &mut NodeRecord, next: &NodeRecord) {
-    let next_atts = crate::attachments::parse_node_attachments(next.provider_meta_json.as_deref());
-    if next_atts.is_empty() {
-        return;
-    }
-    let mut prev_meta =
-        parse_meta_json(prev.provider_meta_json.as_deref()).unwrap_or_else(|| json!({}));
-    let mut combined =
-        crate::attachments::parse_node_attachments(prev.provider_meta_json.as_deref());
-    combined.extend(next_atts);
-    if let Some(obj) = prev_meta.as_object_mut() {
-        obj.insert("attachments".to_owned(), json!(combined));
-        prev.provider_meta_json = Some(prev_meta.to_string());
-    }
-}
-
-/// Post-compaction role-alternation validator: merges consecutive same-side turns (including
-/// `CompactionSummary` + `User`, preserving all attachments!) and removes trailing assistant turns
-/// so providers never receive consecutive `"user"` turns or an assistant-tailed history.
-/// Never merges across a `NodeRole::Tool` boundary so `tool_use` -> `tool_result` pairs stay intact.
-#[cfg(test)]
-pub(crate) fn enforce_role_alternation(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
-    enforce_role_alternation_with(history, false)
-}
-
-fn assistant_has_tool_calls(node: &NodeRecord) -> bool {
-    node.role == NodeRole::Assistant
-        && !crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref())
-            .tool_calls
-            .is_empty()
-}
-
-/// [`enforce_role_alternation`], optionally keeping a trailing assistant turn: resuming a
-/// paused turn (Anthropic `pause_turn`) sends that turn back as-is so the model continues it.
-pub(crate) fn enforce_role_alternation_with(
-    history: Vec<NodeRecord>,
-    keep_assistant_tail: bool,
-) -> Vec<NodeRecord> {
-    let mut out: Vec<NodeRecord> = Vec::with_capacity(history.len());
-    for node in history {
-        let Some(side) = replay_role(node.role) else {
-            out.push(node);
-            continue;
-        };
-        if let Some(prev) = out.last_mut()
-            && replay_role(prev.role) == Some(side)
-            && !(!side && (assistant_has_tool_calls(prev) || assistant_has_tool_calls(&node)))
-        {
-            if prev.role == NodeRole::CompactionSummary && node.role == NodeRole::User {
-                prev.content = format!(
-                    "[Earlier conversation summary]\n{}\n\n{}",
-                    prev.content, node.content
-                );
-                prev.role = NodeRole::User;
-            } else {
-                prev.content.push_str("\n\n");
-                prev.content.push_str(&node.content);
-            }
-            merge_node_attachments(prev, &node);
-            continue;
-        }
-        out.push(node);
-    }
-    while !keep_assistant_tail
-        && out
-            .last()
-            .is_some_and(|n| replay_role(n.role) == Some(false))
+fn prepare_compactable_slice<'a>(
+    storage: &StorageHandle,
+    thread_id: &str,
+    branch: &'a [NodeRecord],
+) -> BistreResult<(Option<String>, Vec<&'a NodeRecord>)> {
+    let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
+    let active = from_pin(branch, pin.as_deref());
+    let regular: Vec<&NodeRecord> = active
+        .iter()
+        .filter(|n| n.role != NodeRole::CompactionSummary)
+        .collect();
+    if let Some(pin_id) = pin.as_deref()
+        && regular.first().is_some_and(|n| n.id == pin_id)
     {
-        out.pop();
+        let groups = partition_atomic_turn_groups(&regular);
+        let after_pin = groups.first().map_or(1, |&(_, end)| end);
+        return Ok((
+            Some(pin_id.to_owned()),
+            regular.get(after_pin..).unwrap_or_default().to_vec(),
+        ));
     }
-    out
+    Ok((None, regular))
 }
 
-/// Finds the split index in `regular` preserving up to `keep_recent_tokens` at the tail while
-/// never separating an assistant `tool_calls` turn from its paired `NodeRole::Tool` results.
-#[must_use]
-pub(crate) fn split_branch_by_keep_tokens(
-    regular: &[&NodeRecord],
-    keep_recent_tokens: u64,
-) -> Option<usize> {
-    if regular.len() <= 2 {
-        return None;
-    }
-    let mut kept_tokens = 0_u64;
-    let mut split_idx = regular.len().saturating_sub(2);
-    for (idx, &node) in regular.iter().enumerate().skip(1).rev() {
-        let tok =
-            estimate_tokens_for_text(&node.content).saturating_add(replayed_meta_tokens(node));
-        if kept_tokens > 0 && kept_tokens.saturating_add(tok) > keep_recent_tokens {
-            break;
+struct CompactionCommit<'a> {
+    storage: &'a StorageHandle,
+    thread_id: &'a str,
+    branch: &'a [NodeRecord],
+    to_compact: &'a [&'a NodeRecord],
+    first_kept_id: &'a str,
+    pinned_start_id: Option<&'a str>,
+    hierarchical: bool,
+    custom_summary_text: Option<&'a str>,
+}
+
+fn commit_compaction_summary(args: &CompactionCommit<'_>) -> BistreResult<NodeRecord> {
+    let parent_id = args.branch.last().map(|n| n.id.clone());
+    let (summary_level, child_summary_ids) = if args.hierarchical {
+        let prior: Vec<&NodeRecord> = args
+            .branch
+            .iter()
+            .filter(|n| n.role == NodeRole::CompactionSummary)
+            .collect();
+        let max_level = prior
+            .iter()
+            .filter_map(|s| {
+                parse_meta_json(s.provider_meta_json.as_deref())?
+                    .get("summary_level")?
+                    .as_u64()
+            })
+            .max()
+            .unwrap_or(0);
+        (
+            max_level.saturating_add(1),
+            prior.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
+        )
+    } else {
+        (1, Vec::new())
+    };
+    let (touched_files, blob_refs) = extract_provenance_refs(args.to_compact);
+    let first_id = args.to_compact.first().map_or("", |n| n.id.as_str());
+    let last_id = args.to_compact.last().map_or("", |n| n.id.as_str());
+    let custom = args
+        .custom_summary_text
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let base_body = custom.map_or_else(
+        || {
+            let deduped = evict_superseded_reads_for_summary(args.to_compact);
+            synthesize_local_summary(&deduped)
+        },
+        str::to_owned,
+    );
+    let recall_on = match args.storage.load_settings() {
+        Ok(s) => s.trust_preset != bistre_protocol::TrustPreset::Off,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "settings unreadable; omitting recall hint"
+            );
+            false
         }
-        kept_tokens = kept_tokens.saturating_add(tok);
-        split_idx = idx;
+    };
+    let summary_body = append_provenance_footer(
+        base_body,
+        args.to_compact.len(),
+        (first_id, last_id),
+        &touched_files,
+        &blob_refs,
+        recall_on,
+    );
+    let mut meta = json!({
+        "compaction": true,
+        "compacted_count": args.to_compact.len(),
+        "first_kept_node_id": args.first_kept_id,
+        "reversible": true,
+        "summary_level": summary_level,
+        "covered_span": [first_id, last_id],
+        "touched_files": touched_files,
+        "blob_refs": blob_refs,
+    });
+    if let Some(obj) = meta.as_object_mut() {
+        if args.hierarchical {
+            obj.insert("child_summary_ids".to_owned(), json!(child_summary_ids));
+        }
+        if let Some(pin) = args.pinned_start_id {
+            obj.insert("pinned_start_node_id".to_owned(), json!(pin));
+        }
     }
-    // Snap backward past any leading `NodeRole::Tool` so tool results stay paired with their call.
-    while split_idx > 1
-        && regular
-            .get(split_idx)
-            .is_some_and(|n| n.role == NodeRole::Tool)
-    {
-        split_idx -= 1;
-    }
-    (split_idx >= 1 && split_idx < regular.len()).then_some(split_idx)
+    args.storage.append_node(
+        args.thread_id.to_owned(),
+        parent_id,
+        NodeRole::CompactionSummary,
+        summary_body,
+        Some(meta.to_string()),
+    )
+}
+
+/// Creates a hierarchical, reversible `CompactionSummary` DAG node honoring [`CompactionPolicy`],
+/// atomic tool-call pairing, and any Fixed Context Start pin (`D4-3`).
+pub(crate) fn create_hierarchical_compaction_with_policy(
+    storage: &StorageHandle,
+    thread_id: &str,
+    branch: &[NodeRecord],
+    policy: CompactionPolicy,
+    custom_summary_text: Option<&str>,
+) -> BistreResult<NodeRecord> {
+    let (pin_id, regular) = prepare_compactable_slice(storage, thread_id, branch)?;
+    let Some((to_compact, [first_kept, ..])) =
+        split_branch_with_policy(&regular, policy).and_then(|i| regular.split_at_checked(i))
+    else {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "not_enough_messages_to_compact",
+        ));
+    };
+    commit_compaction_summary(&CompactionCommit {
+        storage,
+        thread_id,
+        branch,
+        to_compact,
+        first_kept_id: &first_kept.id,
+        pinned_start_id: pin_id.as_deref(),
+        hierarchical: true,
+        custom_summary_text,
+    })
 }
 
 /// Creates a hierarchical, reversible `CompactionSummary` DAG node retaining `keep_recent_tokens`
@@ -504,70 +421,14 @@ pub(crate) fn create_hierarchical_compaction(
     keep_recent_tokens: u64,
     custom_summary_text: Option<&str>,
 ) -> BistreResult<NodeRecord> {
-    let regular: Vec<&NodeRecord> = branch
-        .iter()
-        .filter(|n| n.role != NodeRole::CompactionSummary)
-        .collect();
-    let Some((to_compact, [first_kept, ..])) =
-        split_branch_by_keep_tokens(&regular, keep_recent_tokens)
-            .and_then(|i| regular.split_at_checked(i))
-    else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "not_enough_messages_to_compact",
-        ));
-    };
-    let parent_id = branch.last().map(|n| n.id.clone());
-
-    let prior_summaries: Vec<&NodeRecord> = branch
-        .iter()
-        .filter(|n| n.role == NodeRole::CompactionSummary)
-        .collect();
-    let max_prior_level = prior_summaries
-        .iter()
-        .filter_map(|s| {
-            parse_meta_json(s.provider_meta_json.as_deref())?
-                .get("summary_level")?
-                .as_u64()
-        })
-        .max()
-        .unwrap_or(0);
-    let summary_level = max_prior_level.saturating_add(1);
-    let child_summary_ids: Vec<String> = prior_summaries.iter().map(|s| s.id.clone()).collect();
-    let (touched_files, blob_refs) = extract_provenance_refs(to_compact);
-    let first_id = to_compact.first().map_or("", |n| n.id.as_str());
-    let last_id = to_compact.last().map_or("", |n| n.id.as_str());
-
-    let custom = custom_summary_text.map(str::trim).filter(|s| !s.is_empty());
-    let base_body = custom.map_or_else(|| synthesize_local_summary(to_compact), str::to_owned);
-    let summary_body = append_provenance_footer(
-        base_body,
-        to_compact.len(),
-        first_id,
-        last_id,
-        &touched_files,
-        &blob_refs,
-    );
-
-    let meta = json!({
-        "compaction": true,
-        "compacted_count": to_compact.len(),
-        "first_kept_node_id": first_kept.id,
-        "reversible": true,
-        "summary_level": summary_level,
-        "covered_span": [first_id, last_id],
-        "child_summary_ids": child_summary_ids,
-        "touched_files": touched_files,
-        "blob_refs": blob_refs,
-    })
-    .to_string();
-
-    storage.append_node(
-        thread_id.to_owned(),
-        parent_id,
-        NodeRole::CompactionSummary,
-        summary_body,
-        Some(meta),
+    let policy =
+        CompactionPolicy::for_cache_ratio(keep_recent_tokens, DEFAULT_MIN_RECENT_TURN_GROUPS, 100);
+    create_hierarchical_compaction_with_policy(
+        storage,
+        thread_id,
+        branch,
+        policy,
+        custom_summary_text,
     )
 }
 
@@ -614,29 +475,32 @@ fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) 
 fn append_provenance_footer(
     mut body: String,
     count: usize,
-    first_id: &str,
-    last_id: &str,
+    span: (&str, &str),
     touched_files: &[String],
     blob_refs: &[String],
+    include_recall_hint: bool,
 ) -> String {
     if body.contains("[provenance:") {
         return body;
     }
-    let mut parts = vec![format!("covered={count} msgs ({first_id}..{last_id})")];
+    let mut parts = vec![format!("covered={count} msgs ({}..{})", span.0, span.1)];
     if !touched_files.is_empty() {
         parts.push(format!("files={}", touched_files.join(", ")));
     }
     if !blob_refs.is_empty() {
         parts.push(format!("blobs={}", blob_refs.join(", ")));
     }
-    parts.push("recall via history_search/history_open".to_owned());
+    if include_recall_hint {
+        parts.push("recall via history_search/history_open".to_owned());
+    }
     body.push_str("\n\n[provenance: ");
     body.push_str(&parts.join(" | "));
     body.push(']');
     body
 }
 
-/// Creates a deterministic local reversible `CompactionSummary` DAG node without deleting prior nodes.
+/// Creates a deterministic local reversible `CompactionSummary` DAG node without deleting prior
+/// nodes, honoring atomic tool-call pairing and any Fixed Context Start pin.
 pub(crate) fn create_reversible_compaction(
     storage: &StorageHandle,
     thread_id: &str,
@@ -644,11 +508,21 @@ pub(crate) fn create_reversible_compaction(
     keep_recent_turns: usize,
     custom_summary_text: Option<&str>,
 ) -> BistreResult<NodeRecord> {
-    let regular: Vec<&NodeRecord> = branch
-        .iter()
-        .filter(|n| n.role != NodeRole::CompactionSummary)
-        .collect();
-    let split_idx = regular.len().saturating_sub(keep_recent_turns.max(2));
+    let (pin_id, regular) = prepare_compactable_slice(storage, thread_id, branch)?;
+    let groups = partition_atomic_turn_groups(&regular);
+    let min_keep = keep_recent_turns.max(2);
+    let mut kept_nodes = 0_usize;
+    let mut split_group = groups.len();
+    for (g_idx, &(start, end)) in groups.iter().enumerate().rev() {
+        if kept_nodes >= min_keep {
+            break;
+        }
+        kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
+        split_group = g_idx;
+    }
+    let split_idx = (split_group > 0)
+        .then(|| groups.get(split_group).map_or(0, |&(s, _)| s))
+        .unwrap_or(0);
     let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
         .then(|| regular.split_at_checked(split_idx))
         .flatten()
@@ -658,41 +532,16 @@ pub(crate) fn create_reversible_compaction(
             "not_enough_messages_to_compact",
         ));
     };
-    let parent_id = branch.last().map(|n| n.id.clone());
-    let (touched_files, blob_refs) = extract_provenance_refs(to_compact);
-    let first_id = to_compact.first().map_or("", |n| n.id.as_str());
-    let last_id = to_compact.last().map_or("", |n| n.id.as_str());
-
-    let custom = custom_summary_text.map(str::trim).filter(|s| !s.is_empty());
-    let base_body = custom.map_or_else(|| synthesize_local_summary(to_compact), str::to_owned);
-    let summary_body = append_provenance_footer(
-        base_body,
-        to_compact.len(),
-        first_id,
-        last_id,
-        &touched_files,
-        &blob_refs,
-    );
-
-    let meta = json!({
-        "compaction": true,
-        "compacted_count": to_compact.len(),
-        "first_kept_node_id": first_kept.id,
-        "reversible": true,
-        "summary_level": 1,
-        "covered_span": [first_id, last_id],
-        "touched_files": touched_files,
-        "blob_refs": blob_refs,
+    commit_compaction_summary(&CompactionCommit {
+        storage,
+        thread_id,
+        branch,
+        to_compact,
+        first_kept_id: &first_kept.id,
+        pinned_start_id: pin_id.as_deref(),
+        hierarchical: false,
+        custom_summary_text,
     })
-    .to_string();
-
-    storage.append_node(
-        thread_id.to_owned(),
-        parent_id,
-        NodeRole::CompactionSummary,
-        summary_body,
-        Some(meta),
-    )
 }
 
 /// Reverts a reversible `CompactionSummary` node, restoring 100% of original history cleanly.

@@ -47,6 +47,8 @@ pub(crate) enum FinishKind {
     ToolUse,
     /// The output limit cut the reply short.
     Length,
+    /// The model's total context window was exhausted (e.g. Anthropic `model_context_window_exceeded`).
+    ContextWindowExceeded,
     /// Anthropic paused a long server-side turn; sending it back continues it.
     PauseTurn,
     /// Gemini long decode hit its per-hop ceiling; resend frozen baseline with `continuation_token`.
@@ -140,6 +142,106 @@ fn from_gemini_reason(reason: &str) -> Option<FinishKind> {
     })
 }
 
+fn openai_finish_of_frame(kind: &str, val: &Value) -> Option<FinishKind> {
+    match kind {
+        "response.completed" => Some(FinishKind::Stop),
+        "response.incomplete" => Some(openai_incomplete_finish(
+            val.pointer("/response/incomplete_details/reason")
+                .and_then(Value::as_str),
+        )),
+        "response.failed" => Some(openai_failed_finish(val.pointer("/response/error"))),
+        "" if val.get("output").is_some() || val.get("status").is_some() => {
+            match val.get("status").and_then(Value::as_str) {
+                Some("completed") => Some(FinishKind::Stop),
+                Some("incomplete") => Some(openai_incomplete_finish(
+                    val.pointer("/incomplete_details/reason")
+                        .and_then(Value::as_str),
+                )),
+                Some("failed") => Some(openai_failed_finish(
+                    val.get("error").filter(|e| e.is_object()),
+                )),
+                _ => chat_finish(val),
+            }
+        }
+        _ => chat_finish(val),
+    }
+}
+
+fn openai_incomplete_finish(reason: Option<&str>) -> FinishKind {
+    match reason {
+        Some("content_filter") => FinishKind::Refusal,
+        _ => FinishKind::Length,
+    }
+}
+
+fn openai_failed_finish(err: Option<&Value>) -> FinishKind {
+    err.map_or(
+        FinishKind::Error {
+            retryable: true,
+            code: "failed".to_owned(),
+        },
+        error_kind,
+    )
+}
+
+fn gemini_interaction_status_finish(
+    status: Option<&str>,
+    err: Option<&Value>,
+) -> Option<FinishKind> {
+    match status {
+        Some("completed") => Some(FinishKind::Stop),
+        Some("requires_action") => Some(FinishKind::ToolUse),
+        Some("incomplete") => Some(FinishKind::Length),
+        Some("failed") => Some(err.map_or(
+            FinishKind::Error {
+                retryable: true,
+                code: "interaction_failed".to_owned(),
+            },
+            error_kind,
+        )),
+        _ => None,
+    }
+}
+
+fn gemini_finish_of_frame(val: &Value) -> Option<FinishKind> {
+    if let Some(reason) = val
+        .pointer("/candidates/0/finishReason")
+        .and_then(Value::as_str)
+        .and_then(from_gemini_reason)
+    {
+        return Some(reason);
+    }
+    if crate::long_decode::is_gemini_continuation_frame(val) {
+        return Some(FinishKind::Continuation);
+    }
+    let err = val
+        .pointer("/interaction/error")
+        .or_else(|| val.get("error"))
+        .filter(|e| e.is_object());
+    match val.get("event_type").and_then(Value::as_str) {
+        Some("interaction.completed" | "interaction.complete") => {
+            match val.pointer("/interaction/status").and_then(Value::as_str) {
+                Some("requires_action") => Some(FinishKind::ToolUse),
+                Some("incomplete") => Some(FinishKind::Length),
+                _ => Some(FinishKind::Stop),
+            }
+        }
+        Some("interaction.requires_action") => Some(FinishKind::ToolUse),
+        Some("interaction.incomplete") => Some(FinishKind::Length),
+        Some("interaction.failed") => Some(err.map_or(
+            FinishKind::Error {
+                retryable: true,
+                code: "interaction_failed".to_owned(),
+            },
+            error_kind,
+        )),
+        None if val.get("outputs").is_some() || val.get("status").is_some() => {
+            gemini_interaction_status_finish(val.get("status").and_then(Value::as_str), err)
+        }
+        _ => None,
+    }
+}
+
 /// The finish this frame reports, if it is a terminal (or error) frame.
 pub(crate) fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKind> {
     // A plain JSON error body (often with HTTP 200) in any dialect.
@@ -156,7 +258,8 @@ pub(crate) fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<F
         ProviderDialect::Anthropic => match kind {
             "message_delta" => match val.pointer("/delta/stop_reason").and_then(Value::as_str)? {
                 "end_turn" | "stop_sequence" | "compaction" => Some(FinishKind::Stop),
-                "max_tokens" | "model_context_window_exceeded" => Some(FinishKind::Length),
+                "max_tokens" => Some(FinishKind::Length),
+                "model_context_window_exceeded" => Some(FinishKind::ContextWindowExceeded),
                 "tool_use" => Some(FinishKind::ToolUse),
                 "pause_turn" => Some(FinishKind::PauseTurn),
                 "refusal" => Some(FinishKind::Refusal),
@@ -164,59 +267,9 @@ pub(crate) fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<F
             },
             _ => None,
         },
-        ProviderDialect::OpenAi => match kind {
-            "response.completed" => Some(FinishKind::Stop),
-            "response.incomplete" => Some(
-                match val
-                    .pointer("/response/incomplete_details/reason")
-                    .and_then(Value::as_str)
-                {
-                    Some("content_filter") => FinishKind::Refusal,
-                    _ => FinishKind::Length,
-                },
-            ),
-            "response.failed" => Some(val.pointer("/response/error").map_or(
-                FinishKind::Error {
-                    retryable: true,
-                    code: "failed".to_owned(),
-                },
-                error_kind,
-            )),
-            _ => chat_finish(val),
-        },
+        ProviderDialect::OpenAi => openai_finish_of_frame(kind, val),
         ProviderDialect::CustomOpenAi => chat_finish(val),
-        ProviderDialect::GoogleGemini => val
-            .pointer("/candidates/0/finishReason")
-            .and_then(Value::as_str)
-            .and_then(from_gemini_reason)
-            .or_else(|| {
-                if crate::long_decode::is_gemini_continuation_frame(val) {
-                    return Some(FinishKind::Continuation);
-                }
-                match val.get("event_type").and_then(Value::as_str) {
-                    Some("interaction.completed" | "interaction.complete") => {
-                        match val.pointer("/interaction/status").and_then(Value::as_str) {
-                            Some("requires_action") => Some(FinishKind::ToolUse),
-                            Some("incomplete") => Some(FinishKind::Length),
-                            _ => Some(FinishKind::Stop),
-                        }
-                    }
-                    Some("interaction.requires_action") => Some(FinishKind::ToolUse),
-                    Some("interaction.incomplete") => Some(FinishKind::Length),
-                    Some("interaction.failed") => Some(
-                        val.pointer("/interaction/error")
-                            .or_else(|| val.get("error"))
-                            .map_or(
-                                FinishKind::Error {
-                                    retryable: true,
-                                    code: "interaction_failed".to_owned(),
-                                },
-                                error_kind,
-                            ),
-                    ),
-                    _ => None,
-                }
-            }),
+        ProviderDialect::GoogleGemini => gemini_finish_of_frame(val),
     }
 }
 

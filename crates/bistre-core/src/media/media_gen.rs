@@ -229,21 +229,8 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
         || estimate.unwrap_or(MoneyMicros::ZERO),
         |j| MoneyMicros::from_micros(j.booked_micros),
     );
-    let key = turn
-        .keys
-        .rotation()
-        .first()
-        .copied()
-        .unwrap_or("")
-        .to_owned();
-    if key.is_empty() && !crate::net::is_loopback_url(&turn.provider.base_url) {
-        return Err((
-            BistreError::new(DiagnosticKey::ProviderNotConfigured),
-            MoneyMicros::ZERO,
-        ));
-    }
     let sent = AtomicBool::new(resumed.is_some());
-    let work = generate(turn, route, &request, &key, &sent, resumed.as_ref());
+    let work = generate(turn, route, &request, &sent, resumed.as_ref());
     let result = tokio::select! {
         r = work => Some(r),
         () = crate::providers::until_cancelled(turn.cancel_flag) => None,
@@ -428,7 +415,6 @@ async fn generate(
     turn: &MediaTurn<'_>,
     route: MediaRoute,
     request: &Request,
-    key: &str,
     sent: &AtomicBool,
     resumed: Option<&crate::media_jobs::VideoJob>,
 ) -> BistreResult<Generated> {
@@ -436,9 +422,6 @@ async fn generate(
     let base = resolve_base_url(provider.dialect, &provider.base_url);
     let openrouter = bistre_protocol::dialect::is_openrouter_base(&base);
     let private_requests = crate::privacy_policy::load_private_requests_fail_closed(turn.storage);
-    let allow_insecure_http =
-        crate::provider_prefs::load_provider_advanced(turn.storage, &provider.id)
-            .allow_insecure_http;
     let refs: Vec<MediaRef> = match (route, provider.dialect) {
         (MediaRoute::Speech, _) => {
             let voice = turn
@@ -447,13 +430,13 @@ async fn generate(
                 .snapshot()
                 .voice(turn.model)
                 .map(ToOwned::to_owned);
+            let mut speech_opts = crate::voice::SpeechOptions::for_engine(
+                turn.storage,
+                &provider.id,
+                voice.as_deref(),
+            )?;
+            speech_opts.audio = Some(&request.pick.audio);
             sent.store(true, Ordering::SeqCst);
-            let speech_opts = crate::voice::SpeechOptions {
-                voice: voice.as_deref(),
-                audio: Some(&request.pick.audio),
-                private_requests,
-                allow_insecure_http,
-            };
             let audio = crate::voice::synthesize_speech_with_privacy(
                 &turn.services.http,
                 provider,
@@ -487,7 +470,6 @@ async fn generate(
             sent.store(true, Ordering::SeqCst);
             let reply = send_json(
                 turn,
-                key,
                 &format!("{root}/v1beta/interactions"),
                 Some(&body),
                 VIDEO_JOB_DEADLINE,
@@ -498,9 +480,9 @@ async fn generate(
         (MediaRoute::Video, _) => {
             let started = match resumed {
                 Some(j) => (j.api, j.job.clone(), JobState::Pending),
-                None => submit_video_job(turn, &base, key, request, openrouter, sent).await?,
+                None => submit_video_job(turn, &base, request, openrouter, sent).await?,
             };
-            return await_video_job(turn, &base, key, started).await;
+            return await_video_job(turn, &base, started).await;
         }
         (MediaRoute::Image, _) => {
             let official_openai = is_official_openai_base(&base);
@@ -514,7 +496,6 @@ async fn generate(
                 sent.store(true, Ordering::SeqCst);
                 let reply = send_multipart(
                     turn,
-                    key,
                     &format!("{base}/images/edits"),
                     &content_type,
                     raw_body,
@@ -551,7 +532,6 @@ async fn generate(
                 sent.store(true, Ordering::SeqCst);
                 let reply = send_json(
                     turn,
-                    key,
                     &format!("{base}{path}"),
                     Some(&body),
                     MEDIA_REQUEST_TIMEOUT,
@@ -561,7 +541,7 @@ async fn generate(
             }
         }
     };
-    let media = download_all(turn, &base, key, refs).await?;
+    let media = download_all(turn, &base, refs).await?;
     Ok((media, None))
 }
 
@@ -569,7 +549,6 @@ async fn generate(
 async fn submit_video_job(
     turn: &MediaTurn<'_>,
     base: &str,
-    key: &str,
     request: &Request,
     openrouter: bool,
     sent: &AtomicBool,
@@ -594,7 +573,6 @@ async fn submit_video_job(
         sent.store(true, Ordering::SeqCst);
         match send_json(
             turn,
-            key,
             &format!("{base}{path}"),
             Some(&body),
             MEDIA_REQUEST_TIMEOUT,
@@ -656,7 +634,6 @@ async fn submit_video_job(
 async fn await_video_job(
     turn: &MediaTurn<'_>,
     base: &str,
-    key: &str,
     (api, job, mut state): (VideoApi, String, JobState),
 ) -> BistreResult<Generated> {
     let deadline = tokio::time::Instant::now() + VIDEO_JOB_DEADLINE;
@@ -670,7 +647,6 @@ async fn await_video_job(
         tokio::time::sleep(VIDEO_POLL_INTERVAL).await;
         let status = send_json(
             turn,
-            key,
             &format!("{base}{}", api.poll_path(&job)),
             None,
             MEDIA_REQUEST_TIMEOUT,
@@ -691,7 +667,7 @@ async fn await_video_job(
                     mime_type: None,
                 });
             }
-            let files = download_all(turn, base, key, media).await?;
+            let files = download_all(turn, base, media).await?;
             Ok((files, cost_micros.map(MoneyMicros::from_micros)))
         }
         JobState::Failed(reason) => Err(fail(

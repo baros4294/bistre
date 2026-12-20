@@ -1,5 +1,4 @@
-//! Long-decode continuation (Gemini client-side loop) and server-side background stream
-//! resumption (`OpenAI` Responses `starting_after`, Gemini Interactions `last_event_id`).
+//! Long-decode continuation (Gemini client-side loop) and shared SSE drain helper.
 //!
 //! Reference: Google AI Studio Long Decode documentation (`client-side-loop`):
 //! - When a foreground hop reaches its single-request token ceiling while output remains,
@@ -12,18 +11,59 @@
 //! - Text, thinking, thought signatures, tool calls, grounding, and usage are merged across
 //!   hops up to [`MAX_CONTINUATION_HOPS`].
 
-use bistre_protocol::ProviderDialect;
-use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use bistre_protocol::{BistreResult, ProviderDialect, ReasoningEffort};
 use serde_json::Value;
 
-use crate::providers::{AuthMode, WireRequest};
-use crate::wire_stream::StreamOutcome;
+use crate::finish::FinishKind;
+use crate::providers::WireRequest;
+use crate::providers::idle_timeout::StreamIdleTracker;
+use crate::wire_stream::{StreamOutcome, StreamState};
 
 /// Hard upper bound on sequential Gemini client-side continuation hops for one reply.
 pub(crate) const MAX_CONTINUATION_HOPS: usize = 16;
 
-/// Maximum bounded GET SSE reconnect attempts for a dropped `background: true` stream.
-const MAX_BACKGROUND_RESUMES: usize = 2;
+/// Extracts declared tool names from dialect-formatted `tools_wire` definitions.
+#[must_use]
+pub(crate) fn extract_allowed_tool_names(tools_wire: Option<&[Value]>) -> Option<HashSet<String>> {
+    let tools = tools_wire?;
+    let mut names = HashSet::new();
+    for t in tools {
+        if let Some(n) = t
+            .get("name")
+            .or_else(|| t.pointer("/function/name"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            names.insert(n.to_owned());
+        }
+        if let Some(decls) = t.get("functionDeclarations").and_then(Value::as_array) {
+            for d in decls {
+                if let Some(n) = d
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    names.insert(n.to_owned());
+                }
+            }
+        }
+    }
+    (!names.is_empty()).then_some(names)
+}
+
+/// Immutable transport parameters for Gemini client-side continuation hops.
+pub(crate) struct GeminiHopCtx<'a> {
+    pub client: &'a reqwest::Client,
+    pub baseline_wire: &'a WireRequest,
+    pub keys: &'a crate::credentials::KeyRing,
+    pub store_server_state: bool,
+    pub effort: &'a ReasoningEffort,
+    pub allowed_tool_names: Option<&'a HashSet<String>>,
+    pub cancel_flag: &'a AtomicBool,
+}
 
 /// Extracts an opaque Gemini continuation token from a `generateContent` or Interactions frame.
 #[must_use]
@@ -75,8 +115,7 @@ pub(crate) fn build_continuation_hop_request(
     let mut hop = baseline.clone();
     hop.fallback = None;
     if let Some(obj) = hop.body.as_mut().and_then(Value::as_object_mut) {
-        let is_interactions = obj.contains_key("input");
-        if is_interactions {
+        if obj.contains_key("input") {
             obj.insert(
                 "continuation_token".to_owned(),
                 Value::String(token.to_owned()),
@@ -109,6 +148,12 @@ pub(crate) fn merge_hop_outcome(acc: &mut StreamOutcome, hop: StreamOutcome) {
     if hop.provider_response_id.is_some() {
         acc.provider_response_id = hop.provider_response_id;
     }
+    if hop.last_event_id.is_some() {
+        acc.last_event_id = hop.last_event_id;
+    }
+    if hop.last_sequence_number.is_some() {
+        acc.last_sequence_number = hop.last_sequence_number;
+    }
     acc.cancelled |= hop.cancelled;
     acc.interrupted = hop.interrupted;
     acc.finish = hop.finish;
@@ -116,304 +161,239 @@ pub(crate) fn merge_hop_outcome(acc: &mut StreamOutcome, hop: StreamOutcome) {
     acc.notices.extend(hop.notices);
     acc.grounding.extend(hop.grounding);
     acc.media.extend(hop.media);
-    acc.usage.input_tokens = acc
-        .usage
-        .input_tokens
-        .saturating_add(hop.usage.input_tokens);
-    acc.usage.output_tokens = acc
-        .usage
-        .output_tokens
-        .saturating_add(hop.usage.output_tokens);
-    acc.usage.cached_input_tokens = acc
-        .usage
-        .cached_input_tokens
-        .saturating_add(hop.usage.cached_input_tokens);
-    acc.usage.cache_creation_input_tokens = acc
-        .usage
-        .cache_creation_input_tokens
-        .saturating_add(hop.usage.cache_creation_input_tokens);
-    acc.usage.reasoning_tokens = acc
-        .usage
-        .reasoning_tokens
-        .saturating_add(hop.usage.reasoning_tokens);
-    acc.usage.web_searches = acc
-        .usage
-        .web_searches
-        .saturating_add(hop.usage.web_searches);
-    acc.usage.code_sessions = acc
-        .usage
-        .code_sessions
-        .saturating_add(hop.usage.code_sessions);
-    acc.usage.output_image_tokens = acc
-        .usage
-        .output_image_tokens
-        .saturating_add(hop.usage.output_image_tokens);
-    acc.usage.output_audio_tokens = acc
-        .usage
-        .output_audio_tokens
-        .saturating_add(hop.usage.output_audio_tokens);
+    crate::continuation::merge_usage_totals(&mut acc.usage, &hop.usage);
     acc.elapsed_ms = acc.elapsed_ms.saturating_add(hop.elapsed_ms);
     acc.decode_ms = acc.decode_ms.saturating_add(hop.decode_ms);
     acc.visible_decode_ms = acc.visible_decode_ms.saturating_add(hop.visible_decode_ms);
     acc.output_chunks = acc.output_chunks.saturating_add(hop.output_chunks);
     acc.visible_chunks = acc.visible_chunks.saturating_add(hop.visible_chunks);
     acc.continuation_token = hop.continuation_token;
+    acc.dropped_incomplete_tool_calls |= hop.dropped_incomplete_tool_calls;
+    acc.dispatched |= hop.dispatched;
+    acc.background_in_progress = hop.background_in_progress;
 }
 
-/// Builds a GET SSE resume request for a server-side `background: true` response/interaction.
-#[must_use]
-pub(crate) fn build_background_resume_request(
+/// Drains one SSE response stream using the monotonic 3-state [`StreamIdleTracker`].
+pub(crate) async fn drain_sse_stream_with_idle_tracker<F, T>(
+    mut resp: reqwest::Response,
     dialect: ProviderDialect,
-    base: &str,
-    auth: AuthMode,
-    server_id: &str,
-    last_event_id: Option<&str>,
-    last_seq: Option<u64>,
-) -> Option<WireRequest> {
-    let root = dialect.api_root(base).trim_end_matches('/');
-    let url = match dialect {
-        ProviderDialect::OpenAi => {
-            if let Some(seq) = last_seq {
-                format!("{root}/responses/{server_id}?stream=true&starting_after={seq}")
-            } else {
-                format!("{root}/responses/{server_id}?stream=true")
+    effort: &ReasoningEffort,
+    cancel_flag: &AtomicBool,
+    state: &mut StreamState,
+    on_delta: &mut F,
+    on_thinking: &mut T,
+) where
+    F: FnMut(&str) + Send,
+    T: FnMut(&str) + Send,
+{
+    let mut sse = crate::sse::SseFramer::new();
+    let mut idle = StreamIdleTracker::for_effort(effort, tokio::time::Instant::now());
+    loop {
+        if cancel_flag.load(Ordering::SeqCst) {
+            state.out.cancelled = true;
+            break;
+        }
+        let waited = tokio::select! {
+            biased;
+            () = crate::providers::until_cancelled(cancel_flag) => None,
+            r = tokio::time::timeout_at(idle.deadline(), resp.chunk()) => Some(r),
+        };
+        let Some(Ok(Ok(Some(bytes)))) = waited else {
+            if waited.is_none() {
+                state.out.cancelled = true;
+            } else if !matches!(waited, Some(Ok(Ok(None)))) {
+                state.out.interrupted = true;
+            }
+            break;
+        };
+        let Ok(payloads) = sse.push_bytes(&bytes) else {
+            state.out.interrupted = true;
+            break;
+        };
+        for p in payloads {
+            let before = state.semantic_delta_count;
+            state.handle_payload(dialect, &p, on_delta, on_thinking);
+            if state.semantic_delta_count > before
+                && let Some(phase) = state.last_semantic_phase
+            {
+                idle.on_semantic_phase(phase, tokio::time::Instant::now());
             }
         }
-        ProviderDialect::GoogleGemini => {
-            if let Some(ev) = last_event_id.filter(|s| !s.is_empty()) {
-                format!("{root}/v1beta/interactions/{server_id}?stream=true&last_event_id={ev}")
-            } else {
-                format!("{root}/v1beta/interactions/{server_id}?stream=true")
-            }
+        if state.terminal.is_hard() {
+            break;
         }
-        ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => return None,
-    };
-    let mut headers = HeaderMap::new();
-    headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
-    Some(WireRequest {
-        dialect,
-        method: reqwest::Method::GET,
-        url,
-        headers,
-        body: None,
-        auth,
-        allow_insecure_http: false,
-        fallback: None,
-    })
+    }
+    for p in sse.finish() {
+        state.handle_payload(dialect, &p, on_delta, on_thinking);
+    }
+    let tail = state.text_norm.finish();
+    if !tail.is_empty() {
+        state.out.full_text.push_str(&tail);
+        on_delta(&tail);
+    }
+    state.finalize(dialect);
 }
 
 /// Runs sequential Gemini client-side continuation hops while the provider returns
-/// `FinishKind::Continuation` with an opaque `continuation_token` (up to [`MAX_CONTINUATION_HOPS`]).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep continuation streaming cancel-safe and stateless."
-)]
-pub(crate) async fn run_gemini_continuation_hops<F, T>(
-    client: &reqwest::Client,
-    baseline_wire: &WireRequest,
-    keys: &crate::credentials::KeyRing,
-    store_server_state: bool,
-    cancel_flag: &std::sync::atomic::AtomicBool,
+/// `FinishKind::Continuation` with an opaque `continuation_token` (up to [`MAX_CONTINUATION_HOPS`]),
+/// invoking `before_hop` for Wallet Shield budget re-checks before each hop.
+pub(crate) async fn run_gemini_continuation_hops<F, T, H, Fut>(
+    ctx: &GeminiHopCtx<'_>,
+    before_hop: &mut H,
     acc: &mut StreamOutcome,
     on_delta: &mut F,
     on_thinking: &mut T,
 ) where
     F: FnMut(&str) + Send,
     T: FnMut(&str) + Send,
+    H: FnMut(bistre_protocol::UsageMetrics) -> Fut,
+    Fut: Future<Output = BistreResult<()>> + Send,
 {
-    use std::sync::atomic::Ordering;
     let mut hops = 0_usize;
     while !acc.cancelled
         && !acc.interrupted
-        && acc.finish == Some(crate::finish::FinishKind::Continuation)
+        && acc.finish == Some(FinishKind::Continuation)
         && hops < MAX_CONTINUATION_HOPS
         && let Some(token) = acc.continuation_token.take()
     {
+        if let Err(err) = before_hop(acc.usage).await {
+            acc.notices
+                .push((err.key, err.detail_code.unwrap_or_default()));
+            acc.interrupted = true;
+            break;
+        }
         hops += 1;
         let hop_wire = build_continuation_hop_request(
-            baseline_wire,
+            ctx.baseline_wire,
             &token,
             acc.provider_response_id.as_deref(),
-            store_server_state,
+            ctx.store_server_state,
         );
-        let mut hop_state = crate::wire_stream::StreamState::default();
+        let mut hop_state = StreamState::default();
         hop_state.started_at = Some(std::time::Instant::now());
+        hop_state.allowed_tool_names = ctx.allowed_tool_names.cloned();
         let hop_disp = tokio::select! {
             biased;
-            () = crate::providers::until_cancelled(cancel_flag) => None,
-            r = crate::providers::dispatch(client, hop_wire, keys, &mut hop_state.out.notices) => Some(r),
+            () = crate::providers::until_cancelled(ctx.cancel_flag) => None,
+            r = crate::providers::dispatch(ctx.client, hop_wire, ctx.keys, &mut hop_state.out.notices) => Some(r),
         };
-        let Some(Ok(mut hop_resp)) = hop_disp else {
-            acc.interrupted = !cancel_flag.load(Ordering::SeqCst);
-            acc.cancelled = cancel_flag.load(Ordering::SeqCst);
+        let Some(Ok(hop_resp)) = hop_disp else {
+            acc.interrupted = !ctx.cancel_flag.load(Ordering::SeqCst);
+            acc.cancelled = ctx.cancel_flag.load(Ordering::SeqCst);
             break;
         };
-        let mut hop_sse = crate::sse::SseFramer::new();
-        let mut hop_received = false;
-        loop {
-            if cancel_flag.load(Ordering::SeqCst) {
-                hop_state.out.cancelled = true;
-                break;
-            }
-            let idle = if hop_received {
-                crate::sse::STREAMING_LINE_TIMEOUT
-            } else {
-                crate::sse::INITIAL_LINE_TIMEOUT
-            };
-            let waited = tokio::select! {
-                biased;
-                () = crate::providers::until_cancelled(cancel_flag) => None,
-                r = tokio::time::timeout(idle, hop_resp.chunk()) => Some(r),
-            };
-            let Some(Ok(Ok(Some(bytes)))) = waited else {
-                if waited.is_none() {
-                    hop_state.out.cancelled = true;
-                } else if !matches!(waited, Some(Ok(Ok(None)))) {
-                    hop_state.out.interrupted = true;
-                }
-                break;
-            };
-            hop_received = true;
-            if let Ok(payloads) = hop_sse.push_bytes(&bytes) {
-                for p in payloads {
-                    hop_state.handle_payload(
-                        ProviderDialect::GoogleGemini,
-                        &p,
-                        on_delta,
-                        on_thinking,
-                    );
-                }
-            } else {
-                hop_state.out.interrupted = true;
-                break;
-            }
-            if hop_state.terminal.is_hard() {
-                break;
-            }
+        hop_state.out.dispatched = true;
+        drain_sse_stream_with_idle_tracker(
+            hop_resp,
+            ProviderDialect::GoogleGemini,
+            ctx.effort,
+            ctx.cancel_flag,
+            &mut hop_state,
+            on_delta,
+            on_thinking,
+        )
+        .await;
+        if (!hop_state.out.cancelled && !hop_state.terminal.is_seen())
+            || matches!(hop_state.out.finish, Some(FinishKind::Error { .. }))
+        {
+            hop_state.out.interrupted = true;
         }
-        for p in hop_sse.finish() {
-            hop_state.handle_payload(ProviderDialect::GoogleGemini, &p, on_delta, on_thinking);
-        }
-        let hop_tail = hop_state.text_norm.finish();
-        if !hop_tail.is_empty() {
-            hop_state.out.full_text.push_str(&hop_tail);
-            on_delta(&hop_tail);
-        }
-        hop_state.finalize(ProviderDialect::GoogleGemini);
         merge_hop_outcome(acc, hop_state.out);
     }
 }
 
-/// Resumes an interrupted server-side `background: true` SSE stream (`OpenAI` Responses
-/// `starting_after` or Gemini Interactions `last_event_id`) up to [`MAX_BACKGROUND_RESUMES`].
+/// Evaluates stream-end error/EOF state, runs Tier-0 background SSE resumption (and server-side
+/// cancellation on user cancel), and drives Gemini client-side continuation hops.
 #[expect(
     clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep background resume streaming cancel-safe."
+    reason = "Coordinates post-stream error classification, Tier-0 resume, and Gemini hops."
 )]
-pub(crate) async fn try_resume_background_stream<F, T>(
-    client: &reqwest::Client,
-    dialect: ProviderDialect,
-    base: &str,
-    auth: AuthMode,
-    keys: &crate::credentials::KeyRing,
-    cancel_flag: &std::sync::atomic::AtomicBool,
-    state: &mut crate::wire_stream::StreamState,
+pub(crate) async fn finish_stream_with_resumes_and_hops<F, T, H, Fut>(
+    bg_ctx: &crate::engine::background_resume::BackgroundResumeCtx<'_>,
+    gem_ctx: &GeminiHopCtx<'_>,
+    can_bg_resume: bool,
+    disable_continuation: bool,
+    state: &mut StreamState,
     on_delta: &mut F,
     on_thinking: &mut T,
-) where
+    before_gemini_hop: &mut H,
+) -> BistreResult<()>
+where
     F: FnMut(&str) + Send,
     T: FnMut(&str) + Send,
+    H: FnMut(bistre_protocol::UsageMetrics) -> Fut,
+    Fut: Future<Output = BistreResult<()>> + Send,
 {
-    use std::sync::atomic::Ordering;
-    for _ in 0..MAX_BACKGROUND_RESUMES {
-        if !state.out.interrupted || state.out.cancelled || cancel_flag.load(Ordering::SeqCst) {
-            break;
-        }
-        let Some(server_id) = state.out.provider_response_id.clone() else {
-            break;
-        };
-        let Some(wire) = build_background_resume_request(
-            dialect,
-            base,
-            auth,
-            &server_id,
-            state.out.last_event_id.as_deref(),
-            state.out.last_sequence_number,
-        ) else {
-            break;
-        };
-        let mut notices = Vec::new();
-        let disp = tokio::select! {
-            biased;
-            () = crate::providers::until_cancelled(cancel_flag) => None,
-            r = crate::providers::dispatch(client, wire, keys, &mut notices) => Some(r),
-        };
-        state.out.notices.extend(notices);
-        let Some(Ok(mut resp)) = disp else {
-            if cancel_flag.load(Ordering::SeqCst) {
-                state.out.cancelled = true;
+    if let Some(FinishKind::Error { retryable, code }) = state.out.finish.clone()
+        && !state.out.cancelled
+    {
+        let no_output = state.out.full_text.is_empty()
+            && state.out.thinking_text.is_empty()
+            && state.out.tool_calls.is_empty();
+        if no_output {
+            let mut detail = format!("stream_error:{}", crate::finish::sanitize_reason(&code));
+            if let Some(reason) = state.out.error_reason.as_deref() {
+                detail.push_str(";reason=");
+                detail.push_str(reason);
             }
-            break;
-        };
-        state.out.interrupted = false;
-        let mut sse = crate::sse::SseFramer::new();
-        let mut received = false;
-        loop {
-            if cancel_flag.load(Ordering::SeqCst) {
-                state.out.cancelled = true;
-                break;
-            }
-            let idle = if received {
-                crate::sse::STREAMING_LINE_TIMEOUT
+            let key = if retryable {
+                bistre_protocol::DiagnosticKey::ProviderStreamInterrupted
             } else {
-                crate::sse::INITIAL_LINE_TIMEOUT
+                bistre_protocol::DiagnosticKey::ProviderRequestFailed
             };
-            let waited = tokio::select! {
-                biased;
-                () = crate::providers::until_cancelled(cancel_flag) => None,
-                r = tokio::time::timeout(idle, resp.chunk()) => Some(r),
-            };
-            let Some(Ok(Ok(Some(bytes)))) = waited else {
-                if waited.is_none() {
-                    state.out.cancelled = true;
-                } else if !matches!(waited, Some(Ok(Ok(None)))) {
-                    state.out.interrupted = true;
-                }
-                break;
-            };
-            received = true;
-            if let Ok(payloads) = sse.push_bytes(&bytes) {
-                for p in payloads {
-                    state.handle_payload(dialect, &p, on_delta, on_thinking);
-                }
-            } else {
-                state.out.interrupted = true;
-                break;
-            }
-            if state.terminal.is_hard() {
-                break;
-            }
-        }
-        for p in sse.finish() {
-            state.handle_payload(dialect, &p, on_delta, on_thinking);
-        }
-        let tail = state.text_norm.finish();
-        if !tail.is_empty() {
-            state.out.full_text.push_str(&tail);
-            on_delta(&tail);
-        }
-        state.finalize(dialect);
-        if state.terminal.is_seen() {
-            state.out.interrupted = false;
-            break;
+            return Err(bistre_protocol::BistreError::with_detail(key, detail));
         }
         state.out.interrupted = true;
     }
+    if !state.out.cancelled && !state.terminal.is_seen() {
+        state.out.interrupted = true;
+    }
+    if state.out.interrupted && !state.out.cancelled && can_bg_resume {
+        crate::engine::background_resume::try_resume_background_stream(
+            bg_ctx,
+            state,
+            on_delta,
+            on_thinking,
+        )
+        .await;
+    }
+    if state.out.cancelled
+        && can_bg_resume
+        && !state.terminal.is_seen()
+        && let Some(server_id) = state.out.provider_response_id.as_deref()
+    {
+        crate::engine::background_resume::cancel_background_server_job(bg_ctx, server_id).await;
+    }
+    if !state.out.cancelled
+        && !state.terminal.is_seen()
+        && !state.out.background_in_progress
+        && state.out.full_text.is_empty()
+        && state.out.thinking_text.is_empty()
+        && state.out.tool_calls.is_empty()
+    {
+        return Err(bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::ProviderStreamInterrupted,
+            "eof_before_output",
+        ));
+    }
+    if bg_ctx.dialect == ProviderDialect::GoogleGemini && !disable_continuation {
+        run_gemini_continuation_hops(
+            gem_ctx,
+            before_gemini_hop,
+            &mut state.out,
+            on_delta,
+            on_thinking,
+        )
+        .await;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::providers::AuthMode;
+    use reqwest::header::HeaderMap;
     use serde_json::json;
 
     #[test]
@@ -469,29 +449,5 @@ mod tests {
         let b2 = hop_private.body.unwrap_or(Value::Null);
         assert_eq!(b2.get("continuation_token"), Some(&json!("ct_1")));
         assert!(b2.get("previous_interaction_id").is_none());
-    }
-
-    #[test]
-    fn background_resume_urls_follow_official_shapes() {
-        let oai = build_background_resume_request(
-            ProviderDialect::OpenAi,
-            "https://api.openai.com/v1",
-            AuthMode::Native,
-            "resp_123",
-            None,
-            Some(42),
-        );
-        let want_oai = "https://api.openai.com/v1/responses/resp_123?stream=true&starting_after=42";
-        assert_eq!(oai.map(|r| r.url).as_deref(), Some(want_oai));
-        let gem = build_background_resume_request(
-            ProviderDialect::GoogleGemini,
-            "https://generativelanguage.googleapis.com",
-            AuthMode::Native,
-            "int_456",
-            Some("ev_77"),
-            None,
-        );
-        let want_gem = "https://generativelanguage.googleapis.com/v1beta/interactions/int_456?stream=true&last_event_id=ev_77";
-        assert_eq!(gem.map(|r| r.url).as_deref(), Some(want_gem));
     }
 }

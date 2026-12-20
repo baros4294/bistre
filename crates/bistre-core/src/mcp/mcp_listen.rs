@@ -1,21 +1,22 @@
 //! `subscriptions/listen` (MCP `2026-07-28`) on Streamable HTTP: one long-lived stream per
 //! enabled server last reached as `2026-07-28`, opened with the first message sent and kept
 //! until the app closes or the server list changes. It asks only for `toolsListChanged`, and
-//! a change notice relists that server's tools in the background (`mcp_refresh`). A server
-//! that does not acknowledge `toolsListChanged`, answers with an error or a `4xx`, or fails
-//! [`MAX_LISTEN_FAILURES`] opens in a row is not asked again until its address or token
-//! changes. Stdio servers get the same request on their session (`mcp_stdio`).
+//! change notices coalesce over [`LIST_CHANGED_DEBOUNCE`] before relisting in the background
+//! (`mcp_refresh`). A server that does not acknowledge `toolsListChanged`, answers with an error
+//! or a `4xx`, or fails [`MAX_LISTEN_FAILURES`] opens in a row is not asked again until its
+//! address or token changes. Stdio servers get the same request on their session (`mcp_stdio`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
 use crate::mcp::{McpHttpTransport, McpServerConfig};
-use crate::mcp_era::{HttpEra, cached_http_era, http_era_key};
+use crate::mcp_era::{HttpEra, auth_epoch, cached_http_era, http_era_key};
 
 /// Longest one listen stream stays open before it is opened again (its request timeout).
 pub(crate) const LISTEN_STREAM_MAX: Duration = Duration::from_hours(1);
@@ -25,6 +26,13 @@ pub(crate) const LISTEN_STREAM_MAX: Duration = Duration::from_hours(1);
 const LISTEN_RETRY_MIN: Duration = Duration::from_secs(5);
 const LISTEN_RETRY_MAX: Duration = Duration::from_mins(10);
 const LISTEN_STEADY: Duration = Duration::from_mins(10);
+
+/// Coalescing window for bursts of `notifications/tools/list_changed` notices (`A-179`).
+pub(crate) const LIST_CHANGED_DEBOUNCE: Duration = Duration::from_millis(250);
+/// Upper wait cap so continuous notifications cannot starve a refresh indefinitely (`A-179`).
+const LIST_CHANGED_MAX_WAIT: Duration = Duration::from_secs(1);
+/// Bounded debounce signal queue depth.
+const DEBOUNCE_QUEUE: usize = 16;
 
 /// Failed opens in a row after which a server is not listened to until it changes.
 const MAX_LISTEN_FAILURES: u32 = 8;
@@ -43,11 +51,20 @@ struct Listener {
     task: tokio::task::AbortHandle,
 }
 
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 static LISTENERS: LazyLock<Mutex<HashMap<String, Listener>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Fingerprints of servers that declined or kept failing, not asked again until they change.
-static DECLINED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+/// Server id -> declined fingerprint, not asked again until address, token, or epoch changes.
+static DECLINED: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// How a stream ended.
 #[derive(Debug, PartialEq, Eq)]
@@ -58,12 +75,14 @@ pub(crate) enum StreamEnd {
     Declined,
 }
 
-/// What a listener was started from; a change starts a new one.
+/// What a listener was started from; a change (including token rotation epoch, `A-134`) starts a
+/// new one.
 fn fingerprint(server: &McpServerConfig, bearer: Option<&str>) -> String {
     serde_json::json!([
         server.id,
         server.url,
-        crate::mcp_refresh::auth_context(bearer)
+        crate::mcp_refresh::auth_context(bearer),
+        auth_epoch(&server.id)
     ])
     .to_string()
 }
@@ -72,6 +91,7 @@ fn fingerprint(server: &McpServerConfig, bearer: Option<&str>) -> String {
 /// `2026-07-28`, and stops every other listener.
 pub(crate) fn keep_listening(
     storage: &Arc<StorageHandle>,
+    vault: &Arc<LocalSecretVault>,
     transport: &McpHttpTransport,
     servers: Vec<(McpServerConfig, Option<String>)>,
 ) {
@@ -84,10 +104,13 @@ pub(crate) fn keep_listening(
         }
         let print = fingerprint(&server, bearer.as_deref());
         wanted.insert(server.id.clone());
+        let already_declined = lock_or_recover(&DECLINED, "mcp_listen_declined")
+            .get(&server.id)
+            .is_some_and(|p| p == &print);
         if listeners
             .get(&server.id)
             .is_some_and(|l| l.fingerprint == print)
-            || lock_or_recover(&DECLINED, "mcp_listen_declined").contains(&print)
+            || already_declined
         {
             continue;
         }
@@ -97,6 +120,7 @@ pub(crate) fn keep_listening(
         }
         let task = tokio::spawn(listen_loop(
             Arc::clone(storage),
+            Arc::clone(vault),
             transport.clone(),
             server.clone(),
             bearer,
@@ -122,6 +146,14 @@ pub(crate) fn keep_listening(
     });
 }
 
+/// Immediately stops any active listener for `server_id` and clears its declined status (`A-134`).
+pub(crate) fn stop_for_server(server_id: &str) {
+    if let Some(old) = lock_or_recover(&LISTENERS, "mcp_listeners").remove(server_id) {
+        old.task.abort();
+    }
+    lock_or_recover(&DECLINED, "mcp_listen_declined").remove(server_id);
+}
+
 /// Stops every listener and forgets which servers declined: the server list changed, or the
 /// engine is shutting down.
 pub(crate) fn stop_all() {
@@ -131,15 +163,51 @@ pub(crate) fn stop_all() {
     lock_or_recover(&DECLINED, "mcp_listen_declined").clear();
 }
 
-fn decline(print: String) {
+fn decline(server_id: &str, print: String) {
     let mut declined = lock_or_recover(&DECLINED, "mcp_listen_declined");
-    if declined.len() < MAX_LISTENERS {
-        declined.insert(print);
+    if declined.len() < MAX_LISTENERS || declined.contains_key(server_id) {
+        declined.insert(server_id.to_owned(), print);
+    }
+}
+
+/// Coalesces bursts of `tools/list_changed` notices into one refresh after `debounce` of quiet
+/// (or at most `max_wait` under a continuous stream of notices, `A-179`).
+async fn run_change_debouncer<F>(
+    mut rx: tokio::sync::mpsc::Receiver<()>,
+    debounce: Duration,
+    max_wait: Duration,
+    mut on_fire: F,
+) where
+    F: FnMut(),
+{
+    while rx.recv().await.is_some() {
+        let first = tokio::time::Instant::now();
+        let mut deadline = first + debounce;
+        let max_deadline = first + max_wait;
+        loop {
+            let sleep = tokio::time::sleep_until(deadline);
+            tokio::pin!(sleep);
+            tokio::select! {
+                biased;
+                () = &mut sleep => break,
+                next = rx.recv() => match next {
+                    Some(()) => {
+                        deadline = (tokio::time::Instant::now() + debounce).min(max_deadline);
+                    }
+                    None => {
+                        on_fire();
+                        return;
+                    }
+                }
+            }
+        }
+        on_fire();
     }
 }
 
 async fn listen_loop(
     storage: Arc<StorageHandle>,
+    vault: Arc<LocalSecretVault>,
     transport: McpHttpTransport,
     server: McpServerConfig,
     bearer: Option<String>,
@@ -147,21 +215,43 @@ async fn listen_loop(
 ) {
     let mut wait = LISTEN_RETRY_MIN;
     let mut failures = 0_u32;
+    let (change_tx, change_rx) = tokio::sync::mpsc::channel(DEBOUNCE_QUEUE);
+    let _debouncer = AbortOnDrop(
+        tokio::spawn(run_change_debouncer(
+            change_rx,
+            LIST_CHANGED_DEBOUNCE,
+            LIST_CHANGED_MAX_WAIT,
+            {
+                let storage = Arc::clone(&storage);
+                let vault = Arc::clone(&vault);
+                let transport = transport.clone();
+                let server = server.clone();
+                let bearer = bearer.clone();
+                move || {
+                    crate::mcp_refresh::spawn_refresh(
+                        Arc::clone(&storage),
+                        Arc::clone(&vault),
+                        transport.clone(),
+                        server.clone(),
+                        bearer.clone(),
+                    );
+                }
+            },
+        ))
+        .abort_handle(),
+    );
     let on_change = || {
         crate::mcp_refresh::note_list_changed(&server.id);
-        crate::mcp_refresh::spawn_refresh(
-            Arc::clone(&storage),
-            transport.clone(),
-            server.clone(),
-            bearer.clone(),
-        );
+        if let Err(err) = change_tx.try_send(()) {
+            tracing::debug!(%err, server = %server.id, "mcp change debounce coalesced");
+        }
     };
     loop {
         let opened = Instant::now();
         match listen_once(&transport, &server, bearer.as_deref(), &on_change).await {
             Ok(StreamEnd::Declined) => {
                 tracing::info!(server = %server.id, "mcp server sends no tool list changes");
-                decline(print);
+                decline(&server.id, print);
                 return;
             }
             Ok(StreamEnd::Ended) => {
@@ -180,7 +270,7 @@ async fn listen_loop(
                     "mcp listen stream failed"
                 );
                 if failures >= MAX_LISTEN_FAILURES {
-                    decline(print);
+                    decline(&server.id, print);
                     return;
                 }
             }
@@ -212,8 +302,34 @@ fn on_message(msg: &Value, acked: &mut bool, on_change: &(dyn Fn() + Sync)) -> O
     }
 }
 
+fn dispatch_sse_payload(
+    payload: &str,
+    acked: &mut bool,
+    on_change: &(dyn Fn() + Sync),
+) -> Option<StreamEnd> {
+    match serde_json::from_str::<Value>(payload) {
+        Ok(msg) => on_message(&msg, acked, on_change),
+        Err(err) => {
+            tracing::debug!(%err, "mcp listen event is not json");
+            None
+        }
+    }
+}
+
+fn is_json_content_type(resp: &reqwest::Response) -> bool {
+    resp.headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .is_some_and(|v| {
+            v.to_str().is_ok_and(|ct| {
+                ct.split(';')
+                    .next()
+                    .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+            })
+        })
+}
+
 /// Opens one listen stream and reads it until it ends, calling `on_change` per tool list
-/// change notice.
+/// change notice and flushing `framer.finish()` on EOF (`A-179`).
 pub(crate) async fn listen_once(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
@@ -231,20 +347,12 @@ pub(crate) async fn listen_once(
     let mut framer = crate::sse::SseFramer::new();
     let mut read_bytes = 0_usize;
     let mut acked = false;
-    let is_json = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .is_some_and(|v| {
-            v.to_str()
-                .is_ok_and(|ct| ct.starts_with("application/json"))
-        });
+    let is_json = is_json_content_type(&resp);
     let mut json_body = Vec::new();
     loop {
         let chunk = match resp.chunk().await {
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
-            // Hourly `LISTEN_STREAM_MAX` request timeout on an acknowledged stream is a normal
-            // rollover, not a server failure.
             Err(err) if acked && err.is_timeout() => return Ok(StreamEnd::Ended),
             Err(_) => return Err(listen_err("mcp_listen_read")),
         };
@@ -257,13 +365,8 @@ pub(crate) async fn listen_once(
             continue;
         }
         for payload in framer.push_bytes(&chunk)? {
-            match serde_json::from_str::<Value>(&payload) {
-                Ok(msg) => {
-                    if let Some(end) = on_message(&msg, &mut acked, on_change) {
-                        return Ok(end);
-                    }
-                }
-                Err(err) => tracing::debug!(%err, "mcp listen event is not json"),
+            if let Some(end) = dispatch_sse_payload(&payload, &mut acked, on_change) {
+                return Ok(end);
             }
         }
     }
@@ -271,6 +374,11 @@ pub(crate) async fn listen_once(
         let msg: Value =
             serde_json::from_slice(&json_body).map_err(|_| listen_err("mcp_listen_json"))?;
         return Ok(on_message(&msg, &mut acked, on_change).unwrap_or(StreamEnd::Ended));
+    }
+    for payload in framer.finish() {
+        if let Some(end) = dispatch_sse_payload(&payload, &mut acked, on_change) {
+            return Ok(end);
+        }
     }
     if acked {
         Ok(StreamEnd::Ended)
@@ -297,6 +405,8 @@ mod tests {
             url,
             enabled: true,
             env: std::collections::BTreeMap::new(),
+            env_secret_keys: Vec::new(),
+            auth_mode: String::new(),
         }
     }
 
@@ -304,8 +414,6 @@ mod tests {
         format!("data: {msg}\n\n")
     }
 
-    /// The stream asks only for tool list changes, and each change notice is counted while
-    /// the stream stays open.
     #[tokio::test]
     async fn a_listen_stream_reports_each_tool_list_change() -> TestResult {
         let ack = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
@@ -343,8 +451,6 @@ mod tests {
         Ok(())
     }
 
-    /// A server that leaves `toolsListChanged` out of its acknowledgement, or answers with an
-    /// error, declines.
     #[tokio::test]
     async fn a_server_without_tool_list_changes_declines() -> TestResult {
         let ack = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
@@ -370,5 +476,52 @@ mod tests {
         }
         mock.finish().await;
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn trailing_eof_sse_event_is_flushed_via_framer_finish() -> TestResult {
+        let ack = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
+            "params": {"notifications": {"toolsListChanged": true}}});
+        let change =
+            serde_json::json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"});
+        // Deliberately omit trailing blank line on the final event so only `framer.finish()` delivers it.
+        let body = format!("{}data: {change}", event(&ack));
+        let mock = MockServer::start(vec![Scripted::sse(body)]).await?;
+        let srv = server(format!("{}/mcp", mock.base()));
+        let changes = AtomicUsize::new(0);
+        let end = listen_once(&McpHttpTransport::new(), &srv, None, &|| {
+            changes.fetch_add(1, Ordering::SeqCst);
+        })
+        .await?;
+        assert_eq!(end, StreamEnd::Ended);
+        assert_eq!(changes.load(Ordering::SeqCst), 1);
+        mock.finish().await;
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn change_debouncer_coalesces_burst_within_window() {
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        let fires = Arc::new(AtomicUsize::new(0));
+        let fires_bg = Arc::clone(&fires);
+        let handle = tokio::spawn(run_change_debouncer(
+            rx,
+            LIST_CHANGED_DEBOUNCE,
+            LIST_CHANGED_MAX_WAIT,
+            move || {
+                fires_bg.fetch_add(1, Ordering::SeqCst);
+            },
+        ));
+        for _ in 0..4 {
+            assert!(tx.send(()).await.is_ok());
+            tokio::time::advance(Duration::from_millis(50)).await;
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(fires.load(Ordering::SeqCst), 0);
+        tokio::time::advance(Duration::from_millis(260)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(fires.load(Ordering::SeqCst), 1);
+        drop(tx);
+        assert!(handle.await.is_ok());
     }
 }

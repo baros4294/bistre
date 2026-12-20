@@ -32,7 +32,12 @@ pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
         return;
     }
     for (name, schema) in [(OPEN, open_schema()), (SEARCH, search_schema())] {
-        if catalog.permissions.get(name) == Some(&ToolPermission::Off) {
+        if catalog.permissions.get(name) == Some(&ToolPermission::Off)
+            || catalog
+                .canonical_schemas
+                .iter()
+                .any(|s| s.get("name").and_then(Value::as_str) == Some(name))
+        {
             continue;
         }
         let at = catalog
@@ -126,6 +131,102 @@ fn match_row(node: &NodeRecord, text: &str, summary_id: Option<&str>) -> Value {
     row
 }
 
+fn sanitize_non_neg(v: f64) -> f64 {
+    if v.is_finite() && v > 0.0 { v } else { 0.0 }
+}
+
+/// Signal-density ranking formula for recalled history snippets:
+/// `(rel.powf(1.15) * (salience + 1.0)) / (tokens + 4.0).log2()`.
+#[must_use]
+pub(crate) fn recall_signal_density(rel: f64, salience: f64, tokens: f64) -> f64 {
+    let r = sanitize_non_neg(rel);
+    let s = sanitize_non_neg(salience);
+    let t = sanitize_non_neg(tokens);
+    (r.powf(1.15) * (s + 1.0)) / (t + 4.0).log2()
+}
+
+fn score_recalled_candidate(
+    node: &NodeRecord,
+    snip: &str,
+    query_lower: &str,
+    words: &[String],
+    fts_hit: bool,
+) -> f64 {
+    let snip_lower = snip.to_lowercase();
+    let matched = words
+        .iter()
+        .filter(|w| snip_lower.contains(w.as_str()))
+        .count();
+    let denom = u32::try_from(words.len().max(1)).map_or(1.0, f64::from);
+    let rel = 1.0
+        + u32::try_from(matched).map_or(0.0, f64::from) / denom
+        + if !query_lower.is_empty() && snip_lower.contains(query_lower) {
+            0.5
+        } else {
+            0.0
+        }
+        + if fts_hit { 0.25 } else { 0.0 };
+    let salience = f64::from(crate::compaction_salience::score_salience_text(snip));
+    let tokens = u32::try_from(crate::tokenizer::count_tokens(snip).min(u64::from(u32::MAX)))
+        .map_or(0.0, f64::from);
+    let len_hint = u32::try_from(node.content.chars().count().min(16_384)).map_or(0.0, f64::from);
+    recall_signal_density(rel, salience, tokens + (len_hint / 128.0))
+}
+
+fn collect_ranked_matches<'a>(
+    storage: &StorageHandle,
+    thread_id: &str,
+    condensed: &'a [NodeRecord],
+    query: &str,
+    words: &[String],
+) -> Vec<(f64, usize, &'a NodeRecord, String)> {
+    let query_lower = query.trim().to_lowercase();
+    let first_word = words.first().map_or("", String::as_str);
+    let by_id: std::collections::HashMap<&str, (usize, &NodeRecord)> = condensed
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), (i, n)))
+        .collect();
+    let mut ranked = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let fts_limit = u32::try_from(MAX_MATCHES * 4).unwrap_or(80);
+    match storage.search_nodes(query.trim(), Some(thread_id), fts_limit) {
+        Ok(fts_hits) => {
+            for hit in fts_hits {
+                let Some(&(pos, node)) = by_id.get(hit.node_id.as_str()) else {
+                    continue;
+                };
+                let lower = node.content.to_lowercase();
+                if words.iter().all(|w| lower.contains(w.as_str())) && seen.insert(node.id.as_str())
+                {
+                    let score =
+                        score_recalled_candidate(node, &hit.snippet, &query_lower, words, true);
+                    ranked.push((score, pos, node, hit.snippet));
+                }
+            }
+        }
+        Err(err) => tracing::warn!(
+            key = err.key.as_key(),
+            "history_search FTS lookup failed; scanning branch"
+        ),
+    }
+    for (pos, node) in condensed.iter().enumerate() {
+        let lower = node.content.to_lowercase();
+        if seen.contains(node.id.as_str()) || !words.iter().all(|w| lower.contains(w.as_str())) {
+            continue;
+        }
+        let at = lower
+            .find(first_word)
+            .and_then(|byte| lower.get(..byte))
+            .map_or(0, |prefix| prefix.chars().count());
+        let snip = snippet(&node.content, at);
+        let score = score_recalled_candidate(node, &snip, &query_lower, words, false);
+        ranked.push((score, pos, node, snip));
+    }
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    ranked
+}
+
 fn search(
     storage: &StorageHandle,
     thread_id: &str,
@@ -140,80 +241,31 @@ fn search(
         .chars()
         .take(MAX_QUERY_CHARS)
         .collect();
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let Some(first_word) = words.first() else {
+    let words: Vec<String> = query
+        .trim()
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    if words.is_empty() {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "empty_query",
         ));
-    };
+    }
     let condensed = crate::compaction::condensed_messages(branch, pin);
-    let condensed_by_id: std::collections::HashMap<&str, &NodeRecord> =
-        condensed.iter().map(|n| (n.id.as_str(), n)).collect();
     let latest_summary_id = branch
         .iter()
         .rev()
         .find(|n| n.role == NodeRole::CompactionSummary)
         .map(|n| n.id.as_str());
-
-    // Prefer SQLite FTS5 + CJK trigram index (`nodes_fts` / `nodes_fts_tri`), falling back to
-    // case-insensitive word scan if FTS returns nothing or misses multi-word substrings.
-    let mut matches = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut more = false;
-    match storage.search_nodes(
-        query.trim(),
-        Some(thread_id),
-        u32::try_from(MAX_MATCHES * 3).unwrap_or(60),
-    ) {
-        Ok(fts_hits) => {
-            for hit in fts_hits {
-                let Some(node) = condensed_by_id.get(hit.node_id.as_str()) else {
-                    continue;
-                };
-                let lower = node.content.to_lowercase();
-                if !words.iter().all(|w| lower.contains(w.as_str())) {
-                    continue;
-                }
-                if matches.len() == MAX_MATCHES {
-                    more = true;
-                    break;
-                }
-                seen.insert(node.id.as_str());
-                matches.push(match_row(node, &hit.snippet, latest_summary_id));
-            }
-        }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "history_search FTS lookup failed; falling back to branch scan"
-            );
-        }
-    }
-    if matches.len() < MAX_MATCHES {
-        for node in &condensed {
-            if seen.contains(node.id.as_str()) {
-                continue;
-            }
-            let lower = node.content.to_lowercase();
-            if !words.iter().all(|w| lower.contains(w.as_str())) {
-                continue;
-            }
-            if matches.len() == MAX_MATCHES {
-                more = true;
-                break;
-            }
-            let at = lower
-                .find(first_word.as_str())
-                .and_then(|byte| lower.get(..byte))
-                .map_or(0, |prefix| prefix.chars().count());
-            matches.push(match_row(
-                node,
-                &snippet(&node.content, at),
-                latest_summary_id,
-            ));
-        }
-    }
+    let ranked = collect_ranked_matches(storage, thread_id, &condensed, &query, &words);
+    let more = ranked.len() > MAX_MATCHES;
+    let matches: Vec<Value> = ranked
+        .into_iter()
+        .take(MAX_MATCHES)
+        .map(|(_, _, node, snip)| match_row(node, &snip, latest_summary_id))
+        .collect();
     let label = query.trim().chars().take(MAX_STEP_LABEL_CHARS).collect();
     Ok((
         label,

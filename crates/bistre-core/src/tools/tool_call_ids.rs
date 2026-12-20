@@ -15,8 +15,17 @@ static RE_HEAL_TOOL_CALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
 });
 
-/// Maximum replayed tool-call ID length.
+static RE_HEAL_FUNCTION_CALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    crate::compile_static_regex!(
+        r"(?s)<function_call>\s*(\{.*?\})\s*</function_call>",
+        "tool_call_ids"
+    )
+});
+
+/// Maximum replayed tool-call ID length (default across Responses, Anthropic, Gemini).
 pub(crate) const MAX_TOOL_CALL_ID_LEN: usize = 64;
+/// Maximum tool-call ID length enforced by `OpenAI` Chat Completions (`/chat/completions`).
+pub(crate) const OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN: usize = 40;
 
 /// The ids a history's tool calls and results are sent with. A result pairs with the latest
 /// earlier call of its id that is still open; a call or result left unpaired (a deleted or
@@ -35,6 +44,15 @@ pub(crate) struct ToolIdPlan {
 impl ToolIdPlan {
     #[must_use]
     pub(crate) fn new(history: &[NodeRecord]) -> Self {
+        Self::new_with_max_len(history, MAX_TOOL_CALL_ID_LEN)
+    }
+
+    /// Builds a paired wire ID plan enforcing `max_len` (e.g. `40` for `OpenAI` Chat Completions).
+    /// Any ID exceeding `max_len`, containing unsafe characters, or reused across turns is
+    /// deterministically remapped to a collision-free `<= max_len` token for both call and result.
+    #[must_use]
+    pub(crate) fn new_with_max_len(history: &[NodeRecord], max_len: usize) -> Self {
+        let cap = max_len.clamp(8, MAX_TOOL_CALL_ID_LEN);
         let mut open: HashMap<String, usize> = HashMap::new();
         let mut pairs: Vec<(usize, String, usize)> = Vec::new();
         for (idx, node) in history.iter().enumerate() {
@@ -61,19 +79,22 @@ impl ToolIdPlan {
         for (_, id, _) in &pairs {
             *uses.entry(id.as_str()).or_default() += 1;
         }
+        let mut used_wire: HashSet<String> = HashSet::new();
         let mut plan = Self::default();
         for (asst, id, tool) in &pairs {
-            let wire = if uses.get(id.as_str()) == Some(&1) && is_wire_safe(id) {
+            let candidate = if uses.get(id.as_str()) == Some(&1) && is_wire_safe_len(id, cap) {
                 id.clone()
             } else {
-                format!(
+                let raw = format!(
                     "call_{}",
                     blake3_short_hash(&format!(
-                        "{}:{id}",
+                        "{}:{asst}:{id}",
                         history.get(*asst).map_or("", |n| n.id.as_str())
                     ))
-                )
+                );
+                raw.get(..cap.min(raw.len())).unwrap_or(&raw).to_owned()
             };
+            let wire = ensure_unique_with_cap(candidate, &mut used_wire, cap);
             plan.results.insert(*tool, wire.clone());
             plan.calls.insert((*asst, id.clone()), wire);
         }
@@ -96,12 +117,24 @@ impl ToolIdPlan {
     }
 }
 
-fn is_wire_safe(id: &str) -> bool {
+fn is_wire_safe_len(id: &str, max_len: usize) -> bool {
     !id.is_empty()
-        && id.len() <= MAX_TOOL_CALL_ID_LEN
+        && id.len() <= max_len
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn ensure_unique_with_cap(base: String, used: &mut HashSet<String>, max_len: usize) -> String {
+    let mut id = base.clone();
+    let mut n = 1_usize;
+    while !used.insert(id.clone()) {
+        n += 1;
+        let suffix = format!("_{n}");
+        let keep = max_len.saturating_sub(suffix.len()).min(base.len());
+        id = format!("{}{suffix}", base.get(..keep).unwrap_or(&base));
+    }
+    id
 }
 
 /// `ReplayToolCallIds`: restricts IDs to `[A-Za-z0-9_-]{1,64}` and makes them unique, so a
@@ -132,11 +165,105 @@ pub(crate) fn sanitize_tool_call_id<S: std::hash::BuildHasher>(
     id
 }
 
-/// Unsloth-inspired self-healing tool-call parser: recovers XML-leaked `<tool_call>{...}</tool_call>`
-/// calls emitted as plain text by local/open models and deduplicates identical invocations.
+/// Computes byte ranges covered by CommonMark Markdown fenced code blocks (`` ``` `` / `~~~`).
+fn fenced_code_byte_ranges(text: &str) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut open: Option<(char, usize, usize)> = None;
+    let mut offset = 0_usize;
+    for raw_line in text.split_inclusive('\n') {
+        let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let spaces = line.bytes().take_while(|&b| b == b' ').count();
+        if spaces <= 3 {
+            let trimmed = line.get(spaces..).unwrap_or("");
+            if let Some(first) = trimmed.chars().next().filter(|&c| c == '`' || c == '~') {
+                let count = trimmed.chars().take_while(|&c| c == first).count();
+                let rest = trimmed.get(count..).unwrap_or("");
+                if count >= 3 {
+                    match open {
+                        None => {
+                            if first != '`' || !rest.contains('`') {
+                                open = Some((first, count, offset));
+                            }
+                        }
+                        Some((m, mlen, start))
+                            if m == first && count >= mlen && rest.trim().is_empty() =>
+                        {
+                            ranges.push((start, offset.saturating_add(raw_line.len())));
+                            open = None;
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+        }
+        offset = offset.saturating_add(raw_line.len());
+    }
+    if let Some((_, _, start)) = open {
+        ranges.push((start, text.len()));
+    }
+    ranges
+}
+
+fn overlaps_any_range(start: usize, end: usize, ranges: &[(usize, usize)]) -> bool {
+    ranges.iter().any(|&(rs, re)| start < re && end > rs)
+}
+
+/// Self-healing tool-call parser: recovers XML-leaked `<tool_call>{...}</tool_call>` and
+/// `<function_call>{...}</function_call>` calls emitted as plain text by local/open models,
+/// skipping Markdown fenced code blocks and deduplicating identical invocations.
+#[cfg(test)]
 pub(crate) fn heal_and_dedup_tool_calls(
     native_calls: Vec<ParsedToolCall>,
     assistant_text: &str,
+) -> (Vec<ParsedToolCall>, String) {
+    heal_and_dedup_tool_calls_filtered(native_calls, assistant_text, None)
+}
+
+fn collect_xml_tool_matches(
+    assistant_text: &str,
+    fenced: &[(usize, usize)],
+) -> Vec<(usize, usize, String)> {
+    let mut matches = Vec::new();
+    for re in [RE_HEAL_TOOL_CALL.as_ref(), RE_HEAL_FUNCTION_CALL.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        for cap in re.captures_iter(assistant_text) {
+            if let (Some(whole), Some(body)) = (cap.get(0), cap.get(1))
+                && !overlaps_any_range(whole.start(), whole.end(), fenced)
+            {
+                matches.push((whole.start(), whole.end(), body.as_str().to_owned()));
+            }
+        }
+    }
+    matches.sort_by_key(|(start, _, _)| *start);
+    matches
+}
+
+fn splice_removed_ranges(text: &str, remove_ranges: &[(usize, usize)]) -> String {
+    let mut cleaned = String::with_capacity(text.len());
+    let mut cursor = 0_usize;
+    for &(start, end) in remove_ranges {
+        if start >= cursor
+            && let Some(seg) = text.get(cursor..start)
+        {
+            cleaned.push_str(seg);
+        }
+        cursor = cursor.max(end);
+    }
+    if let Some(tail) = text.get(cursor..) {
+        cleaned.push_str(tail);
+    }
+    cleaned.trim().to_owned()
+}
+
+/// Like [`heal_and_dedup_tool_calls`], additionally requiring extracted tool names to match an
+/// exact declared tool name when `allowed_tool_names` is `Some`.
+pub(crate) fn heal_and_dedup_tool_calls_filtered(
+    native_calls: Vec<ParsedToolCall>,
+    assistant_text: &str,
+    allowed_tool_names: Option<&HashSet<String>>,
 ) -> (Vec<ParsedToolCall>, String) {
     let mut out = Vec::new();
     let mut seen: HashSet<(String, String)> = HashSet::new();
@@ -150,35 +277,46 @@ pub(crate) fn heal_and_dedup_tool_calls(
         }
     }
 
-    let Some(re) = RE_HEAL_TOOL_CALL.as_ref() else {
-        return (out, assistant_text.to_owned());
-    };
+    let fenced = fenced_code_byte_ranges(assistant_text);
+    let matches = collect_xml_tool_matches(assistant_text, &fenced);
     let mut healed_idx: u32 = 0;
-    for cap in re.captures_iter(assistant_text) {
-        let Some(json_slice) = cap.get(1).map(|m| m.as_str()) else {
+    let mut remove_ranges: Vec<(usize, usize)> = Vec::new();
+    for (start, end, json_slice) in matches {
+        let Ok(val) = serde_json::from_str::<Value>(&json_slice) else {
             continue;
         };
-        if let Ok(val) = serde_json::from_str::<Value>(json_slice)
-            && let Some(name) = val.get("name").and_then(Value::as_str)
-        {
-            let args = val.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            let sig = (name.to_owned(), args.to_string());
-            if seen.insert(sig) {
-                healed_idx = healed_idx.saturating_add(1);
-                out.push(ParsedToolCall {
-                    id: sanitize_tool_call_id(
-                        &format!("healed_call_{healed_idx}"),
-                        &mut seen_ids,
-                        out.len() + 1,
-                    ),
-                    name: name.to_owned(),
-                    arguments: args,
-                    healed_from_text: true,
-                });
-            }
+        let Some(name) = val
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|n| !n.is_empty())
+        else {
+            continue;
+        };
+        if allowed_tool_names.is_some_and(|allowed| !allowed.contains(name)) {
+            continue;
+        }
+        let args = val.get("arguments").cloned().unwrap_or_else(|| json!({}));
+        remove_ranges.push((start, end));
+        let sig = (name.to_owned(), args.to_string());
+        if seen.insert(sig) {
+            healed_idx = healed_idx.saturating_add(1);
+            out.push(ParsedToolCall {
+                id: sanitize_tool_call_id(
+                    &format!("healed_call_{healed_idx}"),
+                    &mut seen_ids,
+                    out.len() + 1,
+                ),
+                name: name.to_owned(),
+                arguments: args,
+                healed_from_text: true,
+            });
         }
     }
 
-    let cleaned_text = re.replace_all(assistant_text, "").trim().to_owned();
-    (out, cleaned_text)
+    let cleaned = if remove_ranges.is_empty() {
+        assistant_text.to_owned()
+    } else {
+        splice_removed_ranges(assistant_text, &remove_ranges)
+    };
+    (out, cleaned)
 }

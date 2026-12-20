@@ -109,6 +109,8 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub background_long_decode: bool,
     /// Catalog-reported reasoning support for this model.
     pub model_supports_reasoning: Option<bool>,
+    /// Catalog-reported maximum output tokens for this model (used to cap safe Anthropic thinking defaults).
+    pub model_max_output: Option<u32>,
     /// Persistent negative capabilities cached for this `(endpoint, model)`.
     pub(crate) cached_caps: Vec<CachedCapability>,
     /// Disables multi-hop client-side Gemini continuation loops.
@@ -150,6 +152,7 @@ impl Default for StreamRequestOptions<'_> {
             service_tier: bistre_protocol::ServiceTier::Auto,
             background_long_decode: false,
             model_supports_reasoning: None,
+            model_max_output: None,
             cached_caps: Vec::new(),
             disable_continuation: false,
             disable_prompt_cache: false,
@@ -314,20 +317,16 @@ pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_
     }
 }
 
-/// Privacy and transport flags governing media fallback requests and disk caches (`A-071`, `A-029`).
+/// Privacy flags governing media fallback requests and disk caches (`A-071`).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FallbackPolicy {
     pub private_requests: bool,
-    pub allow_insecure_http: bool,
 }
 
 impl FallbackPolicy {
-    pub(crate) fn load(storage: &StorageHandle, fallback_provider_id: Option<&str>) -> Self {
+    pub(crate) fn load(storage: &StorageHandle, _fallback_provider_id: Option<&str>) -> Self {
         Self {
             private_requests: load_private_requests_fail_closed(storage),
-            allow_insecure_http: fallback_provider_id.is_some_and(|id| {
-                crate::provider_prefs::load_provider_advanced(storage, id).allow_insecure_http
-            }),
         }
     }
 }

@@ -1,19 +1,21 @@
-//! MCP client: Streamable HTTP (`ADR-0006`, `ADR-0018`: no SDK) speaking `2026-07-28` first
-//! (`server/discover`, `_meta` on every request, `Mcp-Method`/`Mcp-Name`) with a `2025-11-25`
-//! session fallback ([`crate::mcp_era`]), and deterministic prompt-cache-stable tool ordering.
+//! MCP client entrypoints: Streamable HTTP (`2026-07-28` stateless + Multi Round-Trip Requests
+//! with `2025-11-25` session fallback) and stdio dispatch, vault auth/env wiring, and deterministic
+//! prompt-cache-stable tool ordering.
 
+use std::path::Path;
 use std::time::Duration;
 
+use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use reqwest::StatusCode;
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
+use super::http_session::{HttpTaskRpc, McpSession, request};
 pub use super::http_transport::McpHttpTransport;
+use super::http_transport::{McpHeaderSpec, mcp_headers, validate_remote_mcp_url};
 use crate::mcp_era::{
-    HttpEra, ProbeVerdict, cached_http_era, complete_result, forget_http_era, http_era_key,
-    probe_verdict, remember_http_era, with_modern_meta,
+    HttpEra, MAX_MRTR_ROUNDS, complete_result, http_era_key, parse_input_required,
+    remember_http_era, with_modern_meta, with_mrtr_responses,
 };
 
 /// Hard cap on per-tool MCP output payloads (`256 KiB`, ADR-0006).
@@ -24,7 +26,7 @@ pub const MCP_PROTOCOL_2026: &str = "2026-07-28";
 pub const MCP_PROTOCOL_2025: &str = "2025-11-25";
 /// Network read cap for one MCP HTTP response (`4 x` the rendered tool-result cap).
 pub const MAX_MCP_HTTP_RESPONSE_BYTES: usize = 4 * MAX_MCP_TOOL_RESULT_BYTES;
-/// Hard per-call timeout for MCP HTTP requests.
+/// Per-request / per-SSE-chunk idle timeout for MCP HTTP requests.
 pub const MCP_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Longest MCP server token kept, in bytes.
 pub const MAX_MCP_TOKEN_BYTES: usize = 8 * 1024;
@@ -33,58 +35,15 @@ pub const MAX_MCP_TOKEN_BYTES: usize = 8 * 1024;
 pub(crate) fn bearer_vault_key(server_id: &str) -> String {
     format!("mcp_bearer:{server_id}")
 }
-const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
-/// Per-server MCP protocol state: the era, and for a legacy server its `Mcp-Session-Id`
-/// with a single renewal on HTTP `404`.
-struct McpSession<'a> {
-    transport: &'a McpHttpTransport,
-    url: &'a str,
-    bearer_token: Option<&'a str>,
-    session_id: Option<String>,
-    protocol_version: String,
-    renewed: bool,
-    /// `2026-07-28`: `_meta` on every request, no session.
-    modern: bool,
-}
-
-impl std::fmt::Debug for McpSession<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("McpSession")
-            .field("url", &self.url)
-            .field("bearer_token", &self.bearer_token.map(|_| "[REDACTED]"))
-            .field(
-                "session_id",
-                &self.session_id.as_ref().map(|_| "[REDACTED]"),
-            )
-            .field("protocol_version", &self.protocol_version)
-            .field("renewed", &self.renewed)
-            .field("modern", &self.modern)
-            .finish()
-    }
-}
-
-fn header_str<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
-    let Ok(s) = headers.get(name)?.to_str() else {
-        return None;
-    };
-    Some(s)
-}
-
-/// A JSON-RPC request body.
-fn request(id: u64, method: &str, params: &Value) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
-}
-
-/// Whether `err` is the server's JSON-RPC answer (the session is healthy), not a failure.
-fn is_rpc_answer(err: &BistreError) -> bool {
-    err.detail_code
-        .as_deref()
-        .is_some_and(|d| d.starts_with("mcp_rpc_error_"))
+fn validate_mcp_url(url: &str) -> BistreResult<&str> {
+    let trimmed = url.trim();
+    drop(validate_remote_mcp_url(trimmed, true)?);
+    Ok(trimmed)
 }
 
 /// Persisted MCP server profile (`stdio` or Streamable `http`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerConfig {
     pub id: String,
     pub name: String,
@@ -93,9 +52,33 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     pub url: String,
     pub enabled: bool,
-    /// Explicit user-configured environment overlay for `stdio` servers (`A-021` Stage 2).
+    /// Legacy inline environment overlay; new writes seal values into `LocalSecretVault` (`A-001`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub env: std::collections::BTreeMap<String, String>,
+    /// Environment variable key names resolved from `LocalSecretVault` (`mcp_env:{id}:{key}`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_secret_keys: Vec<String>,
+    /// HTTP authorization mode (`"bearer"` or `"oauth"`); empty defaults to `"bearer"`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub auth_mode: String,
+}
+
+impl std::fmt::Debug for McpServerConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let env_keys: Vec<&str> = self.env.keys().map(String::as_str).collect();
+        f.debug_struct("McpServerConfig")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("transport", &self.transport)
+            .field("command", &self.command)
+            .field("args_len", &self.args.len())
+            .field("url", &self.url)
+            .field("enabled", &self.enabled)
+            .field("env_keys", &env_keys)
+            .field("env_secret_keys", &self.env_secret_keys)
+            .field("auth_mode", &self.auth_mode)
+            .finish()
+    }
 }
 
 /// Discovered MCP tool descriptor (the MCP `Tool` fields Bistre uses).
@@ -120,8 +103,7 @@ pub struct McpDiscoveryReport {
     pub quarantined_stdout_lines: Vec<String>,
 }
 
-/// Normalizes and deterministically sorts MCP tools so LLM prompt-cache prefixes never churn
-/// across reconnects. Entries without a string `name` are skipped; metadata is bounded (`D1-04`).
+/// Normalizes and deterministically sorts MCP tools so LLM prompt-cache prefixes never churn.
 pub fn normalize_and_sort_tools(
     server_id: &str,
     raw_tools: &[Value],
@@ -130,211 +112,7 @@ pub fn normalize_and_sort_tools(
     crate::mcp_era::normalize_and_sort_tools_bounded(server_id, raw_tools, cache)
 }
 
-impl<'a> McpSession<'a> {
-    const fn new(
-        transport: &'a McpHttpTransport,
-        url: &'a str,
-        bearer_token: Option<&'a str>,
-    ) -> Self {
-        Self {
-            transport,
-            url,
-            bearer_token,
-            session_id: None,
-            protocol_version: String::new(),
-            renewed: false,
-            modern: false,
-        }
-    }
-
-    /// Probes the server's era with `server/discover` (MCP `2026-07-28` versioning) and, for
-    /// a legacy server only, opens a `2025-11-25` session.
-    async fn open(&mut self) -> BistreResult<()> {
-        MCP_PROTOCOL_2026.clone_into(&mut self.protocol_version);
-        let probe = request(1, "server/discover", &with_modern_meta(json!({})));
-        let answer = self.rpc("server/discover", None, &probe).await;
-        if probe_verdict(answer)? == ProbeVerdict::Modern {
-            self.modern = true;
-        } else {
-            self.initialize().await?;
-        }
-        Ok(())
-    }
-
-    /// Continues from a remembered era instead of probing again.
-    fn resume(&mut self, era: HttpEra) {
-        match era {
-            HttpEra::Modern => {
-                self.modern = true;
-                MCP_PROTOCOL_2026.clone_into(&mut self.protocol_version);
-            }
-            HttpEra::Legacy {
-                session_id,
-                protocol_version,
-            } => {
-                self.session_id = session_id;
-                self.protocol_version = protocol_version;
-            }
-        }
-    }
-
-    fn era(&self) -> HttpEra {
-        if self.modern {
-            HttpEra::Modern
-        } else {
-            HttpEra::Legacy {
-                session_id: self.session_id.clone(),
-                protocol_version: self.protocol_version.clone(),
-            }
-        }
-    }
-
-    /// `params` as this era sends them: a modern request carries `_meta`.
-    fn params(&self, params: Value) -> Value {
-        if self.modern {
-            with_modern_meta(params)
-        } else {
-            params
-        }
-    }
-
-    async fn rpc(
-        &mut self,
-        method: &str,
-        tool_name: Option<&str>,
-        body: &Value,
-    ) -> BistreResult<Value> {
-        let req_id = body.get("id").and_then(Value::as_u64);
-        loop {
-            let headers = mcp_headers(
-                self.url,
-                method,
-                tool_name,
-                self.session_id.as_deref(),
-                &self.protocol_version,
-                self.bearer_token,
-            )?;
-            let (status, resp_headers, bytes) =
-                self.transport.post(self.url, headers, body).await?;
-            if let Some(id) = header_str(&resp_headers, MCP_SESSION_HEADER)
-                .filter(|v| !v.is_empty() && v.len() <= 256)
-            {
-                self.session_id = Some(id.to_owned());
-            }
-            // An expired session answers 404: re-initialize exactly once, then retry the call.
-            if status == StatusCode::NOT_FOUND
-                && self.session_id.is_some()
-                && !self.renewed
-                && method != "initialize"
-            {
-                self.renewed = true;
-                self.session_id = None;
-                self.initialize().await?;
-                continue;
-            }
-            if !status.is_success() {
-                // A modern server answers a refused request with a JSON-RPC error body (for
-                // example `UnsupportedProtocolVersion` in a `400`); keep its code.
-                if let Ok(val) = serde_json::from_slice::<Value>(&bytes)
-                    && val.get("jsonrpc").is_some()
-                    && val.pointer("/error/code").is_some_and(Value::is_i64)
-                {
-                    return json_rpc_result(val);
-                }
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    format!("mcp_http_{}", status.as_u16()),
-                ));
-            }
-            let content_type = header_str(&resp_headers, CONTENT_TYPE.as_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let val = if content_type.contains("text/event-stream") {
-                decode_mcp_sse_response(&bytes, req_id)?
-            } else {
-                serde_json::from_slice::<Value>(&bytes).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_json")
-                })?
-            };
-            // A JSON-RPC `error` is an error on the HTTP path too.
-            return json_rpc_result(val);
-        }
-    }
-
-    async fn initialize(&mut self) -> BistreResult<Value> {
-        MCP_PROTOCOL_2025.clone_into(&mut self.protocol_version);
-        let init_body = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": MCP_PROTOCOL_2025,
-                "capabilities": {},
-                "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
-            }
-        });
-        let resp = Box::pin(self.rpc("initialize", None, &init_body)).await?;
-        complete_result(&resp)?
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "mcp_initialize_no_version",
-                )
-            })?
-            .clone_into(&mut self.protocol_version);
-        // Best-effort `notifications/initialized` per Streamable HTTP spec (202 Accepted or 200 OK).
-        let notif = json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-        });
-        if let Ok(headers) = mcp_headers(
-            self.url,
-            "notifications/initialized",
-            None,
-            self.session_id.as_deref(),
-            &self.protocol_version,
-            self.bearer_token,
-        ) && let Err(err) = self.transport.post(self.url, headers, &notif).await
-        {
-            tracing::debug!(
-                key = err.key.as_key(),
-                "mcp notifications/initialized ignored"
-            );
-        }
-        Ok(resp)
-    }
-
-    /// Ends a 2025-11-25 session with `DELETE` (spec: clients should close sessions they no
-    /// longer need). Best effort: a failure is logged, and the server expires it anyway.
-    async fn close(&mut self) {
-        let Some(id) = self.session_id.take() else {
-            return;
-        };
-        let headers = match mcp_headers(
-            self.url,
-            "session/close",
-            None,
-            Some(&id),
-            &self.protocol_version,
-            self.bearer_token,
-        ) {
-            Ok(h) => h,
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "mcp session close skipped");
-                return;
-            }
-        };
-        if let Err(err) = self.transport.delete(self.url, headers).await {
-            tracing::debug!(key = err.key.as_key(), "mcp session close failed");
-        }
-    }
-}
-
-/// Closes the legacy session `era` holds for `server` with `DELETE` (best effort, logged); a
-/// modern era has no session.
+/// Closes the legacy session `era` holds for `server` with bodiless `DELETE` (best effort).
 pub async fn close_http_session(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
@@ -344,94 +122,15 @@ pub async fn close_http_session(
     let Ok(url) = validate_mcp_url(&server.url) else {
         return;
     };
-    let mut session = McpSession::new(transport, url, bearer_token);
+    let mut session = McpSession::new(
+        transport,
+        &server.id,
+        http_era_key(server),
+        url,
+        bearer_token,
+    );
     session.resume(era);
     session.close().await;
-}
-
-/// Decodes a Streamable HTTP `text/event-stream` MCP response using `SseFramer`, returning the
-/// JSON-RPC payload matching `expected_id` (or the final JSON-RPC object in the stream).
-fn decode_mcp_sse_response(bytes: &[u8], expected_id: Option<u64>) -> BistreResult<Value> {
-    let mut sse = crate::sse::SseFramer::new();
-    let mut events = sse.push_bytes(bytes)?;
-    events.extend(sse.finish());
-    let mut fallback: Option<Value> = None;
-    for payload in events {
-        if let Ok(val) = serde_json::from_str::<Value>(&payload) {
-            if let Some(eid) = expected_id
-                && val.get("id").and_then(Value::as_u64) == Some(eid)
-            {
-                return Ok(val);
-            }
-            if val.get("result").is_some() || val.get("error").is_some() {
-                fallback = Some(val);
-            }
-        }
-    }
-    fallback.ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_sse_empty")
-    })
-}
-
-fn mcp_headers(
-    url: &str,
-    method: &str,
-    tool_name: Option<&str>,
-    session_id: Option<&str>,
-    protocol_version: &str,
-    bearer_token: Option<&str>,
-) -> BistreResult<HeaderMap> {
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(
-        ACCEPT,
-        HeaderValue::from_static("application/json, text/event-stream"),
-    );
-    if let Ok(pv) = HeaderValue::from_str(protocol_version) {
-        headers.insert("MCP-Protocol-Version", pv);
-    }
-    if let Ok(m) = HeaderValue::from_str(method) {
-        headers.insert("Mcp-Method", m);
-    }
-    if let Some(tn) = tool_name
-        && let Ok(v) = HeaderValue::from_str(tn)
-    {
-        headers.insert("Mcp-Name", v);
-    }
-    if let Some(id) = session_id
-        && let Ok(v) = HeaderValue::from_str(id)
-    {
-        headers.insert(MCP_SESSION_HEADER, v);
-    }
-    if let Some(tok) = bearer_token.map(str::trim).filter(|t| !t.is_empty()) {
-        // Fail closed: bearer tokens are ONLY sent over HTTPS or parsed loopback hosts (AGENTS.md §7).
-        let safe_scheme = url.starts_with("https://") || crate::net::is_loopback_url(url);
-        if !safe_scheme {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::NetworkDestinationBlocked,
-                "mcp_bearer_requires_https_or_loopback",
-            ));
-        }
-        let clean: String = tok.chars().filter(|c| !c.is_control()).collect();
-        // Fail closed: a token that cannot form a header is never dropped silently.
-        let val = HeaderValue::from_str(&format!("Bearer {clean}")).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_bearer_not_a_header_value")
-        })?;
-        headers.insert(reqwest::header::AUTHORIZATION, val);
-    }
-    Ok(headers)
-}
-
-fn validate_mcp_url(url: &str) -> BistreResult<&str> {
-    let url = url.trim();
-    if url.starts_with("https://") || url.starts_with("http://") {
-        Ok(url)
-    } else {
-        Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_mcp_url",
-        ))
-    }
 }
 
 /// Unified MCP discovery entrypoint dispatching `stdio` vs Streamable `http`.
@@ -446,6 +145,20 @@ pub async fn discover_mcp_server(
     discover_http_mcp_server_with_auth(transport, server, bearer_token).await
 }
 
+/// Vault-backed MCP discovery resolving sealed stdio `env` secrets and OAuth 2.1 / Bearer tokens.
+pub(crate) async fn discover_mcp_server_with_vault(
+    transport: &McpHttpTransport,
+    server: &McpServerConfig,
+    vault: &LocalSecretVault,
+) -> BistreResult<McpDiscoveryReport> {
+    if server.transport.eq_ignore_ascii_case("stdio") {
+        let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
+        return crate::mcp_stdio::discover_stdio_mcp_server_with_env(server, &env).await;
+    }
+    let bearer = super::oauth::resolve_mcp_http_auth(transport, vault, server).await?;
+    discover_http_mcp_server_with_auth(transport, server, bearer.as_deref()).await
+}
+
 /// Streamable HTTP MCP discovery with optional fail-closed Vault Bearer auth.
 pub async fn discover_http_mcp_server_with_auth(
     transport: &McpHttpTransport,
@@ -454,9 +167,9 @@ pub async fn discover_http_mcp_server_with_auth(
 ) -> BistreResult<McpDiscoveryReport> {
     let url = validate_mcp_url(&server.url)?;
     let key = http_era_key(server);
-    let mut session = McpSession::new(transport, url, bearer_token);
-    // Discovery always probes: the user asked to look at the server as it is now.
+    let mut session = McpSession::new(transport, &server.id, key.clone(), url, bearer_token);
     session.open().await?;
+    remember_http_era(&key, &server.id, session.era());
     let mut raw_tools = Vec::new();
     let mut cache = crate::mcp_era::ListCache::default();
     let mut cursor: Option<String> = None;
@@ -464,7 +177,7 @@ pub async fn discover_http_mcp_server_with_auth(
         let params = crate::mcp_era::tools_list_params(cursor.as_deref());
         let list_body = request(2 + page, "tools/list", &session.params(params));
         let listed = session.rpc("tools/list", None, &list_body).await;
-        let list_resp = settle(&mut session, &key, listed).await?;
+        let list_resp = session.settle(listed).await?;
         let result = complete_result(&list_resp)?;
         cursor =
             crate::mcp_era::take_tools_page(result, cursor.as_deref(), &mut raw_tools, &mut cache);
@@ -489,14 +202,14 @@ pub(crate) async fn open_listen_stream(
     bearer_token: Option<&str>,
 ) -> BistreResult<reqwest::Response> {
     let url = validate_mcp_url(&server.url)?;
-    let headers = mcp_headers(
-        url,
-        "subscriptions/listen",
-        None,
-        None,
-        MCP_PROTOCOL_2026,
-        bearer_token,
-    )?;
+    let spec = McpHeaderSpec {
+        method: "subscriptions/listen",
+        tool_name: None,
+        session_id: None,
+        protocol_version: MCP_PROTOCOL_2026,
+        has_json_body: true,
+    };
+    let headers = mcp_headers(url, bearer_token, &spec)?;
     let body = request(
         crate::mcp_listen::LISTEN_REQUEST_ID,
         "subscriptions/listen",
@@ -505,27 +218,7 @@ pub(crate) async fn open_listen_stream(
     transport.open_stream(url, headers, &body).await
 }
 
-/// Keeps the server's era (and legacy session) after a request the server answered; after a
-/// failure (a dropped connection, a `5xx`, a renewal that failed) forgets it and closes the
-/// session, so the next call probes again.
-async fn settle(
-    session: &mut McpSession<'_>,
-    key: &str,
-    answer: BistreResult<Value>,
-) -> BistreResult<Value> {
-    match &answer {
-        Ok(_) => remember_http_era(key, session.era()),
-        Err(err) if is_rpc_answer(err) => remember_http_era(key, session.era()),
-        Err(_) => {
-            forget_http_era(key);
-            session.close().await;
-        }
-    }
-    answer
-}
-
-/// A JSON-RPC response as a result: an `error` member is an error, carrying the code and
-/// the server's own message (bounded and sanitized), never a successful tool result.
+/// A JSON-RPC response as a result: an `error` member carries code and sanitized reason.
 pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
     let Some(err) = val.get("error") else {
         return Ok(val);
@@ -547,53 +240,138 @@ pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
     ))
 }
 
-/// Unified MCP tool-call entrypoint dispatching `stdio` vs Streamable `http` and returning rich
-/// parsed output (`text`, `is_error`, and persisted `media_attachments`).
+/// Parameters for one MCP `tools/call` invocation.
+pub(crate) struct McpCallRequest<'a> {
+    pub(crate) tool_name: &'a str,
+    pub(crate) arguments: &'a Value,
+    pub(crate) data_dir: Option<&'a Path>,
+}
+
+/// Unified MCP tool-call entrypoint dispatching `stdio` vs Streamable `http`.
 pub async fn call_mcp_tool_rich(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
     bearer_token: Option<&str>,
     tool_name: &str,
     arguments: &Value,
-    data_dir: Option<&std::path::Path>,
+    data_dir: Option<&Path>,
 ) -> BistreResult<crate::mcp_stdio::McpToolCallOutput> {
     if server.transport.eq_ignore_ascii_case("stdio") {
         return crate::mcp_stdio::call_stdio_mcp_tool(server, tool_name, arguments, data_dir).await;
     }
+    let req = McpCallRequest {
+        tool_name,
+        arguments,
+        data_dir,
+    };
+    call_http_mcp_tool_with_mrtr(
+        transport,
+        server,
+        bearer_token,
+        &req,
+        default_mrtr_responder,
+    )
+    .await
+}
+
+/// Vault-backed MCP tool-call entrypoint resolving sealed stdio `env` and OAuth 2.1 / Bearer auth.
+pub(crate) async fn call_mcp_tool_rich_with_vault(
+    transport: &McpHttpTransport,
+    server: &McpServerConfig,
+    vault: &LocalSecretVault,
+    req: &McpCallRequest<'_>,
+) -> BistreResult<crate::mcp_stdio::McpToolCallOutput> {
+    if server.transport.eq_ignore_ascii_case("stdio") {
+        let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
+        return crate::mcp_stdio::call_stdio_mcp_tool_with_env(
+            server,
+            &env,
+            req.tool_name,
+            req.arguments,
+            req.data_dir,
+        )
+        .await;
+    }
+    let bearer = super::oauth::resolve_mcp_http_auth(transport, vault, server).await?;
+    call_http_mcp_tool_with_mrtr(
+        transport,
+        server,
+        bearer.as_deref(),
+        req,
+        default_mrtr_responder,
+    )
+    .await
+}
+
+fn default_mrtr_responder(requests: &Map<String, Value>) -> Option<Map<String, Value>> {
+    if requests.is_empty() {
+        return None;
+    }
+    let mut responses = Map::new();
+    for (req_key, req_obj) in requests {
+        if req_obj.get("method").and_then(Value::as_str) != Some("ping") {
+            return None;
+        }
+        responses.insert(req_key.clone(), json!({ "result": {} }));
+    }
+    Some(responses)
+}
+
+/// Executes an HTTP MCP `tools/call` supporting stateless `2026-07-28` Multi Round-Trip Requests
+/// (`MRTR`) up to [`MAX_MRTR_ROUNDS`] rounds, failing closed on unhandled `input_required`.
+pub(crate) async fn call_http_mcp_tool_with_mrtr<F>(
+    transport: &McpHttpTransport,
+    server: &McpServerConfig,
+    bearer_token: Option<&str>,
+    req: &McpCallRequest<'_>,
+    mut responder: F,
+) -> BistreResult<crate::mcp_stdio::McpToolCallOutput>
+where
+    F: FnMut(&Map<String, Value>) -> Option<Map<String, Value>>,
+{
     let url = validate_mcp_url(&server.url)?;
     let key = http_era_key(server);
-    let mut session = McpSession::new(transport, url, bearer_token);
-    // The era is settled before `tools/call`, so the call is sent exactly once. A failed call
-    // is an error and never resent (it may already have run); only an expired session (HTTP
-    // 404) is renewed once, inside `rpc`, as the spec requires.
-    match cached_http_era(&key) {
-        Some(era) => session.resume(era),
-        None => session.open().await?,
+    let mut session = McpSession::new(transport, &server.id, key, url, bearer_token);
+    session.ensure_ready().await?;
+    let mut req_id = 3_u64;
+    let mut next_params =
+        session.params(json!({ "name": req.tool_name, "arguments": req.arguments }));
+    let mut resp = Value::Null;
+    for round in 0..=MAX_MRTR_ROUNDS {
+        let body = request(req_id, "tools/call", &next_params);
+        let called = session.rpc("tools/call", Some(req.tool_name), &body).await;
+        resp = session.settle(called).await?;
+        let Some(mrtr) = parse_input_required(&resp) else {
+            break;
+        };
+        if round == MAX_MRTR_ROUNDS {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderRequestFailed,
+                "mcp_mrtr_limit",
+            ));
+        }
+        let Some(answers) = responder(&mrtr.input_requests) else {
+            break;
+        };
+        req_id = req_id.saturating_add(1);
+        next_params = with_mrtr_responses(
+            session.params(json!({ "name": req.tool_name, "arguments": req.arguments })),
+            &mrtr.request_state,
+            answers,
+        );
     }
-    let params = session.params(json!({ "name": tool_name, "arguments": arguments }));
-    let body = request(3, "tools/call", &params);
-    let called = session.rpc("tools/call", Some(tool_name), &body).await;
-    let resp = settle(&mut session, &key, called).await?;
     let result = match crate::mcp_tasks::read_call_answer(&resp)? {
         crate::mcp_tasks::CallAnswer::Result(result) => result.clone(),
         crate::mcp_tasks::CallAnswer::Task { task_id, poll } => {
-            let mut rpc = HttpTaskRpc(&mut session, 3);
+            let mut rpc = HttpTaskRpc(&mut session, req_id);
             let wait = crate::mcp_tasks::MAX_TASK_WAIT;
             crate::mcp_tasks::await_task(&mut rpc, &task_id, poll, wait).await?
         }
     };
-    Ok(crate::mcp_stdio::parse_mcp_call_result(&result, data_dir))
-}
-
-/// Task polls on the session the call used.
-struct HttpTaskRpc<'s, 'a>(&'s mut McpSession<'a>, u64);
-
-impl crate::mcp_tasks::TaskRpc for HttpTaskRpc<'_, '_> {
-    async fn call(&mut self, method: &'static str, params: Value) -> BistreResult<Value> {
-        self.1 += 1;
-        let body = request(self.1, method, &self.0.params(params));
-        self.0.rpc(method, None, &body).await
-    }
+    Ok(crate::mcp_stdio::parse_mcp_call_result(
+        &result,
+        req.data_dir,
+    ))
 }
 
 #[cfg(test)]

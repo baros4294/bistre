@@ -1,6 +1,8 @@
 //! What each run step sends (history, system prompt, user name), clocks, the paid-request
 //! reservation, and the run loop bookkeeping: auto compaction, queued follow-ups, final state.
 
+mod history_projection;
+
 use crate::events::{emit, emit_logged, note_write};
 use crate::wallet;
 use crate::{
@@ -9,6 +11,14 @@ use crate::{
     ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
 };
 use bistre_protocol::{AppSettings, BistreResult, UsageMetrics};
+#[cfg(test)]
+pub(crate) use history_projection::project_turn_history_with_options;
+pub(crate) use history_projection::{
+    TurnHistoryOptions, append_ephemeral_goal_reminder, has_goal_chain_drift,
+    history_has_client_filter, is_human_user_turn, load_turn_context,
+    load_turn_context_with_options, project_turn_history, resolve_turn_tool_catalog_strict,
+    tools_wire_has_tool,
+};
 
 /// Rate limits, transient server failures (including transient HTTP 400), and streams that died
 /// before any output retry automatically; auth, quota/billing, spend caps, and bad requests never do.
@@ -98,40 +108,6 @@ pub(crate) fn emit_delta(
             }],
         },
     );
-}
-
-/// Loads everything one model turn needs: the branch history (respecting the context pin),
-/// the thread's `ThreadMode`, and the effective system prompt (including workspace `AGENTS.md`
-/// in `Code` / `Plan` modes).
-pub(crate) fn load_turn_context(
-    storage: &StorageHandle,
-    thread_id: &str,
-    parent_id: &str,
-    system_prompt: &str,
-) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
-    load_turn_context_with(storage, thread_id, parent_id, system_prompt, false)
-}
-
-/// [`load_turn_context`]; `resume_paused` keeps the trailing assistant turn.
-pub(crate) fn load_turn_context_with(
-    storage: &StorageHandle,
-    thread_id: &str,
-    parent_id: &str,
-    system_prompt: &str,
-    resume_paused: bool,
-) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
-    let history = project_turn_history(storage, thread_id, parent_id, resume_paused)?;
-    let mode = storage
-        .get_thread(thread_id)?
-        .map_or(ThreadMode::Act, |t| t.mode);
-    let mut prompt = system_prompt.to_owned();
-    crate::projects::append_project_instructions(storage, thread_id, &mut prompt)?;
-    // Reads AGENTS.md and walks SKILL.md files: off the worker a reply may stream on.
-    crate::off_worker::in_place(|| {
-        crate::agent_context::append_agent_prompt_context(storage, thread_id, mode, &mut prompt);
-    });
-    crate::goal::append_prompt(storage, thread_id, mode, &mut prompt);
-    Ok((history, mode, prompt))
 }
 
 /// Finalizes usage estimation and persists any applied HTTP 400 heals into the 24-hour
@@ -294,72 +270,6 @@ fn find_audio_fallback_provider(
         }
     }
     None
-}
-
-/// True when client-side history filtering (`thread_context_start`, `context_exclusion`, or
-/// `history_limit`) may have dropped turns that a server-side chain still holds.
-pub(crate) fn history_has_client_filter(storage: &StorageHandle, thread_id: &str) -> bool {
-    let has_pin = match storage.get_kv_meta(&format!("thread_context_start:{thread_id}")) {
-        Ok(Some(s)) => !s.trim().is_empty(),
-        Ok(None) => false,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "context_start read failed; disabling chain"
-            );
-            true
-        }
-    };
-    let has_exclusions = match crate::context_exclusion::load(storage, thread_id) {
-        Ok(set) => !set.is_empty(),
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "context_exclusion read failed; disabling chain"
-            );
-            true
-        }
-    };
-    let has_limit = crate::history_limit::load(storage).is_some();
-    has_pin || has_exclusions || has_limit
-}
-
-/// The history the next request sends for the branch ending at `leaf_id`: its ancestry from
-/// the context-start pin or the latest compaction summary onward, without the messages the
-/// user left out, cut to the history limit, with roles alternating.
-pub(crate) fn project_turn_history(
-    storage: &StorageHandle,
-    thread_id: &str,
-    leaf_id: &str,
-    keep_assistant_tail: bool,
-) -> BistreResult<Vec<NodeRecord>> {
-    // Only this branch is read, not every node of the thread.
-    let raw_history = storage.list_branch(thread_id, leaf_id)?;
-    let pinned_start = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-    let effective = crate::history_limit::apply(
-        crate::context_exclusion::apply(
-            compaction::project_effective_history(&raw_history, pinned_start.as_deref()),
-            &crate::context_exclusion::load(storage, thread_id)?,
-        ),
-        crate::history_limit::load(storage),
-    );
-    let quantized = compaction::compact_tool_outputs_quantized(&effective, 1_200);
-    // An assistant turn with no text and no tool call (a stopped reply that only
-    // thought) is never sent back: providers reject an empty assistant message.
-    let sendable: Vec<NodeRecord> = crate::replay_policy::answer_dangling_tool_calls(quantized)
-        .into_iter()
-        .filter(|n| {
-            n.role != NodeRole::Assistant
-                || !n.content.trim().is_empty()
-                || !crate::replay_policy::parse_turn_wire_meta(n.provider_meta_json.as_deref())
-                    .tool_calls
-                    .is_empty()
-        })
-        .collect();
-    Ok(compaction::enforce_role_alternation_with(
-        sendable,
-        keep_assistant_tail,
-    ))
 }
 
 /// Longest user name told to the model, in characters.
@@ -584,10 +494,51 @@ pub(crate) enum Steering {
     Failed(Option<String>),
 }
 
+fn evaluate_goal_check_step(
+    run: &RunTurn<'_>,
+    parent_id: String,
+    step_index: &mut u32,
+    mut policy: crate::goal::GoalCheckPolicy,
+) -> Steering {
+    crate::goal::reconcile_live_persistent_mode(
+        run.storage,
+        run.events_tx,
+        run.thread_id,
+        &mut policy.persistent_mode,
+    );
+    match crate::goal::check_due_with_persistence(run.storage, run.thread_id, &parent_id, policy) {
+        Ok(crate::goal::CheckAction::GoalCheck(check_num)) => {
+            crate::goal::update_live_status(
+                run.storage,
+                run.events_tx,
+                run.thread_id,
+                bistre_protocol::GoalStatus::Checking,
+                Some(check_num),
+            );
+            run.continue_with(
+                parent_id,
+                crate::goal::GOAL_CHECK_PROMPT,
+                crate::goal::check_meta(run.run_id),
+                crate::goal::GOAL_CHECK_MARK,
+                step_index,
+            )
+        }
+        Ok(crate::goal::CheckAction::GoalExhausted) => {
+            crate::goal::mark_stopped_if_open(run.storage, run.events_tx, run.thread_id);
+            Steering::Done
+        }
+        Ok(crate::goal::CheckAction::None) => Steering::Done,
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), "goal check skipped; the run ends");
+            Steering::Done
+        }
+    }
+}
+
 /// Saves the messages the user queued while the reply was written as the next user turn under
 /// `parent_id`, and starts the next streamed turn. With nothing queued, a chat with an open
-/// goal gets a work check instead (`goal::check_due_with_policy`), unless the reply ended
-/// abnormally or background tasks are active.
+/// goal gets a work check instead (`goal::check_due_with_persistence`), unless the reply ended
+/// abnormally, live Persistent Mode was turned off, or background tasks are active.
 #[expect(
     clippy::too_many_arguments,
     reason = "Steering and goal-check handoff needs policy flags to avoid premature or illegal rehooking."
@@ -624,34 +575,7 @@ pub(crate) fn take_steering(
         total_cost,
     };
     if pending_steers.is_empty() {
-        return match crate::goal::check_due_with_persistence(storage, thread_id, &parent_id, policy)
-        {
-            Ok(crate::goal::CheckAction::GoalCheck(check_num)) => {
-                crate::goal::update_live_status(
-                    storage,
-                    events_tx,
-                    thread_id,
-                    bistre_protocol::GoalStatus::Checking,
-                    Some(check_num),
-                );
-                run.continue_with(
-                    parent_id,
-                    crate::goal::GOAL_CHECK_PROMPT,
-                    crate::goal::check_meta(run_id),
-                    crate::goal::GOAL_CHECK_MARK,
-                    step_index,
-                )
-            }
-            Ok(crate::goal::CheckAction::GoalExhausted) => {
-                crate::goal::mark_stopped_if_open(storage, events_tx, thread_id);
-                Steering::Done
-            }
-            Ok(crate::goal::CheckAction::None) => Steering::Done,
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "goal check skipped; the run ends");
-                Steering::Done
-            }
-        };
+        return evaluate_goal_check_step(&run, parent_id, step_index, policy);
     }
     let steer_text = pending_steers
         .iter()
@@ -665,7 +589,12 @@ pub(crate) fn take_steering(
             pending_count: 0,
         },
     );
-    let meta = serde_json::json!({ "steered_mid_run": true, "run_id": run_id }).to_string();
+    let meta = serde_json::json!({
+        "steered_mid_run": true,
+        crate::goal::TURN_ORIGIN_KEY: "steering",
+        "run_id": run_id,
+    })
+    .to_string();
     run.continue_with(parent_id, &steer_text, meta, "steering", step_index)
 }
 
@@ -693,6 +622,7 @@ pub(crate) fn continue_with_bg_wakeups(
     let ids: Vec<&str> = wakeups.iter().map(|w| w.id.as_str()).collect();
     let meta = serde_json::json!({
         "bg_task_wakeup": true,
+        crate::goal::TURN_ORIGIN_KEY: "bg_task_wakeup",
         "task_ids": ids,
         "run_id": run_id,
     })

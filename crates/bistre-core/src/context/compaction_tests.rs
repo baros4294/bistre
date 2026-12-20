@@ -376,3 +376,295 @@ fn cross_provider_reasoning_handoff_preserves_head_and_tail_within_8000_chars() 
     assert!(handoff.ends_with(&"Z".repeat(4000)));
     assert!(handoff.contains("4000 chars omitted"));
 }
+
+#[test]
+fn salience_compaction_retains_errors_and_gates_history_open_hint() {
+    let mut text = String::new();
+    for i in 0..80 {
+        text.push_str(&format!("info line {i}: ordinary status update\n"));
+    }
+    text.push_str("error[E0308]: mismatched types in crates/bistre-core/src/lib.rs:42\n");
+    text.push_str("  --> crates/bistre-core/src/lib.rs:42:5\n");
+    for i in 0..80 {
+        text.push_str(&format!("trailing chatter {i}: idle heartbeat\n"));
+    }
+    let with_hint =
+        crate::compaction_salience::compact_tool_salience_with_hint(&text, "node-42", 400, true);
+    assert!(with_hint.contains("error[E0308]"), "{with_hint}");
+    assert!(with_hint.contains("node-42"), "{with_hint}");
+    assert!(
+        with_hint.contains("history_open(\"node-42\")"),
+        "{with_hint}"
+    );
+    assert!(with_hint.chars().count() < text.chars().count());
+
+    let no_hint =
+        crate::compaction_salience::compact_tool_salience_with_hint(&text, "node-42", 400, false);
+    assert!(no_hint.contains("error[E0308]"), "{no_hint}");
+    assert!(no_hint.contains("node-42"), "{no_hint}");
+    assert!(!no_hint.contains("history_open"), "{no_hint}");
+}
+
+#[test]
+fn compaction_preserves_tool_pairs_fixed_start_pin_and_cache_suffix_floor() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("pair.sqlite"))?;
+    let thread = storage.create_thread(None, "Pairs", ThreadMode::Act, None, None)?;
+    let pinned = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Pinned architectural constraint: keep SQLite WAL enabled.".to_owned(),
+        None,
+    )?;
+    storage.set_kv_meta(
+        format!("thread_context_start:{}", thread.id),
+        pinned.id.clone(),
+    )?;
+    let mut parent = Some(pinned.id.clone());
+    for i in 0..8 {
+        let u = storage.append_node(
+            thread.id.clone(),
+            parent,
+            NodeRole::User,
+            format!("Step {i}: inspect module_{i}.rs {}", "detail ".repeat(40)),
+            None,
+        )?;
+        let call_id = format!("call-{i}");
+        let a = storage.append_node(
+            thread.id.clone(),
+            Some(u.id),
+            NodeRole::Assistant,
+            format!("Calling read on module_{i}.rs"),
+            Some(
+                json!({
+                    "tool_calls": [{
+                        "call_id": call_id,
+                        "name": "read",
+                        "arguments_json": format!("{{\"path\":\"src/module_{i}.rs\"}}")
+                    }]
+                })
+                .to_string(),
+            ),
+        )?;
+        let t = storage.append_node(
+            thread.id.clone(),
+            Some(a.id),
+            NodeRole::Tool,
+            format!(
+                "# src/module_{i}.rs (lines 1..=5 of 5)\nfn step_{i}() {{}}\n{}",
+                "body ".repeat(40)
+            ),
+            Some(
+                json!({
+                    "tool_result": { "call_id": call_id, "name": "read", "is_error": false }
+                })
+                .to_string(),
+            ),
+        )?;
+        parent = Some(t.id);
+    }
+    let branch = storage.list_nodes(&thread.id)?;
+    let low_cache_policy = CompactionPolicy::for_cache_ratio(60, 2, 100);
+    let high_cache_policy = CompactionPolicy::for_cache_ratio(60, 2, 500);
+    assert!(
+        low_cache_policy.effective_turn_group_floor()
+            > high_cache_policy.effective_turn_group_floor()
+    );
+
+    let summary = create_hierarchical_compaction_with_policy(
+        &storage,
+        &thread.id,
+        &branch,
+        low_cache_policy,
+        None,
+    )?;
+    let with_summary = storage.list_nodes(&thread.id)?;
+    let projected = project_effective_history(&with_summary, Some(&pinned.id));
+    assert_eq!(
+        projected.first().map(|n| n.id.as_str()),
+        Some(pinned.id.as_str())
+    );
+    assert!(projected.iter().any(|n| n.id == summary.id));
+    let summary_idx = projected
+        .iter()
+        .position(|n| n.id == summary.id)
+        .ok_or("summary")?;
+    let kept_tail = projected.get(summary_idx + 1..).unwrap_or_default();
+    assert!(kept_tail.first().is_some_and(|n| n.role != NodeRole::Tool));
+    for (idx, node) in kept_tail.iter().enumerate() {
+        let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
+        if let Some(tr) = meta.tool_result {
+            let has_call = kept_tail.get(..idx).unwrap_or_default().iter().any(|prev| {
+                crate::replay_policy::parse_turn_wire_meta(prev.provider_meta_json.as_deref())
+                    .tool_calls
+                    .iter()
+                    .any(|c| c.call_id == tr.call_id)
+            });
+            assert!(
+                has_call,
+                "kept tool result {} must have its paired tool_use",
+                tr.call_id
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn elk_compaction_dedups_superseded_reads_collapses_noise_and_packs_utf8_facts() {
+    let make_node = |id: &str, role: NodeRole, content: String, meta: Option<String>| NodeRecord {
+        id: id.to_owned(),
+        thread_id: "th".to_owned(),
+        parent_id: None,
+        role,
+        content,
+        provider_meta_json: meta,
+        created_at_ms: 0,
+    };
+    let mut nodes: Vec<NodeRecord> = Vec::new();
+    nodes.push(make_node(
+        "u0",
+        NodeRole::User,
+        "Kiểm tra giới hạn 250ms trên crates/bistre-core/src/parser.rs (日本語テスト).".to_owned(),
+        None,
+    ));
+    nodes.push(make_node(
+        "t-read-old",
+        NodeRole::Tool,
+        "# crates/bistre-core/src/parser.rs (lines 1..=20 of 20)\nerror: OLD_SUPERSEDED_VERSION_999\n".to_owned(),
+        Some(json!({ "tool_result": { "call_id": "c1", "name": "read", "is_error": false } }).to_string()),
+    ));
+    for i in 0..8 {
+        nodes.push(make_node(
+            &format!("t-log-{i}"),
+            NodeRole::Tool,
+            format!(
+                "2026-06-01 10:00:0{i} heartbeat worker {i} req 0xdeadbeef{i:02x} ok\n\
+                 2026-06-01 10:00:1{i} heartbeat worker {i} req 0xfeedface{i:02x} ok"
+            ),
+            None,
+        ));
+    }
+    nodes.push(make_node(
+        "t-read-new",
+        NodeRole::Tool,
+        "# crates/bistre-core/src/parser.rs (lines 1..=20 of 20)\nerror: LATEST_PARSER_FAILURE_404\n".to_owned(),
+        Some(json!({ "tool_result": { "call_id": "c2", "name": "read", "is_error": false } }).to_string()),
+    ));
+    let refs: Vec<&NodeRecord> = nodes.iter().collect();
+    let deduped = evict_superseded_reads_for_summary(&refs);
+    assert!(deduped.iter().all(|n| n.id != "t-read-old"));
+    assert!(deduped.iter().any(|n| n.id == "t-read-new"));
+
+    let summary = synthesize_local_summary(&deduped);
+    assert!(summary.contains("LATEST_PARSER_FAILURE_404"), "{summary}");
+    assert!(!summary.contains("OLD_SUPERSEDED_VERSION_999"), "{summary}");
+    assert!(summary.contains("Kiểm tra"), "{summary}");
+    assert!(summary.contains("日本語テスト"), "{summary}");
+    let heartbeat_lines = summary
+        .lines()
+        .filter(|l| l.contains("heartbeat worker"))
+        .count();
+    assert!(
+        heartbeat_lines <= 2,
+        "repetitive noise should collapse: {summary}"
+    );
+}
+
+#[test]
+fn elk_compaction_scales_linearly_at_1600_turns() {
+    let mut nodes: Vec<NodeRecord> = Vec::with_capacity(1_600);
+    for i in 0..1_600 {
+        let content = if i == 42 {
+            "error[E0599]: missing method parse_frame in crates/bistre-core/src/net.rs:88"
+                .to_owned()
+        } else if i == 1_550 {
+            "Constraint: must cap payload at 512kb and verify blake3 digest.".to_owned()
+        } else {
+            format!(
+                "2026-06-01 12:00:00 polling job {i} id 12345678-1234-1234-1234-1234567890ab ok"
+            )
+        };
+        nodes.push(NodeRecord {
+            id: format!("n-{i}"),
+            thread_id: "scale".to_owned(),
+            parent_id: None,
+            role: if i % 2 == 0 {
+                NodeRole::Tool
+            } else {
+                NodeRole::Assistant
+            },
+            content,
+            provider_meta_json: None,
+            created_at_ms: i64::try_from(i).unwrap_or(0),
+        });
+    }
+    let refs: Vec<&NodeRecord> = nodes.iter().collect();
+    let started = std::time::Instant::now();
+    let summary = crate::compaction_salience::synthesize_local_summary_evolved(&refs, 4_000);
+    let elapsed = started.elapsed();
+    assert!(summary.chars().count() <= 4_000);
+    assert!(summary.contains("error[E0599]"), "{summary}");
+    assert!(summary.contains("512kb"), "{summary}");
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "1600-turn linear compaction took {elapsed:?}"
+    );
+}
+
+#[test]
+fn history_recall_ranks_snippets_by_signal_density() -> TestResult {
+    let high = crate::history_recall::recall_signal_density(2.0, 40.0, 20.0);
+    let bloated = crate::history_recall::recall_signal_density(2.0, 40.0, 800.0);
+    let low_sal = crate::history_recall::recall_signal_density(2.0, 4.0, 20.0);
+    assert!(high > bloated);
+    assert!(high > low_sal);
+
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("recall_rank.sqlite"))?;
+    let thread = storage.create_thread(None, "Recall", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::Assistant,
+        format!("ledger status ok {} ledger chatter", "padding ".repeat(600)),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id),
+        NodeRole::Assistant,
+        "error: ledger checksum mismatch in crates/bistre-storage/src/wallet_repo.rs:77".to_owned(),
+        None,
+    )?;
+    let mut parent = Some(n2.id.clone());
+    for i in 0..4 {
+        let u = storage.append_node(
+            thread.id.clone(),
+            parent,
+            NodeRole::User,
+            format!("Recent turn {i}"),
+            None,
+        )?;
+        let a = storage.append_node(
+            thread.id.clone(),
+            Some(u.id),
+            NodeRole::Assistant,
+            format!("Recent reply {i}"),
+            None,
+        )?;
+        parent = Some(a.id);
+    }
+    let branch = storage.list_nodes(&thread.id)?;
+    create_reversible_compaction(&storage, &thread.id, &branch, 4, None)?;
+    let res = crate::history_recall::dispatch(
+        &storage,
+        &thread.id,
+        crate::history_recall::SEARCH,
+        &json!({ "query": "ledger" }),
+    )?;
+    let payload: Value = serde_json::from_str(&res.output_text)?;
+    assert_eq!(payload.pointer("/matches/0/id"), Some(&json!(n2.id)));
+    Ok(())
+}
