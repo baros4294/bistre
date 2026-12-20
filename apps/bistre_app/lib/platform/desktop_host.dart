@@ -658,32 +658,31 @@ class BistreDesktopHost {
   /// Opens a web page in the default browser; `false` when it was not opened.
   static Future<bool> openWebLink(String url) async {
     final link = webLink(url);
-    if (link == null) return false;
-    return _invokeHostOrLinux('openWebLink', 'open_web_link', <String, Object?>{
-      'url': link,
-    });
+    return link != null &&
+        await _invokeHostOrLinux('openWebLink', 'open_web_link', {'url': link});
   }
 
   /// Android: opens the system installer on the verified update APK core staged; `false`
   /// when it did not open.
-  static Future<bool> installUpdate(String apkPath) async {
-    if (!Platform.isAndroid) return false;
-    return _invoke<bool>(
-      'installUpdate',
-      args: <String, Object?>{'path': apkPath},
-      fallback: false,
-    );
-  }
+  static Future<bool> installUpdate(String apkPath) async =>
+      Platform.isAndroid &&
+      await _invoke<bool>(
+        'installUpdate',
+        args: {'path': apkPath},
+        fallback: false,
+      );
 
   /// Opens `filePath` in its default app (safe local files only); `false` when it was not
   /// opened.
   static Future<bool> openFile(String filePath) async {
     final safePath = await _resolveSafeLocalEntityAsync(filePath, isDir: false);
-    if (safePath == null) return false;
-    return _invokeHostOrLinux('openFile', 'open_file', <String, Object?>{
-      'path': safePath,
-    });
+    return safePath != null &&
+        await _invokeHostOrLinux('openFile', 'open_file', {'path': safePath});
   }
+
+  @visibleForTesting
+  static Future<bool> Function(String action, Map<String, Object?> args)?
+  debugLinuxHostCallOverride;
 
   static Future<bool> _invokeHostOrLinux(
     String method,
@@ -693,15 +692,15 @@ class BistreDesktopHost {
     if (Platform.isWindows || Platform.isAndroid) {
       return _invoke<bool>(method, args: args, fallback: false);
     }
-    if (Platform.isLinux) {
-      try {
-        await core.linuxHostCall(action: action, argsJson: jsonEncode(args));
-        return true;
-      } on Object catch (e) {
-        debugPrint('[bistre] non-fatal linux_$action: $e');
-      }
+    if (!Platform.isLinux) return false;
+    if (debugLinuxHostCallOverride case final hook?) return hook(action, args);
+    try {
+      await core.linuxHostCall(action: action, argsJson: jsonEncode(args));
+      return true;
+    } on Object catch (e) {
+      debugPrint('[bistre] non-fatal linux_$action: $e');
+      return false;
     }
-    return false;
   }
 
   /// Whether this platform can put a picture on the clipboard.

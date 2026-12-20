@@ -27,12 +27,12 @@ use super::ota_verify::{
     VerifiedStagedArtifact, integrity, io_error, staging_dir, verify_staged_artifact,
 };
 
+#[cfg(not(windows))]
+use crate::ota::ota_stage::write_staged_receipt_record;
 #[cfg(not(target_os = "android"))]
 use crate::ota::semver_util::remove_file_with_sharing_retry_sync;
 #[cfg(any(windows, target_os = "android"))]
 use crate::ota::semver_util::rename_with_sharing_retry_sync;
-#[cfg(not(windows))]
-use crate::ota::write_staged_receipt_record;
 
 #[cfg(not(any(windows, target_os = "android")))]
 use crate::ota::linux_pkg::{

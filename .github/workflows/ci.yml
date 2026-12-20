@@ -819,7 +819,7 @@ jobs:
             printf '4-Shard Unit & Widget Suite\tfail\t%s\tjust test-flutter\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
             python3 - "$report_json" <<'PY' >&2
           import json, sys
-          tests = {}
+          tests, prints = {}, {}
           with open(sys.argv[1], encoding="utf-8") as fh:
               for line in fh:
                   line = line.strip()
@@ -829,8 +829,12 @@ jobs:
                   t = ev.get("type")
                   if t == "testStart":
                       tests[ev["test"]["id"]] = ev["test"].get("name", "")
+                  elif t == "print":
+                      prints.setdefault(ev["testID"], []).append(ev.get("message", ""))
                   elif t == "error":
-                      print(f"FAIL {tests.get(ev['testID'], ev['testID'])}:\n{ev.get('error', '')}\n{ev.get('stackTrace', '')}")
+                      tid = ev["testID"]
+                      body = "\n".join(prints.get(tid, [])[-40:])
+                      print(f"FAIL {tests.get(tid, tid)}:\n{body}\n{ev.get('error', '')}\n{ev.get('stackTrace', '')}")
           PY
             exit "$rc"
           fi

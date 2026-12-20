@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="apps/bistre_app/test/goldens/linux/shell-chat-dense.png" alt="Bistre desktop chat in Warm Sepia" width="920" />
+  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png" alt="Bistre desktop chat in Warm Sepia" width="920" />
 </p>
 
 ## Download

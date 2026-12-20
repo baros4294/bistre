@@ -440,6 +440,19 @@ void main() {
             }
             return c.method == 'playMediaFile' ? starts : true;
           });
+          BistreDesktopHost.debugLinuxHostCallOverride = (action, _) async {
+            final method = action == 'open_file' ? 'openFile' : action;
+            calls.add(method);
+            if (method == 'openFile' &&
+                openDone != null &&
+                !openDone!.isCompleted) {
+              openDone!.complete();
+            }
+            return true;
+          };
+          addTearDown(
+            () => BistreDesktopHost.debugLinuxHostCallOverride = null,
+          );
           await tester.runAsync(() => ctrl.playOf(song));
           expect(calls, ['playMediaFile', 'openFile']);
           calls.clear();
