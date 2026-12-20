@@ -472,12 +472,10 @@ mixin FolioSessionMixin on FolioControllerBase {
         .where((t) => t.id == threadId)
         .firstOrNull;
     if (target == null) return;
-    try {
+    await guardVoid(() async {
       await activateThread(target);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Starts a chat (in [projectId] when given) and opens it.
@@ -485,35 +483,31 @@ mixin FolioSessionMixin on FolioControllerBase {
     String? title,
     String? assistantId,
     String? projectId,
-  }) async {
-    try {
-      final resolvedAssistantId = assistantId ?? activeAssistantId;
-      final resolvedTitle = (title != null && title.trim().isNotEmpty)
-          ? title.trim()
-          : threadStore.defaultThreadTitle;
-      final created = await gateway.createThread(
-        resolvedTitle,
-        'act',
-        topic: 'general',
-        assistantId: resolvedAssistantId,
-        projectId: projectId,
-      );
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      await activateThread(created);
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => guardVoid(() async {
+    final resolvedAssistantId = assistantId ?? activeAssistantId;
+    final resolvedTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : threadStore.defaultThreadTitle;
+    final created = await gateway.createThread(
+      resolvedTitle,
+      'act',
+      topic: 'general',
+      assistantId: resolvedAssistantId,
+      projectId: projectId,
+    );
+    threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+    await activateThread(created);
+    session.health = await gateway.getHealth();
+    catalog.storageStats = await gateway.getStorageStats();
+    notify();
+  });
 
   Future<void> togglePinThread(String threadId) async {
     final target = threadStore.threads
         .where((t) => t.id == threadId)
         .firstOrNull;
     if (target == null) return;
-    try {
+    await guardVoid(() async {
       final nextPinned = !target.isPinned;
       final updated = await gateway.updateThread(
         threadId: threadId,
@@ -526,9 +520,7 @@ mixin FolioSessionMixin on FolioControllerBase {
       }
       showToast(nextPinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   Future<void> updateActiveThreadOverrides({
@@ -550,7 +542,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     if (targetId == null) return;
     await threadStore.runSerializedOverride(() async {
       if (session.disposed) return;
-      try {
+      await guardVoid(() async {
         final updated = await gateway.updateThread(
           threadId: targetId,
           providerIdOverride: providerIdOverride,
@@ -573,9 +565,7 @@ mixin FolioSessionMixin on FolioControllerBase {
           threadStore.activeThread = updated;
         }
         notify();
-      } catch (e) {
-        fail(e);
-      }
+      });
     });
   }
 }

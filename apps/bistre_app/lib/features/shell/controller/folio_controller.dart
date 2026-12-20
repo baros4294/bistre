@@ -395,49 +395,34 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() async {
-    try {
-      catalog.projects = await gateway.listProjects();
-    } catch (e) {
-      noteNonFatal('load_projects', e);
-    }
-  }
+  Future<void> loadProjects() => guardVoid(
+    () async => catalog.projects = await gateway.listProjects(),
+    nonFatal: 'load_projects',
+  );
 
-  Future<EngineProject?> saveProject(EngineProject project) async {
-    try {
-      final saved = await gateway.saveProject(project);
-      catalog.projects = await gateway.listProjects();
-      if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
-      syncChatFolder();
-      showToast(L10nKey.toastSettingsSaved);
-      notify();
-      return saved;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
+  Future<EngineProject?> saveProject(EngineProject project) =>
+      guardValue<EngineProject?>(() async {
+        final saved = await gateway.saveProject(project);
+        catalog.projects = await gateway.listProjects();
+        if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
+        syncChatFolder();
+        showToast(L10nKey.toastSettingsSaved);
+        notify();
+        return saved;
+      }, null);
 
-  Future<void> deleteProject(String projectId) async {
-    try {
-      await gateway.deleteProject(projectId);
-      if (catalog.editingProjectId == projectId)
-        catalog.editingProjectId = null;
-      await _reloadProjectsAndChats();
-      showToast(L10nKey.toastDeleted);
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteProject(String projectId) => guardVoid(() async {
+    await gateway.deleteProject(projectId);
+    if (catalog.editingProjectId == projectId) catalog.editingProjectId = null;
+    await _reloadProjectsAndChats();
+    showToast(L10nKey.toastDeleted);
+  });
 
-  Future<void> moveThreadToProject(String threadId, String? projectId) async {
-    try {
-      await gateway.moveThreadToProject(threadId, projectId);
-      await _reloadProjectsAndChats();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> moveThreadToProject(String threadId, String? projectId) =>
+      guardVoid(() async {
+        await gateway.moveThreadToProject(threadId, projectId);
+        await _reloadProjectsAndChats();
+      });
 
   EngineProject? get folderProject => switch (projectOf(activeThread)) {
     final p? when p.folderPath.trim().isNotEmpty => p,
@@ -454,14 +439,11 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  Future<void> approveProjectHooks(String folder, String digest) async {
-    try {
-      await gateway.approveWorkspaceHooks(folder.trim(), digest);
-      showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> approveProjectHooks(String folder, String digest) =>
+      guardVoid(() async {
+        await gateway.approveWorkspaceHooks(folder.trim(), digest);
+        showToast(L10nKey.toastSettingsSaved);
+      });
 
   Future<void> createChatInProject(String projectId) =>
       createNewFolio(projectId: projectId);

@@ -58,9 +58,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   String tKey(L10nKey key) => translateKey?.call(key) ?? key.key;
 
-  void attachPendingCrashReport(String? report) {
-    session.pendingCrashReport = report;
-  }
+  void attachPendingCrashReport(String? report) =>
+      session.pendingCrashReport = report;
 
   late final SessionStore session;
   final ThreadStore threadStore;
@@ -192,11 +191,19 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<void> guardVoid(Future<void> Function() action) async {
+  Future<void> guardVoid(Future<void> Function() action, {String? nonFatal}) =>
+      guardValue<void>(action, null, nonFatal: nonFatal);
+
+  Future<T> guardValue<T>(
+    Future<T> Function() action,
+    T fallback, {
+    String? nonFatal,
+  }) async {
     try {
-      await action();
+      return await action();
     } catch (e) {
-      fail(e);
+      nonFatal != null ? noteNonFatal(nonFatal, e) : fail(e);
+      return fallback;
     }
   }
 
@@ -234,13 +241,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<EngineNode> get nodes => threadStore.nodes;
   String get activeAssistantId =>
       threadStore.activeThread?.assistantId ?? catalog.activeAssistantId;
-  EngineAssistant? get activeAssistant {
-    final target = activeAssistantId;
-    for (final a in catalog.assistants) {
-      if (a.id == target) return a;
-    }
-    return catalog.assistants.isEmpty ? null : catalog.assistants.first;
-  }
+  EngineAssistant? get activeAssistant =>
+      catalog.assistants.where((a) => a.id == activeAssistantId).firstOrNull ??
+      catalog.assistants.firstOrNull;
 
   bool get isStreaming {
     final active = threadStore.activeThread?.id;

@@ -7879,6 +7879,20 @@
       "max_chars": 18,
       "placeholders": {}
     },
+    "shell.header.chat_actions": {
+      "message": "Chat actions",
+      "context": "Overflow menu button in the chat header opening conversation actions",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "shell.header.search_messages": {
+      "message": "Search messages",
+      "context": "Chat header and overflow menu action to search messages in the conversation",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "shell.layout.bubbles": {
       "message": "Bubbles",
       "context": "Chat bubble message layout option",
@@ -8094,6 +8108,22 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
+    },
+    "shell.tooltip_with_shortcut": {
+      "message": "{label} ({shortcut})",
+      "context": "Hover tooltip combining a header button label with its keyboard shortcut hint",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Search messages"
+        },
+        "shortcut": {
+          "type": "string",
+          "example": "Ctrl+Shift+F"
+        }
+      }
     },
     "shortcut.escape": {
       "message": "Close overlay or stop reply",

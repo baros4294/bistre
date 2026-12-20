@@ -38,26 +38,22 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Multi-key Vault Reveal & Management ---
 
-  Future<List<String>> loadProviderApiKeys(String providerId) async {
-    try {
-      return await gateway.getProviderApiKeys(providerId);
-    } catch (e) {
-      noteNonFatal('load_provider_api_keys', e);
-      return const <String>[];
-    }
-  }
+  Future<List<String>> loadProviderApiKeys(String providerId) =>
+      guardValue<List<String>>(
+        () => gateway.getProviderApiKeys(providerId),
+        const <String>[],
+        nonFatal: 'load_provider_api_keys',
+      );
 
   int _ttsEpoch = 0;
 
-  Future<List<String>?> _readProviderKeysOrFail(String providerId) async {
-    try {
-      return List<String>.of(await gateway.getProviderApiKeys(providerId));
-    } catch (e) {
+  Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
       // Fail closed: never overwrite existing keys when the OS vault cannot be read.
-      fail(e);
-      return null;
-    }
-  }
+      guardValue<List<String>?>(
+        () async =>
+            List<String>.of(await gateway.getProviderApiKeys(providerId)),
+        null,
+      );
 
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
@@ -143,20 +139,16 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
-  ) async {
-    try {
-      final payload = jsonEncode(<String, Object?>{
-        'v': _kCachedModelsFormatVersion,
-        'models': <Map<String, String>>[
-          for (final m in models)
-            <String, String>{'id': m.id, 'displayName': m.displayName},
-        ],
-      });
-      await gateway.setKvMeta('provider.cached_models:$providerId', payload);
-    } catch (e) {
-      noteNonFatal('cached_models_save', e);
-    }
-  }
+  ) => guardVoid(() async {
+    final payload = jsonEncode(<String, Object?>{
+      'v': _kCachedModelsFormatVersion,
+      'models': <Map<String, String>>[
+        for (final m in models)
+          <String, String>{'id': m.id, 'displayName': m.displayName},
+      ],
+    });
+    await gateway.setKvMeta('provider.cached_models:$providerId', payload);
+  }, nonFatal: 'cached_models_save');
 
   Future<void> removeModelForProvider(String providerId, String modelId) async {
     final current = List<EngineProviderModel>.of(
@@ -172,19 +164,18 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
     String providerId,
     String modelId,
-  ) async {
-    try {
+  ) => guardValue<EngineModelCatalogInfo?>(
+    () async {
       var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
       if (info == null) {
         await gateway.refreshPrices();
         info = await gateway.lookupModelCatalogInfo(providerId, modelId);
       }
       return info;
-    } catch (e) {
-      noteNonFatal('lookup_model_catalog_info', e);
-      return null;
-    }
-  }
+    },
+    null,
+    nonFatal: 'lookup_model_catalog_info',
+  );
 
   // --- Export / Import & Storage File Manager ---
 
@@ -370,7 +361,7 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   Future<void> loadAllAssistantTools() async {
     for (final a in catalog.assistants) {
-      try {
+      await guardVoid(() async {
         final raw = await gateway.getKvMeta(
           '${AssistantToolConfig.kvPrefix}${a.id}',
         );
@@ -380,9 +371,7 @@ mixin FolioMediaMixin on FolioControllerBase {
         } else {
           catalog.assistantTools[a.id] = parsed;
         }
-      } catch (e) {
-        noteNonFatal('load_assistant_tools', e);
-      }
+      }, nonFatal: 'load_assistant_tools');
     }
   }
 
@@ -398,16 +387,14 @@ mixin FolioMediaMixin on FolioControllerBase {
       catalog.assistantTools[cleanId] = config;
     }
     notify();
-    try {
+    await guardVoid(() async {
       await gateway.setKvMeta(
         '${AssistantToolConfig.kvPrefix}$cleanId',
         config.isEmpty ? '' : config.toJsonString(),
       );
       threadStore.contextUsageKey = null;
       syncContextUsage();
-    } catch (e) {
-      noteNonFatal('save_assistant_tools', e);
-    }
+    }, nonFatal: 'save_assistant_tools');
   }
 
   Future<void> setEffectiveTrustPreset(String preset) async {
@@ -454,47 +441,32 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   /// Settled spend per purpose over the last [days] days; `null` when it could not be read
   /// (logged with its diagnostic key).
-  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) async {
-    try {
-      return await gateway.getWalletUsageByPurpose(
-        clock().subtract(Duration(days: days)),
+  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
+      guardValue<List<EnginePurposeUsage>?>(
+        () => gateway.getWalletUsageByPurpose(
+          clock().subtract(Duration(days: days)),
+        ),
+        null,
+        nonFatal: 'wallet_usage_by_purpose',
       );
-    } catch (e) {
-      noteNonFatal('wallet_usage_by_purpose', e);
-      return null;
-    }
-  }
 
-  Future<void> refreshStorageFiles() async {
-    try {
-      catalog.storageFiles = await gateway.listStorageFiles();
-      catalog.storageStats = await gateway.getStorageStats();
-      notify();
-    } catch (e) {
-      noteNonFatal('list_storage_files', e);
-    }
-  }
+  Future<void> refreshStorageFiles() => guardVoid(() async {
+    catalog.storageFiles = await gateway.listStorageFiles();
+    catalog.storageStats = await gateway.getStorageStats();
+    notify();
+  }, nonFatal: 'list_storage_files');
 
-  Future<void> deleteStorageFile(String relPath) async {
-    try {
-      await gateway.deleteStorageFile(relPath);
-      await refreshStorageFiles();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteStorageFile(String relPath) => guardVoid(() async {
+    await gateway.deleteStorageFile(relPath);
+    await refreshStorageFiles();
+  });
 
-  Future<int> cleanUnusedStorageFiles() async {
-    try {
-      final freed = await gateway.cleanUnusedStorageFiles();
-      await refreshStorageFiles();
-      showToast(L10nKey.toastStorageCleaned);
-      return freed;
-    } catch (e) {
-      fail(e);
-      return 0;
-    }
-  }
+  Future<int> cleanUnusedStorageFiles() => guardValue<int>(() async {
+    final freed = await gateway.cleanUnusedStorageFiles();
+    await refreshStorageFiles();
+    showToast(L10nKey.toastStorageCleaned);
+    return freed;
+  }, 0);
 
   // --- OS Dictation Mic ---
 

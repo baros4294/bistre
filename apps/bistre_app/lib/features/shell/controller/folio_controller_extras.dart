@@ -50,7 +50,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> refreshThreadGrounding() async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
-    try {
+    await guardVoid(() async {
       final sources = await gateway.listThreadGrounding(threadId);
       if (session.disposed || threadStore.activeThread?.id != threadId) return;
       threadStore.threadGrounding = sources;
@@ -60,9 +60,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       }
       threadStore.groundingByNode = byNode;
       notify();
-    } catch (e) {
-      noteNonFatal('thread_grounding', e);
-    }
+    }, nonFatal: 'thread_grounding');
   }
 
   /// Reloads the hooks of the current workspace folder.
@@ -119,11 +117,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     if (!kHistoryLimits.contains(limit)) return;
     prefs.historyMessageLimit = limit;
     notify();
-    try {
-      await gateway.setKvMeta(kHistoryLimitKvKey, '$limit');
-    } catch (e) {
-      noteNonFatal('history_limit_save', e);
-    }
+    await guardVoid(
+      () => gateway.setKvMeta(kHistoryLimitKvKey, '$limit'),
+      nonFatal: 'history_limit_save',
+    );
   }
 
   String get messageNavVisibility => prefs.uiPrefs.messageNavVisibility;
@@ -199,13 +196,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     await _saveKvJson(MediaOptions.kvKey, next.toJson(), 'media_options_save');
   }
 
-  Future<void> _saveKvJson(String key, Object value, String where) async {
-    try {
-      await gateway.setKvMeta(key, jsonEncode(value));
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
+  Future<void> _saveKvJson(String key, Object value, String where) => guardVoid(
+    () => gateway.setKvMeta(key, jsonEncode(value)),
+    nonFatal: where,
+  );
 
   /// Toggles whether a slider thinking level (`off` .. `max`) is shown in the picker.
   Future<void> toggleDisabledThinkingLevel(String levelKey) async {
@@ -236,33 +230,31 @@ mixin FolioExtrasMixin on FolioControllerBase {
     if (!quiet) showToast(L10nKey.toastSettingsSaved);
   }
 
-  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
-    try {
-      final decoded = _decodeKvMap(
-        await gateway.getKvMeta('provider.adv:$providerId'),
+  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
+      guardValue<ProviderAdvancedConfig>(
+        () async {
+          final decoded = _decodeKvMap(
+            await gateway.getKvMeta('provider.adv:$providerId'),
+          );
+          return decoded != null
+              ? ProviderAdvancedConfig.fromJson(decoded)
+              : const ProviderAdvancedConfig();
+        },
+        const ProviderAdvancedConfig(),
+        nonFatal: 'load_provider_adv',
       );
-      if (decoded != null) return ProviderAdvancedConfig.fromJson(decoded);
-    } catch (e) {
-      noteNonFatal('load_provider_adv', e);
-    }
-    return const ProviderAdvancedConfig();
-  }
 
   Future<void> saveProviderAdvanced(
     String providerId,
     ProviderAdvancedConfig cfg,
-  ) async {
-    try {
-      await gateway.setKvMeta(
-        'provider.adv:$providerId',
-        jsonEncode(cfg.toJson()),
-      );
-      catalog.contextLimitModel = '';
-      notify();
-    } catch (e) {
-      noteNonFatal('save_provider_adv', e);
-    }
-  }
+  ) => guardVoid(() async {
+    await gateway.setKvMeta(
+      'provider.adv:$providerId',
+      jsonEncode(cfg.toJson()),
+    );
+    catalog.contextLimitModel = '';
+    notify();
+  }, nonFatal: 'save_provider_adv');
 
   /// Tests a provider connection live and shows a centered floating pill toast with timing & count.
   Future<void> testProviderConnection(String providerId) async {
@@ -416,15 +408,18 @@ mixin FolioExtrasMixin on FolioControllerBase {
     }
   }
 
-  Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) async {
-    try {
-      final page = await loadNodes(threadId);
-      return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
-    } catch (e) {
-      noteNonFatal('split_preview_nodes', e);
-      return const <EngineNode>[];
-    }
-  }
+  Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
+      guardValue<List<EngineNode>>(
+        () async {
+          final page = await loadNodes(threadId);
+          return ThreadStore.activeBranchOf(
+            page.nodes,
+            hasEarlier: page.earlier,
+          );
+        },
+        const <EngineNode>[],
+        nonFatal: 'split_preview_nodes',
+      );
 
   void toggleSplitView({String? secondaryThreadId}) {
     if (prefs.splitViewOpen && secondaryThreadId == null) {
@@ -502,15 +497,13 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Commits every chat still inside its Undo window (app pause, close, or dispose).
   @override
   Future<void> flushPendingDeletes() async {
-    final ids = threadStore.pendingThreadDeletes.keys.toList();
-    for (final id in ids) {
+    for (final id in threadStore.pendingThreadDeletes.keys.toList()) {
       threadStore.pendingThreadDeletes.remove(id)?.cancel();
       threadStore.pendingDeleteTokens.remove(id);
-      try {
-        await gateway.deleteThread(id);
-      } catch (e) {
-        noteNonFatal('flush_pending_delete', e);
-      }
+      await guardVoid(
+        () => gateway.deleteThread(id),
+        nonFatal: 'flush_pending_delete',
+      );
     }
   }
 
@@ -518,7 +511,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final trimmed = newTitle.trim();
     if (trimmed.isEmpty) return;
     threadStore.manuallyRenamedThreads.add(threadId);
-    try {
+    await guardVoid(() async {
       final updated = await gateway.updateThread(
         threadId: threadId,
         title: trimmed,
@@ -528,16 +521,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
         threadStore.activeThread = updated;
       }
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   Future<void> rewindCheckpoint(String checkpointId) async {
     final active = threadStore.activeThread;
     final root = workspaceRootPath;
     if (active == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.rewindCheckpoint(
         workspaceRoot: root,
         checkpointId: checkpointId,
@@ -545,34 +536,28 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.checkpoints = await gateway.listCheckpoints(active.id);
       showToast(L10nKey.toolRewoundToast);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
-  Future<Uint8List?> loadCheckpointBlob(String checkpointId) async {
-    try {
-      return await gateway.getCheckpointBlob(checkpointId);
-    } catch (e) {
-      noteNonFatal('checkpoint_blob', e);
-      return null;
-    }
-  }
+  Future<Uint8List?> loadCheckpointBlob(String checkpointId) =>
+      guardValue<Uint8List?>(
+        () => gateway.getCheckpointBlob(checkpointId),
+        null,
+        nonFatal: 'checkpoint_blob',
+      );
 
   Future<void> toggleContextStartPin(String nodeId) async {
     final active = threadStore.activeThread;
     if (active == null) return;
     final nextPin = threadStore.pinnedContextNodeId == nodeId ? null : nodeId;
-    try {
+    await guardVoid(() async {
       threadStore.pinnedContextNodeId = await gateway.setContextStartPin(
         threadId: active.id,
         nodeId: nextPin,
       );
       showToast(nextPin != null ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 }
